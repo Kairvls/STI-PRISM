@@ -666,11 +666,11 @@
                 <th rowspan="2" class="min-w-[140px] border border-black py-1 font-semibold text-[10px]">ITEM @if($editable)<span class="text-red-500">*</span>@endif</th>
                 <th rowspan="2" class="w-24 border border-black py-1 font-semibold text-[10px]">BRAND</th>
                 <th rowspan="2" class="w-32 border border-black py-1 font-semibold text-[10px]" title="Separate multiple unit serial numbers with commas">SERIAL NO.</th>
-                <th rowspan="2" class="min-w-[160px] border border-black py-1 font-semibold text-[10px]">REMARKS / CONDITION</th>
                 @if($allowMultiSupplier)
                     <th rowspan="2" data-rr-supplier-col class="w-36 border border-black py-1 font-semibold text-[10px] {{ $isCashAdvanceRr ? '' : 'hidden' }}">SUPPLIER</th>
-                    <th rowspan="2" class="w-24 border border-black py-1 font-semibold text-[10px]">UNIT COST</th>
                 @endif
+                <th rowspan="2" class="w-24 border border-black py-1 font-semibold text-[10px]">UNIT COST</th>
+                <th rowspan="2" class="min-w-[160px] border border-black py-1 font-semibold text-[10px]">REMARKS / CONDITION</th>
             </tr>
             <tr>
                 <th class="w-12 border border-black py-0.5 font-semibold text-[9px]" title="From purchase authority — not editable">ORD.</th>
@@ -801,6 +801,8 @@
         background-size: 100% 1.75rem;
         background-repeat: repeat-y;
         background-position: left top;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
     }
 
     .rr-print-sheet input.rr-cell-invalid {

@@ -29,6 +29,7 @@ class PurchaserMenuSeen
 
         match ($name) {
             'purchaser.procurement.replacement-requests' => self::captureList('replacement', $request),
+            'purchaser.ris.index' => self::captureList('ris', $request),
             'purchaser.atp.index' => self::captureList('atp', $request),
             'purchaser.atp.show', 'purchaser.atp.edit' => self::markRecord('atp', (int) $request->route('id')),
             'purchaser.rfc.index' => self::captureList('rfc', $request, self::fundBucket($request->query('fund'))),
@@ -82,7 +83,7 @@ class PurchaserMenuSeen
     private static function capturePreview(Request $request): void
     {
         $type = strtolower((string) $request->route('type'));
-        if (! in_array($type, ['atp', 'rfc', 'rr', 'liq'], true)) {
+        if (! in_array($type, ['ris', 'atp', 'rfc', 'rr', 'liq'], true)) {
             return;
         }
 
@@ -148,11 +149,14 @@ class PurchaserMenuSeen
 
     private static function fundBucket(mixed $fund): ?string
     {
-        return match (ProcurementPaymentPath::normalize(is_string($fund) ? $fund : null)) {
+        $norm = ProcurementPaymentPath::normalize(is_string($fund) ? $fund : null);
+
+        return match ($norm) {
             ProcurementPaymentPath::DIRECT_PAYMENT => 'dp',
             ProcurementPaymentPath::CASH_INSTALLMENT => 'ci',
             ProcurementPaymentPath::CASH_ADVANCE => 'ca',
-            default => null,
+            null => null,
+            default => $norm,
         };
     }
 

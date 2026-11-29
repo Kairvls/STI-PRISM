@@ -49,73 +49,117 @@ class ReceivingReportFormExporter
         $bottom = ['borders' => ['bottom' => ['borderStyle' => Border::BORDER_THIN]]];
 
         $sheet->setCellValue('A1', '№ ' . (($rr->receiving_report_form_number ?? '') ?: '______'));
-        $sheet->mergeCells('A2:C2');
+        $sheet->mergeCells('A2:I2');
         $sheet->setCellValue('A2', 'STI-College - ORMOC, INC.');
         $sheet->getStyle('A2')->getFont()->setBold(true)->setSize(14);
         $sheet->getStyle('A2')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
-        $sheet->mergeCells('A3:C3');
+        $sheet->mergeCells('A3:I3');
         $sheet->setCellValue('A3', 'Ormoc City');
         $sheet->getStyle('A3')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
-        $sheet->mergeCells('A4:C4');
+        $sheet->mergeCells('A4:I4');
         $sheet->setCellValue('A4', 'RECEIVING REPORT');
         $sheet->getStyle('A4')->getFont()->setBold(true)->setUnderline(true)->setSize(12);
         $sheet->getStyle('A4')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
 
-        $sheet->setCellValue('C5', 'Date: ' . $this->d($rr->receiving_report_date ?? null));
+        $sheet->setCellValue('I5', 'Date: ' . $this->d($rr->receiving_report_date ?? null));
 
         $sheet->setCellValue('A7', 'Received from:');
-        $sheet->setCellValue('B7', $rr->receiving_report_received_from ?? '');
-        $sheet->getStyle('B7')->applyFromArray($bottom);
+        $sheet->mergeCells('C7:I7');
+        $sheet->setCellValue('C7', $rr->receiving_report_received_from ?? '');
+        $sheet->getStyle('C7:I7')->applyFromArray($bottom);
         $sheet->setCellValue('A8', 'Address:');
-        $sheet->setCellValue('B8', $rr->receiving_report_supplier_address_override ?? '');
-        $sheet->getStyle('B8')->applyFromArray($bottom);
+        $sheet->mergeCells('C8:I8');
+        $sheet->setCellValue('C8', $rr->receiving_report_supplier_address_override ?? '');
+        $sheet->getStyle('C8:I8')->applyFromArray($bottom);
 
         $sheet->setCellValue('A9', 'Refer Invoice No.:');
-        $sheet->setCellValue('B9', $rr->receiving_report_invoice_no ?? '');
-        $sheet->getStyle('B9')->applyFromArray($bottom);
+        $sheet->mergeCells('C9:I9');
+        $sheet->setCellValue('C9', $rr->receiving_report_invoice_no ?? '');
+        $sheet->getStyle('C9:I9')->applyFromArray($bottom);
         $sheet->setCellValue('A10', 'D.R. No.:');
-        $sheet->setCellValue('B10', $rr->receiving_report_dr_no ?? '');
-        $sheet->getStyle('B10')->applyFromArray($bottom);
+        $sheet->mergeCells('C10:I10');
+        $sheet->setCellValue('C10', $rr->receiving_report_dr_no ?? '');
+        $sheet->getStyle('C10:I10')->applyFromArray($bottom);
         $sheet->setCellValue('A11', 'Delivery Date:');
-        $sheet->setCellValue('B11', $this->d($rr->receiving_report_delivery_date ?? null));
-        $sheet->getStyle('B11')->applyFromArray($bottom);
+        $sheet->mergeCells('C11:I11');
+        $sheet->setCellValue('C11', $this->d($rr->receiving_report_delivery_date ?? null));
+        $sheet->getStyle('C11:I11')->applyFromArray($bottom);
 
         $sheet->setCellValue('A13', 'Received the following items:');
+        $sheet->mergeCells('A14:C14');
         $sheet->setCellValue('A14', 'QUANTITY');
-        $sheet->setCellValue('B14', 'UNIT');
-        $sheet->setCellValue('C14', 'ARTICLE');
-        $sheet->getStyle('A14:C14')->getFont()->setBold(true);
-        $sheet->getStyle('A14:C14')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
-        $sheet->getStyle('A14:C14')->applyFromArray($borderAll);
+        $sheet->setCellValue('A15', 'ORD.');
+        $sheet->setCellValue('B15', 'REC.');
+        $sheet->setCellValue('C15', 'DMG.');
+        $sheet->mergeCells('D14:D15');
+        $sheet->setCellValue('D14', 'UNIT');
+        $sheet->mergeCells('E14:E15');
+        $sheet->setCellValue('E14', 'ITEM');
+        $sheet->mergeCells('F14:F15');
+        $sheet->setCellValue('F14', 'BRAND');
+        $sheet->mergeCells('G14:G15');
+        $sheet->setCellValue('G14', 'SERIAL NO.');
+        $sheet->mergeCells('H14:H15');
+        $sheet->setCellValue('H14', 'UNIT COST');
+        $sheet->mergeCells('I14:I15');
+        $sheet->setCellValue('I14', 'REMARKS / CONDITION');
+        $sheet->getStyle('A14:I15')->getFont()->setBold(true);
+        $sheet->getStyle('A14:I15')->getAlignment()
+            ->setHorizontal(Alignment::HORIZONTAL_CENTER)
+            ->setVertical(Alignment::VERTICAL_CENTER);
+        $sheet->getStyle('A14:I15')->applyFromArray($borderAll);
 
-        $row = 15;
+        $row = 16;
         foreach ($items as $item) {
-            $sheet->setCellValue("A{$row}", $item->receiving_report_item_quantity ?? '');
-            $sheet->setCellValue("B{$row}", $item->receiving_report_item_unit ?? '');
-            $sheet->setCellValue("C{$row}", $item->receiving_report_item_article ?? '');
+            $orderedQty = $item->receiving_report_item_ordered_qty ?? '';
+            $recQty = $item->receiving_report_item_quantity ?? '';
+            $dmgQty = (int) ($item->receiving_report_item_damaged_qty ?? 0);
+            $unitPrice = $item->receiving_report_item_unit_price ?? null;
+            $remarks = $this->formatItemRemarks($item);
+
+            $sheet->setCellValue("A{$row}", $orderedQty !== '' && $orderedQty !== null ? $orderedQty : '');
+            $sheet->setCellValue("B{$row}", $recQty);
+            $sheet->setCellValue("C{$row}", $dmgQty > 0 ? $dmgQty : (($item->receiving_report_item_article ?? '') !== '' ? 0 : ''));
+            $sheet->setCellValue("D{$row}", $item->receiving_report_item_unit ?? '');
+            $sheet->setCellValue("E{$row}", $item->receiving_report_item_article ?? '');
+            $sheet->setCellValue("F{$row}", $item->receiving_report_item_brand ?? '');
+            $sheet->setCellValue("G{$row}", $item->receiving_report_item_serial_number ?? '');
+            $sheet->setCellValue("H{$row}", $unitPrice !== null && $unitPrice !== '' ? '₱' . number_format((float) $unitPrice, 2) : '');
+            $sheet->setCellValue("I{$row}", $remarks);
+            $sheet->getStyle("A{$row}:D{$row}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+            $sheet->getStyle("F{$row}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+            $sheet->getStyle("H{$row}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
             $row++;
         }
         $minRows = max(9, $items->count());
-        while ($row < 15 + $minRows) {
+        while ($row < 16 + $minRows) {
             $row++;
         }
-        $sheet->getStyle('A15:C' . ($row - 1))->applyFromArray($borderAll);
+        $sheet->getStyle('A16:I' . ($row - 1))->applyFromArray($borderAll);
 
         $row += 2;
         $sheet->setCellValue("A{$row}", 'Second Count:');
-        $sheet->setCellValue("C{$row}", 'Received by:');
+        $sheet->setCellValue("G{$row}", 'Received by:');
         $sheet->getStyle("A{$row}")->getFont()->setBold(true);
-        $sheet->getStyle("C{$row}")->getFont()->setBold(true);
+        $sheet->getStyle("G{$row}")->getFont()->setBold(true);
         $row++;
+        $sheet->mergeCells("A{$row}:D{$row}");
         $sheet->setCellValue("A{$row}", $this->plainName($rr->receiving_report_second_count_signature ?? $rr->receiving_report_second_count_by ?? ''));
-        $sheet->getStyle("A{$row}")->applyFromArray($bottom);
-        $sheet->setCellValue("C{$row}", $this->plainName($rr->receiving_report_received_by_name ?? '')
+        $sheet->getStyle("A{$row}:D{$row}")->applyFromArray($bottom);
+        $sheet->mergeCells("G{$row}:I{$row}");
+        $sheet->setCellValue("G{$row}", $this->plainName($rr->receiving_report_received_by_name ?? '')
             ?: $this->plainName($rr->receiving_report_received_by_signature ?? ''));
-        $sheet->getStyle("C{$row}")->applyFromArray($bottom);
+        $sheet->getStyle("G{$row}:I{$row}")->applyFromArray($bottom);
 
-        $sheet->getColumnDimension('A')->setWidth(22);
-        $sheet->getColumnDimension('B')->setWidth(18);
-        $sheet->getColumnDimension('C')->setWidth(40);
+        $sheet->getColumnDimension('A')->setWidth(8);
+        $sheet->getColumnDimension('B')->setWidth(8);
+        $sheet->getColumnDimension('C')->setWidth(8);
+        $sheet->getColumnDimension('D')->setWidth(10);
+        $sheet->getColumnDimension('E')->setWidth(24);
+        $sheet->getColumnDimension('F')->setWidth(14);
+        $sheet->getColumnDimension('G')->setWidth(18);
+        $sheet->getColumnDimension('H')->setWidth(14);
+        $sheet->getColumnDimension('I')->setWidth(26);
 
         $filename = (($rr->receiving_report_form_number ?? '') ?: 'blank-rr') . '.xlsx';
 
@@ -170,29 +214,62 @@ class ReceivingReportFormExporter
         $table = $section->addTable([
             'borderSize' => 6,
             'borderColor' => '000000',
-            'cellMargin' => 40,
+            'cellMargin' => 35,
             'unit' => TblWidth::TWIP,
-            'width' => 9000,
+            'width' => 9600,
         ]);
-        $h = ['bold' => true, 'size' => 9];
+        $h = ['bold' => true, 'size' => 8];
         $c = ['alignment' => Jc::CENTER];
+        $r = ['alignment' => Jc::END];
         $table->addRow();
-        $table->addCell(1800)->addText('QUANTITY', $h, $c);
-        $table->addCell(1800)->addText('UNIT', $h, $c);
-        $table->addCell(5400)->addText('ARTICLE', $h, $c);
+        $table->addCell(1650, ['gridSpan' => 3])->addText('QUANTITY', $h, $c);
+        $table->addCell(700, ['vMerge' => 'restart'])->addText('UNIT', $h, $c);
+        $table->addCell(1650, ['vMerge' => 'restart'])->addText('ITEM', $h, $c);
+        $table->addCell(1000, ['vMerge' => 'restart'])->addText('BRAND', $h, $c);
+        $table->addCell(1300, ['vMerge' => 'restart'])->addText('SERIAL NO.', $h, $c);
+        $table->addCell(1100, ['vMerge' => 'restart'])->addText('UNIT COST', $h, $c);
+        $table->addCell(2200, ['vMerge' => 'restart'])->addText('REMARKS / CONDITION', $h, $c);
+        $table->addRow();
+        $table->addCell(550)->addText('ORD.', $h, $c);
+        $table->addCell(550)->addText('REC.', $h, $c);
+        $table->addCell(550)->addText('DMG.', $h, $c);
+        $table->addCell(700, ['vMerge' => 'continue']);
+        $table->addCell(1650, ['vMerge' => 'continue']);
+        $table->addCell(1000, ['vMerge' => 'continue']);
+        $table->addCell(1300, ['vMerge' => 'continue']);
+        $table->addCell(1100, ['vMerge' => 'continue']);
+        $table->addCell(2200, ['vMerge' => 'continue']);
 
-        $body = ['size' => 9];
+        $body = ['size' => 8];
         foreach ($items as $item) {
+            $orderedQty = $item->receiving_report_item_ordered_qty ?? '';
+            $recQty = $item->receiving_report_item_quantity ?? '';
+            $dmgQty = (int) ($item->receiving_report_item_damaged_qty ?? 0);
+            $unitPrice = $item->receiving_report_item_unit_price ?? null;
+            $remarks = $this->formatItemRemarks($item);
+
             $table->addRow();
-            $table->addCell(1800)->addText((string) ($item->receiving_report_item_quantity ?? ''), $body, $c);
-            $table->addCell(1800)->addText((string) ($item->receiving_report_item_unit ?? ''), $body, $c);
-            $table->addCell(5400)->addText((string) ($item->receiving_report_item_article ?? ''), $body);
+            $table->addCell(550)->addText((string) ($orderedQty !== '' && $orderedQty !== null ? $orderedQty : ''), $body, $c);
+            $table->addCell(550)->addText((string) $recQty, $body, $c);
+            $table->addCell(550)->addText((string) ($dmgQty > 0 ? $dmgQty : (($item->receiving_report_item_article ?? '') !== '' ? '0' : '')), $body, $c);
+            $table->addCell(700)->addText((string) ($item->receiving_report_item_unit ?? ''), $body, $c);
+            $table->addCell(1650)->addText((string) ($item->receiving_report_item_article ?? ''), $body);
+            $table->addCell(1000)->addText((string) ($item->receiving_report_item_brand ?? ''), $body, $c);
+            $table->addCell(1300)->addText((string) ($item->receiving_report_item_serial_number ?? ''), $body);
+            $table->addCell(1100)->addText($unitPrice !== null && $unitPrice !== '' ? '₱' . number_format((float) $unitPrice, 2) : '', $body, $r);
+            $table->addCell(2200)->addText($remarks, $body);
         }
         for ($i = $items->count(); $i < 9; $i++) {
             $table->addRow();
-            $table->addCell(1800)->addText('', $body);
-            $table->addCell(1800)->addText('', $body);
-            $table->addCell(5400)->addText('', $body);
+            $table->addCell(550)->addText('', $body);
+            $table->addCell(550)->addText('', $body);
+            $table->addCell(550)->addText('', $body);
+            $table->addCell(700)->addText('', $body);
+            $table->addCell(1650)->addText('', $body);
+            $table->addCell(1000)->addText('', $body);
+            $table->addCell(1300)->addText('', $body);
+            $table->addCell(1100)->addText('', $body);
+            $table->addCell(2200)->addText('', $body);
         }
 
         $section->addTextBreak(2);
@@ -221,5 +298,41 @@ class ReceivingReportFormExporter
     protected function d($value, string $format = 'm/d/Y'): string
     {
         return $this->formatDate($value, $format);
+    }
+
+    protected function formatItemRemarks(object $item): string
+    {
+        $orderedQty = $item->receiving_report_item_ordered_qty ?? null;
+        $qty = $item->receiving_report_item_quantity ?? null;
+        $damagedQty = (int) ($item->receiving_report_item_damaged_qty ?? 0);
+        $condition = (string) ($item->receiving_report_item_condition ?? 'ok');
+        $conditionRemarks = trim((string) ($item->receiving_report_item_condition_remarks ?? ''));
+        $damageRemarks = trim((string) ($item->receiving_report_item_damage_remarks ?? ''));
+        $article = trim((string) ($item->receiving_report_item_article ?? ''));
+
+        $receivedInt = ($qty !== '' && $qty !== null) ? (int) $qty : 0;
+        $missingQty = ($orderedQty !== '' && $orderedQty !== null)
+            ? max(0, (int) $orderedQty - $receivedInt)
+            : 0;
+        $parts = [];
+        if ($condition === 'bad_order' && $damagedQty === 0) {
+            $parts[] = 'Bad Order';
+        }
+        if ($condition === 'short' || $missingQty > 0) {
+            $parts[] = $missingQty > 0 ? $missingQty . ' Missing' : 'Missing';
+        }
+        if ($damagedQty > 0) {
+            $parts[] = $damagedQty . ' Damaged';
+        }
+        $hasData = $article !== '' || ($qty !== '' && $qty !== null);
+        $label = $parts !== [] ? implode(' · ', $parts) : ($hasData ? 'Good' : '');
+
+        $textParts = array_filter([
+            $label,
+            $conditionRemarks,
+            ($damagedQty > 0 && $damageRemarks !== '' && $damageRemarks !== $conditionRemarks) ? $damageRemarks : '',
+        ]);
+
+        return implode(' — ', $textParts);
     }
 }

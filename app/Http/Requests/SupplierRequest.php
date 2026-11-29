@@ -72,7 +72,21 @@ class SupplierRequest extends FormRequest
             'remove_supplier_logo' => ['nullable', 'boolean'],
         ];
 
-        if ($this->input('supplier_store_type') === 'Physical Store') {
+        $storeType = (string) $this->input('supplier_store_type', '');
+        $routeSupplier = $this->route('supplier') ?? $this->route('id');
+        if ($routeSupplier) {
+            $supId = is_object($routeSupplier) ? (int) ($routeSupplier->supplier_id ?? 0) : (int) $routeSupplier;
+            if ($supId > 0) {
+                $dbType = \Illuminate\Support\Facades\DB::table('suppliers_table')
+                    ->where('supplier_id', $supId)
+                    ->value('supplier_store_type');
+                if ($dbType) {
+                    $storeType = (string) $dbType;
+                }
+            }
+        }
+
+        if ($storeType === 'Physical Store') {
             return array_merge($rules, [
                 'company_name' => ['required', 'string', 'max:255'],
                 'contact_person' => ['nullable', 'string', 'max:255'],

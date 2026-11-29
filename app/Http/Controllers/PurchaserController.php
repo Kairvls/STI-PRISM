@@ -447,6 +447,19 @@ class PurchaserController extends Controller
 
             ReportItems::ensureLegacyItem($report);
             ReportItems::syncAllItemStatuses((int) $reportId, 'Processing');
+            \App\Support\ReportGrouping::syncOpenSiblings($report, [
+                'report_current_status' => 'Processing',
+                'report_updated_at' => now(),
+            ]);
+
+            $oldStatus = (string) ($report->report_current_status ?? 'Pending');
+            $rid = (int) $reportId;
+            DB::afterCommit(function () use ($rid, $oldStatus) {
+                try {
+                    \App\Support\ReporterReportMail::sendStatusChanged($rid, $oldStatus, 'Processing', null);
+                } catch (\Throwable $e) {
+                }
+            });
 
             return back()->with('success', 'Urgent report accepted successfully.');
         });

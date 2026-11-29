@@ -394,23 +394,11 @@
 
                     </div>
 
-                    {{-- Loading overlay while the thread is fetched --}}
+                    {{-- Thread loading overlay disabled so conversations show directly --}}
                     <div
                         id="modalThreadLoading"
-                        class="
-                            pointer-events-none
-                            absolute
-                            inset-0
-                            z-40
-                            hidden
-                            flex-col
-                            justify-end
-                            gap-3
-                            overflow-hidden
-                            bg-white
-                            px-5
-                            py-6
-                        "
+                        style="display:none !important;"
+                        class="hidden"
                         aria-hidden="true"
                     >
                         <div class="flex animate-pulse flex-col gap-3" role="status" aria-label="Loading messages">

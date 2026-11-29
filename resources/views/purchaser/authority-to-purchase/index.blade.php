@@ -190,21 +190,35 @@
             const first = this.groupPayPaths[String(list[0].id)];
             return list.every((item) => this.groupPayPaths[String(item.id)] === first);
         },
+        paymentMethodCatalog: @js(collect(\App\Support\ProcurementPaymentPath::records(true))->map(function ($m) {
+            $pal = \App\Support\ProcurementPaymentPath::badgeStyle($m->payment_method_code);
+            return [
+                'code' => $m->payment_method_code,
+                'name' => $m->payment_method_name,
+                'short' => $m->payment_method_short_label ?: $m->payment_method_name,
+                'icon' => $m->payment_method_icon ?: 'credit-card',
+                'bg' => $pal['bg'],
+                'fg' => $pal['fg'],
+                'border' => $pal['border'],
+                'dot' => $pal['dot'],
+            ];
+        })->values()->all()),
+        groupPayFindMethod(path) {
+            return (this.paymentMethodCatalog || []).find((m) => m.code === path) || null;
+        },
         groupPayPathLabel(path) {
-            if (path === 'direct_payment') return 'Direct Payment';
-            if (path === 'cash_installment') return 'Cash Installment';
-            if (path === 'cash_advance') return 'Cash Advance';
-            return 'Not set';
+            const m = this.groupPayFindMethod(path);
+            if (m) return m.name;
+            return path ? String(path).replace(/_/g, ' ') : 'Not set';
         },
         groupPayPathBadgeStyle(path) {
-            if (path === 'direct_payment') return 'background:#eff6ff;border-color:#bfdbfe;color:#1d4ed8;';
-            if (path === 'cash_installment') return 'background:#fffbeb;border-color:#fde68a;color:#b45309;';
-            if (path === 'cash_advance') return 'background:#f5f3ff;border-color:#ddd6fe;color:#6d28d9;';
+            const m = this.groupPayFindMethod(path);
+            if (m) return 'background:' + m.bg + ';border-color:' + m.border + ';color:' + m.fg + ';';
             return 'background:#f8fafc;border-color:#e2e8f0;color:#94a3b8;';
         },
         groupPaySummaryGroups() {
             const list = this.groupPayData?.atps || [];
-            const order = ['direct_payment', 'cash_installment', 'cash_advance'];
+            const order = (this.paymentMethodCatalog || []).map((m) => m.code);
             return order.map((path) => {
                 const items = list.filter((item) => this.groupPayPaths[String(item.id)] === path);
                 const subtotal = items.reduce((acc, item) => acc + Number(item.total || 0), 0);
@@ -1543,9 +1557,6 @@
                             {{ $atps->total() }}
                         </span>
                     </div>
-                    <p class="mt-1 text-sm text-gray-500">
-                        {{ $archiveView ? 'Stored Authority to Purchase records.' : 'Search and manage Authority to Purchase records.' }}
-                    </p>
                 </div>
 
                 <form data-auto-filter data-list-panel="#purchaser-atp-list-panel" method="GET" class="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
@@ -2006,36 +2017,35 @@
                                         <p class="mt-0.5 truncate pl-4 text-[11px] text-slate-500" x-text="item.supplier"></p>
                                     </div>
 
-                                    {{-- Sleek 3-Way Segmented Pill Control --}}
-                                    <div class="inline-flex shrink-0 items-center rounded-xl border border-slate-200/80 p-1" style="background:#f1f5f9;">
-                                        <button
-                                            type="button"
-                                            @click="toggleGroupAtpPath(item.id, 'direct_payment')"
-                                            title="Direct Payment — click again to unselect"
-                                            class="rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition"
-                                            :style="groupPayPaths[String(item.id)] === 'direct_payment'
-                                                ? 'background:#ffffff;color:#0025cc;box-shadow:0 1px 3px rgba(15,23,42,0.12);'
-                                                : 'background:transparent;color:#64748b;'"
-                                        >Direct</button>
-                                        <button
-                                            type="button"
-                                            @click="toggleGroupAtpPath(item.id, 'cash_installment')"
-                                            title="Cash Installment — click again to unselect"
-                                            class="rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition"
-                                            :style="groupPayPaths[String(item.id)] === 'cash_installment'
-                                                ? 'background:#ffffff;color:#b45309;box-shadow:0 1px 3px rgba(15,23,42,0.12);'
-                                                : 'background:transparent;color:#64748b;'"
-                                        >Installment</button>
-                                        <button
-                                            type="button"
-                                            @click="toggleGroupAtpPath(item.id, 'cash_advance')"
-                                            title="Cash Advance — click again to unselect"
-                                            class="rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition"
-                                            :style="groupPayPaths[String(item.id)] === 'cash_advance'
-                                                ? 'background:#ffffff;color:#6d28d9;box-shadow:0 1px 3px rgba(15,23,42,0.12);'
-                                                : 'background:transparent;color:#64748b;'"
-                                        >Cash Advance</button>
-                                    </div>
+                                    {{-- Dynamic Segmented Pill Control (<=3 methods) or Select (4+ methods) --}}
+                                    <template x-if="(paymentMethodCatalog || []).length <= 3">
+                                        <div class="inline-flex shrink-0 items-center rounded-xl border border-slate-200/80 p-1" style="background:#f1f5f9;">
+                                            <template x-for="pm in paymentMethodCatalog" :key="pm.code">
+                                                <button
+                                                    type="button"
+                                                    @click="toggleGroupAtpPath(item.id, pm.code)"
+                                                    :title="pm.name + ' — click again to unselect'"
+                                                    class="rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition"
+                                                    :style="groupPayPaths[String(item.id)] === pm.code
+                                                        ? 'background:#ffffff;color:' + pm.fg + ';box-shadow:0 1px 3px rgba(15,23,42,0.12);'
+                                                        : 'background:transparent;color:#64748b;'"
+                                                    x-text="pm.short"
+                                                ></button>
+                                            </template>
+                                        </div>
+                                    </template>
+                                    <template x-if="(paymentMethodCatalog || []).length > 3">
+                                        <select
+                                            class="h-8 shrink-0 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 outline-none focus:border-[#0025cc]"
+                                            :value="groupPayPaths[String(item.id)] || ''"
+                                            @change="if ($event.target.value) { groupPayPaths[String(item.id)] = $event.target.value; } else { delete groupPayPaths[String(item.id)]; }"
+                                        >
+                                            <option value="">Choose method...</option>
+                                            <template x-for="pm in paymentMethodCatalog" :key="pm.code">
+                                                <option :value="pm.code" x-text="pm.name"></option>
+                                            </template>
+                                        </select>
+                                    </template>
                                 </div>
                             </template>
                             <div
@@ -2068,45 +2078,21 @@
                             >Reset</button>
                         </div>
                         <div class="grid grid-cols-3 gap-2.5">
-                            <button
-                                type="button"
-                                @click="applyGroupPayPathToAll('direct_payment')"
-                                title="Apply Direct Payment to all ATPs"
-                                aria-label="Apply Direct Payment to all ATPs"
-                                class="flex flex-col items-center justify-center gap-1.5 rounded-xl border px-3 py-3 text-center transition hover:border-blue-300"
-                                :style="groupPayAllSamePath() && groupPayPaths[String((groupPayData?.atps || [])[0]?.id)] === 'direct_payment'
-                                    ? 'background:#eff6ff;border-color:#0025cc;color:#0025cc;'
-                                    : 'background:#ffffff;border-color:#e2e8f0;color:#475569;'"
-                            >
-                                <i data-lucide="landmark" class="h-5 w-5"></i>
-                                <span class="text-xs font-semibold">Direct Payment</span>
-                            </button>
-                            <button
-                                type="button"
-                                @click="applyGroupPayPathToAll('cash_installment')"
-                                title="Apply Cash Installment to all ATPs"
-                                aria-label="Apply Cash Installment to all ATPs"
-                                class="flex flex-col items-center justify-center gap-1.5 rounded-xl border px-3 py-3 text-center transition hover:border-amber-300"
-                                :style="groupPayAllSamePath() && groupPayPaths[String((groupPayData?.atps || [])[0]?.id)] === 'cash_installment'
-                                    ? 'background:#fffbeb;border-color:#d97706;color:#b45309;'
-                                    : 'background:#ffffff;border-color:#e2e8f0;color:#475569;'"
-                            >
-                                <i data-lucide="calendar-clock" class="h-5 w-5"></i>
-                                <span class="text-xs font-semibold">Cash Installment</span>
-                            </button>
-                            <button
-                                type="button"
-                                @click="applyGroupPayPathToAll('cash_advance')"
-                                title="Apply Cash Advance to all ATPs"
-                                aria-label="Apply Cash Advance to all ATPs"
-                                class="flex flex-col items-center justify-center gap-1.5 rounded-xl border px-3 py-3 text-center transition hover:border-violet-300"
-                                :style="groupPayAllSamePath() && groupPayPaths[String((groupPayData?.atps || [])[0]?.id)] === 'cash_advance'
-                                    ? 'background:#f5f3ff;border-color:#7c3aed;color:#6d28d9;'
-                                    : 'background:#ffffff;border-color:#e2e8f0;color:#475569;'"
-                            >
-                                <i data-lucide="wallet" class="h-5 w-5"></i>
-                                <span class="text-xs font-semibold">Cash Advance</span>
-                            </button>
+                            <template x-for="pm in paymentMethodCatalog" :key="'all-' + pm.code">
+                                <button
+                                    type="button"
+                                    @click="applyGroupPayPathToAll(pm.code)"
+                                    :title="'Apply ' + pm.name + ' to all ATPs'"
+                                    :aria-label="'Apply ' + pm.name + ' to all ATPs'"
+                                    class="flex flex-col items-center justify-center gap-1.5 rounded-xl border px-3 py-3 text-center transition"
+                                    :style="groupPayAllSamePath() && groupPayPaths[String((groupPayData?.atps || [])[0]?.id)] === pm.code
+                                        ? 'background:' + pm.bg + ';border-color:' + pm.dot + ';color:' + pm.fg + ';'
+                                        : 'background:#ffffff;border-color:#e2e8f0;color:#475569;'"
+                                >
+                                    <span class="h-2.5 w-2.5 rounded-full" :style="'background:' + pm.dot"></span>
+                                    <span class="text-xs font-semibold" x-text="pm.name"></span>
+                                </button>
+                            </template>
                         </div>
                     </div>
 
@@ -2802,60 +2788,39 @@
                                 <a href="#" class="hidden">PO</a>
                             @elseif(!$atp->has_rfc)
                                 @if(empty($atp->authority_purchase_payment_path))
-                                    <form
-                                        method="POST"
-                                        action="{{ route(($pp ?? 'purchaser').'.atp.payment-path', $atp->authority_purchase_id) }}"
-                                        data-pur-confirm="{{ $directPaymentConfirm($atp) }}"
-                                        data-pur-confirm-title="Use Direct Payment?"
-                                        data-pur-confirm-ok="Confirm"
-                                    >
-                                        @csrf
-                                        <input type="hidden" name="authority_purchase_payment_path" value="{{ \App\Support\ProcurementPaymentPath::DIRECT_PAYMENT }}">
-                                        <button
-                                            type="submit"
-                                            class="inline-flex items-center rounded-lg border border-blue-200 bg-blue-50 px-4 py-2 text-sm font-medium text-blue-800 transition hover:bg-blue-100"
-                                            data-pur-tip-title="Direct Payment"
-                                            data-pur-tip="Accounting pays the supplier directly. Opens the funding request form for this ATP."
-                                            data-pur-tip-note="Ends at Receiving Report — no liquidation."
-                                            data-pur-tip-accent="#60a5fa"
-                                        >Direct Payment</button>
-                                    </form>
-                                    <form
-                                        method="POST"
-                                        action="{{ route(($pp ?? 'purchaser').'.atp.payment-path', $atp->authority_purchase_id) }}"
-                                        data-pur-confirm="{{ $cashInstallmentConfirm($atp) }}"
-                                        data-pur-confirm-title="Use Cash Installment?"
-                                        data-pur-confirm-ok="Confirm"
-                                    >
-                                        @csrf
-                                        <input type="hidden" name="authority_purchase_payment_path" value="{{ \App\Support\ProcurementPaymentPath::CASH_INSTALLMENT }}">
-                                        <button
-                                            type="submit"
-                                            class="inline-flex items-center rounded-lg border border-violet-200 bg-violet-50 px-4 py-2 text-sm font-medium text-violet-800 transition hover:bg-violet-100"
-                                            data-pur-tip-title="Cash Installment"
-                                            data-pur-tip="Accounting pays the supplier. Opens the funding request form for this ATP."
-                                            data-pur-tip-note="Ends at Receiving Report — no liquidation."
-                                            data-pur-tip-accent="#a78bfa"
-                                        >Cash Installment</button>
-                                    </form>
-                                    <form
-                                        method="POST"
-                                        action="{{ route(($pp ?? 'purchaser').'.atp.payment-path', $atp->authority_purchase_id) }}"
-                                        data-pur-confirm="{{ $cashAdvanceConfirm($atp) }}"
-                                        data-pur-confirm-title="Use Cash Advance?"
-                                        data-pur-confirm-ok="Confirm"
-                                    >
-                                        @csrf
-                                        <input type="hidden" name="authority_purchase_payment_path" value="{{ \App\Support\ProcurementPaymentPath::CASH_ADVANCE }}">
-                                        <button
-                                            type="submit"
-                                            class="inline-flex items-center rounded-lg border border-sky-200 bg-sky-50 px-4 py-2 text-sm font-medium text-sky-800 transition hover:bg-sky-100"
-                                            data-pur-tip-title="Cash Advance"
-                                            data-pur-tip="Accounting releases cash to you to buy the items. Opens the cash advance form for this ATP."
-                                            data-pur-tip-note="Ends at Liquidation Report — liquidate with receipts."
-                                            data-pur-tip-accent="#38bdf8"
-                                        >Cash Advance</button>
-                                    </form>
+                                    @foreach(\App\Support\ProcurementPaymentPath::records(true) as $pmCode => $pmRec)
+                                        @php
+                                            $pmPal = \App\Support\ProcurementPaymentPath::badgeStyle($pmCode);
+                                            $pmConfirmText = match ($pmCode) {
+                                                \App\Support\ProcurementPaymentPath::DIRECT_PAYMENT => $directPaymentConfirm($atp),
+                                                \App\Support\ProcurementPaymentPath::CASH_INSTALLMENT => $cashInstallmentConfirm($atp),
+                                                \App\Support\ProcurementPaymentPath::CASH_ADVANCE => $cashAdvanceConfirm($atp),
+                                                default => 'Use '.$pmRec->payment_method_name.' for '.($atp->authority_purchase_form_number ?: ('ATP #'.$atp->authority_purchase_id)).'? '.(!empty($pmRec->payment_method_requires_liquidation) ? 'Ends at Liquidation Report.' : 'Ends at Receiving Report — no liquidation.'),
+                                            };
+                                            $pmTipNote = !empty($pmRec->payment_method_requires_liquidation)
+                                                ? 'Ends at Liquidation Report — liquidate with receipts.'
+                                                : 'Ends at Receiving Report — no liquidation.';
+                                        @endphp
+                                        <form
+                                            method="POST"
+                                            action="{{ route(($pp ?? 'purchaser').'.atp.payment-path', $atp->authority_purchase_id) }}"
+                                            data-pur-confirm="{{ $pmConfirmText }}"
+                                            data-pur-confirm-title="Use {{ $pmRec->payment_method_name }}?"
+                                            data-pur-confirm-ok="Confirm"
+                                        >
+                                            @csrf
+                                            <input type="hidden" name="authority_purchase_payment_path" value="{{ $pmCode }}">
+                                            <button
+                                                type="submit"
+                                                class="inline-flex items-center rounded-lg border px-4 py-2 text-sm font-medium transition hover:opacity-90"
+                                                style="{{ $pmPal['inline'] }}"
+                                                data-pur-tip-title="{{ $pmRec->payment_method_name }}"
+                                                data-pur-tip="{{ $pmRec->payment_method_description ?: 'Opens the funding request form for this ATP.' }}"
+                                                data-pur-tip-note="{{ $pmTipNote }}"
+                                                data-pur-tip-accent="{{ $pmPal['dot'] }}"
+                                            >{{ $pmRec->payment_method_name }}</button>
+                                        </form>
+                                    @endforeach
                                 @else
                                     @php
                                         $pathLabel = \App\Support\ProcurementPaymentPath::label($atp->authority_purchase_payment_path);

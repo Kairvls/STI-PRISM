@@ -470,10 +470,28 @@
             : route(($pp ?? 'purchaser').'.rfc.index', $fundQuery);
     @endphp
 
-    <div id="rfc-records-section" class="pur-card relative">
-        <div x-cloak x-show="recordsLoading" class="absolute inset-0 z-20 overflow-hidden rounded-[inherit] bg-white">
-            @include('partials.skeleton', ['skeletonType' => 'table', 'skeletonRows' => 6, 'skeletonLabel' => 'Loading RFC records'])
+    @if(($fundFilter ?? null) === \App\Support\ProcurementPaymentPath::CASH_ADVANCE && ($overdueCaCount ?? 0) > 0)
+        <div class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50/90 px-4 py-3 text-xs text-amber-900">
+            <div class="flex items-start gap-2.5">
+                <i data-lucide="alert-triangle" class="mt-0.5 h-4 w-4 shrink-0 text-amber-600"></i>
+                <div>
+                    <p class="font-bold text-amber-900">Overdue Cash Advance Reminder</p>
+                    <p class="mt-0.5 text-[11px] text-amber-800">
+                        You currently have <strong>{{ $overdueCaCount }}</strong> unliquidated Cash Advance {{ $overdueCaCount === 1 ? 'record' : 'records' }} past the 15-day deadline. Please liquidate {{ $overdueCaCount === 1 ? 'it' : 'them' }} promptly to keep your account in good standing.
+                    </p>
+                </div>
+            </div>
+            <a
+                href="{{ route($portalPrefix.'.liq.index') }}"
+                class="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-[11px] font-semibold text-amber-900 transition hover:bg-amber-100"
+            >
+                <span>Open Liquidation Reports</span>
+                <i data-lucide="arrow-right" class="h-3.5 w-3.5"></i>
+            </a>
         </div>
+    @endif
+
+    <div id="rfc-records-section" class="pur-card relative">
         @if(!empty($attentionFocus))
             <div class="px-5 pt-5">
                 @include('partials.attention-focus-chip', ['focus' => $attentionFocus, 'total' => $rfcs->total()])

@@ -148,10 +148,22 @@ class LiquidationReportController extends Controller
                     'items' => 'Add at least one expense line before submitting.',
                 ]);
             }
-            $this->recalcTotals($id, $validated['items'] ?? [], $validated['liquidation_report_amount_advance'] ?? null);
+            $this->recalcTotals($id, $validated['items'] ?? [], $validated['liquidation_report_amount_advance'] ?? null, $validated['liquidation_report_other_income'] ?? null);
             $this->storeAttachments($request, $id);
 
             if (!$isDraft) {
+                $refError = $this->assertExpenseLineRefs($id);
+                if ($refError) {
+                    throw \Illuminate\Validation\ValidationException::withMessages([
+                        'items' => $refError,
+                    ]);
+                }
+                $orError = $this->assertHasSupportingReceipt($id, $validated['liquidation_report_receiving_report_id'] ?? null);
+                if ($orError) {
+                    throw \Illuminate\Validation\ValidationException::withMessages([
+                        'attachments' => $orError,
+                    ]);
+                }
                 $cashError = $this->assertCashReturnedWhenBalancePositive($id, $validated);
                 if ($cashError) {
                     throw \Illuminate\Validation\ValidationException::withMessages([
@@ -184,8 +196,17 @@ class LiquidationReportController extends Controller
         }
 
         return DB::transaction(function () use ($request, $validated, $liq, $isDraft, $id) {
+            $reviewerId = !$isDraft
+                ? ReviewerAssignment::resolve($request, WorkflowNotifier::ROLE_ACCOUNTING)
+                : null;
             $payload = $this->payloadFromValidated($validated, $isDraft, $liq);
             unset($payload['liquidation_report_created_at']);
+            if (!$isDraft && Schema::hasColumn('liquidation_reports_table', 'liquidation_report_revision_notes')) {
+                $payload['liquidation_report_revision_notes'] = null;
+            }
+            if ($reviewerId && Schema::hasColumn('liquidation_reports_table', 'liquidation_report_assigned_reviewer_id')) {
+                $payload['liquidation_report_assigned_reviewer_id'] = $reviewerId;
+            }
             DB::table('liquidation_reports_table')->where('liquidation_report_id', $id)->update($payload);
             $this->replaceItems($id, $validated['items'] ?? []);
             if (!$isDraft && !$this->hasCompleteLiqItem($id)) {
@@ -193,18 +214,30 @@ class LiquidationReportController extends Controller
                     'items' => 'Add at least one expense line before submitting.',
                 ]);
             }
-            $this->recalcTotals($id, $validated['items'] ?? [], $validated['liquidation_report_amount_advance'] ?? null);
+            $this->recalcTotals($id, $validated['items'] ?? [], $validated['liquidation_report_amount_advance'] ?? null, $validated['liquidation_report_other_income'] ?? null);
             $this->deleteRequestedAttachments($request, $id);
             $this->storeAttachments($request, $id);
 
             if (!$isDraft) {
+                $refError = $this->assertExpenseLineRefs($id);
+                if ($refError) {
+                    throw \Illuminate\Validation\ValidationException::withMessages([
+                        'items' => $refError,
+                    ]);
+                }
+                $orError = $this->assertHasSupportingReceipt($id, $validated['liquidation_report_receiving_report_id'] ?? $liq->liquidation_report_receiving_report_id);
+                if ($orError) {
+                    throw \Illuminate\Validation\ValidationException::withMessages([
+                        'attachments' => $orError,
+                    ]);
+                }
                 $cashError = $this->assertCashReturnedWhenBalancePositive($id, $validated);
                 if ($cashError) {
                     throw \Illuminate\Validation\ValidationException::withMessages([
                         'liquidation_report_cash_returned_or_no' => $cashError,
                     ]);
                 }
-                $this->notifyAccountingLiq($id);
+                $this->notifyAccountingLiq($id, $reviewerId);
             }
 
             return ProcurementPortal::redirect('liq.index')->with(
@@ -233,12 +266,24 @@ class LiquidationReportController extends Controller
                 return back()->with('error', 'Complete employee, purpose, and amount advanced before submitting.');
             }
 
+            if (blank($liq->liquidation_report_submitted_by_signature ?? null)) {
+                return back()->with('error', 'Add your Purchaser signature before submitting this Liquidation Report.');
+            }
+
             if ($error = $this->rrEligibilityError($liq->liquidation_report_receiving_report_id, $id, true)) {
                 return back()->with('error', $error);
             }
 
             if (!$this->hasCompleteLiqItem($id)) {
                 return back()->with('error', 'Add at least one expense line before submitting.');
+            }
+
+            if ($refError = $this->assertExpenseLineRefs($id)) {
+                return back()->with('error', $refError);
+            }
+
+            if ($orError = $this->assertHasSupportingReceipt($id, $liq->liquidation_report_receiving_report_id)) {
+                return back()->with('error', $orError);
             }
 
             $cashError = $this->assertCashReturnedWhenBalancePositive($id, [
@@ -262,6 +307,9 @@ class LiquidationReportController extends Controller
                 ),
                 'liquidation_report_updated_at' => now(),
             ];
+            if (Schema::hasColumn('liquidation_reports_table', 'liquidation_report_revision_notes')) {
+                $update['liquidation_report_revision_notes'] = null;
+            }
             if (Schema::hasColumn('liquidation_reports_table', 'liquidation_report_form_number')) {
                 $update['liquidation_report_form_number'] = LrFormNumber::allocateOnSubmit($liq->liquidation_report_form_number ?? null);
             }
@@ -546,7 +594,7 @@ class LiquidationReportController extends Controller
         }
     }
 
-    private function recalcTotals($id, array $items = [], $headerAdvance = null): void
+    private function recalcTotals($id, array $items = [], $headerAdvance = null, $otherIncome = null): void
     {
         $advance = 0.0;
         $actual = 0.0;
@@ -555,12 +603,66 @@ class LiquidationReportController extends Controller
             $actual += (float) ($row['actual_total'] ?? $row['actual_amount'] ?? 0);
         }
         $amtAdvanced = $headerAdvance !== null && $headerAdvance !== '' ? (float) $headerAdvance : $advance;
+        $extra = $otherIncome !== null && $otherIncome !== '' ? (float) $otherIncome : 0.0;
 
         DB::table('liquidation_reports_table')->where('liquidation_report_id', $id)->update([
             'liquidation_report_summary_amt_advanced' => $amtAdvanced,
             'liquidation_report_summary_actual_expense' => $actual,
-            'liquidation_report_summary_balance' => $amtAdvanced - $actual,
+            'liquidation_report_summary_balance' => round(($amtAdvanced + $extra) - $actual, 2),
         ]);
+    }
+
+    /**
+     * Require an OR / SI reference number on every expense line that has actual spend.
+     */
+    private function assertExpenseLineRefs($liqId): ?string
+    {
+        $missing = DB::table('liquidation_report_items_table')
+            ->where('liquidation_report_id', (int) $liqId)
+            ->where(function ($q) {
+                $q->whereNotNull('liquidation_item_particulars')
+                    ->where('liquidation_item_particulars', '!=', '');
+            })
+            ->where(function ($q) {
+                $q->where('liquidation_item_actual_total_amount', '>', 0)
+                    ->orWhere('liquidation_item_actual_breakdown_amount', '>', 0);
+            })
+            ->where(function ($q) {
+                $q->whereNull('liquidation_item_ref_no')
+                    ->orWhereRaw("TRIM(liquidation_item_ref_no) = ''");
+            })
+            ->count();
+
+        if ($missing > 0) {
+            return 'Enter the Official Receipt / Invoice REF. No. for every expense line ('.$missing.' '.($missing === 1 ? 'line is' : 'lines are').' missing a REF. No.).';
+        }
+
+        return null;
+    }
+
+    /**
+     * Require at least one Official Receipt / supporting document (either attached on the LR or inherited from the RR).
+     */
+    private function assertHasSupportingReceipt($liqId, $rrId = null): ?string
+    {
+        $hasLiqAttachment = Schema::hasTable('liquidation_report_attachments_table')
+            && DB::table('liquidation_report_attachments_table')
+                ->where('liquidation_report_id', (int) $liqId)
+                ->exists();
+        if ($hasLiqAttachment) {
+            return null;
+        }
+
+        if ($rrId && Schema::hasColumn('receiving_reports_table', 'receiving_report_or_attachment_path')) {
+            $rrOrPath = trim((string) (DB::table('receiving_reports_table')
+                ->where('receiving_report_id', (int) $rrId)
+                ->value('receiving_report_or_attachment_path') ?? ''));
+            if ($rrOrPath !== '') {
+                return null;
+            }
+        }
+
+        return 'Attach at least one Official Receipt (OR) or supporting invoice before submitting this Liquidation Report.';
     }
 
     /**
@@ -694,11 +796,16 @@ class LiquidationReportController extends Controller
             }
         }
 
-        return $this->joinRrAtp($query)
-            ->where('receiving_reports_table.receiving_report_status', 'Completed')
-            ->where(function ($q) {
-                $q->where('authority_to_purchase_table.authority_purchase_payment_path', ProcurementPaymentPath::CASH_ADVANCE)
-                    ->orWhere('request_check_table.request_check_funding_type', ProcurementPaymentPath::CASH_ADVANCE);
+        $query = $this->joinRrAtp($query);
+        PurchaserDocumentAccess::scopeOwned($query, 'rr', 'receiving_reports_table');
+
+        $liqCodes = ProcurementPaymentPath::liquidationCodes();
+
+        return $query
+            ->whereIn('receiving_reports_table.receiving_report_status', ['Completed', 'Accepted'])
+            ->where(function ($q) use ($liqCodes) {
+                $q->whereIn('authority_to_purchase_table.authority_purchase_payment_path', $liqCodes)
+                    ->orWhereIn('request_check_table.request_check_funding_type', $liqCodes);
             })
             ->where(function ($q) {
                 $q->whereNull('receiving_reports_table.receiving_report_is_archived')
@@ -906,7 +1013,9 @@ class LiquidationReportController extends Controller
 
     private function liqStatusSummary(): array
     {
-        $counts = DB::table('liquidation_reports_table')
+        $summaryQuery = DB::table('liquidation_reports_table');
+        PurchaserDocumentAccess::scopeOwned($summaryQuery, 'liq', 'liquidation_reports_table');
+        $counts = $summaryQuery
             ->select('liquidation_report_status', 'liquidation_report_is_archived', DB::raw('COUNT(*) as aggregate'))
             ->groupBy('liquidation_report_status', 'liquidation_report_is_archived')
             ->get();

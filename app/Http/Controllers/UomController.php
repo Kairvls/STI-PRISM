@@ -133,12 +133,18 @@ class UomController extends Controller
     {
         $uom = Uom::findOrFail($uomId);
 
-        if (
-            Schema::hasTable('requisition_issue_slip_items_table')
+        $usedInRis = Schema::hasTable('requisition_issue_slip_items_table')
             && Schema::hasColumn('requisition_issue_slip_items_table', 'ris_item_uom_id')
-            && DB::table('requisition_issue_slip_items_table')->where('ris_item_uom_id', $uom->uom_id)->exists()
-        ) {
-            return ProcurementPortal::redirect('file-maintenance.index', ['tab' => 'uom'])->with('error', 'This UOM is used on RIS items and cannot be deleted.');
+            && DB::table('requisition_issue_slip_items_table')->where('ris_item_uom_id', $uom->uom_id)->exists();
+        $usedInCanvassItems = Schema::hasTable('canvass_items_table')
+            && Schema::hasColumn('canvass_items_table', 'uom_id')
+            && DB::table('canvass_items_table')->where('uom_id', $uom->uom_id)->exists();
+        $usedInCanvassOffers = Schema::hasTable('canvass_offers_table')
+            && Schema::hasColumn('canvass_offers_table', 'offer_uom_id')
+            && DB::table('canvass_offers_table')->where('offer_uom_id', $uom->uom_id)->exists();
+
+        if ($usedInRis || $usedInCanvassItems || $usedInCanvassOffers) {
+            return ProcurementPortal::redirect('file-maintenance.index', ['tab' => 'uom'])->with('error', 'This UOM is currently used on Canvass or RIS records and cannot be deleted.');
         }
 
         $uom->delete();

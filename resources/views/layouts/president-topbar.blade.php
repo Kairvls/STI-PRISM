@@ -21,11 +21,6 @@
             <h1 class="truncate text-[20px] font-semibold leading-tight tracking-tight text-slate-900 sm:text-[22px]">
                 {{ $moduleHeading[0] }}
             </h1>
-            @if ($moduleHeading[1] !== '')
-                <p class="mt-0.5 truncate text-xs text-slate-500 sm:text-sm">
-                    {{ $moduleHeading[1] }}
-                </p>
-            @endif
         </div>
     </div>
 

@@ -213,6 +213,7 @@ class MessageController extends Controller
         }
 
         $attachments = [];
+        $expectedPrefix = 'messaging/'.$conversation->conversation_id.'/';
 
         if (!empty($validated['attachments'])) {
 
@@ -222,15 +223,29 @@ class MessageController extends Controller
             );
 
             if (is_array($decoded)) {
-
-                $attachments = array_values(
-                    array_filter(
-                        $decoded,
-                        fn ($attachment) =>
-                            is_array($attachment)
-                    )
-                );
+                foreach ($decoded as $attachment) {
+                    if (! is_array($attachment)) {
+                        continue;
+                    }
+                    $attPath = ltrim(str_replace('\\', '/', trim((string) ($attachment['path'] ?? ''))), '/');
+                    if (
+                        $attPath === ''
+                        || str_contains($attPath, '..')
+                        || ! str_starts_with($attPath, $expectedPrefix)
+                        || (! Storage::disk('public')->exists($attPath) && ! Storage::disk('local')->exists($attPath))
+                    ) {
+                        continue;
+                    }
+                    $attachment['path'] = $attPath;
+                    $attachments[] = $attachment;
+                }
             }
+        }
+
+        if (trim((string) ($validated['message_content'] ?? '')) === '' && $attachments === []) {
+            return response()->json([
+                'message' => 'Enter a message or attach at least one valid file.',
+            ], 422);
         }
 
         // =====================================================

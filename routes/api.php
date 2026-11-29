@@ -3,6 +3,7 @@
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
+use App\Http\Controllers\Api\MobileBorrowController;
 use App\Http\Controllers\Api\MobileReportController;
 use App\Http\Controllers\Api\MobileMaintenanceController;
 use App\Http\Controllers\Api\MobileRoomInspectionController;
@@ -74,6 +75,22 @@ Route::post(
     [MobileReportController::class, 'forgotPin']
 )->middleware('throttle:10,1');
 
+// Borrow routes must be registered before /reporter/{employeeId}.
+Route::get(
+    '/reporter/borrow/bootstrap',
+    [MobileBorrowController::class, 'bootstrap']
+)->middleware('throttle:30,1');
+
+Route::get(
+    '/reporter/borrow/status',
+    [MobileBorrowController::class, 'status']
+)->middleware('throttle:30,1');
+
+Route::post(
+    '/reporter/borrow',
+    [MobileBorrowController::class, 'store']
+)->middleware('throttle:10,1');
+
 Route::get(
 
     '/reporter/{employeeId}',
@@ -88,12 +105,9 @@ Route::get(
 )->middleware('throttle:30,1');
 
 Route::post(
-
     '/submit-report',
-
     [MobileReportController::class, 'submitReport']
-
-);
+)->middleware('throttle:20,1');
 
 Route::prefix('maintenance')->group(function () {
 
@@ -106,7 +120,7 @@ Route::prefix('maintenance')->group(function () {
         [MicrosoftAuthController::class, 'login']
     );
 
-    Route::middleware('auth:sanctum')->group(function () {
+    Route::middleware(['auth:sanctum', 'maintenance'])->group(function () {
 
         // List / dashboard endpoints (register before parameterized routes)
         Route::get(

@@ -1,6 +1,6 @@
 {{-- Shared design tokens (Inter/Outfit) + Admin color theme --}}
 @include('layouts.partials.admin-design')
-@include('layouts.partials.admin-grayscale-theme')
+@include('layouts.partials.admin-grayscale-theme', ['keepColors' => true])
 
 <style>
     /* Receiving pages render in layouts.app <main>; Poppins is set on * */

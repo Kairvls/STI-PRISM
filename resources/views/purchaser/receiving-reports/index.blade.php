@@ -306,9 +306,6 @@
                             {{ $reports->total() }}
                         </span>
                     </div>
-                    <p class="mt-1 text-sm text-gray-500">
-                        {{ $archiveView ? 'Stored receiving report records.' : 'Search and manage receiving reports from approved RFC.' }}
-                    </p>
                 </div>
 
                 <form data-auto-filter
@@ -472,13 +469,13 @@
                                     $rrBackOrderQty = max(0, $rrOrderedTotal - min($rrGoodReceivedTotal, $rrOrderedTotal));
                                     $rrBadge = match (true) {
                                         $rrRawStatus === 'Draft' => [
-                                            'pill' => 'Draft',
-                                            'sub' => 'In preparation',
+                                            'pill' => 'In Preparation',
+                                            'sub' => 'Draft',
                                             'bg' => '#f1f5f9', 'fg' => '#475569', 'border' => '#cbd5e1', 'dot' => '#64748b',
                                         ],
                                         in_array($rrRawStatus, ['Pending', 'Submitted', 'Resubmitted', 'Under Review', 'In Review'], true) => [
-                                            'pill' => 'For Second Count',
-                                            'sub' => 'With Receiving Officer',
+                                            'pill' => 'Pending',
+                                            'sub' => 'For Second Count',
                                             'bg' => '#f0f9ff', 'fg' => '#0369a1', 'border' => '#bae6fd', 'dot' => '#0284c7',
                                         ],
                                         $rrRawStatus === 'Incomplete' => [

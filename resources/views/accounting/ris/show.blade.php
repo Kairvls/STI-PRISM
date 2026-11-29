@@ -85,7 +85,6 @@
                     @include('partials.procurement-request-no', ['requestNo' => $ris->ris_request_no, 'inline' => true, 'size' => 'md'])
                 </div>
             @endif
-            <p class="acc-page-subtitle">Read-only for Accounting.</p>
         </div>
         <div class="acc-actions">
             <button type="button" class="acc-action-btn" onclick="window.accountingPrintForm({ page: 'landscape', sheetId: 'acc-print-sheet' })" data-tip="Print RIS">

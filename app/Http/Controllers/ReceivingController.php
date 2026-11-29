@@ -558,7 +558,27 @@ class ReceivingController extends Controller
                     '/purchaser/back-orders'
                 );
             } else {
-                $this->notifyPurchaserRr($rr, 'Receiving completed', 'All items were delivered. You may create a Liquidation Report.', 'rr_completed');
+                \App\Support\ProcurementCompletion::syncFromRr($rr);
+                $rrPath = null;
+                if (! empty($rr->receiving_report_atp_id) && Schema::hasTable('authority_to_purchase_table')) {
+                    $rrPath = DB::table('authority_to_purchase_table')
+                        ->where('authority_purchase_id', $rr->receiving_report_atp_id)
+                        ->value('authority_purchase_payment_path');
+                }
+                if (! $rrPath && ! empty($rr->receiving_report_request_check_id) && Schema::hasTable('request_check_table')) {
+                    $rrPath = DB::table('request_check_table')
+                        ->where('request_check_id', $rr->receiving_report_request_check_id)
+                        ->value('request_check_funding_type');
+                }
+                $needsLiq = \App\Support\ProcurementPaymentPath::requiresLiquidation(\App\Support\ProcurementPaymentPath::normalize($rrPath));
+                $this->notifyPurchaserRr(
+                    $rr,
+                    'Receiving completed',
+                    $needsLiq
+                        ? 'All items were delivered. You may create a Liquidation Report.'
+                        : 'All items were delivered and verified.',
+                    'rr_completed'
+                );
             }
 
             $purchaserName = WorkflowNotifier::recipientName($rr->receiving_report_submitted_by ?? null, 'the Purchaser');

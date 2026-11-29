@@ -7,6 +7,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Schema;
 use App\Support\PurchaserAttentionSummary;
 use App\Support\ReplacementRequestBasket;
 use App\Support\ReplacementRequestCode;
@@ -43,33 +44,56 @@ class ReplacementRequestController extends Controller
                 'latest_ris.ris_id',
                 '=',
                 'requisition_issue_slip_table.ris_id'
-            )
-            ->select(
-                'procurement_requests_table.*',
-                'reports_table.report_id',
-                'reports_table.report_unlisted_equipment_name',
-                'reports_table.report_problem_description',
-                'reports_table.report_suggested_issue',
-                'reports_table.report_urgency_level',
-                'reports_table.report_replacement_notes',
-                'reports_table.report_replacement_image',
-                'reports_table.report_uploaded_image',
-                'reports_table.report_equipment_id',
-                'reports_table.report_submitted_at',
-                'equipment_table.equipment_name',
-                'equipment_table.equipment_asset_tag',
-                'rooms_table.room_name',
-                'reporters_table.reporter_full_name',
-                'reporters_table.reporter_employee_id',
-                'reporters_table.reporter_contact_number',
-                'request_creator.user_full_name as request_creator_name',
-                // =====================================================
-                // RIS INFORMATION
-                // =====================================================
-                'requisition_issue_slip_table.ris_id',
-                'requisition_issue_slip_table.ris_form_number',
-                'requisition_issue_slip_table.ris_status'
             );
+
+        $select = [
+            'procurement_requests_table.*',
+            'reports_table.report_id',
+            'reports_table.report_unlisted_equipment_name',
+            'reports_table.report_problem_description',
+            'reports_table.report_suggested_issue',
+            'reports_table.report_urgency_level',
+            'reports_table.report_replacement_notes',
+            'reports_table.report_replacement_image',
+            'reports_table.report_uploaded_image',
+            'reports_table.report_equipment_id',
+            'reports_table.report_submitted_at',
+            'equipment_table.equipment_name',
+            'equipment_table.equipment_asset_tag',
+            'rooms_table.room_name',
+            'reporters_table.reporter_full_name',
+            'reporters_table.reporter_employee_id',
+            'reporters_table.reporter_contact_number',
+            'request_creator.user_full_name as request_creator_name',
+            'requisition_issue_slip_table.ris_id',
+            'requisition_issue_slip_table.ris_form_number',
+            'requisition_issue_slip_table.ris_status',
+        ];
+
+        if (Schema::hasTable('canvass_table') && Schema::hasColumn('canvass_table', 'canvass_procurement_request_id')) {
+            $query
+                ->leftJoinSub(
+                    DB::table('canvass_table')
+                        ->select('canvass_procurement_request_id', DB::raw('MAX(canvass_id) as canvass_id'))
+                        ->whereNotNull('canvass_procurement_request_id')
+                        ->groupBy('canvass_procurement_request_id'),
+                    'latest_canvass',
+                    'procurement_requests_table.procurement_request_id',
+                    '=',
+                    'latest_canvass.canvass_procurement_request_id'
+                )
+                ->leftJoin(
+                    'canvass_table',
+                    'latest_canvass.canvass_id',
+                    '=',
+                    'canvass_table.canvass_id'
+                );
+            $select[] = 'canvass_table.canvass_id';
+            $select[] = 'canvass_table.canvass_number';
+            $select[] = 'canvass_table.canvass_status';
+        }
+
+        $query->select($select);
 
         $recordId = max(0, (int) $request->query('record', 0));
 
@@ -321,6 +345,28 @@ class ReplacementRequestController extends Controller
                     'procurement_request_status' => 'Rejected',
                 ]);
 
+            // Revert linked equipment from 'For Replacement' so it is not stranded.
+            if (Schema::hasTable('equipment_table')) {
+                $equipIds = collect();
+                if (! empty($replacementRequest->procurement_request_equipment_id)) {
+                    $equipIds->push((int) $replacementRequest->procurement_request_equipment_id);
+                }
+                if (Schema::hasTable('report_items_table') && ! empty($replacementRequest->procurement_request_report_id)) {
+                    $itemEquipIds = DB::table('report_items_table')
+                        ->where('report_id', (int) $replacementRequest->procurement_request_report_id)
+                        ->whereNotNull('report_item_equipment_id')
+                        ->pluck('report_item_equipment_id');
+                    $equipIds = $equipIds->merge($itemEquipIds);
+                }
+                $equipIds = $equipIds->map(fn ($i) => (int) $i)->filter(fn ($i) => $i > 0)->unique()->values()->all();
+                if ($equipIds !== []) {
+                    DB::table('equipment_table')
+                        ->whereIn('equipment_id', $equipIds)
+                        ->where('equipment_inventory_status', 'For Replacement')
+                        ->update(['equipment_inventory_status' => 'Active']);
+                }
+            }
+
             DB::table('audit_logs_table')->insert([
                 'audit_log_user_id' => Auth::id(),
                 'audit_log_action' => 'Rejected replacement request',
@@ -348,7 +394,7 @@ class ReplacementRequestController extends Controller
                 'replacement_rejected',
                 'PROC',
                 $requestId,
-                '/purchaser/procurement/replacement-requests'
+                '/maintenance/reports'
             );
 
             return back()->with('success', 'Replacement request rejected successfully.');

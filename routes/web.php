@@ -2462,6 +2462,31 @@ Route::middleware([
             [\App\Http\Controllers\InstallmentTermController::class, 'destroyInterval']
         )->whereNumber('interval')->name('installment-terms.intervals.destroy');
 
+        Route::get(
+            '/payment-methods',
+            [\App\Http\Controllers\PaymentMethodController::class, 'index']
+        )->name('payment-methods.index');
+
+        Route::post(
+            '/payment-methods',
+            [\App\Http\Controllers\PaymentMethodController::class, 'store']
+        )->name('payment-methods.store');
+
+        Route::put(
+            '/payment-methods/{id}',
+            [\App\Http\Controllers\PaymentMethodController::class, 'update']
+        )->whereNumber('id')->name('payment-methods.update');
+
+        Route::post(
+            '/payment-methods/{id}/toggle',
+            [\App\Http\Controllers\PaymentMethodController::class, 'toggleActive']
+        )->whereNumber('id')->name('payment-methods.toggle');
+
+        Route::delete(
+            '/payment-methods/{id}',
+            [\App\Http\Controllers\PaymentMethodController::class, 'destroy']
+        )->whereNumber('id')->name('payment-methods.destroy');
+
 
         // =====================================================
         // PURCHASER URGENT REPORTS

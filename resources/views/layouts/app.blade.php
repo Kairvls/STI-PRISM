@@ -143,6 +143,13 @@
     @stack('styles')
 
     @stack('head')
+    <style>
+        /* Prevent Tailwind space-y-* utilities from pushing fixed full-screen modal backdrops down */
+        [class*="space-y-"] > .fixed.inset-0 {
+            margin-top: 0 !important;
+            margin-bottom: 0 !important;
+        }
+    </style>
 </head>
 
 <body class="text-black h-screen overflow-hidden @yield('body-class')">
@@ -990,12 +997,12 @@
 
     </script>
 
-    <link rel="stylesheet" href="{{ asset('css/list-soft-nav.css') }}">
-    <link rel="stylesheet" href="{{ asset('css/sidebar-nav-fast.css') }}">
+    <link rel="stylesheet" href="{{ asset('css/list-soft-nav.css') }}?v=3">
+    <link rel="stylesheet" href="{{ asset('css/sidebar-nav-fast.css') }}?v=3">
     <link rel="stylesheet" href="{{ asset('css/modal-backdrop-unified.css') }}?v=1">
     <script src="{{ asset('js/auto-filter.js') }}" defer></script>
-    <script src="{{ asset('js/list-soft-nav.js') }}?v=2" defer></script>
-    <script src="{{ asset('js/sidebar-nav-fast.js') }}?v=2" defer></script>
+    <script src="{{ asset('js/list-soft-nav.js') }}?v=3" defer></script>
+    <script src="{{ asset('js/sidebar-nav-fast.js') }}?v=3" defer></script>
     <script src="{{ asset('js/input-limits.js') }}" defer></script>
     <script src="{{ asset('js/signature-image.js') }}?v=2" defer></script>
     <script src="{{ asset('js/modal-backdrop-close.js') }}" defer></script>

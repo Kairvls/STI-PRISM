@@ -1064,6 +1064,13 @@ class MobileReportController extends Controller
 
         }
 
+        if (strtolower(trim((string) ($reporter->reporter_status ?? ''))) !== 'active') {
+            return response()->json([
+                'success' => false,
+                'message' => 'This reporter account is inactive and cannot submit reports.',
+            ], 403);
+        }
+
         /*
         |--------------------------------------------------------------------------
         | SAVE PHOTO

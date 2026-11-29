@@ -83,15 +83,11 @@
                                     </p>
                                 @endif
                             </div>
-                            <div class="max-w-[10.5rem] shrink-0 text-right">
-                                @include('accounting.partials.status-badge', ['status' => $statusText])
+                            <div class="shrink-0 text-right">
+                                @include('admin.partials.ris-status-badge', ['ris' => $row, 'align' => 'end'])
                                 @if($age !== null)
                                     <p class="mt-0.5 text-[11px] {{ $age >= 3 ? 'sa-alert font-semibold' : 'text-gray-400' }}">
-                                        @if($kind === 'sign')
-                                            {{ $age === 0 ? 'Arrived today' : 'Waiting '.$age.' '.\Illuminate\Support\Str::plural('day', $age) }}
-                                        @else
-                                            {{ $age === 0 ? 'Today' : $age.'d waiting' }}
-                                        @endif
+                                        {{ $age === 0 ? 'Today' : $age.'d waiting' }}
                                     </p>
                                 @endif
                             </div>
@@ -147,7 +143,17 @@
                                     @endif
                                 </div>
                                 <div class="shrink-0 text-right">
-                                    @include('accounting.partials.status-badge', ['status' => \App\Support\ProcurementStatus::WITH_SCHOOL_ADMINISTRATOR])
+                                    <div class="inline-flex flex-col items-end text-right">
+                                        <span
+                                            class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-bold"
+                                            style="background:#fffbeb;color:#b45309;border-color:#fde68a;"
+                                            data-tip="Pending — For School Admin approval"
+                                        >
+                                            <span class="h-1.5 w-1.5 shrink-0 rounded-full" style="background:#d97706;"></span>
+                                            <span>Pending</span>
+                                        </span>
+                                        <div class="mt-1 text-[11px] font-medium leading-tight text-slate-600">For School Admin approval</div>
+                                    </div>
                                     @if($age !== null)
                                         <p class="mt-0.5 text-[11px] {{ $age >= 3 ? 'sa-alert font-semibold' : 'text-gray-400' }}">
                                             {{ $age === 0 ? 'Today' : $age.'d waiting' }}

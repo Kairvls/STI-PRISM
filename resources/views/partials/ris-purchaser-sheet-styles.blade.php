@@ -59,13 +59,39 @@
     .ris-quantity-header { width: 20%; }
     .ris-requested-column, .ris-issued-column { width: 10%; font-size: 11px; white-space: nowrap; }
     .ris-unit-cost-column, .ris-amount-column { width: 15%; }
-    .ris-purpose-area { margin-top: 31px; }
-    .ris-purpose-lined-wrap { position: relative; }
+    .ris-purpose-area {
+        margin-top: 28px;
+        break-inside: avoid;
+        page-break-inside: avoid;
+    }
+    .ris-purpose-lined-wrap {
+        position: relative;
+        min-height: 62px;
+    }
+    /* Real border-bottom underlines so both PURPOSE lines always print even with Background Graphics off */
+    .ris-purpose-lined-wrap::before {
+        content: "";
+        position: absolute;
+        left: 5.25rem;
+        right: 0;
+        top: 30px;
+        border-bottom: 1px solid #1f2937;
+        pointer-events: none;
+    }
+    .ris-purpose-lined-wrap::after {
+        content: "";
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 61px;
+        border-bottom: 1px solid #1f2937;
+        pointer-events: none;
+    }
     .ris-purpose-lined-wrap .ris-purpose-label {
         position: absolute;
         left: 0;
         top: 0;
-        z-index: 1;
+        z-index: 2;
         padding-right: 12px;
         background: #fff;
         font-size: 13px;
@@ -73,6 +99,8 @@
         line-height: 31px;
     }
     .ris-purpose-input {
+        position: relative;
+        z-index: 1;
         display: block;
         width: 100%;
         min-height: 62px;
@@ -86,15 +114,16 @@
         white-space: pre-wrap;
         overflow: hidden;
         border: 0;
-        background-image: repeating-linear-gradient(to bottom, transparent 0, transparent 30px, #1f2937 30px, #1f2937 31px);
-        background-color: transparent;
+        background: transparent;
         color: #000;
     }
     .ris-signatures {
         display: grid;
         grid-template-columns: repeat(4, minmax(0, 1fr));
         column-gap: 32px;
-        margin-top: 40px;
+        margin-top: 36px;
+        break-inside: avoid;
+        page-break-inside: avoid;
     }
     .ris-signature-column { min-width: 0; }
     .ris-signature-label { font-size: 12px; color: #374151; }

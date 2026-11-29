@@ -27,7 +27,6 @@
                     @include('partials.procurement-request-no', ['requestNo' => $rfc->request_check_request_no, 'inline' => true, 'size' => 'md'])
                 </div>
             @endif
-            <p class="acc-page-subtitle">Collect funds in person.</p>
         </div>
         <div class="acc-actions">
             @if ($reviewable)

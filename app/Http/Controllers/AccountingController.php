@@ -71,90 +71,94 @@ class AccountingController extends Controller
 
     public function markCheckReady($id)
     {
-        $rfc = $this->lockRfc($id);
-        abort_if(! $rfc, 404);
-        if ($rfc->request_check_status !== 'Approved') {
-            return back()->with('error', 'Approve the funding request before releasing the check.');
-        }
-        if (! empty($rfc->request_check_funds_released_at)) {
-            return back()->with('error', 'This check is already released.');
-        }
-        if (! $this->rfcHas('request_check_check_ready_at')) {
-            return back()->with('error', 'Run database migrations so the check-release step can be saved.');
-        }
-        if (! empty($rfc->request_check_check_ready_at)) {
-            return back()->with('error', 'The purchaser was already told this check is ready.');
-        }
+        return DB::transaction(function () use ($id) {
+            $rfc = $this->lockRfc($id);
+            abort_if(! $rfc, 404);
+            if ($rfc->request_check_status !== 'Approved') {
+                return back()->with('error', 'Approve the funding request before releasing the check.');
+            }
+            if (! empty($rfc->request_check_funds_released_at)) {
+                return back()->with('error', 'This check is already released.');
+            }
+            if (! $this->rfcHas('request_check_check_ready_at')) {
+                return back()->with('error', 'Run database migrations so the check-release step can be saved.');
+            }
+            if (! empty($rfc->request_check_check_ready_at)) {
+                return back()->with('error', 'The purchaser was already told this check is ready.');
+            }
 
-        $this->rfcUpdate($id, [
-            'request_check_check_ready_at' => now(),
-            'request_check_check_ready_by' => Auth::id(),
-            'request_check_updated_at' => now(),
-        ]);
+            $this->rfcUpdate($id, [
+                'request_check_check_ready_at' => now(),
+                'request_check_check_ready_by' => Auth::id(),
+                'request_check_updated_at' => now(),
+            ]);
 
-        $label = $rfc->request_check_form_number ?: ('RFC #'.$id);
-        $purchaserId = $this->purchaserIdForRfc($rfc);
-        $this->log('RFC', (int) $id, 'Approved', 'Check is ready for the purchaser to collect.');
-        if ($purchaserId > 0) {
-            $this->notifyPurchaser(
-                $purchaserId,
-                'Check ready for collection',
-                $label.' is ready. Collect the check from Accounting. The receiving report opens after the check is released.',
-                'rfc_check_ready',
-                'RFC',
-                (int) $id,
-                '/purchaser/request-check'
+            $label = $rfc->request_check_form_number ?: ('RFC #'.$id);
+            $purchaserId = $this->purchaserIdForRfc($rfc);
+            $this->log('RFC', (int) $id, 'Approved', 'Check is ready for the purchaser to collect.');
+            if ($purchaserId > 0) {
+                $this->notifyPurchaser(
+                    $purchaserId,
+                    'Check ready for collection',
+                    $label.' is ready. Collect the check from Accounting. The receiving report opens after the check is released.',
+                    'rfc_check_ready',
+                    'RFC',
+                    (int) $id,
+                    '/purchaser/request-check'
+                );
+            }
+
+            return back()->with(
+                'success',
+                $label.' is ready for pickup. '.WorkflowNotifier::recipientName($purchaserId, 'The Purchaser').' has been notified — mark it as released once collected.'
             );
-        }
-
-        return back()->with(
-            'success',
-            $label.' is ready for pickup. '.WorkflowNotifier::recipientName($purchaserId, 'The Purchaser').' has been notified — mark it as released once collected.'
-        );
+        });
     }
 
     public function markCheckReleased($id)
     {
-        $rfc = $this->lockRfc($id);
-        abort_if(! $rfc, 404);
-        if (! $this->rfcHas('request_check_funds_released_at')) {
-            return back()->with('error', 'Funds-release columns are not present on this Request Check table.');
-        }
-        if ($rfc->request_check_status !== 'Approved') {
-            return back()->with('error', 'Approve the funding request before releasing the check.');
-        }
-        if (empty($rfc->request_check_check_ready_at)) {
-            return back()->with('error', 'Tell the purchaser the check is ready before marking it released.');
-        }
-        if (! empty($rfc->request_check_funds_released_at)) {
-            return back()->with('error', 'This check is already released.');
-        }
+        return DB::transaction(function () use ($id) {
+            $rfc = $this->lockRfc($id);
+            abort_if(! $rfc, 404);
+            if (! $this->rfcHas('request_check_funds_released_at')) {
+                return back()->with('error', 'Funds-release columns are not present on this Request Check table.');
+            }
+            if ($rfc->request_check_status !== 'Approved') {
+                return back()->with('error', 'Approve the funding request before releasing the check.');
+            }
+            if (empty($rfc->request_check_check_ready_at)) {
+                return back()->with('error', 'Tell the purchaser the check is ready before marking it released.');
+            }
+            if (! empty($rfc->request_check_funds_released_at)) {
+                return back()->with('error', 'This check is already released.');
+            }
 
-        $this->rfcUpdate($id, [
-            'request_check_funds_released_at' => now(),
-            'request_check_funds_released_by' => Auth::id(),
-            'request_check_updated_at' => now(),
-        ]);
+            $this->rfcUpdate($id, [
+                'request_check_funds_released_at' => now(),
+                'request_check_funds_released_by' => Auth::id(),
+                'request_check_updated_at' => now(),
+            ]);
 
-        $label = $rfc->request_check_form_number ?: ('RFC #'.$id);
-        $purchaserId = $this->purchaserIdForRfc($rfc);
-        $this->log('RFC', (int) $id, 'Approved', 'Check released to the purchaser.');
-        if ($purchaserId > 0) {
-            $this->notifyPurchaser(
-                $purchaserId,
-                'Check released',
-                $label.' is released. The approved canvass, RIS, ATP, and RFC are back with you for reference. Create the receiving report from them.',
-                'rfc_funds_released',
-                'RFC',
-                (int) $id,
-                '/purchaser/receiving-reports?selected_rfc='.(int) $id
+            $label = $rfc->request_check_form_number ?: ('RFC #'.$id);
+            $purchaserId = $this->purchaserIdForRfc($rfc);
+            $this->log('RFC', (int) $id, 'Approved', 'Check released to the purchaser.');
+            if ($purchaserId > 0) {
+                $this->notifyPurchaser(
+                    $purchaserId,
+                    'Check released',
+                    $label.' is released. The approved canvass, RIS, ATP, and RFC are back with you for reference. Create the receiving report from them.',
+                    'rfc_funds_released',
+                    'RFC',
+                    (int) $id,
+                    '/purchaser/receiving-reports?selected_rfc='.(int) $id
+                );
+            }
+
+            return back()->with(
+                'success',
+                $label.' is released and sent back to '.WorkflowNotifier::recipientName($purchaserId, 'the Purchaser').' The approved canvass, RIS, ATP, and RFC stay available while they create the receiving report.'
             );
-        }
-
-        return back()->with(
-            'success',
-            $label.' is released and sent back to '.WorkflowNotifier::recipientName($purchaserId, 'the Purchaser').' The approved canvass, RIS, ATP, and RFC stay available while they create the receiving report.'
-        );
+        });
     }
 
     public function batchMarkCheckReady(Request $request)
@@ -1825,64 +1829,66 @@ class AccountingController extends Controller
 
     public function approveLiquidation(Request $request, $id)
     {
-        $liq = $this->lockLiq($id);
-        abort_if(!$liq, 404);
-        ReviewerAssignment::assertCanAct(
-            isset($liq->liquidation_report_assigned_reviewer_id)
-                ? (int) $liq->liquidation_report_assigned_reviewer_id
-                : null,
-            'Liquidation Report'
-        );
-
-        if (!in_array($liq->liquidation_report_status, self::LIQ_INCOMING, true)) {
-            return back()->with('error', 'This liquidation report is not awaiting Accounting review.');
-        }
-
-        $balance = (float) ($liq->liquidation_report_summary_balance ?? 0);
-        if ($balance > 0.009 && blank($liq->liquidation_report_cash_returned_or_no ?? null)) {
-            return back()->with(
-                'error',
-                'Unused cash is ₱'.number_format($balance, 2).'. Purchaser must record Cash Returned Under OR# before Accounting can approve.'
+        return DB::transaction(function () use ($request, $id) {
+            $liq = $this->lockLiq($id);
+            abort_if(!$liq, 404);
+            ReviewerAssignment::assertCanAct(
+                isset($liq->liquidation_report_assigned_reviewer_id)
+                    ? (int) $liq->liquidation_report_assigned_reviewer_id
+                    : null,
+                'Liquidation Report'
             );
-        }
 
-        $name = \App\Support\AccountingSigner::nameFromRequest($request);
-        $checkedDateRaw = trim((string) $request->input('checked_by_date', ''));
-        $checkedDate = preg_match('/^\d{4}-\d{2}-\d{2}$/', $checkedDateRaw)
-            ? $checkedDateRaw
-            : now()->toDateString();
-        $liqPayload = [
-            'liquidation_report_status' => 'Approved',
-            'liquidation_report_review_stage' => 'completed',
-            'liquidation_report_checked_by_accountant' => RisWorkflow::drawnOrName($request->input('signature_data'), $name),
-            'liquidation_report_checked_by_date' => $checkedDate,
-            'liquidation_report_updated_at' => now(),
-        ];
-        if (Schema::hasColumn('liquidation_reports_table', 'liquidation_report_checked_by_user_id')) {
-            $liqPayload['liquidation_report_checked_by_user_id'] = Auth::id();
-        }
-        if (Schema::hasColumn('liquidation_reports_table', 'liquidation_report_checked_by_name')) {
-            $liqPayload['liquidation_report_checked_by_name'] = $name;
-        }
-        $this->liqUpdate($id, $liqPayload);
+            if (!in_array($liq->liquidation_report_status, self::LIQ_INCOMING, true)) {
+                return back()->with('error', 'This liquidation report is not awaiting Accounting review.');
+            }
 
-        $this->log('LIQ', (int) $id, 'Approved', 'Liquidation approved. Transaction completed.');
-        $this->completeLinkedProcurementRequest($liq);
-        $this->notifyPurchaser(
-            $liq->liquidation_report_submitted_by,
-            'Liquidation report approved',
-            ($liq->liquidation_report_form_number ?: ('LIQ #' . $id)) . ' was approved. This transaction is complete.',
-            'liq_approved',
-            'LIQ',
-            (int) $id,
-            '/purchaser/liquidation-reports'
-        );
+            $balance = (float) ($liq->liquidation_report_summary_balance ?? 0);
+            if ($balance > 0.009 && blank($liq->liquidation_report_cash_returned_or_no ?? null)) {
+                return back()->with(
+                    'error',
+                    'Unused cash is ₱'.number_format($balance, 2).'. Purchaser must record Cash Returned Under OR# before Accounting can approve.'
+                );
+            }
 
-        $message = 'Liquidation approved. Transaction completed. ' . WorkflowNotifier::recipientName($liq->liquidation_report_submitted_by, 'The Purchaser') . ' has been notified.';
-        if ($request->ajax()) {
-            return response()->json(['ok' => true, 'message' => $message]);
-        }
-        return redirect('/accounting/liquidation-reports/' . $id)->with('success', $message);
+            $name = \App\Support\AccountingSigner::nameFromRequest($request);
+            $checkedDateRaw = trim((string) $request->input('checked_by_date', ''));
+            $checkedDate = preg_match('/^\d{4}-\d{2}-\d{2}$/', $checkedDateRaw)
+                ? $checkedDateRaw
+                : now()->toDateString();
+            $liqPayload = [
+                'liquidation_report_status' => 'Approved',
+                'liquidation_report_review_stage' => 'completed',
+                'liquidation_report_checked_by_accountant' => RisWorkflow::drawnOrName($request->input('signature_data'), $name),
+                'liquidation_report_checked_by_date' => $checkedDate,
+                'liquidation_report_updated_at' => now(),
+            ];
+            if (Schema::hasColumn('liquidation_reports_table', 'liquidation_report_checked_by_user_id')) {
+                $liqPayload['liquidation_report_checked_by_user_id'] = Auth::id();
+            }
+            if (Schema::hasColumn('liquidation_reports_table', 'liquidation_report_checked_by_name')) {
+                $liqPayload['liquidation_report_checked_by_name'] = $name;
+            }
+            $this->liqUpdate($id, $liqPayload);
+
+            $this->log('LIQ', (int) $id, 'Approved', 'Liquidation approved. Transaction completed.');
+            $this->completeLinkedProcurementRequest($liq);
+            $this->notifyPurchaser(
+                $liq->liquidation_report_submitted_by,
+                'Liquidation report approved',
+                ($liq->liquidation_report_form_number ?: ('LIQ #' . $id)) . ' was approved. This transaction is complete.',
+                'liq_approved',
+                'LIQ',
+                (int) $id,
+                '/purchaser/liquidation-reports'
+            );
+
+            $message = 'Liquidation approved. Transaction completed. ' . WorkflowNotifier::recipientName($liq->liquidation_report_submitted_by, 'The Purchaser') . ' has been notified.';
+            if ($request->ajax()) {
+                return response()->json(['ok' => true, 'message' => $message]);
+            }
+            return redirect('/accounting/liquidation-reports/' . $id)->with('success', $message);
+        });
     }
 
     public function reviseLiquidation(Request $request, $id)
@@ -3541,62 +3547,6 @@ class AccountingController extends Controller
 
     private function completeLinkedProcurementRequest(object $liq): void
     {
-        if (!Schema::hasTable('procurement_requests_table')) {
-            return;
-        }
-
-        $procurementId = (int) ($liq->liquidation_report_procurement_request_id ?? 0);
-
-        if ($procurementId < 1 && !empty($liq->liquidation_report_receiving_report_id) && Schema::hasTable('receiving_reports_table')) {
-            $rr = DB::table('receiving_reports_table')
-                ->where('receiving_report_id', $liq->liquidation_report_receiving_report_id)
-                ->first();
-
-            $procurementId = (int) ($rr->receiving_report_procurement_request_id ?? 0);
-
-            if ($procurementId < 1 && !empty($rr->receiving_report_ris_id) && Schema::hasTable('requisition_issue_slip_table')) {
-                $procurementId = (int) DB::table('requisition_issue_slip_table')
-                    ->where('ris_id', $rr->receiving_report_ris_id)
-                    ->value('ris_procurement_request_id');
-            }
-
-            if (
-                $procurementId < 1
-                && !empty($rr->receiving_report_request_check_id)
-                && Schema::hasTable('request_check_table')
-                && Schema::hasTable('authority_to_purchase_table')
-                && Schema::hasTable('requisition_issue_slip_table')
-            ) {
-                $linked = DB::table('request_check_table')
-                    ->leftJoin(
-                        'authority_to_purchase_table',
-                        'request_check_table.request_check_authority_purchase_id',
-                        '=',
-                        'authority_to_purchase_table.authority_purchase_id'
-                    )
-                    ->leftJoin(
-                        'requisition_issue_slip_table',
-                        'authority_to_purchase_table.authority_purchase_ris_id',
-                        '=',
-                        'requisition_issue_slip_table.ris_id'
-                    )
-                    ->where('request_check_table.request_check_id', $rr->receiving_report_request_check_id)
-                    ->select('requisition_issue_slip_table.ris_procurement_request_id')
-                    ->first();
-
-                $procurementId = (int) ($linked->ris_procurement_request_id ?? 0);
-            }
-        }
-
-        if ($procurementId < 1) {
-            return;
-        }
-
-        DB::table('procurement_requests_table')
-            ->where('procurement_request_id', $procurementId)
-            ->whereIn('procurement_request_status', ['Approved', 'Pending'])
-            ->update([
-                'procurement_request_status' => 'Completed',
-            ]);
+        \App\Support\ProcurementCompletion::syncFromLiq($liq);
     }
 }

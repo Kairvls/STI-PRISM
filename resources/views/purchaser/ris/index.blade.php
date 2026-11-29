@@ -4541,10 +4541,6 @@
     </div>
 
     <div id="ris-records-section" class="pur-card relative">
-        <div x-cloak x-show="recordsLoading" class="absolute inset-0 z-20 overflow-hidden rounded-[inherit] bg-white">
-            @include('partials.skeleton', ['skeletonType' => 'table', 'skeletonRows' => 6, 'skeletonLabel' => 'Loading RIS records'])
-        </div>
-
         @if(!empty($attentionFocus))
             <div class="px-5 pt-5">
                 @include('partials.attention-focus-chip', ['focus' => $attentionFocus, 'total' => $risRecords->total()])
@@ -4799,12 +4795,10 @@
 
                     <button
                         type="submit"
-                        x-bind:disabled="recordsLoading"
-                        class="box-border inline-flex h-9 shrink-0 items-center justify-center gap-2 rounded-lg bg-[#0025cc] px-4 text-[13px] font-medium leading-none text-white hover:bg-blue-800 disabled:cursor-wait disabled:opacity-60"
+                        class="box-border inline-flex h-9 shrink-0 items-center justify-center gap-2 rounded-lg bg-[#0025cc] px-4 text-[13px] font-medium leading-none text-white hover:bg-blue-800"
                     >
                         <i data-lucide="filter" class="h-4 w-4 shrink-0"></i>
-                        <span x-cloak x-show="!recordsLoading">Apply</span>
-                        <span x-cloak x-show="recordsLoading">Loading...</span>
+                        <span>Apply</span>
                     </button>
 
                     @if(request()->filled('search') || request()->filled('status') || request()->filled('urgency') || request()->filled('date') || request()->filled('date_from') || request()->filled('date_to'))

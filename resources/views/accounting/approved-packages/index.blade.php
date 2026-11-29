@@ -722,32 +722,78 @@
 </div>
 
 <div id="pkgBatchConfirmModal" class="fixed inset-0 hidden items-center justify-center bg-black/55 p-4 backdrop-blur-[1px]" style="z-index: 99999;">
-    <div class="w-full max-w-lg overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl" onclick="event.stopPropagation()" role="dialog" aria-modal="true" aria-labelledby="pkgBatchConfirmTitle">
-        <div class="flex items-start gap-3.5 px-6 pb-4 pt-6">
-            <div id="pkgBatchConfirmIcon" class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full" style="background:#eff6ff;color:#0025cc;">
-                <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/>
-                </svg>
+    <div class="w-full max-w-2xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl" onclick="event.stopPropagation()" role="dialog" aria-modal="true" aria-labelledby="pkgBatchConfirmTitle">
+        <div class="flex items-start justify-between gap-3 border-b border-slate-100 px-6 py-4">
+            <div class="flex items-start gap-3 min-w-0">
+                <div id="pkgBatchConfirmIcon" class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-blue-100" style="background:#eff6ff;color:#0025cc;">
+                    <i data-lucide="banknote" class="h-5 w-5"></i>
+                </div>
+                <div class="min-w-0">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <h3 id="pkgBatchConfirmTitle" class="text-base font-bold text-slate-900">Release Checks</h3>
+                        <span id="pkgBatchCountPill" class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-bold" style="background:#ecfdf5;color:#047857;border-color:#a7f3d0;">
+                            <span class="h-1.5 w-1.5 rounded-full" style="background:#059669;"></span>
+                            <span id="pkgBatchCountPillText">0 of 0 selected</span>
+                        </span>
+                    </div>
+                    <p id="pkgBatchGroupLabel" class="mt-0.5 text-xs text-slate-500">—</p>
+                </div>
             </div>
-            <div class="min-w-0 flex-1">
-                <h3 id="pkgBatchConfirmTitle" class="text-base font-bold text-slate-900">Release All Checks?</h3>
-                <p id="pkgBatchConfirmDesc" class="mt-1 text-xs leading-relaxed text-slate-500">
-                    The Purchaser will be notified that these checks are ready for pickup.
-                </p>
+            <button type="button" id="pkgBatchCloseX" class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-600" aria-label="Close">
+                <i data-lucide="x" class="h-4 w-4"></i>
+            </button>
+        </div>
+
+        {{-- Step 1: Select which checks to release --}}
+        <div id="pkgBatchStep1" class="px-6 py-4 space-y-3.5">
+            <div id="pkgBatchSearchWrap" class="hidden relative">
+                <span class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-slate-400">
+                    <i data-lucide="search" class="h-3.5 w-3.5"></i>
+                </span>
+                <input
+                    type="text"
+                    id="pkgBatchSearchInput"
+                    placeholder="Filter checks by RFC, payee, or ATP..."
+                    autocomplete="off"
+                    class="h-9 w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-9 pr-3 text-xs text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-[#0025cc] focus:bg-white focus:ring-2 focus:ring-blue-100"
+                >
+            </div>
+
+            <div id="pkgBatchSelectList" class="max-h-[268px] divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200 bg-white"></div>
+
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-xs">
+                <div class="flex flex-wrap items-center gap-1.5">
+                    <span class="text-slate-500">Quick action:</span>
+                    <button type="button" id="pkgBatchSelectAllBtn" class="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition hover:border-blue-300 hover:bg-blue-50 hover:text-[#0025cc]">
+                        Select all
+                    </button>
+                    <button type="button" id="pkgBatchClearAllBtn" class="rounded-lg px-2 py-1 text-[11px] font-semibold text-slate-500 transition hover:bg-slate-100 hover:text-slate-700">
+                        Reset
+                    </button>
+                </div>
+                <div id="pkgBatchSummaryChips" class="flex flex-wrap items-center gap-1.5"></div>
             </div>
         </div>
-        <div class="px-6 pb-5">
-            <div class="mb-2 flex items-center justify-between text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                <span id="pkgBatchGroupLabel">—</span>
-                <span id="pkgBatchItemCount">0 checks</span>
-            </div>
-            <div id="pkgBatchItemsList" class="max-h-60 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50/70"></div>
+
+        {{-- Step 2: Confirm selected checks --}}
+        <div id="pkgBatchStep2" class="hidden px-6 py-4 space-y-3">
+            <p id="pkgBatchConfirmDesc" class="text-xs leading-relaxed text-slate-600">
+                Review the selected checks before confirming:
+            </p>
+            <div id="pkgBatchItemsList" class="max-h-64 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200 bg-white"></div>
         </div>
-        <form id="pkgBatchConfirmForm" method="POST" class="flex items-center justify-end gap-2 border-t border-slate-100 bg-slate-50 px-6 py-3.5">
+
+        <form id="pkgBatchConfirmForm" method="POST" class="flex items-center justify-between gap-2 border-t border-slate-100 bg-slate-50/80 px-6 py-3.5">
             @csrf
             <div id="pkgBatchHiddenInputs"></div>
-            <button type="button" id="pkgBatchConfirmCancel" class="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100">Cancel</button>
-            <button type="submit" id="pkgBatchConfirmProceed" class="rounded-xl px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:opacity-95" style="background:#0025cc;color:#ffffff;">Confirm Release All</button>
+            <div>
+                <button type="button" id="pkgBatchBackBtn" class="hidden rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100">Back</button>
+            </div>
+            <div class="flex items-center gap-2">
+                <button type="button" id="pkgBatchConfirmCancel" class="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100">Cancel</button>
+                <button type="button" id="pkgBatchNextBtn" class="rounded-xl px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-45" style="background:#0025cc;color:#ffffff;">Review &amp; Confirm</button>
+                <button type="submit" id="pkgBatchConfirmProceed" class="hidden rounded-xl px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:opacity-95" style="background:#0025cc;color:#ffffff;">Confirm Release</button>
+            </div>
         </form>
     </div>
 </div>
@@ -984,14 +1030,36 @@
         var batchConfirmModal = document.getElementById('pkgBatchConfirmModal');
         var batchConfirmIcon = document.getElementById('pkgBatchConfirmIcon');
         var batchConfirmTitle = document.getElementById('pkgBatchConfirmTitle');
+        var batchCountPill = document.getElementById('pkgBatchCountPill');
+        var batchCountPillText = document.getElementById('pkgBatchCountPillText');
         var batchConfirmDesc = document.getElementById('pkgBatchConfirmDesc');
         var batchGroupLabel = document.getElementById('pkgBatchGroupLabel');
-        var batchItemCount = document.getElementById('pkgBatchItemCount');
+        var batchCloseX = document.getElementById('pkgBatchCloseX');
+        var batchStep1 = document.getElementById('pkgBatchStep1');
+        var batchStep2 = document.getElementById('pkgBatchStep2');
+        var batchSearchWrap = document.getElementById('pkgBatchSearchWrap');
+        var batchSearchInput = document.getElementById('pkgBatchSearchInput');
+        var batchSelectList = document.getElementById('pkgBatchSelectList');
+        var batchSelectAllBtn = document.getElementById('pkgBatchSelectAllBtn');
+        var batchClearAllBtn = document.getElementById('pkgBatchClearAllBtn');
+        var batchSummaryChips = document.getElementById('pkgBatchSummaryChips');
         var batchItemsList = document.getElementById('pkgBatchItemsList');
         var batchConfirmForm = document.getElementById('pkgBatchConfirmForm');
         var batchHiddenInputs = document.getElementById('pkgBatchHiddenInputs');
+        var batchBackBtn = document.getElementById('pkgBatchBackBtn');
         var batchConfirmCancel = document.getElementById('pkgBatchConfirmCancel');
+        var batchNextBtn = document.getElementById('pkgBatchNextBtn');
         var batchConfirmProceed = document.getElementById('pkgBatchConfirmProceed');
+
+        var batchState = {
+            mode: 'ready',
+            label: '',
+            action: '',
+            items: [],
+            selected: {},
+            step: 1,
+            query: ''
+        };
 
         if (batchConfirmModal && batchConfirmModal.parentElement !== document.body) {
             document.body.appendChild(batchConfirmModal);
@@ -1001,6 +1069,244 @@
             if (!batchConfirmModal) return;
             batchConfirmModal.classList.add('hidden');
             batchConfirmModal.classList.remove('flex');
+        }
+
+        function buildFundBadgeEl(fundText) {
+            if (!fundText || fundText === 'Not chosen') return null;
+            var fKey = String(fundText).toLowerCase();
+            var badgeStyle = fKey.indexOf('advance') !== -1
+                ? 'background:#f3e8ff;color:#6b21a8;border-color:#d8b4fe;'
+                : (fKey.indexOf('installment') !== -1
+                    ? 'background:#fffbeb;color:#b45309;border-color:#fde68a;'
+                    : 'background:#eff6ff;color:#1d4ed8;border-color:#bfdbfe;');
+            var badge = document.createElement('span');
+            badge.className = 'inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold';
+            badge.setAttribute('style', badgeStyle);
+            badge.textContent = fundText;
+            return badge;
+        }
+
+        function getSelectedBatchItems() {
+            return batchState.items.filter(function (it) {
+                return !!batchState.selected[String(it.id)];
+            });
+        }
+
+        function renderBatchModal() {
+            var isReleasedMode = batchState.mode === 'released';
+            var total = batchState.items.length;
+            var selectedItems = getSelectedBatchItems();
+            var selectedCount = selectedItems.length;
+            var skippedCount = total - selectedCount;
+            var accentBg = isReleasedMode ? '#059669' : '#0025cc';
+            var accentSoftBg = isReleasedMode ? '#ecfdf5' : '#eff6ff';
+            var accentText = isReleasedMode ? '#047857' : '#1d4ed8';
+            var accentBorder = isReleasedMode ? '#a7f3d0' : '#bfdbfe';
+
+            if (batchConfirmTitle) {
+                if (batchState.step === 1) {
+                    batchConfirmTitle.textContent = isReleasedMode ? 'Mark Checks as Released' : 'Release Checks';
+                } else {
+                    batchConfirmTitle.textContent = isReleasedMode ? 'Confirm Checks Released' : 'Confirm Check Release';
+                }
+            }
+            if (batchConfirmIcon) {
+                batchConfirmIcon.style.background = accentSoftBg;
+                batchConfirmIcon.style.color = accentBg;
+                batchConfirmIcon.style.borderColor = accentBorder;
+            }
+            if (batchGroupLabel) {
+                batchGroupLabel.textContent = batchState.label + ' · ' + (batchState.step === 1
+                    ? 'Choose individual checks or release all'
+                    : selectedCount + ' of ' + total + ' selected');
+            }
+            if (batchCountPill && batchCountPillText) {
+                batchCountPillText.textContent = selectedCount + ' of ' + total + ' selected';
+                if (selectedCount === 0) {
+                    batchCountPill.setAttribute('style', 'background:#f8fafc;color:#64748b;border-color:#e2e8f0;');
+                } else if (selectedCount === total) {
+                    batchCountPill.setAttribute('style', 'background:#ecfdf5;color:#047857;border-color:#a7f3d0;');
+                } else {
+                    batchCountPill.setAttribute('style', 'background:#eff6ff;color:#1d4ed8;border-color:#bfdbfe;');
+                }
+            }
+
+            if (batchStep1) batchStep1.classList.toggle('hidden', batchState.step !== 1);
+            if (batchStep2) batchStep2.classList.toggle('hidden', batchState.step !== 2);
+            if (batchBackBtn) batchBackBtn.classList.toggle('hidden', batchState.step !== 2);
+            if (batchNextBtn) batchNextBtn.classList.toggle('hidden', batchState.step !== 1);
+            if (batchConfirmProceed) batchConfirmProceed.classList.toggle('hidden', batchState.step !== 2);
+
+            if (batchState.step === 1) {
+                if (batchSearchWrap) {
+                    batchSearchWrap.classList.toggle('hidden', total < 6);
+                }
+                if (batchSelectAllBtn) {
+                    batchSelectAllBtn.textContent = (isReleasedMode ? 'Select all (' : 'Release all (') + total + ')';
+                }
+                if (batchSelectList) {
+                    batchSelectList.innerHTML = '';
+                    var q = String(batchState.query || '').trim().toLowerCase();
+                    var filtered = batchState.items.filter(function (it) {
+                        if (!q) return true;
+                        var hay = ((it.ref || '') + ' ' + (it.payee || '') + ' ' + (it.atp || '') + ' ' + (it.fund || '')).toLowerCase();
+                        return hay.indexOf(q) !== -1;
+                    });
+                    if (!filtered.length) {
+                        var emptyRow = document.createElement('div');
+                        emptyRow.className = 'px-4 py-6 text-center text-xs text-slate-400';
+                        emptyRow.textContent = 'No matching checks found.';
+                        batchSelectList.appendChild(emptyRow);
+                    } else {
+                        filtered.forEach(function (it) {
+                            var idKey = String(it.id);
+                            var isOn = !!batchState.selected[idKey];
+
+                            var row = document.createElement('div');
+                            row.className = 'flex items-center justify-between gap-3 px-4 py-3 text-xs transition hover:bg-slate-50/70';
+
+                            var left = document.createElement('div');
+                            left.className = 'flex items-start gap-2.5 min-w-0';
+
+                            var dot = document.createElement('span');
+                            dot.className = 'mt-1.5 h-2 w-2 shrink-0 rounded-full';
+                            dot.style.background = isOn ? accentBg : '#cbd5e1';
+                            left.appendChild(dot);
+
+                            var info = document.createElement('div');
+                            info.className = 'min-w-0';
+
+                            var titleLine = document.createElement('div');
+                            titleLine.className = 'flex flex-wrap items-center gap-1.5';
+                            var refSpan = document.createElement('span');
+                            refSpan.className = 'font-semibold ' + (isOn ? 'text-slate-900' : 'text-slate-400');
+                            refSpan.textContent = it.ref || '—';
+                            titleLine.appendChild(refSpan);
+
+                            var fBadge = buildFundBadgeEl(it.fund);
+                            if (fBadge) {
+                                if (!isOn) fBadge.style.opacity = '0.55';
+                                titleLine.appendChild(fBadge);
+                            }
+
+                            var subLine = document.createElement('div');
+                            subLine.className = 'mt-0.5 truncate text-[11px] ' + (isOn ? 'text-slate-500' : 'text-slate-400');
+                            subLine.textContent = (it.payee || '—') + (it.atp && it.atp !== '—' ? ' · ' + it.atp : '');
+
+                            info.appendChild(titleLine);
+                            info.appendChild(subLine);
+                            left.appendChild(info);
+
+                            var seg = document.createElement('div');
+                            seg.className = 'inline-flex shrink-0 items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5';
+
+                            var btnOn = document.createElement('button');
+                            btnOn.type = 'button';
+                            btnOn.className = 'rounded-md px-2.5 py-1 text-[11px] font-semibold transition';
+                            btnOn.textContent = isReleasedMode ? 'Mark Released' : 'Release';
+                            if (isOn) {
+                                btnOn.setAttribute('style', 'background:#ffffff;color:' + accentText + ';box-shadow:0 1px 2px rgba(15,23,42,0.08);');
+                            } else {
+                                btnOn.setAttribute('style', 'background:transparent;color:#64748b;');
+                            }
+                            btnOn.addEventListener('click', function () {
+                                batchState.selected[idKey] = true;
+                                renderBatchModal();
+                            });
+
+                            var btnOff = document.createElement('button');
+                            btnOff.type = 'button';
+                            btnOff.className = 'rounded-md px-2.5 py-1 text-[11px] font-semibold transition';
+                            btnOff.textContent = 'Skip';
+                            if (!isOn) {
+                                btnOff.setAttribute('style', 'background:#ffffff;color:#475569;box-shadow:0 1px 2px rgba(15,23,42,0.08);');
+                            } else {
+                                btnOff.setAttribute('style', 'background:transparent;color:#94a3b8;');
+                            }
+                            btnOff.addEventListener('click', function () {
+                                delete batchState.selected[idKey];
+                                renderBatchModal();
+                            });
+
+                            seg.appendChild(btnOn);
+                            seg.appendChild(btnOff);
+
+                            row.appendChild(left);
+                            row.appendChild(seg);
+                            batchSelectList.appendChild(row);
+                        });
+                    }
+                }
+
+                if (batchSummaryChips) {
+                    batchSummaryChips.innerHTML = '';
+                    var selChip = document.createElement('span');
+                    selChip.className = 'inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold';
+                    selChip.setAttribute('style', 'background:' + accentSoftBg + ';color:' + accentText + ';border-color:' + accentBorder + ';');
+                    selChip.textContent = selectedCount + (isReleasedMode ? ' to mark released' : ' to release');
+                    batchSummaryChips.appendChild(selChip);
+                    if (skippedCount > 0) {
+                        var skipChip = document.createElement('span');
+                        skipChip.className = 'inline-flex items-center rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600';
+                        skipChip.textContent = skippedCount + ' skipped';
+                        batchSummaryChips.appendChild(skipChip);
+                    }
+                }
+
+                if (batchNextBtn) {
+                    batchNextBtn.disabled = selectedCount === 0;
+                    batchNextBtn.textContent = 'Review & Confirm (' + selectedCount + '/' + total + ')';
+                    batchNextBtn.style.background = accentBg;
+                    batchNextBtn.style.color = '#ffffff';
+                }
+            } else {
+                if (batchConfirmDesc) {
+                    batchConfirmDesc.innerHTML = isReleasedMode
+                        ? 'Confirm that the Purchaser has physically collected the <strong>' + selectedCount + '</strong> ' + (selectedCount === 1 ? 'check' : 'checks') + ' below. This will unlock ' + (selectedCount === 1 ? 'its Receiving Report.' : 'their Receiving Reports.')
+                        : 'Notify the Purchaser that the <strong>' + selectedCount + '</strong> ' + (selectedCount === 1 ? 'check' : 'checks') + ' below ' + (selectedCount === 1 ? 'is' : 'are') + ' ready for pickup.';
+                }
+                if (batchItemsList) batchItemsList.innerHTML = '';
+                if (batchHiddenInputs) batchHiddenInputs.innerHTML = '';
+
+                selectedItems.forEach(function (it) {
+                    var input = document.createElement('input');
+                    input.type = 'hidden';
+                    input.name = 'rfc_ids[]';
+                    input.value = String(it.id || '');
+                    batchHiddenInputs.appendChild(input);
+
+                    var row = document.createElement('div');
+                    row.className = 'flex items-center justify-between gap-3 bg-white px-4 py-3 text-xs';
+
+                    var left = document.createElement('div');
+                    left.className = 'min-w-0';
+                    var titleLine = document.createElement('div');
+                    titleLine.className = 'flex flex-wrap items-center gap-1.5';
+                    var refSpan = document.createElement('span');
+                    refSpan.className = 'font-semibold text-slate-900';
+                    refSpan.textContent = it.ref || '—';
+                    titleLine.appendChild(refSpan);
+
+                    var fBadge = buildFundBadgeEl(it.fund);
+                    if (fBadge) titleLine.appendChild(fBadge);
+
+                    var subLine = document.createElement('div');
+                    subLine.className = 'mt-0.5 truncate text-[11px] text-slate-500';
+                    subLine.textContent = (it.payee || '—') + (it.atp && it.atp !== '—' ? ' · ' + it.atp : '');
+                    left.appendChild(titleLine);
+                    left.appendChild(subLine);
+                    row.appendChild(left);
+                    batchItemsList.appendChild(row);
+                });
+
+                batchConfirmForm.action = batchState.action;
+                batchConfirmProceed.disabled = selectedCount === 0;
+                batchConfirmProceed.textContent = isReleasedMode
+                    ? 'Confirm Released (' + selectedCount + ')'
+                    : 'Confirm Release (' + selectedCount + ')';
+                batchConfirmProceed.style.background = accentBg;
+                batchConfirmProceed.style.color = '#ffffff';
+            }
         }
 
         function openBatchConfirmModal(btn) {
@@ -1019,75 +1325,26 @@
             }
             if (!items.length || !action) return;
 
-            var isReleasedMode = mode === 'released';
-            batchConfirmTitle.textContent = isReleasedMode
-                ? 'Mark All Checks as Released?'
-                : 'Release All Checks for Collection?';
-            batchConfirmDesc.innerHTML = isReleasedMode
-                ? 'Confirm that the Purchaser has physically collected all <strong>' + items.length + '</strong> checks below. This will unlock their Receiving Reports.'
-                : 'Notify the Purchaser that all <strong>' + items.length + '</strong> checks below are ready for pickup. Return here to mark them as released once collected.';
-            if (batchConfirmIcon) {
-                batchConfirmIcon.style.background = isReleasedMode ? '#ecfdf5' : '#eff6ff';
-                batchConfirmIcon.style.color = isReleasedMode ? '#059669' : '#0025cc';
-            }
-            if (batchGroupLabel) batchGroupLabel.textContent = label;
-            if (batchItemCount) batchItemCount.textContent = items.length + (items.length === 1 ? ' check' : ' checks');
-
-            batchItemsList.innerHTML = '';
-            batchHiddenInputs.innerHTML = '';
-
+            var initialSelected = {};
             items.forEach(function (it) {
-                var input = document.createElement('input');
-                input.type = 'hidden';
-                input.name = 'rfc_ids[]';
-                input.value = String(it.id || '');
-                batchHiddenInputs.appendChild(input);
-
-                var row = document.createElement('div');
-                row.className = 'flex items-center justify-between gap-3 bg-white px-3.5 py-2.5 text-xs';
-
-                var left = document.createElement('div');
-                left.className = 'min-w-0';
-                var titleLine = document.createElement('div');
-                titleLine.className = 'flex flex-wrap items-center gap-1.5';
-                var refSpan = document.createElement('span');
-                refSpan.className = 'font-semibold text-slate-900';
-                refSpan.textContent = it.ref || '—';
-                titleLine.appendChild(refSpan);
-
-                if (it.fund && it.fund !== 'Not chosen') {
-                    var fKey = String(it.fund).toLowerCase();
-                    var badgeStyle = fKey.indexOf('advance') !== -1
-                        ? 'background:#f3e8ff;color:#6b21a8;border-color:#d8b4fe;'
-                        : (fKey.indexOf('installment') !== -1
-                            ? 'background:#fffbeb;color:#b45309;border-color:#fde68a;'
-                            : 'background:#eff6ff;color:#1d4ed8;border-color:#bfdbfe;');
-                    var badge = document.createElement('span');
-                    badge.className = 'inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold';
-                    badge.setAttribute('style', badgeStyle);
-                    badge.textContent = it.fund;
-                    titleLine.appendChild(badge);
-                }
-
-                var subLine = document.createElement('div');
-                subLine.className = 'mt-0.5 truncate text-[11px] text-slate-500';
-                subLine.textContent = (it.payee || '—') + (it.atp && it.atp !== '—' ? ' · ' + it.atp : '');
-                left.appendChild(titleLine);
-                left.appendChild(subLine);
-                row.appendChild(left);
-                batchItemsList.appendChild(row);
+                initialSelected[String(it.id)] = true;
             });
 
-            batchConfirmForm.action = action;
-            batchConfirmProceed.disabled = false;
-            batchConfirmProceed.textContent = isReleasedMode
-                ? 'Confirm All Released (' + items.length + ')'
-                : 'Confirm Release All (' + items.length + ')';
-            batchConfirmProceed.style.background = isReleasedMode ? '#059669' : '#0025cc';
-            batchConfirmProceed.style.color = '#ffffff';
+            batchState = {
+                mode: mode,
+                label: label,
+                action: action,
+                items: items,
+                selected: initialSelected,
+                step: 1,
+                query: ''
+            };
+            if (batchSearchInput) batchSearchInput.value = '';
 
+            renderBatchModal();
             batchConfirmModal.classList.remove('hidden');
             batchConfirmModal.classList.add('flex');
+            if (window.lucide) window.lucide.createIcons();
         }
 
         document.addEventListener('click', function (event) {
@@ -1097,6 +1354,42 @@
                 openBatchConfirmModal(batchBtn);
             }
         });
+        if (batchSearchInput) {
+            batchSearchInput.addEventListener('input', function () {
+                batchState.query = batchSearchInput.value || '';
+                renderBatchModal();
+            });
+        }
+        if (batchSelectAllBtn) {
+            batchSelectAllBtn.addEventListener('click', function () {
+                batchState.items.forEach(function (it) {
+                    batchState.selected[String(it.id)] = true;
+                });
+                renderBatchModal();
+            });
+        }
+        if (batchClearAllBtn) {
+            batchClearAllBtn.addEventListener('click', function () {
+                batchState.selected = {};
+                renderBatchModal();
+            });
+        }
+        if (batchNextBtn) {
+            batchNextBtn.addEventListener('click', function () {
+                if (!getSelectedBatchItems().length) return;
+                batchState.step = 2;
+                renderBatchModal();
+            });
+        }
+        if (batchBackBtn) {
+            batchBackBtn.addEventListener('click', function () {
+                batchState.step = 1;
+                renderBatchModal();
+            });
+        }
+        if (batchCloseX) {
+            batchCloseX.addEventListener('click', closeBatchConfirmModal);
+        }
         if (batchConfirmCancel) {
             batchConfirmCancel.addEventListener('click', closeBatchConfirmModal);
         }

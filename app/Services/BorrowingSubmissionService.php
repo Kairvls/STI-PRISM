@@ -91,6 +91,15 @@ class BorrowingSubmissionService
             ->when(
                 Schema::hasColumn('rooms_table', 'room_is_archived'),
                 fn ($q) => $q->where(fn ($inner) => $inner->whereNull('rooms_table.room_is_archived')->orWhere('rooms_table.room_is_archived', false))
+            )
+            ->when(
+                Schema::hasTable('property_assignments_table'),
+                fn ($q) => $q->whereNotExists(function ($sub) {
+                    $sub->select(DB::raw(1))
+                        ->from('property_assignments_table')
+                        ->whereColumn('property_assignments_table.equipment_id', 'equipment_table.equipment_id')
+                        ->where('property_assignments_table.assignment_status', 'Active');
+                })
             );
 
         $select = [
@@ -668,8 +677,16 @@ class BorrowingSubmissionService
 
                 $this->assertBorrowableCondition($equipment);
 
-                if (($equipment->equipment_inventory_status ?? '') === 'Disposed') {
-                    throw new RuntimeException(($equipment->equipment_name ?? 'Equipment').' is not available.');
+                if (($equipment->equipment_inventory_status ?? '') !== EquipmentInventoryStatuses::ACTIVE) {
+                    throw new RuntimeException(($equipment->equipment_name ?? 'Equipment').' is not available to borrow (status: '.($equipment->equipment_inventory_status ?: 'Unavailable').').');
+                }
+
+                if (
+                    ! empty($equipment->equipment_room_id)
+                    && Schema::hasColumn('rooms_table', 'room_is_archived')
+                    && DB::table('rooms_table')->where('room_id', (int) $equipment->equipment_room_id)->where('room_is_archived', true)->exists()
+                ) {
+                    throw new RuntimeException(($equipment->equipment_name ?? 'Equipment').' is in an archived room and cannot be borrowed.');
                 }
 
                 $stock = max(1, (int) ($equipment->equipment_quantity ?? 1));
@@ -1258,27 +1275,37 @@ class BorrowingSubmissionService
             return [];
         }
 
+        $statusPriority = [
+            'Overdue' => 5,
+            'Borrowed' => 4,
+            'Pending' => 3,
+            'Returned' => 2,
+            'Denied' => 1,
+        ];
         $grouped = [];
         foreach ($lines as $row) {
             $slip = trim((string) ($row->borrowing_transaction_no ?? ''));
             if ($slip === '') {
                 continue;
             }
+            $rowStatus = (string) ($row->borrowing_status ?? 'Pending');
             if (! isset($grouped[$slip])) {
-                $status = (string) ($row->borrowing_status ?? 'Pending');
                 $grouped[$slip] = [
                     'slip_no' => $slip,
-                    'status' => $status,
-                    'status_label' => self::teacherStatusLabel($status),
+                    'status' => $rowStatus,
+                    'status_label' => self::teacherStatusLabel($rowStatus),
                     'borrow_from' => self::formatPublicDateTime($row->borrowing_date ?? null),
                     'expected_return' => self::formatPublicDateTime($row->borrowing_expected_return_date ?? null),
                     'decided_at' => self::formatPublicDateTime($row->borrowing_decided_at ?? null),
-                    'denial_reason' => $status === 'Denied'
+                    'denial_reason' => $rowStatus === 'Denied'
                         ? (trim((string) ($row->borrowing_rejection_reason ?? '')) ?: null)
                         : null,
                     'item_count' => 0,
                     'items' => [],
                 ];
+            } elseif (($statusPriority[$rowStatus] ?? 0) > ($statusPriority[$grouped[$slip]['status']] ?? 0)) {
+                $grouped[$slip]['status'] = $rowStatus;
+                $grouped[$slip]['status_label'] = self::teacherStatusLabel($rowStatus);
             }
             $grouped[$slip]['items'][] = [
                 'name' => (string) ($row->equipment_name ?: 'Equipment'),
@@ -1325,12 +1352,15 @@ class BorrowingSubmissionService
             return null;
         }
 
-        $value = str_replace('T', ' ', $value);
+        $hasTime = (bool) preg_match('/[T\s]\d{1,2}:\d{2}/', $value);
+        $normalized = str_replace('T', ' ', $value);
 
         try {
-            return Carbon::parse($value)->toDateString();
+            $parsed = Carbon::parse($normalized);
+
+            return $hasTime ? $parsed->format('Y-m-d H:i') : $parsed->toDateString();
         } catch (\Throwable $e) {
-            return $value;
+            return $normalized;
         }
     }
 

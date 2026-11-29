@@ -259,9 +259,32 @@ class ComputerSetController extends Controller
             ], 422);
         }
 
-        $roomExists = DB::table('rooms_table')->where('room_id', $toRoomId)->exists();
-        if (! $roomExists) {
-            return response()->json(['message' => 'Destination room not found.'], 422);
+        $destRoom = DB::table('rooms_table')
+            ->where('room_id', $toRoomId)
+            ->when(Schema::hasColumn('rooms_table', 'room_is_archived'), fn ($q) => $q->where(fn ($i) => $i->whereNull('room_is_archived')->orWhere('room_is_archived', 0)))
+            ->first();
+        if (! $destRoom) {
+            return response()->json(['message' => 'Destination room not found or is archived.'], 422);
+        }
+        if (in_array((string) ($destRoom->room_status ?? ''), ['Unavailable', 'Under Maintenance'], true)) {
+            return response()->json(['message' => 'Cannot transfer a computer set into a room that is '.$destRoom->room_status.'.'], 422);
+        }
+
+        // Check transfer locks on all set members before moving
+        if (Schema::hasTable('computer_set_members_table') && Schema::hasTable('equipment_table')) {
+            $memberEquip = DB::table('computer_set_members_table as m')
+                ->join('equipment_table as e', 'e.equipment_id', '=', 'm.equipment_id')
+                ->where('m.computer_set_id', $id)
+                ->whereNull('m.detached_at')
+                ->get(['e.equipment_id', 'e.equipment_name', 'e.equipment_inventory_status', 'e.equipment_condition_status']);
+            if ($memberEquip->isNotEmpty()) {
+                $loans = \App\Support\TransferLocks::openLoans($memberEquip->pluck('equipment_id')->all());
+                foreach ($memberEquip as $eq) {
+                    if ($lockReason = \App\Support\TransferLocks::reason($eq, $loans)) {
+                        return response()->json(['message' => $lockReason], 422);
+                    }
+                }
+            }
         }
 
         // Always Floor in the destination — place into a row later in Rooms Layout.

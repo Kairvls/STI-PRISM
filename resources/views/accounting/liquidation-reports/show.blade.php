@@ -51,7 +51,6 @@
                 ])
                 @include('accounting.partials.deadline-badge', ['deadline' => $liq->liquidation_report_submission_deadline ?? null])
             </div>
-            <p class="acc-page-subtitle">Approval completes the transaction.</p>
             @if (!empty($liq->liquidation_report_submission_deadline))
                 <p class="mt-1 text-xs font-semibold {{ \Carbon\Carbon::parse($liq->liquidation_report_submission_deadline)->startOfDay()->lt(now()->startOfDay()) ? 'text-rose-600' : (\Carbon\Carbon::parse($liq->liquidation_report_submission_deadline)->startOfDay()->eq(now()->startOfDay()) ? 'text-amber-600' : 'text-slate-500') }}">
                     Submission deadline: {{ \Carbon\Carbon::parse($liq->liquidation_report_submission_deadline)->format('M d, Y') }}
@@ -89,6 +88,29 @@
         <div class="acc-review-grid">
             <div>
                 <div data-doc-panel="liq">
+                    @php
+                        $liqBalance = round((float) ($liq->liquidation_report_summary_balance ?? 0), 2);
+                        $liqReturnedOr = trim((string) ($liq->liquidation_report_cash_returned_or_no ?? ''));
+                    @endphp
+                    @if ($liqBalance < -0.009)
+                        <div class="mb-3 flex items-start gap-2.5 rounded-xl border px-4 py-3 text-xs" style="background:#fef2f2;border-color:#fecaca;color:#991b1b;">
+                            <i data-lucide="alert-circle" class="mt-0.5 h-4 w-4 shrink-0" style="color:#dc2626;"></i>
+                            <div>
+                                <p class="font-bold">For Reimbursement: ₱{{ number_format(abs($liqBalance), 2) }}</p>
+                                <p class="mt-0.5 text-[11px]" style="color:#b91c1c;">Actual expenses exceeded the Cash Advance. Verify all supporting receipts before approving reimbursement to the Purchaser.</p>
+                            </div>
+                        </div>
+                    @elseif ($liqBalance > 0.009)
+                        <div class="mb-3 flex items-start gap-2.5 rounded-xl border px-4 py-3 text-xs" style="background:#fffbeb;border-color:#fde68a;color:#92400e;">
+                            <i data-lucide="wallet" class="mt-0.5 h-4 w-4 shrink-0" style="color:#d97706;"></i>
+                            <div>
+                                <p class="font-bold">Unused Cash to Return: ₱{{ number_format($liqBalance, 2) }}</p>
+                                <p class="mt-0.5 text-[11px]" style="color:#b45309;">
+                                    {{ $liqReturnedOr !== '' ? 'Cash Returned Under OR#: '.$liqReturnedOr : 'Missing Cash Returned Under OR# — Purchaser must record the Cashier OR# before verification.' }}
+                                </p>
+                            </div>
+                        </div>
+                    @endif
                     <div class="acc-viewer">
                         <div class="acc-viewer-stage">
                             <div class="acc-viewer-fit">

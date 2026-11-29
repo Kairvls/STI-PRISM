@@ -311,9 +311,6 @@
                             {{ $reports->total() }}
                         </span>
                     </div>
-                    <p class="mt-1 text-sm text-gray-500">
-                        {{ $archiveView ? 'Stored liquidation report records.' : 'Search and manage liquidation reports from completed RR.' }}
-                    </p>
                 </div>
 
                 <form data-auto-filter
@@ -427,23 +424,23 @@
                                             'bg' => '#fef2f2', 'fg' => '#b91c1c', 'border' => '#fecaca', 'dot' => '#dc2626',
                                         ],
                                         $liqRawStatus === 'Draft' => [
-                                            'pill' => 'Draft',
-                                            'sub' => 'In preparation',
+                                            'pill' => 'In Preparation',
+                                            'sub' => 'Draft',
                                             'bg' => '#f1f5f9', 'fg' => '#475569', 'border' => '#cbd5e1', 'dot' => '#64748b',
                                         ],
                                         in_array($liqRawStatus, ['Submitted', 'Under Review', 'Resubmitted'], true) => [
-                                            'pill' => 'With Accounting',
-                                            'sub' => 'Awaiting verification',
-                                            'bg' => '#f0f9ff', 'fg' => '#0369a1', 'border' => '#bae6fd', 'dot' => '#0284c7',
+                                            'pill' => 'Pending',
+                                            'sub' => 'With Accounting',
+                                            'bg' => '#f0fdfa', 'fg' => '#0f766e', 'border' => '#99f6e4', 'dot' => '#0d9488',
                                         ],
                                         $liqRawStatus === 'Pending Admin Approval' => [
-                                            'pill' => 'With School Admin',
-                                            'sub' => 'Awaiting approval',
-                                            'bg' => '#eef2ff', 'fg' => '#4338ca', 'border' => '#c7d2fe', 'dot' => '#4f46e5',
+                                            'pill' => 'Pending',
+                                            'sub' => 'For School Admin approval',
+                                            'bg' => '#fffbeb', 'fg' => '#b45309', 'border' => '#fde68a', 'dot' => '#d97706',
                                         ],
                                         in_array($liqRawStatus, ['Minor Revision', 'Returned', 'For revision'], true) => [
-                                            'pill' => 'For Revision',
-                                            'sub' => 'Returned by Accounting',
+                                            'pill' => 'Returned',
+                                            'sub' => 'By Accounting for revision',
                                             'bg' => '#fff7ed', 'fg' => '#c2410c', 'border' => '#fed7aa', 'dot' => '#ea580c',
                                         ],
                                         $liqRawStatus === 'Approved' => [
@@ -1191,10 +1188,12 @@
 
         var headerAdvEl = root.querySelector('input[name="liquidation_report_amount_advance"]');
         var headerAdv = headerAdvEl ? parseMoney(headerAdvEl.value) : null;
+        var otherIncEl = root.querySelector('input[name="liquidation_report_other_income"]');
+        var otherInc = otherIncEl ? (parseMoney(otherIncEl.value) || 0) : 0;
         var effectiveAdv = headerAdv !== null ? headerAdv : (hasBudget ? sumBudget : null);
         var effectiveAct = hasActual ? Math.round(sumActual * 100) / 100 : null;
         var balance = (effectiveAdv !== null || effectiveAct !== null)
-            ? Math.round(((effectiveAdv || 0) - (effectiveAct || 0)) * 100) / 100
+            ? Math.round(((effectiveAdv || 0) + otherInc - (effectiveAct || 0)) * 100) / 100
             : null;
 
         var totAdv = root.querySelector('[data-liq-total-advance]');
@@ -1208,8 +1207,14 @@
         if (sumAdv) sumAdv.textContent = effectiveAdv !== null ? fmtPeso(effectiveAdv) : '';
         if (sumAct) sumAct.textContent = effectiveAct !== null ? fmtPeso(effectiveAct) : '';
         if (sumBal) {
-            sumBal.textContent = balance !== null ? fmtPeso(balance) : '';
-            sumBal.style.color = balance !== null && balance > 0 ? '#b45309' : (balance !== null && balance < 0 ? '#dc2626' : '#047857');
+            if (balance !== null && balance < -0.009) {
+                sumBal.textContent = fmtPeso(balance) + ' (For Reimbursement)';
+            } else if (balance !== null && balance > 0.009) {
+                sumBal.textContent = fmtPeso(balance) + ' (Unused Cash)';
+            } else {
+                sumBal.textContent = balance !== null ? fmtPeso(balance) : '';
+            }
+            sumBal.style.color = balance !== null && balance > 0.009 ? '#b45309' : (balance !== null && balance < -0.009 ? '#dc2626' : '#047857');
         }
 
         var cashInput = root.querySelector('[data-cash-returned-input]');
@@ -1246,6 +1251,7 @@
         if (!el || !el.name) return;
         if (
             el.name === 'liquidation_report_amount_advance'
+            || el.name === 'liquidation_report_other_income'
             || el.name === 'liquidation_report_cash_returned_or_no'
             || /^items\[\d+\]\[(amount|actual_amount|actual_total)\]$/.test(el.name)
         ) {

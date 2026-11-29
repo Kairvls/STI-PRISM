@@ -81,7 +81,7 @@
                 <tr>
                     <th class="border border-black px-2 py-1.5">Amount</th>
                     <th class="border border-black px-2 py-1.5">Total Amount</th>
-                    <th class="border border-black px-2 py-1.5">REF.No.</th>
+                    <th class="border border-black px-2 py-1.5">REF.No.@if($editable)<span class="text-rose-600"> *</span>@endif</th>
                 </tr>
             </thead>
             <tbody @if($editable) data-doc-rows-body @endif>

@@ -155,9 +155,12 @@
                 || request()->routeIs('purchaser.subcategories.*')
                 || request()->routeIs('purchaser.brand-insights*')
                 || request()->routeIs('purchaser.supplier-insights*')
+                || request()->routeIs('purchaser.payment-methods*')
                 || request()->routeIs('purchaser.installment-terms*');
             $fmTab = request('tab', 'brands');
-            if (request()->routeIs('purchaser.installment-terms*')) {
+            if (request()->routeIs('purchaser.payment-methods*')) {
+                $fmTab = 'payment-methods';
+            } elseif (request()->routeIs('purchaser.installment-terms*')) {
                 $fmTab = 'installment-terms';
             } elseif (request()->routeIs('purchaser.supplier-insights*')) {
                 $fmTab = 'supplier-insights';
@@ -185,6 +188,12 @@
                     'title' => 'Brand Insights',
                     'icon' => 'trending-down',
                     'route' => 'purchaser.brand-insights.index',
+                    'params' => [],
+                ],
+                'payment-methods' => [
+                    'title' => 'Payment Methods',
+                    'icon' => 'credit-card',
+                    'route' => 'purchaser.payment-methods.index',
                     'params' => [],
                 ],
                 'installment-terms' => [
@@ -330,8 +339,11 @@
                 RIS
             </span>
 
-            @if($handoverInbox['ris'] > 0)
-                <span class="{{ $navCount }}" title="{{ \App\Support\ProcurementDraftLabel::handoverCountTitle('RIS', (int) $handoverInbox['ris']) }}">{{ $handoverInbox['ris'] }}</span>
+            @php
+                $risSidebarCount = (int) ($menuCounts['ris'] ?? 0) + (int) ($handoverInbox['ris'] ?? 0);
+            @endphp
+            @if($risSidebarCount > 0)
+                <span class="{{ $navCount }}" title="{{ $risSidebarCount }} not viewed yet">{{ $risSidebarCount }}</span>
             @endif
 
         </a>
@@ -374,36 +386,27 @@
                 <i data-lucide="chevron-down" class="menu-group-chevron h-4 w-4"></i>
             </button>
             <div class="menu-sub" @if(! $fundGroupActive) hidden @endif>
-                <a
-                    href="{{ route('purchaser.rfc.index', ['fund' => \App\Support\ProcurementPaymentPath::DIRECT_PAYMENT]) }}"
-                    class="menu-sub-item {{ $activeFund === \App\Support\ProcurementPaymentPath::DIRECT_PAYMENT ? 'active' : '' }}"
-                >
-                    <i data-lucide="badge-check" class="h-4 w-4"></i>
-                    <span>Direct Payment</span>
-                    @if($menuCounts['rfc_dp'] > 0)
-                        <span class="{{ $navCount }}" title="{{ $menuCounts['rfc_dp'] }} not viewed yet">{{ $menuCounts['rfc_dp'] }}</span>
-                    @endif
-                </a>
-                <a
-                    href="{{ route('purchaser.rfc.index', ['fund' => \App\Support\ProcurementPaymentPath::CASH_INSTALLMENT]) }}"
-                    class="menu-sub-item {{ $activeFund === \App\Support\ProcurementPaymentPath::CASH_INSTALLMENT ? 'active' : '' }}"
-                >
-                    <i data-lucide="calendar-clock" class="h-4 w-4"></i>
-                    <span>Cash Installment</span>
-                    @if($menuCounts['rfc_ci'] > 0)
-                        <span class="{{ $navCount }}" title="{{ $menuCounts['rfc_ci'] }} not viewed yet">{{ $menuCounts['rfc_ci'] }}</span>
-                    @endif
-                </a>
-                <a
-                    href="{{ route('purchaser.rfc.index', ['fund' => \App\Support\ProcurementPaymentPath::CASH_ADVANCE]) }}"
-                    class="menu-sub-item {{ $activeFund === \App\Support\ProcurementPaymentPath::CASH_ADVANCE ? 'active' : '' }}"
-                >
-                    <i data-lucide="banknote" class="h-4 w-4"></i>
-                    <span>Cash Advance</span>
-                    @if($menuCounts['rfc_ca'] > 0)
-                        <span class="{{ $navCount }}" title="{{ $menuCounts['rfc_ca'] }} not viewed yet">{{ $menuCounts['rfc_ca'] }}</span>
-                    @endif
-                </a>
+                @foreach(\App\Support\ProcurementPaymentPath::records(true) as $pmCode => $pmRec)
+                    @php
+                        $pmCount = (int) (($menuCounts['rfc_by_fund'][$pmCode] ?? null)
+                            ?? match ($pmCode) {
+                                \App\Support\ProcurementPaymentPath::DIRECT_PAYMENT => $menuCounts['rfc_dp'] ?? 0,
+                                \App\Support\ProcurementPaymentPath::CASH_INSTALLMENT => $menuCounts['rfc_ci'] ?? 0,
+                                \App\Support\ProcurementPaymentPath::CASH_ADVANCE => $menuCounts['rfc_ca'] ?? 0,
+                                default => 0,
+                            });
+                    @endphp
+                    <a
+                        href="{{ route('purchaser.rfc.index', ['fund' => $pmCode]) }}"
+                        class="menu-sub-item {{ $activeFund === $pmCode ? 'active' : '' }}"
+                    >
+                        <i data-lucide="{{ $pmRec->payment_method_icon ?: 'credit-card' }}" class="h-4 w-4"></i>
+                        <span>{{ $pmRec->payment_method_name }}</span>
+                        @if($pmCount > 0)
+                            <span class="{{ $navCount }}" title="{{ $pmCount }} not viewed yet">{{ $pmCount }}</span>
+                        @endif
+                    </a>
+                @endforeach
             </div>
         </div>
 

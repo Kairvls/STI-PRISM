@@ -31,7 +31,7 @@ class BackOrderController extends Controller
     /** RR statuses where a replacement row can still be taken back (Receiving has not started counting it). */
     private const UNDO_RR_STATUSES = ['Resubmitted', 'Minor Revision'];
 
-    private const MAX_RR_ROWS = 9;
+    private const MAX_RR_ROWS = 50;
 
     public function index(Request $request)
     {
@@ -130,7 +130,7 @@ class BackOrderController extends Controller
             return back()->with('error', 'This back order is already delivered.');
         }
 
-        $isCashAdvance = $bo->back_order_payment_path === ProcurementPaymentPath::CASH_ADVANCE;
+        $isCashAdvance = ProcurementPaymentPath::allowsMultiSupplier($bo->back_order_payment_path);
         $hasExpectedDateColumn = Schema::hasColumn(BackOrders::TABLE, 'back_order_expected_delivery_date');
 
         $request->validate([
@@ -204,8 +204,8 @@ class BackOrderController extends Controller
     public function refund(Request $request, $id)
     {
         $bo = $this->findOwned($id);
-        if ($bo->back_order_payment_path !== ProcurementPaymentPath::CASH_ADVANCE) {
-            return back()->with('error', 'Refunds apply to Cash Advance purchases only. Request for Check stays with the original supplier.');
+        if (! ProcurementPaymentPath::allowsMultiSupplier($bo->back_order_payment_path)) {
+            return back()->with('error', 'Refunds apply only to payment methods whose policy allows refund & replacement from another supplier.');
         }
         if (!in_array($bo->back_order_status, [BackOrders::STATUS_OPEN, BackOrders::STATUS_WAITING_RESTOCK], true)) {
             return back()->with('error', 'A refund can only be recorded before a replacement is bought.');
@@ -295,7 +295,7 @@ class BackOrderController extends Controller
                 return back()->with('error', 'Only '.(int) $bo->back_order_quantity.' '.($bo->back_order_unit ?: 'unit').'(s) are on back order.');
             }
 
-            $isCashAdvance = $bo->back_order_payment_path === ProcurementPaymentPath::CASH_ADVANCE;
+            $isCashAdvance = ProcurementPaymentPath::allowsMultiSupplier($bo->back_order_payment_path);
             if ($isCashAdvance) {
                 if (!$request->filled('unit_price')) {
                     return back()->with('error', 'Enter the unit price you paid for the replacement.');

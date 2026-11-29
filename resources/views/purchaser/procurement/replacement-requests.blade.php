@@ -118,9 +118,6 @@
                             {{ $totalRequests }}
                         </span>
                     </div>
-                    <p class="mt-1 text-xs text-gray-400">
-                        {{ $archiveView ? 'View and restore archived replacement requests.' : 'Review and manage submitted replacement requests.' }}
-                    </p>
                 </div>
 
                 <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
@@ -217,7 +214,7 @@
                         <th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">Equipment</th>
                         <th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">Priority</th>
                         <th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">Status</th>
-                        <th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">RIS</th>
+                        <th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">Canvass / RIS</th>
                         <th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">Submitted</th>
                         <th class="px-4 py-3 text-center text-xs font-medium uppercase tracking-wide text-gray-500">Actions</th>
                     </tr>
@@ -241,7 +238,15 @@
                             })->all()).' '.$equipmentName.' '.$roomLabel);
 
                             $hasRis = !empty($request->ris_id);
-                            $canCreateRis = $request->procurement_request_status === 'Approved' && !$hasRis;
+                            $hasCanvass = !empty($request->canvass_id);
+                            $canCreateCanvass = $request->procurement_request_status === 'Approved' && !$hasRis && !$hasCanvass;
+                            $canCreateRis = $canCreateCanvass;
+                            $canvassDisplayNo = $hasCanvass
+                                ? ($request->canvass_number ?: ('CNV-'.$request->canvass_id))
+                                : '';
+                            $canvassStatusLabel = $hasCanvass
+                                ? \App\Support\CanvassWorkflow::statusLabel((string) ($request->canvass_status ?? ''))
+                                : '';
                             $requestCode = \App\Support\ReplacementRequestCode::code($request);
                             $reportCode = \App\Support\ReportGrouping::ticketCode(
                                 $request->report_id ?? null,
@@ -345,8 +350,13 @@
                                         {{ \App\Support\RisWorkflow::formNumber($request) }}
                                     </p>
                                     <p class="mt-1 truncate text-[11px] text-gray-500" title="{{ $risStatusLabel }}">{{ $risStatusLabel }}</p>
+                                @elseif($hasCanvass)
+                                    <p class="truncate text-xs font-semibold text-[#0025cc]" title="{{ $canvassDisplayNo }}">
+                                        {{ $canvassDisplayNo }}
+                                    </p>
+                                    <p class="mt-1 truncate text-[11px] text-gray-500" title="{{ $canvassStatusLabel }}">{{ $canvassStatusLabel ?: 'Canvass started' }}</p>
                                 @else
-                                    <span class="text-xs text-gray-400">{{ $canCreateRis ? 'Ready for RIS' : 'Not created' }}</span>
+                                    <span class="text-xs text-gray-400">{{ $canCreateCanvass ? 'Ready for Canvass' : 'Not started' }}</span>
                                 @endif
                             </td>
 
@@ -394,16 +404,16 @@
                                         </button>
                                     @endif
 
-                                    @if($canCreateRis)
+                                    @if($canCreateCanvass)
                                         <button
                                             type="button"
                                             x-on:click="openCreateRis({{ $request->procurement_request_id }})"
                                             class="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-[#0025cc] text-white transition hover:bg-[#001db3]"
-                                            title="Create RIS"
-                                            aria-label="Create RIS"
-                                            data-tooltip="Create RIS"
+                                            title="Start Canvass"
+                                            aria-label="Start Canvass"
+                                            data-tooltip="Start Canvass"
                                         >
-                                            <i data-lucide="file-plus-2" class="h-3.5 w-3.5"></i>
+                                            <i data-lucide="scale" class="h-3.5 w-3.5"></i>
                                         </button>
                                     @elseif($hasRis)
                                         <a
@@ -413,6 +423,15 @@
                                             class="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-green-200 bg-green-50 text-green-700 transition hover:bg-green-100"
                                         >
                                             <i data-lucide="file-text" class="h-3.5 w-3.5"></i>
+                                        </a>
+                                    @elseif($hasCanvass)
+                                        <a
+                                            href="{{ route(($pp ?? 'purchaser').'.canvass.index') }}"
+                                            data-tooltip="View Canvass"
+                                            aria-label="View Canvass"
+                                            class="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-blue-200 bg-blue-50 text-[#0025cc] transition hover:bg-blue-100"
+                                        >
+                                            <i data-lucide="scale" class="h-3.5 w-3.5"></i>
                                         </a>
                                     @endif
 
@@ -754,9 +773,9 @@
             >
                 <div class="flex items-start justify-between gap-3 border-b border-gray-100 px-5 py-4">
                     <div class="min-w-0">
-                        <h3 class="text-base font-semibold text-gray-950">Create RIS</h3>
+                        <h3 class="text-base font-semibold text-gray-950">Start Canvass</h3>
                         <p class="mt-1 text-xs text-gray-500">
-                            Continue to create a Requisition Slip from this approved replacement request.
+                            Continue to create a Purchase Canvass from this approved replacement request.
                         </p>
                     </div>
                     <button
@@ -770,8 +789,8 @@
                 </div>
 
                 <div class="space-y-4 p-5">
-                    <div class="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-                        You will be taken to the RIS page with this approved replacement request ready to use.
+                    <div class="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
+                        You will be taken to the Purchase Canvass form with this approved replacement request's items, purpose, and urgency prefilled.
                     </div>
 
                     <div class="flex items-center justify-end gap-2">

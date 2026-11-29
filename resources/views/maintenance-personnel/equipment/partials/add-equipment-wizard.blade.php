@@ -3964,21 +3964,13 @@
                         });
                         row.units = Array.from({ length: count }, (_, i) => {
                             const prev = previous[i] || {};
-<<<<<<< HEAD
                             const roomManual = rowDeploy && !!prev._roomManual;
-                            return {
-                                asset_tag: prev._tagManual ? prev.asset_tag : '',
-                                serial: prev.serial || '',
-                                purchase_date: prev._purchaseManual ? (prev.purchase_date || '') : (row.purchase_date || this.purchaseDate || ''),
-=======
-                            const roomManual = deploying && !!prev._roomManual;
                             const presetSerial = (Array.isArray(row.serial_numbers) && row.serial_numbers[i])
                                 || (i === 0 ? (row.serial_number || '') : '');
                             return {
                                 asset_tag: prev._tagManual ? prev.asset_tag : '',
                                 serial: prev.serial || presetSerial,
-                                purchase_date: prev._purchaseManual ? (prev.purchase_date || '') : (this.purchaseDate || ''),
->>>>>>> bda3ca10f31195123df88d54c088ad0a09915eb6
+                                purchase_date: prev._purchaseManual ? (prev.purchase_date || '') : (row.purchase_date || this.purchaseDate || ''),
                                 cost: prev._costManual ? (prev.cost ?? '') : (row.cost || this.purchaseCost || ''),
                                 useful_life_years: prev._lifeManual ? (prev.useful_life_years ?? '') : (row.useful_life_years || this.usefulLifeYears || ''),
                                 warranty: prev._warrantyManual ? prev.warranty : (row.warranty || this.warranty || ''),
@@ -5043,13 +5035,9 @@
                     const lockedBrand = !this.manualIntake() && this._brandFromRis;
                     this.items = Array.from({ length: qty }, (_, i) => {
                         const prev = previous[i] || {};
-<<<<<<< HEAD
                         const unitPlacement = prev.placement || (deploying ? 'deploy' : 'storage');
                         const roomManual = unitPlacement === 'deploy' && !!prev._roomManual;
-=======
-                        const roomManual = deploying && !!prev._roomManual;
                         const presetSerial = (Array.isArray(this.rrSerialNumbers) && this.rrSerialNumbers[i]) || '';
->>>>>>> bda3ca10f31195123df88d54c088ad0a09915eb6
                         return {
                             equipment_asset_tag: prev._tagManual ? prev.equipment_asset_tag : '',
                             equipment_serial_number: prev.equipment_serial_number || presetSerial,

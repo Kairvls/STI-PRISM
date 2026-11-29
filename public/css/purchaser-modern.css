@@ -1,3 +1,9 @@
+/* Prevent Tailwind space-y-* utilities from pushing fixed full-screen modal backdrops down */
+[class*="space-y-"] > .fixed.inset-0 {
+    margin-top: 0 !important;
+    margin-bottom: 0 !important;
+}
+
 /* Purchaser modules — Receiving-matched minimalist tokens */
 :root {
     --pur-primary: #0025cc;

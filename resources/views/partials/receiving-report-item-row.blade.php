@@ -142,37 +142,8 @@
         $hasRowData = $article !== '' || ($qty !== '' && $qty !== null);
         $conditionLabel = $conditionParts !== [] ? implode(' · ', $conditionParts) : ($hasRowData ? 'Good' : '');
     @endphp
-    <td class="border border-black px-1.5 py-0.5 text-left">
-        @if($cellsEditable)
-            <input type="hidden" name="items[{{ $i }}][condition]" value="{{ $condition }}" data-rr-condition-input data-rr-condition-original="{{ $condition }}">
-            <div class="flex items-center gap-1.5">
-                <span
-                    data-rr-condition-label
-                    class="shrink-0 rounded px-1.5 py-0.5 text-[9px] leading-tight {{ $conditionLabel === 'Good' ? 'bg-emerald-50 font-semibold text-emerald-700' : ($conditionLabel === '' ? 'bg-slate-100 text-slate-500' : 'bg-amber-50 font-semibold text-amber-700') }}"
-                    title="Worked out from Ordered, Received and Damaged"
-                >{{ $conditionLabel !== '' ? $conditionLabel : '—' }}</span>
-                <input type="text" name="items[{{ $i }}][condition_remarks]" value="{{ $conditionRemarks }}" maxlength="{{ \App\Support\InputLimits::NOTES }}" placeholder="Specs, notes, or damage remarks" class="h-7 min-w-0 flex-1 border-0 bg-transparent text-[11px] text-slate-700 outline-none">
-            </div>
-        @else
-            <div class="flex flex-wrap items-center gap-1.5">
-                @if($conditionLabel !== '')
-                    <span class="shrink-0 rounded px-1.5 py-0.5 text-[9px] leading-tight {{ $conditionLabel === 'Good' ? 'bg-emerald-50 font-semibold text-emerald-700' : 'bg-amber-50 font-semibold text-amber-700' }}">{{ $conditionLabel }}</span>
-                @endif
-                @if($conditionRemarks)
-                    <span class="text-[11px] text-slate-700">{{ $conditionRemarks }}</span>
-                @endif
-                @if($damagedQty > 0 && $damageRemarks !== '' && $damageRemarks !== $conditionRemarks)
-                    <span class="text-[10px] text-red-700">{{ $damageRemarks }}</span>
-                @endif
-                @if($conditionLabel === '' && !$conditionRemarks && !($damagedQty > 0 && $damageRemarks !== ''))
-                    <span class="text-[11px] text-slate-400">—</span>
-                @endif
-            </div>
-        @endif
-    </td>
     @if($allowMultiSupplier && $editable && !$cellsEditable)
         <td data-rr-supplier-col class="border border-black px-1 text-xs {{ ($isCashAdvanceRr ?? false) ? '' : 'hidden' }}">{{ $supplierName ?: '—' }}</td>
-        <td class="border border-black px-1.5 text-right text-xs tabular-nums">{{ $unitPrice !== '' && $unitPrice !== null ? '₱'.number_format((float) $unitPrice, 2) : '—' }}</td>
     @elseif($allowMultiSupplier && $editable)
         <td
             data-rr-supplier-col
@@ -201,11 +172,42 @@
             <span data-rr-supplier-display class="{{ $supplierLocked ? 'block' : 'hidden' }} truncate px-1 text-center text-xs text-slate-700">{{ $resolvedSupplierName !== '' ? $resolvedSupplierName : '—' }}</span>
             <input type="hidden" name="items[{{ $i }}][supplier_name]" value="{{ $resolvedSupplierName }}">
         </td>
+    @elseif($allowMultiSupplier && !$editable)
+        <td data-rr-supplier-col class="border border-black px-1 text-xs {{ ($isCashAdvanceRr ?? false) ? '' : 'hidden' }}">{{ $supplierName ?: '—' }}</td>
+    @endif
+    @if($cellsEditable)
         <td class="border border-black px-1">
             <input type="number" step="0.01" min="0" max="{{ \App\Support\InputLimits::COST }}" inputmode="decimal" data-money name="items[{{ $i }}][unit_price]" value="{{ $unitPrice }}" class="h-7 w-full border-0 bg-transparent text-right outline-none text-[11px] tabular-nums">
         </td>
-    @elseif($allowMultiSupplier && !$editable)
-        <td data-rr-supplier-col class="border border-black px-1 text-xs {{ ($isCashAdvanceRr ?? false) ? '' : 'hidden' }}">{{ $supplierName ?: '—' }}</td>
-        <td class="border border-black px-1.5 text-right text-xs tabular-nums">{{ $unitPrice !== '' && $unitPrice !== null ? '₱'.number_format((float) $unitPrice, 2) : '—' }}</td>
+    @else
+        <td class="border border-black px-1.5 text-right text-xs tabular-nums">{{ $unitPrice !== '' && $unitPrice !== null ? '₱'.number_format((float) $unitPrice, 2) : ($hasRowData ? '—' : '') }}</td>
     @endif
+    <td class="border border-black px-1.5 py-0.5 text-left">
+        @if($cellsEditable)
+            <input type="hidden" name="items[{{ $i }}][condition]" value="{{ $condition }}" data-rr-condition-input data-rr-condition-original="{{ $condition }}">
+            <div class="flex items-center gap-1.5">
+                <span
+                    data-rr-condition-label
+                    class="shrink-0 rounded px-1.5 py-0.5 text-[9px] leading-tight {{ $conditionLabel === 'Good' ? 'bg-emerald-50 font-semibold text-emerald-700' : ($conditionLabel === '' ? 'bg-slate-100 text-slate-500' : 'bg-amber-50 font-semibold text-amber-700') }}"
+                    title="Worked out from Ordered, Received and Damaged"
+                >{{ $conditionLabel !== '' ? $conditionLabel : '—' }}</span>
+                <input type="text" name="items[{{ $i }}][condition_remarks]" value="{{ $conditionRemarks }}" maxlength="{{ \App\Support\InputLimits::NOTES }}" placeholder="Specs, notes, or damage remarks" class="h-7 min-w-0 flex-1 border-0 bg-transparent text-[11px] text-slate-700 outline-none">
+            </div>
+        @else
+            <div class="flex flex-wrap items-center gap-1.5">
+                @if($conditionLabel !== '')
+                    <span class="shrink-0 rounded px-1.5 py-0.5 text-[9px] leading-tight {{ $conditionLabel === 'Good' ? 'bg-emerald-50 font-semibold text-emerald-700' : 'bg-amber-50 font-semibold text-amber-700' }}">{{ $conditionLabel }}</span>
+                @endif
+                @if($conditionRemarks)
+                    <span class="text-[11px] text-slate-700">{{ $conditionRemarks }}</span>
+                @endif
+                @if($damagedQty > 0 && $damageRemarks !== '' && $damageRemarks !== $conditionRemarks)
+                    <span class="text-[10px] text-red-700">{{ $damageRemarks }}</span>
+                @endif
+                @if($conditionLabel === '' && !$conditionRemarks && !($damagedQty > 0 && $damageRemarks !== ''))
+                    <span class="text-[11px] text-slate-400">{{ $hasRowData ? '—' : '' }}</span>
+                @endif
+            </div>
+        @endif
+    </td>
 </tr>

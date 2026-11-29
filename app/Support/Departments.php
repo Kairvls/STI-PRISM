@@ -466,6 +466,17 @@ class Departments
             );
         }
 
+        if (
+            Schema::hasTable('equipment_table')
+            && Schema::hasColumn('equipment_table', 'equipment_department_id')
+            && DB::table('equipment_table')
+                ->where('equipment_department_id', $departmentId)
+                ->whereNotIn('equipment_inventory_status', ['Disposed'])
+                ->exists()
+        ) {
+            throw new RuntimeException('Active equipment is still assigned to this department. Archive it instead or transfer the equipment first.');
+        }
+
         DB::table('departments_table')->where('department_id', $departmentId)->delete();
     }
 

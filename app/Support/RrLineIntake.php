@@ -225,14 +225,38 @@ class RrLineIntake
             foreach ($plan as $entry) {
                 $line = $entry['line'];
                 $rr = $entry['rr'];
+                $rrItemId = (int) $rr->receiving_report_item_id;
+                $lockedRrItem = DB::table('receiving_report_items_table')
+                    ->where('receiving_report_item_id', $rrItemId)
+                    ->lockForUpdate()
+                    ->first();
+                if (! $lockedRrItem) {
+                    throw ValidationException::withMessages(['lines.'.$entry['index'].'.receiving_report_item_id' => 'This Receiving Report line no longer exists.']);
+                }
+                if (
+                    Schema::hasColumn('receiving_report_items_table', 'receiving_report_item_equipment_id')
+                    && ! empty($lockedRrItem->receiving_report_item_equipment_id)
+                ) {
+                    throw ValidationException::withMessages(['lines.'.$entry['index'].'.receiving_report_item_id' => $rr->article.' on '.$rr->rr_number.' has already been added to inventory.']);
+                }
+
                 $isBulk = $line['tracking'] === 'Bulk';
                 $quantity = (int) $line['quantity'];
                 $lineLife = filled($line['useful_life_years'] ?? null) ? (int) $line['useful_life_years'] : $usefulLife;
                 $createdIds = [];
 
-                $lineStorageRoomId = ! empty($line['storage_room_id'])
-                    ? (int) $line['storage_room_id']
-                    : (int) $storageRoom->room_id;
+                $lineStorageRoomId = (int) $storageRoom->room_id;
+                if (! empty($line['storage_room_id'])) {
+                    $candId = (int) $line['storage_room_id'];
+                    $candRoom = DB::table('rooms_table')
+                        ->where('room_id', $candId)
+                        ->when(Schema::hasColumn('rooms_table', 'room_is_archived'), fn ($q) => $q->where(fn ($i) => $i->whereNull('room_is_archived')->orWhere('room_is_archived', 0)))
+                        ->first();
+                    if (! $candRoom || ! RoomCategories::isStorageType($candRoom->room_type ?? null)) {
+                        throw ValidationException::withMessages(['lines.'.$entry['index'].'.storage_room_id' => 'Choose a valid, active storage room for '.$rr->article.'.']);
+                    }
+                    $lineStorageRoomId = $candId;
+                }
 
                 foreach ($entry['units'] as $unit) {
                     $payload = array_merge([

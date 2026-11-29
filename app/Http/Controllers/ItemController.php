@@ -124,7 +124,22 @@ class ItemController extends Controller
 
     public function destroy($itemId)
     {
-        Item::findOrFail($itemId)->delete();
+        $item = Item::findOrFail($itemId);
+
+        $usedInCanvass = \Illuminate\Support\Facades\Schema::hasTable('canvass_items_table')
+            && \Illuminate\Support\Facades\Schema::hasColumn('canvass_items_table', 'item_id')
+            && \Illuminate\Support\Facades\DB::table('canvass_items_table')->where('item_id', $item->item_id)->exists();
+        $usedInRis = \Illuminate\Support\Facades\Schema::hasTable('requisition_issue_slip_items_table')
+            && \Illuminate\Support\Facades\Schema::hasColumn('requisition_issue_slip_items_table', 'ris_item_name')
+            && \Illuminate\Support\Facades\DB::table('requisition_issue_slip_items_table')
+                ->whereRaw('LOWER(TRIM(ris_item_name)) = ?', [mb_strtolower(trim((string) $item->item_name))])
+                ->exists();
+
+        if ($usedInCanvass || $usedInRis) {
+            return ProcurementPortal::redirect('file-maintenance.index', ['tab' => 'items'])->with('error', 'This item is referenced by existing Canvass or RIS records and cannot be deleted.');
+        }
+
+        $item->delete();
 
         return ProcurementPortal::redirect('file-maintenance.index', ['tab' => 'items'])->with('success', 'Item deleted successfully.');
     }

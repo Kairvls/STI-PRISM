@@ -56,37 +56,15 @@
         return null;
     }
 
-    function ensureOverlay(panel) {
-        var overlay = panel.querySelector(':scope > .prism-list-soft-overlay');
-        if (overlay) return overlay;
-
-        overlay = document.createElement('div');
-        overlay.className = 'prism-list-soft-overlay';
-        overlay.setAttribute('aria-hidden', 'true');
-        overlay.innerHTML =
-            '<div class="prism-list-soft-overlay__skel" role="status" aria-label="Loading records">' +
-            (typeof window.prismSkeleton === 'function'
-                ? window.prismSkeleton('table', { rows: 5, cols: 5, label: 'Loading records' })
-                : '<div class="p-6 text-sm text-gray-500">Loading…</div>') +
-            '</div>';
-
-        if (getComputedStyle(panel).position === 'static') {
-            panel.style.position = 'relative';
-        }
-        panel.appendChild(overlay);
-        return overlay;
-    }
-
-    function showOverlay(panel, soft) {
-        var overlay = ensureOverlay(panel);
-        overlay.classList.toggle('is-soft', !!soft);
-        overlay.classList.add('is-visible');
+    function showOverlay() {
+        // Show existing content directly until the updated panel swaps in — no loading overlay.
     }
 
     function hideOverlay(panel) {
+        if (!panel) return;
         var overlay = panel.querySelector(':scope > .prism-list-soft-overlay');
-        if (overlay) {
-            overlay.classList.remove('is-visible');
+        if (overlay && overlay.parentNode) {
+            overlay.parentNode.removeChild(overlay);
         }
     }
 

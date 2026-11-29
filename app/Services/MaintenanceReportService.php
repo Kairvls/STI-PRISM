@@ -616,13 +616,15 @@ class MaintenanceReportService
             ->exists();
 
         if (! $existingNotification) {
-            DB::table('notifications_table')->insert([
-                'notification_user_id' => 3,
-                'notification_title' => 'Replacement Request',
-                'notification_message' => 'Report #'.$reportId.' requires replacement.',
-                'notification_type' => 'replacement',
-                'notification_created_at' => now(),
-            ]);
+            \App\Support\WorkflowNotifier::toRole(
+                \App\Support\WorkflowNotifier::ROLE_PURCHASER,
+                'Replacement Request',
+                'Report #'.$reportId.' requires replacement.',
+                'replacement',
+                'REPORT',
+                $reportId,
+                '/purchaser/procurement/replacement-requests'
+            );
         }
 
         ReplacementRequestBasket::attachUnlinkedForReplacementItems($reportId, $personnelId);

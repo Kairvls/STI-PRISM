@@ -42,11 +42,13 @@ class PurchaserSidebarCounts
 
         return self::$cached = [
             'replacement' => self::replacementRequests(true),
+            'ris' => self::ownedCount('requisition_issue_slip_table', 'ris_id', 'ris_status', 'ris_is_archived', 'ris', true),
             'atp' => self::ownedCount('authority_to_purchase_table', 'authority_purchase_id', 'authority_purchase_status', 'authority_purchase_is_archived', 'atp', true),
             'rfc' => $rfc['total'],
             'rfc_dp' => $rfc['dp'],
             'rfc_ci' => $rfc['ci'],
             'rfc_ca' => $rfc['ca'],
+            'rfc_by_fund' => $rfc['by_fund'] ?? [],
             'rr' => self::ownedCount('receiving_reports_table', 'receiving_report_id', 'receiving_report_status', 'receiving_report_is_archived', 'rr', true),
             'back_orders' => $backOrders['all'],
             'back_orders_rfc' => $backOrders['rfc'],
@@ -65,6 +67,7 @@ class PurchaserSidebarCounts
     {
         $rows = match ($kind) {
             'replacement' => self::replacementRows(),
+            'ris' => self::ownedRows('requisition_issue_slip_table', 'ris_id', 'ris_status', 'ris_is_archived', 'ris'),
             'atp' => self::ownedRows('authority_to_purchase_table', 'authority_purchase_id', 'authority_purchase_status', 'authority_purchase_is_archived', 'atp'),
             'rfc' => self::requestCheckRows(),
             'rr' => self::ownedRows('receiving_reports_table', 'receiving_report_id', 'receiving_report_status', 'receiving_report_is_archived', 'rr'),
@@ -373,24 +376,34 @@ class PurchaserSidebarCounts
         $dp = 0;
         $ci = 0;
         $ca = 0;
+        $total = 0;
+        $byFund = [];
         foreach ($rows as $row) {
             $count = (int) $row->aggregate;
-            match (self::fundKey($row->{$column} ?? null)) {
-                'ci' => $ci += $count,
-                'ca' => $ca += $count,
-                default => $dp += $count,
+            $norm = ProcurementPaymentPath::normalize(is_string($row->{$column} ?? null) ? $row->{$column} : null)
+                ?? ProcurementPaymentPath::DIRECT_PAYMENT;
+            $byFund[$norm] = ($byFund[$norm] ?? 0) + $count;
+            $total += $count;
+            match ($norm) {
+                ProcurementPaymentPath::CASH_INSTALLMENT => $ci += $count,
+                ProcurementPaymentPath::CASH_ADVANCE => $ca += $count,
+                ProcurementPaymentPath::DIRECT_PAYMENT => $dp += $count,
+                default => null,
             };
         }
 
-        return ['total' => $dp + $ci + $ca, 'dp' => $dp, 'ci' => $ci, 'ca' => $ca];
+        return ['total' => $total, 'dp' => $dp, 'ci' => $ci, 'ca' => $ca, 'by_fund' => $byFund];
     }
 
     private static function fundKey(mixed $path): string
     {
-        return match (ProcurementPaymentPath::normalize(is_string($path) ? $path : null)) {
+        $norm = ProcurementPaymentPath::normalize(is_string($path) ? $path : null);
+
+        return match ($norm) {
             ProcurementPaymentPath::CASH_INSTALLMENT => 'ci',
             ProcurementPaymentPath::CASH_ADVANCE => 'ca',
-            default => 'dp',
+            ProcurementPaymentPath::DIRECT_PAYMENT, null => 'dp',
+            default => $norm,
         };
     }
 

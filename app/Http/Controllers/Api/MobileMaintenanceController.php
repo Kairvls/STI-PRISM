@@ -956,8 +956,8 @@ class MobileMaintenanceController extends Controller
             ],
 
             'personnel_id' => [
-                'required',
-                'exists:users_table,user_id'
+                'nullable',
+                'integer',
             ],
 
             'report_id' => [
@@ -1014,99 +1014,70 @@ class MobileMaintenanceController extends Controller
         // SAVE MAINTENANCE HISTORY
         // =====================================================
 
-        DB::table('equipment_maintenance_history_table')
+        $equipment = DB::table('equipment_table')
+            ->where('equipment_id', (int) $validated['equipment_id'])
+            ->first();
+        if (! $equipment) {
+            return response()->json(['success' => false, 'message' => 'Equipment not found.'], 404);
+        }
+        if (in_array((string) ($equipment->equipment_inventory_status ?? ''), ['Disposed', 'Pending Disposal'], true)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Cannot record maintenance history for disposed or pending-disposal equipment.',
+            ], 422);
+        }
 
-            ->insert([
+        $actorId = (int) (Auth::id() ?: 0);
 
-                'equipment_maintenance_equipment_id'
-                    => $validated['equipment_id'],
-
-                'equipment_maintenance_report_id'
-                    => $validated['report_id'],
-
-                'equipment_maintenance_personnel_id'
-                    => $validated['personnel_id'],
-
-                'equipment_maintenance_findings'
-                    => $validated['findings'],
-
-                'equipment_maintenance_repair_action'
-                    => $validated['repair_action'],
-
-                'equipment_maintenance_replacement_remarks'
-                    => $validated['replacement_remarks'],
-
-                'equipment_maintenance_status'
-                    => $validated['status'],
-
-                'equipment_maintenance_completed_at'
-                    => now(),
-
-                'equipment_maintenance_created_at'
-                    => now(),
-
-                'equipment_maintenance_proof_image'
-                    => $proofImage,
-
+        DB::transaction(function () use ($validated, $equipment, $proofImage, $actorId) {
+            DB::table('equipment_maintenance_history_table')->insert([
+                'equipment_maintenance_equipment_id' => $validated['equipment_id'],
+                'equipment_maintenance_report_id' => $validated['report_id'] ?? null,
+                'equipment_maintenance_personnel_id' => $actorId ?: null,
+                'equipment_maintenance_findings' => $validated['findings'],
+                'equipment_maintenance_repair_action' => $validated['repair_action'] ?? null,
+                'equipment_maintenance_replacement_remarks' => $validated['replacement_remarks'] ?? null,
+                'equipment_maintenance_status' => $validated['status'],
+                'equipment_maintenance_completed_at' => now(),
+                'equipment_maintenance_created_at' => now(),
+                'equipment_maintenance_proof_image' => $proofImage,
             ]);
 
-        // =====================================================
-        // DETERMINE NEW EQUIPMENT STATUS
-        // =====================================================
+            $inventoryStatus = match ($validated['status']) {
+                'Resolved' => 'Active',
+                'Processing' => 'Under Maintenance',
+                'For Replacement' => 'For Replacement',
+                default => 'Under Maintenance',
+            };
 
-        $inventoryStatus = match ($validated['status']) {
+            $conditionStatus = match ($validated['status']) {
+                'Resolved' => 'Good',
+                'Processing' => 'Under Maintenance',
+                'Pending' => 'Under Maintenance',
+                'For Replacement' => 'Damaged',
+            };
 
-            'Resolved' => 'Active',
+            $eqUpdates = ['equipment_condition_status' => $conditionStatus];
+            if ((string) ($equipment->equipment_inventory_status ?? '') !== 'Borrowed') {
+                $eqUpdates['equipment_inventory_status'] = $inventoryStatus;
+            }
 
-            'Processing' => 'Under Maintenance',
+            DB::table('equipment_table')
+                ->where('equipment_id', $validated['equipment_id'])
+                ->update($eqUpdates);
 
-            'For Replacement' => 'For Replacement',
-
-            default => 'Under Maintenance',
-
-        };
-
-        // =====================================================
-        // UPDATE EQUIPMENT TABLE
-        // =====================================================
-
-        $conditionStatus = match ($validated['status']) {
-
-            'Resolved' => 'Good',
-
-            'Processing' => 'Under Maintenance',
-
-            'Pending' => 'Under Maintenance',
-
-            'For Replacement' => 'Damaged',
-
-        };
-
-        DB::table('equipment_table')
-
-            ->where(
-                'equipment_id',
-                $validated['equipment_id']
-            )
-
-            ->update([
-
-                'equipment_inventory_status' => $inventoryStatus,
-
-                'equipment_condition_status' => $conditionStatus,
-
-            ]);
-
-        // =====================================================
-        // RETURN RESPONSE
-        // =====================================================
+            \App\Support\EquipmentConditionHistory::record(
+                (int) $validated['equipment_id'],
+                $equipment->equipment_condition_status ?? null,
+                $conditionStatus,
+                'maintenance',
+                $validated['findings']
+            );
+        });
 
         return response()->json([
-
             'success' => true,
-
-            'message' => 'Maintenance record saved successfully.'
-
+            'message' => 'Maintenance record saved successfully.',
         ], 201);
     }
 

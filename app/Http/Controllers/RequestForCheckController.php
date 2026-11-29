@@ -383,6 +383,7 @@ class RequestForCheckController extends Controller
         return view('purchaser.request-check.index', [
             'attentionFocus' => $attentionFocus,
             'fundFilter' => $fundFilter,
+            'overdueCaCount' => \App\Support\LiquidationDeadline::overdueCountForUser((int) auth()->id()),
             'rfcs' => $rfcs,
             'rfcGroups' => $rfcGroups,
             'archiveView' => $archiveView,

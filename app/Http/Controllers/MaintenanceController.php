@@ -2171,6 +2171,75 @@ class MaintenanceController extends Controller
         }
 
         ReportGrouping::syncOpenSiblings($report, $updates);
+
+        // Sync equipment status with ticket lifecycle (Processing -> Under Maintenance, Resolved -> Active/Good)
+        $newStatus = $updates['report_current_status'] ?? null;
+        if (in_array($newStatus, ['Processing', 'Resolved'], true) && Schema::hasTable('equipment_table')) {
+            $eqIds = collect();
+            if (! empty($report->report_equipment_id)) {
+                $eqIds->push((int) $report->report_equipment_id);
+            }
+            if (ReportItems::tableExists()) {
+                $eqIds = $eqIds->merge(
+                    DB::table('report_items_table')
+                        ->where('report_id', (int) $id)
+                        ->whereNotNull('report_item_equipment_id')
+                        ->pluck('report_item_equipment_id')
+                );
+            }
+            $eqIds = $eqIds->map(fn ($v) => (int) $v)->filter(fn ($v) => $v > 0)->unique()->values()->all();
+            if ($eqIds !== []) {
+                $eqRows = DB::table('equipment_table')->whereIn('equipment_id', $eqIds)->get();
+                foreach ($eqRows as $eq) {
+                    $curInv = (string) ($eq->equipment_inventory_status ?? '');
+                    if ($newStatus === 'Processing' && $curInv === EquipmentInventoryStatuses::ACTIVE) {
+                        DB::table('equipment_table')
+                            ->where('equipment_id', $eq->equipment_id)
+                            ->update([
+                                'equipment_inventory_status' => EquipmentInventoryStatuses::UNDER_MAINTENANCE,
+                                'equipment_condition_status' => EquipmentConditions::UNDER_MAINTENANCE,
+                            ]);
+                        EquipmentConditionHistory::record(
+                            (int) $eq->equipment_id,
+                            $eq->equipment_condition_status ?? null,
+                            EquipmentConditions::UNDER_MAINTENANCE,
+                            'maintenance',
+                            'Ticket #'.$id.' moved to Processing'
+                        );
+                    } elseif ($newStatus === 'Resolved' && $curInv === EquipmentInventoryStatuses::UNDER_MAINTENANCE) {
+                        DB::table('equipment_table')
+                            ->where('equipment_id', $eq->equipment_id)
+                            ->update([
+                                'equipment_inventory_status' => EquipmentInventoryStatuses::ACTIVE,
+                                'equipment_condition_status' => EquipmentConditions::GOOD,
+                            ]);
+                        EquipmentConditionHistory::record(
+                            (int) $eq->equipment_id,
+                            $eq->equipment_condition_status ?? null,
+                            EquipmentConditions::GOOD,
+                            'maintenance',
+                            'Ticket #'.$id.' resolved'
+                        );
+                    }
+                }
+            }
+        }
+
+        // Notify the reporter by email after commit (avoids SMTP I/O while holding DB locks)
+        if ($newStatus && class_exists(\App\Support\ReporterReportMail::class)) {
+            $oldStatus = (string) ($report->report_current_status ?? '');
+            $note = $updates['report_resolution_notes']
+                ?? $updates['report_replacement_notes']
+                ?? $updates['report_rejection_notes']
+                ?? null;
+            $reportIdInt = (int) $id;
+            DB::afterCommit(function () use ($reportIdInt, $oldStatus, $newStatus, $note) {
+                try {
+                    \App\Support\ReporterReportMail::sendStatusChanged($reportIdInt, $oldStatus, (string) $newStatus, $note);
+                } catch (\Throwable $e) {
+                }
+            });
+        }
     }
 
     /*
@@ -3659,54 +3728,32 @@ class MaintenanceController extends Controller
             // FOR MAINTENANCE PERSONNEL.
             // =================================================
 
-            $validPersonnel = DB::table('users_table')
-
-                ->where(
-                    'user_id',
-                    $request->personnel_id
-                )
-
-                ->where(
-                    'user_role_id',
-                    2
-                )
-
-                ->exists();
-
+            $candidateUser = \App\Models\User::find((int) $request->personnel_id);
+            $validPersonnel = $candidateUser && (
+                (int) ($candidateUser->user_role_id ?? 0) === 2
+                || \App\Support\RoleAccess::hasRole($candidateUser, 'Maintenance')
+            );
 
             if (!$validPersonnel) {
-
                 return back()->with(
                     'error',
                     'Selected user is not a maintenance personnel.'
                 );
-
             }
 
+            $this->applyReportStatusUpdate($id, $report, [
+                'report_assigned_personnel_id' => (int) $request->personnel_id,
+                'report_current_status' => 'Processing',
+                'report_updated_at' => now(),
+            ]);
 
-            // =================================================
-            // ASSIGN REPORT HERE
-            // =================================================
-
-            DB::table('reports_table')
-
-                ->where(
-                    'report_id',
-                    $id
-                )
-
-                ->update([
-
-                    'report_assigned_personnel_id' =>
-                        $request->personnel_id,
-
-                    'report_current_status' =>
-                        'Processing',
-
-                    'report_updated_at' =>
-                        now(),
-
-                ]);
+            $this->logActivity(
+                'Assigned report',
+                'Reports',
+                'reports_table',
+                (int) $id,
+                'Assigned Report #' . $id . ' to ' . ($candidateUser->user_full_name ?? 'Maintenance') . '.'
+            );
 
 
             // =================================================
@@ -3810,7 +3857,7 @@ class MaintenanceController extends Controller
             return back()->with('error', 'Archived reports cannot be updated.');
         }
 
-        if (in_array($report->report_current_status, ['Resolved', 'Rejected'], true)) {
+        if (in_array($report->report_current_status, ['Resolved', 'Rejected', \App\Support\ReportStatuses::CLOSED_CANCELLED], true)) {
             return back()->with('error', 'Closed reports keep the priority they had.');
         }
 
@@ -4230,7 +4277,18 @@ class MaintenanceController extends Controller
                                 'report_item_resolution_notes' => $request->remarks,
                                 'report_item_resolution_image' => $imagePath,
                             ]);
+                            if (! empty($item->report_item_equipment_id) && Schema::hasTable('equipment_table')) {
+                                DB::table('equipment_table')
+                                    ->where('equipment_id', (int) $item->report_item_equipment_id)
+                                    ->where('equipment_inventory_status', EquipmentInventoryStatuses::UNDER_MAINTENANCE)
+                                    ->update([
+                                        'equipment_inventory_status' => EquipmentInventoryStatuses::ACTIVE,
+                                        'equipment_condition_status' => EquipmentConditions::GOOD,
+                                    ]);
+                            }
                         }
+
+                        ReportItems::refreshParentStatus((int) $id);
 
                         $this->logActivity(
                             'Resolved report items',
@@ -4412,28 +4470,15 @@ class MaintenanceController extends Controller
 
 
                     if (!$existingNotification) {
-
-                        DB::table('notifications_table')
-
-                            ->insert([
-
-                                'notification_user_id' =>
-                                    3,
-
-                                'notification_title' =>
-                                    'Replacement Request',
-
-                                'notification_message' =>
-                                    'Report #' . $id . ' requires replacement.',
-
-                                'notification_type' =>
-                                    'replacement',
-
-                                'notification_created_at' =>
-                                    now(),
-
-                            ]);
-
+                        \App\Support\WorkflowNotifier::toRole(
+                            \App\Support\WorkflowNotifier::ROLE_PURCHASER,
+                            'Replacement Request',
+                            'Report #' . $id . ' requires replacement.',
+                            'replacement',
+                            'REPORT',
+                            (int) $id,
+                            '/purchaser/procurement/replacement-requests'
+                        );
                     }
 
 
@@ -4464,6 +4509,30 @@ class MaintenanceController extends Controller
 
             }
 
+
+            // =================================================
+            // HANDLE REJECTED (FROM PROCESSING) OR CLOSED / CANCELLED
+            // =================================================
+            if (in_array($newStatus, ['Rejected', \App\Support\ReportStatuses::CLOSED_CANCELLED], true)) {
+                $closeUpdates = [
+                    'report_current_status' => $newStatus,
+                    'report_updated_at' => now(),
+                ];
+                if ($request->filled('remarks')) {
+                    $closeUpdates['report_rejection_notes'] = $request->remarks;
+                }
+                $this->applyReportStatusUpdate($id, $report, $closeUpdates);
+
+                $this->logActivity(
+                    $newStatus === 'Rejected' ? 'Rejected report' : 'Closed report',
+                    'Reports',
+                    'reports_table',
+                    (int) $id,
+                    'Marked Report #' . $id . ' as ' . $newStatus . '.'
+                );
+
+                return back()->with('success', 'Report marked as ' . $newStatus . '.');
+            }
 
             // =================================================
             // FALLBACK RESPONSE HERE
@@ -9159,7 +9228,7 @@ class MaintenanceController extends Controller
         // Bulk stock keeps unique name-per-room; Individual units may share a display name.
         if ($trackingMode === 'Bulk') {
             $duplicateName = DB::table('equipment_table')
-                ->where('equipment_room_id', $request->equipment_room_id)
+                ->where('equipment_room_id', $validated['equipment_room_id'])
                 ->whereRaw('LOWER(equipment_name) = ?', [mb_strtolower(trim((string) $request->equipment_name))])
                 ->whereNotIn('equipment_inventory_status', ['Disposed'])
                 ->exists();
@@ -9810,13 +9879,32 @@ class MaintenanceController extends Controller
                 ->withInput();
         }
 
-        $requestedRoomId = (int) ($request->equipment_room_id ?? 0);
-        if (TransferRequests::requiresApproval()
-            && $requestedRoomId > 0
-            && $requestedRoomId !== (int) ($equipment->equipment_room_id ?? 0)) {
-            return back()
-                ->with('error', 'Moving equipment to another room needs the Administrator\'s approval. Use Transfer to send a request; the other changes were not saved.')
-                ->withInput();
+        // Enforce unique asset tag & serial number among active/non-disposed equipment
+        $assetTag = trim((string) $request->input('equipment_asset_tag', ''));
+        if ($assetTag !== '') {
+            $dupTag = DB::table('equipment_table')
+                ->where('equipment_id', '!=', $id)
+                ->whereRaw('LOWER(equipment_asset_tag) = ?', [mb_strtolower($assetTag)])
+                ->whereNotIn('equipment_inventory_status', ['Disposed'])
+                ->exists();
+            if ($dupTag) {
+                return back()
+                    ->withErrors(['equipment_asset_tag' => 'That asset tag is already assigned to another active unit.'])
+                    ->withInput();
+            }
+        }
+        $serialNo = trim((string) $request->input('equipment_serial_number', ''));
+        if ($serialNo !== '') {
+            $dupSerial = DB::table('equipment_table')
+                ->where('equipment_id', '!=', $id)
+                ->whereRaw('LOWER(equipment_serial_number) = ?', [mb_strtolower($serialNo)])
+                ->whereNotIn('equipment_inventory_status', ['Disposed'])
+                ->exists();
+            if ($dupSerial) {
+                return back()
+                    ->withErrors(['equipment_serial_number' => 'That serial number is already assigned to another active unit.'])
+                    ->withInput();
+            }
         }
 
         $request->validate([
@@ -10019,9 +10107,12 @@ class MaintenanceController extends Controller
             return back()->with('error', 'Equipment not found.');
         }
 
-        $alreadyDisposed = ($equipment->equipment_inventory_status ?? '') === EquipmentInventoryStatuses::DISPOSED;
+        $alreadyDisposed = in_array((string) ($equipment->equipment_inventory_status ?? ''), [
+            EquipmentInventoryStatuses::DISPOSED,
+            EquipmentInventoryStatuses::PENDING_DISPOSAL,
+        ], true);
         if ($alreadyDisposed) {
-            return back()->with('error', 'This unit is already disposed. Condition and inventory status stay with Equipment Disposal.');
+            return back()->with('error', 'This unit is in disposal. Condition and inventory status stay with Equipment Disposal.');
         }
 
         $validated = $request->validate([
@@ -10635,9 +10726,15 @@ class MaintenanceController extends Controller
             return $fail('This unit is in disposal and cannot be transferred.');
         }
 
-        $room = DB::table('rooms_table')->where('room_id', $roomId)->first();
+        $room = DB::table('rooms_table')
+            ->where('room_id', $roomId)
+            ->when(Schema::hasColumn('rooms_table', 'room_is_archived'), fn ($q) => $q->where(fn ($i) => $i->whereNull('room_is_archived')->orWhere('room_is_archived', 0)))
+            ->first();
         if (! $room) {
-            return $fail('Destination room not found.');
+            return $fail('Destination room not found or is archived.');
+        }
+        if (in_array((string) ($room->room_status ?? ''), ['Unavailable', 'Under Maintenance'], true)) {
+            return $fail('Cannot transfer equipment into a room that is '.$room->room_status.'.');
         }
 
         $sameRoom = (int) $equipment->equipment_room_id === $roomId;
@@ -10923,88 +11020,89 @@ class MaintenanceController extends Controller
 
     public function storeMaintenanceHistory(Request $request)
     {
-        $request->validate([
+        $validated = $request->validate([
+            'equipment_id' => ['required', 'integer', 'exists:equipment_table,equipment_id'],
+            'status' => ['required', 'string', 'max:50'],
+            'findings' => ['nullable', 'string', 'max:2000'],
+            'repair_action' => ['nullable', 'string', 'max:2000'],
+            'parts_used' => ['nullable', 'string', 'max:1000'],
+            'repair_cost' => ['nullable', 'numeric', 'min:0', 'max:'.\App\Support\InputLimits::COST],
             'downtime_hours' => ['nullable', 'numeric', 'min:0', 'max:'.\App\Support\InputLimits::HOURS],
+            'condition_status' => ['nullable', Rule::in(EquipmentConditions::ASSIGNABLE)],
+            'proof_image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
         ]);
 
-        $imagePath = null;
-
-        if ($request->hasFile('proof_image')) {
-
-            $imagePath = $request
-                ->file('proof_image')
-                ->store(
-                    'maintenance-history',
-                    'public'
-                );
+        $equipment = DB::table('equipment_table')->where('equipment_id', (int) $validated['equipment_id'])->first();
+        if (! $equipment) {
+            return back()->with('error', 'Equipment not found.');
+        }
+        if (in_array((string) ($equipment->equipment_inventory_status ?? ''), [
+            EquipmentInventoryStatuses::DISPOSED,
+            EquipmentInventoryStatuses::PENDING_DISPOSAL,
+        ], true)) {
+            return back()->with('error', 'Cannot log maintenance history for disposed or pending-disposal equipment.');
         }
 
-        DB::table(
-            'equipment_maintenance_history_table'
-        )
-        ->insert(array_filter([
+        $imagePath = null;
+        if ($request->hasFile('proof_image')) {
+            $imagePath = $request
+                ->file('proof_image')
+                ->store('maintenance-history', 'public');
+        }
 
-            'equipment_maintenance_equipment_id'
-                => $request->equipment_id,
-
-            'equipment_maintenance_status'
-                => $request->status,
-
-            'equipment_maintenance_findings'
-                => $request->findings,
-
-            'equipment_maintenance_repair_action'
-                => $request->repair_action,
-
-            'equipment_maintenance_parts_used'
-                => Schema::hasColumn('equipment_maintenance_history_table', 'equipment_maintenance_parts_used')
-                    ? $request->input('parts_used')
+        DB::transaction(function () use ($request, $validated, $equipment, $imagePath) {
+            DB::table('equipment_maintenance_history_table')->insert(array_filter([
+                'equipment_maintenance_equipment_id' => (int) $validated['equipment_id'],
+                'equipment_maintenance_status' => $validated['status'],
+                'equipment_maintenance_findings' => $validated['findings'] ?? null,
+                'equipment_maintenance_repair_action' => $validated['repair_action'] ?? null,
+                'equipment_maintenance_parts_used' => Schema::hasColumn('equipment_maintenance_history_table', 'equipment_maintenance_parts_used')
+                    ? ($validated['parts_used'] ?? null)
                     : null,
-
-            'equipment_maintenance_repair_cost'
-                => Schema::hasColumn('equipment_maintenance_history_table', 'equipment_maintenance_repair_cost')
-                    ? $request->input('repair_cost')
+                'equipment_maintenance_repair_cost' => Schema::hasColumn('equipment_maintenance_history_table', 'equipment_maintenance_repair_cost')
+                    && isset($validated['repair_cost'])
+                    ? round((float) $validated['repair_cost'], 2)
                     : null,
-
-            'equipment_maintenance_downtime_hours'
-                => Schema::hasColumn('equipment_maintenance_history_table', 'equipment_maintenance_downtime_hours')
-                    && $request->filled('downtime_hours')
-                    ? round((float) $request->input('downtime_hours'), 2)
+                'equipment_maintenance_downtime_hours' => Schema::hasColumn('equipment_maintenance_history_table', 'equipment_maintenance_downtime_hours')
+                    && isset($validated['downtime_hours'])
+                    ? round((float) $validated['downtime_hours'], 2)
                     : null,
+                'equipment_maintenance_personnel_id' => Auth::id(),
+                'equipment_maintenance_completed_at' => in_array($validated['status'], ['Completed', 'Done', 'Fixed'], true) ? now() : null,
+                'equipment_maintenance_proof_image' => $imagePath,
+                'equipment_maintenance_created_at' => now(),
+            ], fn ($value) => $value !== null));
 
-            'equipment_maintenance_personnel_id'
-                => Auth::id(),
-
-            'equipment_maintenance_completed_at'
-                => in_array($request->status, ['Completed', 'Done', 'Fixed'], true) ? now() : null,
-
-            'equipment_maintenance_proof_image'
-                => $imagePath,
-
-            'equipment_maintenance_created_at'
-                => now()
-
-        ], fn ($value) => $value !== null));
-
-        if ($request->filled('condition_status') && Schema::hasTable('equipment_table')) {
-            $equipment = DB::table('equipment_table')->where('equipment_id', $request->equipment_id)->first();
-            if ($equipment) {
+            if (! empty($validated['condition_status']) && Schema::hasTable('equipment_table')) {
                 $from = $equipment->equipment_condition_status ?? null;
-                $to = $request->input('condition_status');
+                $to = $validated['condition_status'];
+                $eqUpdates = ['equipment_condition_status' => $to];
+                if (! in_array((string) ($equipment->equipment_inventory_status ?? ''), [
+                    EquipmentInventoryStatuses::BORROWED,
+                    EquipmentInventoryStatuses::FOR_REPLACEMENT,
+                    EquipmentInventoryStatuses::REPLACED,
+                ], true)) {
+                    $eqUpdates['equipment_inventory_status'] = EquipmentConditions::syncInventoryStatus($to);
+                }
                 DB::table('equipment_table')
-                    ->where('equipment_id', $request->equipment_id)
-                    ->update(['equipment_condition_status' => $to]);
+                    ->where('equipment_id', (int) $validated['equipment_id'])
+                    ->update($eqUpdates);
                 EquipmentConditionHistory::record(
-                    (int) $request->equipment_id,
+                    (int) $validated['equipment_id'],
                     $from,
                     $to,
                     'maintenance',
-                    $request->input('findings')
+                    $validated['findings'] ?? null
                 );
             }
-        }
 
-        return back();
+            $this->logActivity(
+                'maintenance_history_logged',
+                'Logged maintenance history ('.$validated['status'].') for '.($equipment->equipment_name ?? 'Equipment #'.$validated['equipment_id'])
+            );
+        });
+
+        return back()->with('success', 'Maintenance history recorded.');
     }
 
     // =====================================================
@@ -12675,6 +12773,27 @@ class MaintenanceController extends Controller
             }
             if ($feeTotal > 0) {
                 $returnMessage .= ' Total amount due: '.BorrowingFees::money($feeTotal).'.';
+                $fineParts = [];
+                if ($latePerUnit > 0) {
+                    $fineParts[] = 'late fee';
+                }
+                if ($damagedTotalCount > 0 && $damagePerUnit > 0) {
+                    $fineParts[] = $damagedTotalCount.' damaged';
+                }
+                if ($missingTotalCount > 0 && $missingFineTotal > 0) {
+                    $fineParts[] = $missingTotalCount.' missing';
+                }
+                WorkflowNotifier::toRole(
+                    WorkflowNotifier::ROLE_ACCOUNTING,
+                    'Borrowing Fine Due',
+                    $borrowerName.' owes '.BorrowingFees::money($feeTotal).' for '.$primaryName
+                        .($fineParts !== [] ? ' ('.implode(', ', $fineParts).')' : '')
+                        .'. Collect payment and issue an Official Receipt.',
+                    'borrowing_fine_due',
+                    'BORROW',
+                    $primaryId,
+                    '/accounting/dashboard'
+                );
             }
 
             DB::table('notifications_table')->insertOrIgnore([
@@ -12691,7 +12810,7 @@ class MaintenanceController extends Controller
                 'notification_reference_type' => 'borrowing_record',
                 'notification_reference_id' => $primaryId,
                 'notification_url' => '/admin/borrowing',
-                'notification_event_key' => 'equipment_returned_'.$primaryId,
+                'notification_event_key' => 'equipment_returned_'.$primaryId.'_'.now()->format('YmdHis').'_'.$returnedUnits,
                 'notification_created_at' => now(),
             ]);
 
@@ -13117,6 +13236,40 @@ class MaintenanceController extends Controller
                     $missingTake.' × '.$equipment->equipment_name.' marked missing on return from '.$borrowerName.'. Fine obligated: '.$fineStr.'.'
                 );
             }
+        } elseif (! $isSingle && $damageTake > 0 && $missingTake > 0 && $specialTotal >= $stock) {
+            // All units returned as a mix of Damaged and Missing:
+            // Keep the damaged portion on the source row (Under Maintenance) and split off the missing portion (For Replacement).
+            DB::table('equipment_table')
+                ->where('equipment_id', $record->borrowing_equipment_id)
+                ->update([
+                    'equipment_quantity' => max(1, $damageTake),
+                    'equipment_condition_status' => 'Damaged',
+                    'equipment_inventory_status' => EquipmentInventoryStatuses::UNDER_MAINTENANCE,
+                ]);
+            EquipmentConditionHistory::record(
+                (int) $record->borrowing_equipment_id,
+                $equipment->equipment_condition_status ?? 'Good',
+                'Damaged',
+                'borrow_return',
+                $damageTake.' unit(s) returned damaged by '.$borrowerName
+            );
+            $damagedEquipmentId = (int) $record->borrowing_equipment_id;
+
+            $fineStr = BorrowingFees::money(round($unitCost * $missingTake, 2));
+            $missingEquipmentId = $splitOffUnits(
+                $missingTake,
+                'Damaged',
+                EquipmentInventoryStatuses::FOR_REPLACEMENT,
+                (int) ($equipment->equipment_room_id ?? 0),
+                $missingTake.' unit(s) marked missing by '.$borrowerName.' (fine '.$fineStr.')'
+            );
+            $this->logActivity(
+                'Marked borrowed equipment missing',
+                'Equipment',
+                'equipment_table',
+                $missingEquipmentId,
+                $missingTake.' × '.$equipment->equipment_name.' marked missing on return from '.$borrowerName.'. Fine obligated: '.$fineStr.'.'
+            );
         } elseif ($missingTake > 0 && $damageTake === 0) {
             $fineStr = BorrowingFees::money(round($unitCost * $missingTake, 2));
             DB::table('equipment_table')
@@ -13244,8 +13397,8 @@ class MaintenanceController extends Controller
             return back()->with('error', 'Borrowing record not found.');
         }
 
-        if (($record->borrowing_status ?? '') !== 'Returned') {
-            return back()->with('error', 'Only returned records can be archived.');
+        if (! in_array(($record->borrowing_status ?? ''), ['Returned', 'Denied'], true)) {
+            return back()->with('error', 'Only returned or denied borrowing records can be archived.');
         }
 
         if (! empty($record->borrowing_is_archived)) {
@@ -13312,7 +13465,7 @@ class MaintenanceController extends Controller
      * Destination room picked on the return form (Storage Room or the room it was borrowed from),
      * falling back to the first active storage room.
      */
-    private function borrowReturnTargetRoom(int $roomId): ?object
+    private function borrowReturnTargetRoom(int $roomId, int $originRoomId = 0): ?object
     {
         if ($roomId > 0) {
             $picked = DB::table('rooms_table')
@@ -13322,7 +13475,13 @@ class MaintenanceController extends Controller
                     fn ($query) => $query->where(fn ($q) => $q->whereNull('room_is_archived')->orWhere('room_is_archived', false))
                 )
                 ->first();
-            if ($picked) {
+            if (
+                $picked
+                && (
+                    RoomCategories::isStorageType($picked->room_type ?? null)
+                    || ($originRoomId > 0 && (int) $picked->room_id === $originRoomId)
+                )
+            ) {
                 return $picked;
             }
         }
@@ -16254,6 +16413,22 @@ class MaintenanceController extends Controller
             $requestedBy,
             $destinationRoom
         ) {
+            // Close active custodian assignments & detach from Computer Sets on disposal
+            if (Schema::hasTable('property_assignments_table')) {
+                DB::table('property_assignments_table')
+                    ->where('equipment_id', $equipment->equipment_id)
+                    ->where('assignment_status', 'Active')
+                    ->update([
+                        'assignment_status' => 'Returned',
+                        'returned_at' => now(),
+                    ]);
+            }
+            if (Schema::hasTable('computer_set_members_table')) {
+                DB::table('computer_set_members_table')
+                    ->where('equipment_id', $equipment->equipment_id)
+                    ->whereNull('detached_at')
+                    ->update(['detached_at' => now()]);
+            }
 
             $existingDisposal = DB::table('disposal_records_table')
                 ->where('disposal_equipment_id', $equipment->equipment_id)
@@ -16407,31 +16582,61 @@ class MaintenanceController extends Controller
 
     public function confirmDisposal(Request $request)
     {
-        $record = DB::table('disposal_records_table')
-            ->where('disposal_record_id', $request->disposal_id)
-            ->first();
+        return DB::transaction(function () use ($request) {
+            $record = DB::table('disposal_records_table')
+                ->where('disposal_record_id', $request->disposal_id)
+                ->lockForUpdate()
+                ->first();
 
-        if (! $record) {
-            return back()->with('error', 'Disposal record not found.');
-        }
+            if (! $record) {
+                return back()->with('error', 'Disposal record not found.');
+            }
 
-        DB::table('equipment_table')
-            ->where('equipment_id', $record->disposal_equipment_id)
-            ->update([
-                'equipment_inventory_status' => 'Disposed',
-                'equipment_condition_status' => 'Disposed',
-            ]);
+            $equipment = DB::table('equipment_table')
+                ->where('equipment_id', $record->disposal_equipment_id)
+                ->lockForUpdate()
+                ->first();
 
-        DB::table('disposal_records_table')
-            ->where('disposal_record_id', $request->disposal_id)
-            ->update([
-                'disposal_disposed_at' => now(),
-            ]);
+            if (! $equipment) {
+                return back()->with('error', 'Linked equipment record not found.');
+            }
+            if (($equipment->equipment_inventory_status ?? '') === EquipmentInventoryStatuses::DISPOSED) {
+                return back()->with('error', 'This equipment is already permanently disposed.');
+            }
 
-        return back()->with(
-            'success',
-            'Equipment marked as finally disposed. It will remain in Disposal and cannot be restored.'
-        );
+            $fromCondition = $equipment->equipment_condition_status ?? null;
+
+            DB::table('equipment_table')
+                ->where('equipment_id', $record->disposal_equipment_id)
+                ->update([
+                    'equipment_inventory_status' => 'Disposed',
+                    'equipment_condition_status' => 'Disposed',
+                ]);
+
+            DB::table('disposal_records_table')
+                ->where('disposal_record_id', $request->disposal_id)
+                ->update([
+                    'disposal_disposed_at' => now(),
+                ]);
+
+            EquipmentConditionHistory::record(
+                (int) $record->disposal_equipment_id,
+                $fromCondition,
+                'Disposed',
+                'disposal',
+                'Final disposal confirmed'
+            );
+
+            $this->logActivity(
+                'equipment_disposed',
+                'Confirmed final disposal for '.($equipment->equipment_name ?? 'Equipment #'.$record->disposal_equipment_id)
+            );
+
+            return back()->with(
+                'success',
+                'Equipment marked as finally disposed. It will remain in Disposal and cannot be restored.'
+            );
+        });
     }
 
     /*
@@ -17757,13 +17962,33 @@ class MaintenanceController extends Controller
 
     public function deleteReporter(Request $request)
     {
+        $validated = $request->validate([
+            'reporter_id' => ['required', 'integer', 'exists:reporters_table,reporter_id'],
+        ]);
+
+        $reporter = DB::table('reporters_table')
+            ->where('reporter_id', (int) $validated['reporter_id'])
+            ->first();
+        if (! $reporter) {
+            return back()->with('error', 'Reporter not found.');
+        }
+
+        $empId = (string) ($reporter->reporter_employee_id ?? '');
+        $hasReports = $empId !== '' && Schema::hasTable('reports_table')
+            && DB::table('reports_table')->where('report_reporter_employee_id', $empId)->exists();
+        $hasBorrows = $empId !== '' && Schema::hasTable('borrowing_records_table')
+            && Schema::hasColumn('borrowing_records_table', 'borrowing_borrower_employee_id')
+            && DB::table('borrowing_records_table')->where('borrowing_borrower_employee_id', $empId)->exists();
+        $hasCustodian = Schema::hasTable('custodians_table')
+            && Schema::hasColumn('custodians_table', 'custodian_reporter_id')
+            && DB::table('custodians_table')->where('custodian_reporter_id', (int) $reporter->reporter_id)->exists();
+
+        if ($hasReports || $hasBorrows || $hasCustodian) {
+            return back()->with('error', 'This reporter has existing reports, borrowing records, or custodian links and cannot be deleted. Set their status to Inactive instead.');
+        }
+
         DB::table('reporters_table')
-
-            ->where(
-                'reporter_id',
-                $request->reporter_id
-            )
-
+            ->where('reporter_id', (int) $reporter->reporter_id)
             ->delete();
 
         return back()->with(

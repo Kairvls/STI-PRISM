@@ -1264,6 +1264,15 @@ class InfrastructureController extends Controller
             // status is layout-derived; colors come from the global status palette.
         ]);
 
+        $dupRoom = DB::table('rooms_table')
+            ->where('room_id', '!=', $room->room_id)
+            ->whereRaw('LOWER(TRIM(room_name)) = ?', [mb_strtolower(trim((string) $validated['room_name']))])
+            ->when(Schema::hasColumn('rooms_table', 'room_is_archived'), fn ($q) => $q->where(fn ($i) => $i->whereNull('room_is_archived')->orWhere('room_is_archived', 0)))
+            ->exists();
+        if ($dupRoom) {
+            throw ValidationException::withMessages(['room_name' => ['Another active room already uses that name.']]);
+        }
+
         $room->update([
 
             'room_name'=>$validated['room_name'],
@@ -1434,7 +1443,7 @@ class InfrastructureController extends Controller
 
             'equipment_condition_status' => [
                 'required',
-                Rule::in(EquipmentConditions::ALL),
+                Rule::in(EquipmentConditions::ASSIGNABLE),
             ],
 
             'equipment_current_location' => [
@@ -1445,13 +1454,43 @@ class InfrastructureController extends Controller
 
         ]);
 
-        // ===============================
-        // Sync inventory status
-        // ===============================
+        if (in_array((string) ($equipment->equipment_inventory_status ?? ''), [
+            \App\Support\EquipmentInventoryStatuses::DISPOSED,
+            \App\Support\EquipmentInventoryStatuses::PENDING_DISPOSAL,
+        ], true)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'This unit is in disposal and cannot be edited here.',
+            ], 422);
+        }
 
-        $validated['equipment_inventory_status'] = EquipmentConditions::syncInventoryStatus(
-            $validated['equipment_condition_status']
-        );
+        // Preserve protected workflow statuses (Borrowed, For Replacement, Replaced)
+        $currentInv = (string) ($equipment->equipment_inventory_status ?? '');
+        $protectedStatuses = [
+            \App\Support\EquipmentInventoryStatuses::BORROWED,
+            \App\Support\EquipmentInventoryStatuses::FOR_REPLACEMENT,
+            \App\Support\EquipmentInventoryStatuses::REPLACED,
+        ];
+        if (! in_array($currentInv, $protectedStatuses, true)) {
+            $validated['equipment_inventory_status'] = EquipmentConditions::syncInventoryStatus(
+                $validated['equipment_condition_status']
+            );
+        }
+
+        // Keep stock ledger in sync if quantity changed
+        $newQty = (int) $validated['equipment_quantity'];
+        $oldQty = (int) ($equipment->equipment_quantity ?? 1);
+        if ($newQty !== $oldQty && \App\Support\EquipmentStockLedger::enabled()) {
+            \App\Support\EquipmentStockLedger::post(
+                (int) $equipment->equipment_id,
+                \App\Support\EquipmentStockLedger::ADJUSTMENT,
+                $newQty - $oldQty,
+                [
+                    'room_id' => $equipment->equipment_room_id ? (int) $equipment->equipment_room_id : null,
+                    'remarks' => 'Quantity adjusted via Building Layout',
+                ]
+            );
+        }
 
         // =====================================
         // Automatically move equipment when
@@ -1531,7 +1570,9 @@ class InfrastructureController extends Controller
 
         $departmentId = $this->resolvedTransferDepartmentId($validated['department_id'] ?? null);
 
-        $this->moveEquipmentToRoom($equipment, (int) $validated['room_id'], $departmentId);
+        DB::transaction(function () use ($equipment, $validated, $departmentId) {
+            $this->moveEquipmentToRoom($equipment, (int) $validated['room_id'], $departmentId);
+        });
 
         return response()->json([
             'success' => true,
@@ -1626,6 +1667,19 @@ class InfrastructureController extends Controller
 
         if ($locked = TransferLocks::reason($equipment)) {
             throw ValidationException::withMessages(['transfers' => [$locked]]);
+        }
+
+        if (! $sameRoom) {
+            $destRoom = DB::table('rooms_table')
+                ->where('room_id', $destinationRoomId)
+                ->when(Schema::hasColumn('rooms_table', 'room_is_archived'), fn ($q) => $q->where(fn ($i) => $i->whereNull('room_is_archived')->orWhere('room_is_archived', 0)))
+                ->first();
+            if (! $destRoom) {
+                throw ValidationException::withMessages(['transfers' => ['Destination room not found or is archived.']]);
+            }
+            if (in_array((string) ($destRoom->room_status ?? ''), ['Unavailable', 'Under Maintenance'], true)) {
+                throw ValidationException::withMessages(['transfers' => ['Cannot transfer equipment into a room that is '.$destRoom->room_status.'.']]);
+            }
         }
 
         $updates = [];
@@ -1726,6 +1780,18 @@ class InfrastructureController extends Controller
     {
         if ($locked = TransferLocks::reason($equipment)) {
             throw ValidationException::withMessages(['equipment' => [$locked]]);
+        }
+
+        if (\App\Support\DisposalRequests::requiresApproval()) {
+            throw ValidationException::withMessages([
+                'equipment' => ['Disposing equipment requires Administrator approval. Submit a disposal request from Inventory.'],
+            ]);
+        }
+
+        if (! EquipmentConditions::isDisposable($equipment->equipment_condition_status ?? null)) {
+            throw ValidationException::withMessages([
+                'equipment' => ['Only Defective or Damaged equipment can be disposed.'],
+            ]);
         }
 
         DB::transaction(function () use ($equipment) {

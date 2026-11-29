@@ -81,28 +81,48 @@ class EquipmentStockLedger
             throw new RuntimeException('Unknown stock movement.');
         }
 
-        $next = self::balance($equipmentId) + $delta;
-        if ($next < 0) {
-            throw new RuntimeException('That quantity would take stock below zero.');
-        }
+        DB::transaction(function () use ($equipmentId, $type, $delta, $meta) {
+            if (Schema::hasTable('equipment_table')) {
+                $equip = DB::table('equipment_table')
+                    ->where('equipment_id', $equipmentId)
+                    ->lockForUpdate()
+                    ->first(['equipment_id', 'equipment_inventory_status', 'equipment_condition_status']);
 
-        DB::table('equipment_stock_movements')->insert([
-            'equipment_id' => $equipmentId,
-            'movement_type' => $type,
-            'quantity_delta' => $delta,
-            'room_id' => $meta['room_id'] ?? null,
-            'reference_type' => $meta['reference_type'] ?? null,
-            'reference_id' => $meta['reference_id'] ?? null,
-            'performed_by' => $meta['performed_by'] ?? Auth::id(),
-            'remarks' => isset($meta['remarks']) ? mb_substr((string) $meta['remarks'], 0, 1000) : null,
-            'created_at' => now(),
-        ]);
+                if ($equip) {
+                    $inv = (string) ($equip->equipment_inventory_status ?? '');
+                    $cond = (string) ($equip->equipment_condition_status ?? '');
+                    if (
+                        in_array($inv, [EquipmentInventoryStatuses::DISPOSED, EquipmentInventoryStatuses::PENDING_DISPOSAL], true)
+                        || $cond === EquipmentConditions::DISPOSED
+                    ) {
+                        throw new RuntimeException('Cannot record stock movement for disposed or pending-disposal equipment.');
+                    }
+                }
+            }
 
-        if (Schema::hasTable('equipment_table')) {
-            DB::table('equipment_table')
-                ->where('equipment_id', $equipmentId)
-                ->update(['equipment_quantity' => $next]);
-        }
+            $next = self::balance($equipmentId) + $delta;
+            if ($next < 0) {
+                throw new RuntimeException('That quantity would take stock below zero.');
+            }
+
+            DB::table('equipment_stock_movements')->insert([
+                'equipment_id' => $equipmentId,
+                'movement_type' => $type,
+                'quantity_delta' => $delta,
+                'room_id' => $meta['room_id'] ?? null,
+                'reference_type' => $meta['reference_type'] ?? null,
+                'reference_id' => $meta['reference_id'] ?? null,
+                'performed_by' => $meta['performed_by'] ?? Auth::id(),
+                'remarks' => isset($meta['remarks']) ? mb_substr((string) $meta['remarks'], 0, 1000) : null,
+                'created_at' => now(),
+            ]);
+
+            if (Schema::hasTable('equipment_table')) {
+                DB::table('equipment_table')
+                    ->where('equipment_id', $equipmentId)
+                    ->update(['equipment_quantity' => $next]);
+            }
+        });
     }
 
     public static function recordReceipt(int $equipmentId, int $quantity, ?int $roomId = null, ?int $rrItemId = null, ?string $remarks = null): void

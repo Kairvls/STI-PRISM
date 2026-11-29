@@ -114,6 +114,77 @@ class ProcurementStatus
         return 'background:'.$bg.' !important;color:'.$fg.' !important;box-shadow:inset 0 0 0 1px '.$ring.' !important;';
     }
 
+    public static function dotColor(string $label): string
+    {
+        [, $fg] = self::colors($label);
+
+        return $fg;
+    }
+
+    /**
+     * Unified two-part structured status badge (short pill + concise sub-label)
+     * aligned across Canvass, RIS, ATP, RFC, RR, Back Order, and Liquidation.
+     *
+     * @return array{pill: string, sub: string, bg: string, fg: string, border: string, dot: string}
+     */
+    public static function structured(string $label, ?string $doc = null): array
+    {
+        $doc = $doc ? strtolower(trim($doc)) : null;
+        [$bg, $fg, $border] = self::colors($label);
+
+        [$pill, $sub] = match ($label) {
+            self::IN_PREPARATION => ['In Preparation', 'Draft'],
+            self::TO_REVIEW => ['Pending', 'For School Admin review'],
+            self::WITH_SCHOOL_ADMINISTRATOR,
+            self::SENT_TO_SCHOOL_ADMINISTRATOR => [
+                'Pending',
+                in_array($doc, ['atp', 'rfc'], true) ? 'For School Admin approval' : 'For School Admin review',
+            ],
+            self::REVIEWED => ['Reviewed', 'Awaiting approval'],
+            self::WITH_PRESIDENT,
+            self::SA_FORWARDED_TO_PRESIDENT => ['Forwarded', 'To President for approval'],
+            self::FOR_REVISION,
+            self::SA_RETURN_RIS_FOR_REVISION => ['Returned', 'For revision'],
+            self::PRESIDENT_RETURN_RIS_FOR_REVISION => ['Returned', 'By President for revision'],
+            self::SA_FORWARD_RETURNED_RIS_TO_PURCHASER => ['Returned', 'For Purchaser revision'],
+            self::ACCOUNTING_NEED_REVISION => ['Returned', 'By Accounting for revision'],
+            self::APPROVED => [
+                'Approved',
+                match ($doc) {
+                    'atp' => 'Ready for RFC',
+                    'rfc' => 'Preparing check',
+                    'liq' => 'Liquidation approved',
+                    default => '',
+                },
+            ],
+            self::APPROVED_BY_SA_READY_FOR_ATP => ['Approved', 'By School Administrator'],
+            self::APPROVED_BY_PRESIDENT_NEED_ISSUED_BY => ['Approved', 'Awaiting Issued by'],
+            self::APPROVED_BY_PRESIDENT_READY_FOR_ATP,
+            self::APPROVED_BY_PRESIDENT_TO_PURCHASER => ['Approved', 'By President'],
+            self::WITH_ACCOUNTING => ['Pending', 'With Accounting'],
+            self::READY_FOR_COLLECTION => ['Ready', 'For check collection'],
+            self::CHECKS_RELEASED => ['Released', 'Check released'],
+            self::CHECK_COLLECTED => ['Collected', 'Check collected'],
+            self::WITH_RECEIVING => ['Pending', 'For Second Count'],
+            self::INCOMPLETE => ['Partial Receive', 'With Back Order'],
+            self::COMPLETED => ['Completed', $doc === 'rr' ? 'Verified by Receiving' : ''],
+            self::REJECTED => ['Rejected', 'Declined'],
+            self::REJECTED_BY_SA => ['Rejected', 'By School Administrator'],
+            self::REJECTED_BY_PRESIDENT => ['Rejected', 'By President'],
+            self::OVERDUE => ['Overdue', 'Past deadline'],
+            default => [$label !== '' ? $label : '—', ''],
+        };
+
+        return [
+            'pill' => $pill,
+            'sub' => $sub,
+            'bg' => $bg,
+            'fg' => $fg,
+            'border' => $border,
+            'dot' => $fg,
+        ];
+    }
+
     public static function wraps(string $label): bool
     {
         return $label === self::WITH_SCHOOL_ADMINISTRATOR

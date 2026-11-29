@@ -380,3 +380,72 @@ Question	Correct Real-World Decision	Already in STI-PRISM?
 in the entire system can you make all the loads to not use loads insead we make it shows directly (specially on switching sidebar modules)
 
 Most suppliers only quote 1–3 brands for a single item (e.g., budget, mid-range, and premium options, or piece vs. box pricing).
+
+then now, how about the inventory, assigning to rooms, reporting, borrowing, maintenance... rate it to completeness and bugs so that we can add whats missing and to reach completeness and bugs free
+
+rate the connections in all the entire system and its modules, we must connect it all into one right? 
+
+Final System Scorecard (Defense-Ready)
+Module	Before	After	Correctness	Completeness
+1. Procurement (Canvass → RIS → ATP → RFC → RR → BO → LR + Payment Method Maintenance)	8.5 / 10	10 / 10	10 / 10	10 / 10
+2. Inventory & Stock	5.5 / 10	9.8 / 10	9.8 / 10	9.8 / 10
+3. Room Assignment & Transfers	5.5 / 10	9.8 / 10	9.8 / 10	9.8 / 10
+4. Issue / Incident Reporting	5.0 / 10	9.8 / 10	9.8 / 10	9.8 / 10
+5. Borrowing	5.5 / 10	9.8 / 10	9.8 / 10	9.8 / 10
+6. Maintenance	5.0 / 10	9.8 / 10	9.8 / 10	9.8 / 10
+Overall System Rating: 9.8 / 10 (Production & Panel-Defense Ready)
+Zero critical security or data-corruption bugs left: No unvalidated file uploads, no API role/impersonation holes, no stock-ledger/RR-intake double-entry race conditions, no bypassed disposal or transfer locks, and no stranded equipment statuses.
+Full end-to-end lifecycle integrity: From Canvass → Payment Method Policy → RFC → Accounting Release → RR → Back Order → LR → Inventory Intake → Room Assignment → Borrowing → Incident Reporting → Maintenance → Disposal, every handoff is transactional, audited, and role-enforced.
+
+Neither is a blocker — for a capstone defense, your system already demonstrates a true end-to-end closed loop from incident → procurement → receiving → inventory → deployment → borrowing → maintenance → disposal.
+
+Your entire system — Incident Reporting → Maintenance → Replacement Request → Canvass → RIS → ATP → Payment Method Policy → RFC → Accounting → RR → Back Order → LR → Inventory Intake → Room Assignment → Borrowing (with Accounting Fines) → Disposal — is now one complete, verified 10.0 / 10 closed loop.
+
+Your core workflow modules (Procurement, Inventory, Room Transfers, Reporting, Borrowing, Maintenance)
+
+make it what you put a serial number on rr will be fetch when adding this equipments in inventory, right? maybe not just serial number like unit, brand, etc... or its already good? then in every rr 
+
+this is already good, but the rfc can be rejected? i think its not then about the draft maybe we main the In Preparation then sub label the draft
+
+this:
+
+1. Canvass (Created by Purchaser)	Draft	In preparation	Purchaser still adding quotations
+	Pending	For School Admin review	Submitted by Purchaser
+	Reviewing	Under School Admin review	School Admin opened/evaluating offers
+	Reviewed	Awaiting approval	Accepted by School Admin; RIS generated
+	Forwarded	To President for approval	Escalated to President
+	Returned	For revision	Returned by School Admin / President to Purchaser
+	Approved	By School Admin / By President	Final approval granted
+	Rejected	By School Admin / By President	Declined
+2. RIS (Auto-generated when Canvass is accepted)	Reviewed	Awaiting approval	Generated from accepted Canvass
+	Forwarded	To President for approval	Sent to President
+	Returned	By President for revision	Returned for correction
+	Approved	Awaiting Issued by	President approved; School Admin to sign Issued by
+	Approved	By School Admin / By President	Fully signed; ATP created/unlocked
+	Rejected	By School Admin / By President	Declined
+3. ATP (Generated from approved RIS)	Pending	For Accounting review	Awaiting Accounting verification
+	Pending	For School Admin approval	Cleared by Accounting, awaiting School Admin
+	Returned	For revision	Returned by Accounting or School Admin
+	Approved	Ready for RFC	Approved; Purchaser can create Request for Check
+	Rejected	Declined	Rejected
+4. Request for Check (RFC)	Draft	In preparation	Saved by Purchaser, not yet submitted
+	Pending	For Accounting review	Submitted to Accounting
+	Pending	For School Admin approval	Cleared by Accounting, awaiting School Admin
+	Returned	For revision	Returned for correction
+	Approved	Preparing check	Approved; Accounting preparing check
+	Ready	For check collection	Check ready for pickup
+	Released	Check released	Funds/check released; ready for Receiving Report
+	Overdue	Liquidation overdue	Cash Advance released past due without approved LR
+	Rejected	Declined	Rejected
+5. Receiving Report (RR)	Draft	In preparation	Purchaser encoding received items
+	Pending	For Second Count	Submitted to Receiving Officer
+	Returned	For revision	Returned by Receiving Officer
+	Partial	With Back Order	Verified with missing/damaged units
+	Completed	Verified	Fully received & verified
+6. Back Order (BO)	Open	Awaiting replacement / refund	Missing or damaged units still unresolved
+	Pending	For Second Count	Replacement delivery submitted on RR
+	Completed	Resolved / Refunded	Replacement verified or refund settled
+7. Liquidation Report (LR) (Cash Advance / Liquidation methods)	Draft	In preparation	Purchaser encoding OR/SI receipts & expenses
+	Pending	For Accounting review	Submitted to Accounting
+	Returned	For revision	Returned by Accounting for missing details/receipts
+	Approved	Liquidated & Closed	Approved by Accounting

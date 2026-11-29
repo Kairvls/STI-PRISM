@@ -65,7 +65,16 @@ class TransferLocks
         $id = (int) ($equipment->equipment_id ?? 0);
         $name = trim((string) ($equipment->equipment_name ?? '')) ?: 'This equipment';
         $status = (string) ($equipment->equipment_inventory_status ?? '');
+        $condition = (string) ($equipment->equipment_condition_status ?? '');
         $loan = ($loans ?? self::openLoans([$id]))->get($id);
+
+        if ($status === EquipmentInventoryStatuses::DISPOSED || $condition === EquipmentConditions::DISPOSED) {
+            return $name.' has been disposed and cannot be transferred.';
+        }
+
+        if ($status === EquipmentInventoryStatuses::PENDING_DISPOSAL || isset(DisposalRequests::pendingEquipmentIds()[$id])) {
+            return $name.' is pending disposal and cannot be transferred.';
+        }
 
         if ($loan || $status === self::BORROWED) {
             $to = $loan && filled($loan->borrower) ? ' to '.$loan->borrower : '';
@@ -73,12 +82,8 @@ class TransferLocks
             return $name.' is on loan'.$to.'. Record the return before transferring it.';
         }
 
-        if ($status === self::UNDER_MAINTENANCE) {
+        if ($status === self::UNDER_MAINTENANCE || $condition === EquipmentConditions::UNDER_MAINTENANCE) {
             return $name.' is under maintenance. Finish the maintenance before transferring it.';
-        }
-
-        if (isset(DisposalRequests::pendingEquipmentIds()[$id])) {
-            return $name.' has a disposal waiting for the Administrator\'s approval.';
         }
 
         return null;

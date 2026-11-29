@@ -108,6 +108,15 @@ class ItemSubCategoryController extends Controller
     public function destroy($subcategoryId)
     {
         $subcategory = ItemSubCategory::findOrFail($subcategoryId);
+
+        $usedInItems = \Illuminate\Support\Facades\Schema::hasTable('items_table')
+            && \Illuminate\Support\Facades\Schema::hasColumn('items_table', 'item_sub_category_id')
+            && \Illuminate\Support\Facades\DB::table('items_table')->where('item_sub_category_id', $subcategory->item_sub_category_id)->exists();
+
+        if ($usedInItems) {
+            return ProcurementPortal::redirect('file-maintenance.index', ['tab' => 'subcategories'])->with('error', 'This sub-category is assigned to existing items and cannot be deleted.');
+        }
+
         $subcategory->delete();
 
         return ProcurementPortal::redirect('file-maintenance.index', ['tab' => 'subcategories'])->with('success', 'Sub category deleted successfully.');

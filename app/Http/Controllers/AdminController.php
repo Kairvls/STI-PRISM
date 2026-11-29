@@ -2742,6 +2742,27 @@ class AdminController extends Controller
                 ->withInput();
         }
 
+        $normalizedEmail = mb_strtolower(trim((string) $request->email));
+        if (DB::table('users_table')->whereRaw('LOWER(user_email_address) = ?', [$normalizedEmail])->exists()) {
+            return redirect('/admin/users')
+                ->withErrors(['email' => 'That email address is already registered to another user.'])
+                ->withInput();
+        }
+        if (DB::table('users_table')->whereRaw('UPPER(user_employee_id) = ?', [$employeeId])->exists()) {
+            return redirect('/admin/users')
+                ->withErrors(['employee_id' => 'That employee ID is already registered to another user.'])
+                ->withInput();
+        }
+        if (
+            $request->filled('person_id')
+            && Schema::hasColumn('users_table', 'user_person_id')
+            && DB::table('users_table')->where('user_person_id', (int) $request->input('person_id'))->exists()
+        ) {
+            return redirect('/admin/users')
+                ->withErrors(['person_id' => 'That person already has an existing user account.'])
+                ->withInput();
+        }
+
         $primaryRoleId = (int) $request->input('primary_role', $request->input('role'));
         if ($primaryRoleId <= 0) {
             return redirect('/admin/users')->with('error', 'Please select a valid primary role.');
@@ -4251,7 +4272,7 @@ class AdminController extends Controller
         $validated = $request->validate([
             'signature_label' => ['nullable', 'string', 'max:120'],
             'signature_image' => ['nullable', 'string', 'max:2000000'],
-            'signature_file' => ['nullable', 'image', 'max:2048'],
+            'signature_file' => ['nullable', 'image', 'mimes:png,jpg,jpeg,webp', 'max:2048'],
         ]);
 
         $userId = (int) Auth::id();

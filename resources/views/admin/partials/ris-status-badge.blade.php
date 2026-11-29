@@ -4,9 +4,17 @@
     $wrapLabel = ! empty($wrap) || \App\Support\ProcurementStatus::wraps($risStatusLabel);
 
     $structuredBadge = match ($risStatusLabel) {
+        \App\Support\ProcurementStatus::IN_PREPARATION => [
+            'pill' => 'In Preparation',
+            'sub' => 'Draft',
+            'bg' => '#f1f5f9',
+            'fg' => '#475569',
+            'border' => '#cbd5e1',
+            'dot' => '#64748b',
+        ],
         \App\Support\ProcurementStatus::REVIEWED => [
             'pill' => 'Reviewed',
-            'sub' => 'Awaiting for approval',
+            'sub' => 'Awaiting approval',
             'bg' => '#f3e8ff',
             'fg' => '#7e22ce',
             'border' => '#d8b4fe',
@@ -95,7 +103,10 @@
 @endphp
 
 @if ($structuredBadge)
-    <div class="inline-flex flex-col items-start">
+    @php
+        $badgeAlignEnd = ($align ?? 'start') === 'end';
+    @endphp
+    <div class="inline-flex flex-col {{ $badgeAlignEnd ? 'items-end text-right' : 'items-start' }}">
         <span
             class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-bold"
             style="background:{{ $structuredBadge['bg'] }};color:{{ $structuredBadge['fg'] }};border-color:{{ $structuredBadge['border'] }};"

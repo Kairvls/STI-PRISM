@@ -3,26 +3,7 @@
         const cache = new Map();
         const inflight = new Map();
 
-        function bar(width, height, marginTop) {
-            return '<div class="prism-skel" style="width:' + width + ';height:' + height + 'px;margin:' + (marginTop || 0) + 'px auto 0;background:#e5e7eb;border-radius:6px"></div>';
-        }
-
-        const skeleton = ''
-            + '<div role="status" aria-live="polite" aria-busy="true" style="min-height:62vh;background:#f1f5f9;padding:24px;display:flex;justify-content:center">'
-            + '<span class="sr-only">Loading form…</span>'
-            + '<div style="width:100%;max-width:760px;background:#fff;padding:36px 40px 28px;box-shadow:0 1px 3px rgba(15,23,42,.08)">'
-            + bar('42%', 18)
-            + bar('28%', 14, 10)
-            + bar('34%', 12, 28)
-            + bar('100%', 16, 22)
-            + bar('100%', 16, 14)
-            + bar('100%', 16, 14)
-            + bar('72%', 16, 14)
-            + '<div style="display:flex;gap:48px;margin-top:36px">'
-            + '<div style="flex:1">' + bar('70%', 12, 0) + bar('100%', 36, 16) + '</div>'
-            + '<div style="flex:1">' + bar('70%', 12, 0) + bar('100%', 36, 16) + '</div>'
-            + '</div>'
-            + '</div></div>';
+        const skeleton = '';
 
         function stored(url) {
             const nodes = document.querySelectorAll('template[data-preview-store]');

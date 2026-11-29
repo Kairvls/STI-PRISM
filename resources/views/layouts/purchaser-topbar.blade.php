@@ -24,9 +24,7 @@
                 request()->is('purchaser/ris*') => ['RIS', 'RIS records generated from approved canvasses.'],
                 request()->is('purchaser/authority-to-purchase*') => ['Authority to Purchase', 'Review approved ATPs, choose a payment method, and create the Request for Check.'],
                 request()->is('purchaser/purchase-orders*') => ['Purchase Orders', 'Group ATPs, then submit for approval.'],
-                request()->is('purchaser/request-check*') && in_array(request('fund'), ['direct_payment', 'request_for_check'], true) => ['Direct Payment', 'Prepare with ATP, then submit both together.'],
-                request()->is('purchaser/request-check*') && request('fund') === 'cash_installment' => ['Cash Installment', 'Prepare with ATP, then submit both together.'],
-                request()->is('purchaser/request-check*') && request('fund') === 'cash_advance' => ['Cash Advance', 'Prepare with ATP, then submit both together.'],
+                request()->is('purchaser/request-check*') && \App\Support\ProcurementPaymentPath::isValid(request('fund')) => [\App\Support\ProcurementPaymentPath::label(request('fund')), 'Prepare with ATP, then submit both together.'],
                 request()->is('purchaser/request-check*') => ['Funding Requests', 'Prepare with ATP, then submit both together.'],
                 request()->is('purchaser/receiving-reports*') => ['Receiving Reports', ''],
                 request()->is('purchaser/back-orders*') && request('payment') === 'rfc' => ['Back Orders · Direct / Installment', 'Short or damaged deliveries.'],
@@ -35,6 +33,7 @@
                 request()->is('purchaser/liquidation-reports*') => ['Liquidation Reports', ''],
                 request()->is('purchaser/supplier-insights*') => ['Supplier Insights', 'Suppliers with delivery or refund issues.'],
                 request()->is('purchaser/brand-insights*') => ['Brand Insights', 'Brands often reported defective.'],
+                request()->is('purchaser/payment-methods*') => ['Payment Methods', 'Configure campus payment methods and their RR/LR & Back Order policies.'],
                 request()->is('purchaser/installment-terms*') => ['Payment intervals', 'Day intervals and preset payment spacing for cash installments.'],
                 request()->is('purchaser/history*') => ['Purchase History', ''],
                 default => [View::yieldContent('title', 'PaAyo'), ''],
@@ -68,11 +67,6 @@
             <h1 class="truncate text-[22px] font-semibold leading-tight tracking-tight text-slate-900" style="font-family: Outfit, sans-serif;">
                 {{ $moduleHeading[0] }}
             </h1>
-            @if ($moduleHeading[1] !== '')
-                <p class="mt-0.5 truncate text-sm text-slate-500">
-                    {{ $moduleHeading[1] }}
-                </p>
-            @endif
         </div>
     </div>
 
