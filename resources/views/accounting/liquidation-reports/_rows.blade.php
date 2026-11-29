@@ -113,9 +113,9 @@
                         style="background:#fff7ed;border-color:#fdba74;color:#c2410c;"
                         onmouseenter="this.style.background='#ffedd5'"
                         onmouseleave="this.style.background='#fff7ed'"
-                        data-tip="Return for revision"
+                        data-tip="Return for Revision"
                         data-tip-place="above"
-                        aria-label="Return for revision"
+                        aria-label="Return for Revision"
                     >
                         <i data-lucide="undo-2" class="h-4 w-4"></i>
                     </button>

@@ -129,6 +129,38 @@ class ReceivingReportController extends Controller
         $rfcPrefill = $this->buildRfcPrefill($eligibleRfcs);
         $selectedRfcId = (int) $request->query('selected_rfc', 0);
         $selectedFundingKey = trim((string) $request->query('selected_key', ''));
+        $batchRfcIds = collect(explode(',', (string) $request->query('batch_rfcs', '')))
+            ->map(fn ($v) => (int) trim($v))
+            ->filter(fn ($v) => $v > 0)
+            ->unique()
+            ->values();
+        $batchRrQueue = [];
+        if ($batchRfcIds->isNotEmpty()) {
+            foreach ($batchRfcIds as $bRfcId) {
+                $matched = $eligibleRfcs->where('request_check_id', $bRfcId)->values();
+                foreach ($matched as $target) {
+                    $fk = (string) ($target->funding_key ?? '');
+                    if ($fk === '') {
+                        continue;
+                    }
+                    $prefillRow = $rfcPrefill[$fk] ?? [];
+                    $batchRrQueue[] = [
+                        'funding_key' => $fk,
+                        'rfc_id' => (int) $target->request_check_id,
+                        'rfc_number' => (string) ($target->request_check_form_number ?? ('RFC #'.$target->request_check_id)),
+                        'atp_number' => (string) ($target->authority_purchase_form_number ?? ''),
+                        'request_no' => (string) ($target->request_check_request_no ?? ''),
+                        'payment_label' => (string) (ProcurementPaymentPath::label(
+                            $target->authority_purchase_payment_path ?? ($target->request_check_funding_type ?? null)
+                        ) ?: 'Direct Payment'),
+                        'supplier_name' => (string) ($prefillRow['received_from'] ?? ($target->request_check_payee ?? 'Supplier')),
+                    ];
+                }
+            }
+        }
+        if ($selectedFundingKey === '' && $batchRrQueue !== []) {
+            $selectedFundingKey = (string) $batchRrQueue[0]['funding_key'];
+        }
         if ($selectedFundingKey === '' && $selectedRfcId > 0) {
             $selectedFundingKey = (string) ($eligibleRfcs->firstWhere('request_check_id', $selectedRfcId)->funding_key ?? '');
         }
@@ -185,6 +217,7 @@ class ReceivingReportController extends Controller
             'items' => $items,
             'selectedRfcId' => $selectedRfcId ?: null,
             'selectedFundingKey' => $selectedFundingKey !== '' ? $selectedFundingKey : null,
+            'batchRrQueue' => $batchRrQueue,
             'viewRrId' => $viewRrId ?: null,
             'editRrId' => $editRrId ?: null,
             'completeness' => $completeness,
@@ -300,10 +333,147 @@ class ReceivingReportController extends Controller
                 $this->syncOrAmountToDv((int) $id, $rfcId, $orMoney['orAmount'], $orMoney['changeAmount']);
             }
 
-            return ProcurementPortal::redirect('rr.index')->with(
-                'success',
-                $isDraft ? ProcurementDraftLabel::flashSaved('Receiving Report') : $this->submittedMessage($backOrders)
-            );
+            $batchSelectedRaw = trim((string) $request->input('batch_selected_rfcs', ''));
+            if (!$isDraft && $batchSelectedRaw !== '') {
+                $selectedOtherIds = collect(explode(',', $batchSelectedRaw))
+                    ->map(fn ($v) => (int) trim($v))
+                    ->filter(fn ($v) => $v > 0 && $v !== $rfcId)
+                    ->unique()
+                    ->values()
+                    ->all();
+
+                $extraSubmitted = 0;
+                $needOrRfcs = [];
+
+                if ($selectedOtherIds !== []) {
+                    $batchDraftsMap = json_decode((string) $request->input('batch_drafts_json', '{}'), true);
+                    if (!is_array($batchDraftsMap)) {
+                        $batchDraftsMap = [];
+                    }
+                    $otherTargets = $this->eligibleFundingTargets()
+                        ->whereIn('request_check_id', $selectedOtherIds)
+                        ->values();
+                    $otherPrefills = $this->buildRfcPrefill($otherTargets);
+
+                    foreach ($otherTargets as $target) {
+                        $tRfcId = (int) $target->request_check_id;
+                        $tAtpId = !empty($target->authority_purchase_id) ? (int) $target->authority_purchase_id : null;
+                        $tFk = (string) ($target->funding_key ?? '');
+                        $tPrefill = $otherPrefills[$tFk] ?? [];
+                        $tDraft = is_array($batchDraftsMap[$tFk] ?? null) ? $batchDraftsMap[$tFk] : null;
+
+                        if ($this->requiresOfficialReceipt($tRfcId, $tAtpId)) {
+                            $needOrRfcs[] = $tRfcId;
+                            continue;
+                        }
+
+                        if ($this->rrEligibilityError($tRfcId, $tAtpId, null, true)) {
+                            continue;
+                        }
+
+                        $sourceItems = ($tDraft && !empty($tDraft['items']) && is_array($tDraft['items']))
+                            ? $tDraft['items']
+                            : ($tPrefill['items'] ?? []);
+
+                        $tItems = collect($sourceItems)
+                            ->map(fn ($it) => [
+                                'ordered_qty' => $it['ordered_qty'] ?? ($it['quantity'] ?? 1),
+                                'quantity' => ($it['quantity'] !== '' && $it['quantity'] !== null) ? (int) $it['quantity'] : 0,
+                                'damaged_qty' => ($it['damaged_qty'] ?? '') !== '' ? (int) $it['damaged_qty'] : 0,
+                                'unit' => $it['unit'] ?? 'pcs',
+                                'article' => $it['article'] ?? '',
+                                'brand' => $it['brand'] ?? '',
+                                'serial_number' => $it['serial_number'] ?? '',
+                                'condition' => $it['condition'] ?? 'ok',
+                                'condition_remarks' => $it['condition_remarks'] ?? '',
+                                'unit_price' => ($it['unit_price'] ?? '') !== '' ? (float) str_replace(',', '', (string) $it['unit_price']) : null,
+                                'supplier_id' => ($it['supplier_id'] ?? '') !== '' ? $it['supplier_id'] : null,
+                                'supplier_name' => $it['supplier_name'] ?? '',
+                            ])
+                            ->filter(fn ($it) => trim((string) $it['article']) !== '')
+                            ->values()
+                            ->all();
+
+                        if ($tItems === []) {
+                            continue;
+                        }
+
+                        $tPayload = [
+                            'receiving_report_form_number' => RrFormNumber::allocateOnSubmit(null),
+                            'receiving_report_request_check_id' => $tRfcId,
+                            'receiving_report_atp_id' => $tAtpId,
+                            'receiving_report_date' => !empty($tDraft['receiving_report_date']) ? $tDraft['receiving_report_date'] : ($validated['receiving_report_date'] ?? now()->toDateString()),
+                            'receiving_report_received_from' => !empty($tDraft['receiving_report_received_from']) ? (string) $tDraft['receiving_report_received_from'] : (string) ($tPrefill['received_from'] ?? ($target->request_check_payee ?? '')),
+                            'receiving_report_supplier_address_override' => isset($tDraft['receiving_report_supplier_address_override']) ? (string) $tDraft['receiving_report_supplier_address_override'] : (string) ($tPrefill['address'] ?? ''),
+                            'receiving_report_invoice_no' => !empty($tDraft['receiving_report_invoice_no']) ? (string) $tDraft['receiving_report_invoice_no'] : null,
+                            'receiving_report_dr_no' => !empty($tDraft['receiving_report_dr_no']) ? (string) $tDraft['receiving_report_dr_no'] : null,
+                            'receiving_report_delivery_date' => !empty($tDraft['receiving_report_delivery_date']) ? $tDraft['receiving_report_delivery_date'] : ($validated['receiving_report_delivery_date'] ?? now()->toDateString()),
+                            'receiving_report_received_by_signature' => $payload['receiving_report_received_by_signature'] ?? null,
+                            'receiving_report_status' => 'Submitted',
+                            'receiving_report_created_by' => auth()->id(),
+                            'receiving_report_submitted_by' => auth()->id(),
+                            'receiving_report_submitted_at' => now(),
+                            'receiving_report_created_at' => now(),
+                            'receiving_report_updated_at' => now(),
+                        ];
+                        if (Schema::hasColumn('receiving_reports_table', 'receiving_report_received_by_name')) {
+                            $tPayload['receiving_report_received_by_name'] = $payload['receiving_report_received_by_name'] ?? null;
+                        }
+                        if (Schema::hasColumn('receiving_reports_table', 'receiving_report_assigned_reviewer_id')) {
+                            $tPayload['receiving_report_assigned_reviewer_id'] = $reviewerId;
+                        }
+                        if (Schema::hasColumn('receiving_reports_table', 'receiving_report_supplier_id') && !empty($tPrefill['supplier_id'])) {
+                            $tPayload['receiving_report_supplier_id'] = (int) $tPrefill['supplier_id'];
+                        }
+                        if (Schema::hasColumn('receiving_reports_table', 'receiving_report_request_no') && $tRfcId) {
+                            $tRequestNo = \App\Support\ProcurementRequestNumber::resolveFromRfc($tRfcId);
+                            if ($tRequestNo) {
+                                $tPayload['receiving_report_request_no'] = $tRequestNo;
+                            }
+                        }
+
+                        $tId = DB::table('receiving_reports_table')->insertGetId($tPayload);
+                        $this->replaceItems($tId, $tItems, $request);
+                        $this->linkRfc($tRfcId, $tId);
+                        $this->attachRelatedDocuments($tId, $tRfcId, $tAtpId);
+                        $backOrders += $this->syncBackOrders($tId);
+                        $this->notifyReceiving($tId, $reviewerId);
+                        $extraSubmitted++;
+                    }
+                }
+
+                $totalSubmitted = 1 + $extraSubmitted;
+                $batchMsg = 'Submitted '.$totalSubmitted.' '.($totalSubmitted === 1 ? 'Receiving Report' : 'Receiving Reports').' for Second Count.';
+                if ($backOrders > 0) {
+                    $batchMsg .= ' '.$backOrders.' back '.($backOrders === 1 ? 'order' : 'orders').' recorded.';
+                }
+                if ($needOrRfcs !== []) {
+                    return ProcurementPortal::redirect('rr.index', ['batch_rfcs' => implode(',', $needOrRfcs)])
+                        ->with('success', $batchMsg.' Attach the Official Receipt to submit the remaining Cash Advance RR(s).');
+                }
+
+                return ProcurementPortal::redirect('rr.index')->with('success', $batchMsg);
+            }
+
+            $remainingBatchRfcs = collect(explode(',', (string) $request->input('batch_rfcs', '')))
+                ->map(fn ($v) => (int) trim($v))
+                ->filter(fn ($v) => $v > 0 && $v !== $rfcId)
+                ->unique()
+                ->values()
+                ->all();
+
+            $baseMsg = $isDraft
+                ? ProcurementDraftLabel::flashSaved('Receiving Report')
+                : $this->submittedMessage($backOrders);
+
+            if ($remainingBatchRfcs !== []) {
+                $remCount = count($remainingBatchRfcs);
+
+                return ProcurementPortal::redirect('rr.index', ['batch_rfcs' => implode(',', $remainingBatchRfcs)])
+                    ->with('success', $baseMsg.' '.$remCount.' '.($remCount === 1 ? 'RR' : 'RRs').' remaining in batch.');
+            }
+
+            return ProcurementPortal::redirect('rr.index')->with('success', $baseMsg);
         });
     }
 
@@ -506,6 +676,111 @@ class ReceivingReportController extends Controller
 
             return back()->with('success', $this->submittedMessage($backOrders));
         });
+    }
+
+    public function batchSubmit(Request $request)
+    {
+        $validated = $request->validate([
+            'rr_ids' => 'required|array|min:1',
+            'rr_ids.*' => 'integer|min:1',
+        ]);
+
+        $ids = collect($validated['rr_ids'])->map(fn ($v) => (int) $v)->unique()->values();
+        $reviewerId = ReviewerAssignment::resolve($request, WorkflowNotifier::ROLE_RECEIVING);
+
+        $submittedCount = 0;
+        $totalBackOrders = 0;
+        $skipped = [];
+
+        DB::transaction(function () use ($ids, $reviewerId, &$submittedCount, &$totalBackOrders, &$skipped) {
+            foreach ($ids as $id) {
+                $rr = DB::table('receiving_reports_table')->where('receiving_report_id', $id)->lockForUpdate()->first();
+                if (!$rr || !$this->isEditable($rr)) {
+                    $skipped[] = 'RR #'.$id.': not editable';
+                    continue;
+                }
+                PurchaserDocumentAccess::assertOwns($rr, 'rr');
+                $label = trim((string) ($rr->receiving_report_form_number ?? '')) ?: ('RR #'.$id);
+
+                [$rfcId, $atpId] = $this->resolveRrTarget([], $rr);
+                if ($error = $this->rrEligibilityError($rfcId, $atpId, $id, true)) {
+                    $skipped[] = $label.': '.$error;
+                    continue;
+                }
+                if (!$this->hasCompleteRrItem($id)) {
+                    $skipped[] = $label.': add at least one item with quantity of 1 or more';
+                    continue;
+                }
+                if ($itemError = $this->rrItemRowsError($this->storedRrItemRows((int) $id), $atpId, (int) $id)) {
+                    $skipped[] = $label.': '.$itemError;
+                    continue;
+                }
+
+                $receivedName = trim((string) ($rr->receiving_report_received_by_name ?? ''));
+                if ($receivedName === '' && !RisWorkflow::isDrawnSignature((string) ($rr->receiving_report_received_by_signature ?? ''))) {
+                    $receivedName = trim((string) ($rr->receiving_report_received_by_signature ?? ''));
+                }
+                if ($receivedName === '' || !RisWorkflow::isDrawnSignature((string) ($rr->receiving_report_received_by_signature ?? ''))) {
+                    $skipped[] = $label.': missing printed name or signature';
+                    continue;
+                }
+                if (blank($rr->receiving_report_date)) {
+                    $skipped[] = $label.': missing date';
+                    continue;
+                }
+
+                $rfcIdForOr = (int) ($rr->receiving_report_request_check_id ?? $rfcId ?? 0) ?: null;
+                $atpIdForOr = (int) ($rr->receiving_report_atp_id ?? $atpId ?? 0) ?: null;
+                if ($this->requiresOfficialReceipt($rfcIdForOr, $atpIdForOr)) {
+                    if (
+                        (Schema::hasColumn('receiving_reports_table', 'receiving_report_or_number') && blank($rr->receiving_report_or_number ?? null))
+                        || (Schema::hasColumn('receiving_reports_table', 'receiving_report_or_amount') && ($rr->receiving_report_or_amount === null || $rr->receiving_report_or_amount === ''))
+                        || (Schema::hasColumn('receiving_reports_table', 'receiving_report_or_attachment_path') && blank($rr->receiving_report_or_attachment_path ?? null))
+                    ) {
+                        $skipped[] = $label.': missing Cash Advance Official Receipt details or attachment';
+                        continue;
+                    }
+                }
+
+                $wasRevision = $rr->receiving_report_status === 'Minor Revision';
+                $update = [
+                    'receiving_report_status' => $wasRevision ? 'Resubmitted' : 'Submitted',
+                    'receiving_report_form_number' => RrFormNumber::allocateOnSubmit($rr->receiving_report_form_number ?? null),
+                    'receiving_report_submitted_by' => auth()->id(),
+                    'receiving_report_submitted_at' => now(),
+                    'receiving_report_updated_at' => now(),
+                ];
+                if (Schema::hasColumn('receiving_reports_table', 'receiving_report_assigned_reviewer_id')) {
+                    $update['receiving_report_assigned_reviewer_id'] = $reviewerId;
+                }
+                DB::table('receiving_reports_table')->where('receiving_report_id', $id)->update($update);
+                $this->linkRfc($rfcId, $id);
+                $this->attachRelatedDocuments($id, $rfcId, $atpId);
+                $totalBackOrders += $this->syncBackOrders($id);
+                $this->notifyReceiving($id, $reviewerId);
+                $this->syncOrAmountToDv(
+                    (int) $id,
+                    $rfcId,
+                    isset($rr->receiving_report_or_amount) ? (float) $rr->receiving_report_or_amount : null,
+                    isset($rr->receiving_report_change_amount) ? (float) $rr->receiving_report_change_amount : null
+                );
+                $submittedCount++;
+            }
+        });
+
+        if ($submittedCount === 0) {
+            return back()->with('error', $skipped !== [] ? implode(' · ', $skipped) : 'No Receiving Reports were submitted.');
+        }
+
+        $msg = 'Submitted '.$submittedCount.' '.($submittedCount === 1 ? 'Receiving Report' : 'Receiving Reports').' for Second Count.';
+        if ($totalBackOrders > 0) {
+            $msg .= ' '.$totalBackOrders.' back '.($totalBackOrders === 1 ? 'order' : 'orders').' recorded.';
+        }
+        if ($skipped !== []) {
+            $msg .= ' Skipped: '.implode(' · ', $skipped);
+        }
+
+        return back()->with('success', $msg);
     }
 
     public function archive($id)

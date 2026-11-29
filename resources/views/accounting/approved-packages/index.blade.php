@@ -508,7 +508,9 @@
                                                         ]))));
                                                     @endphp
                                                     <tr class="bg-white transition hover:bg-slate-50/70" data-pkg-row data-pkg-child-row="{{ $entry->key }}" data-pkg-state="{{ !empty($item->check_released) ? 'released' : 'for_release' }}" data-pkg-urgency="{{ !empty($item->urgent_row) ? 'urgent' : 'non_urgent' }}" data-pkg-date="{{ $rowIsoDate }}" data-pkg-search="{{ $rowSearchBlob }}">
-                                                        <td class="py-3.5 pl-10 pr-5">
+                                                        <td class="relative py-3.5 pl-14 pr-5">
+                                                            <span class="pointer-events-none absolute left-[37px] top-0 w-px bg-slate-200 {{ $loop->last ? 'h-1/2' : 'h-full' }}" aria-hidden="true"></span>
+                                                            <span class="pointer-events-none absolute left-[37px] top-1/2 h-px w-4 bg-slate-200" aria-hidden="true"></span>
                                                             <div class="min-w-0 flex flex-wrap items-center gap-1.5">
                                                                 <p class="font-semibold text-gray-900">{{ $item->ref }}</p>
                                                                 @include('partials.ris-urgency-badge', [

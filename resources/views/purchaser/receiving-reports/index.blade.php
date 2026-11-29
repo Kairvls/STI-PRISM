@@ -16,6 +16,151 @@
         modalFullscreen: false,
         selectedRr: {{ !empty($viewRrId) ? (int) $viewRrId : 'null' }},
         selectedFundingKey: @js((string) old('receiving_report_funding_key', $selectedFundingKey ?? '')),
+        batchRrQueue: @js($batchRrQueue ?? []),
+        batchDrafts: {},
+        snapshotCurrentBatchDraft() {
+            const key = String(this.selectedFundingKey || '');
+            const form = this.$refs.createForm;
+            if (!key || !form) return;
+            const val = (name) => {
+                const el = Array.from(form.querySelectorAll('input,select,textarea')).find((n) => n.getAttribute('name') === name);
+                return el ? String(el.value ?? '') : '';
+            };
+            const items = [];
+            form.querySelectorAll('[data-rr-row]').forEach((row) => {
+                const rowInputs = Array.from(row.querySelectorAll('input,select,textarea'));
+                const rVal = (suffix) => {
+                    const el = rowInputs.find((n) => String(n.getAttribute('name') || '').endsWith('[' + suffix + ']'));
+                    return el ? String(el.value ?? '') : '';
+                };
+                items.push({
+                    ordered_qty: rVal('ordered_qty'),
+                    quantity: rVal('quantity'),
+                    damaged_qty: rVal('damaged_qty'),
+                    unit: rVal('unit'),
+                    article: rVal('article'),
+                    brand: rVal('brand'),
+                    serial_number: rVal('serial_number'),
+                    unit_price: rVal('unit_price'),
+                    condition: rVal('condition'),
+                    condition_remarks: rVal('condition_remarks'),
+                    supplier_id: rVal('supplier_id'),
+                    supplier_name: rVal('supplier_name'),
+                });
+            });
+            this.batchDrafts[key] = {
+                receiving_report_date: val('receiving_report_date'),
+                receiving_report_delivery_date: val('receiving_report_delivery_date'),
+                receiving_report_received_from: val('receiving_report_received_from'),
+                receiving_report_supplier_address_override: val('receiving_report_supplier_address_override'),
+                receiving_report_invoice_no: val('receiving_report_invoice_no'),
+                receiving_report_dr_no: val('receiving_report_dr_no'),
+                items,
+            };
+        },
+        restoreBatchDraft(fundingKey) {
+            const key = String(fundingKey || '');
+            const draft = this.batchDrafts[key];
+            const form = this.$refs.createForm;
+            if (!draft || !form) return;
+            const formInputs = Array.from(form.querySelectorAll('input,select,textarea'));
+            [
+                'receiving_report_date',
+                'receiving_report_delivery_date',
+                'receiving_report_received_from',
+                'receiving_report_supplier_address_override',
+                'receiving_report_invoice_no',
+                'receiving_report_dr_no',
+            ].forEach((name) => {
+                const el = formInputs.find((n) => n.getAttribute('name') === name);
+                if (el && draft[name] !== undefined) el.value = draft[name];
+            });
+            const rows = Array.from(form.querySelectorAll('[data-rr-row]'));
+            (draft.items || []).forEach((it, idx) => {
+                const row = rows[idx];
+                if (!row) return;
+                const rowInputs = Array.from(row.querySelectorAll('input,select,textarea'));
+                ['quantity', 'damaged_qty', 'brand', 'serial_number', 'unit_price', 'condition', 'condition_remarks'].forEach((field) => {
+                    const el = rowInputs.find((n) => String(n.getAttribute('name') || '').endsWith('[' + field + ']'));
+                    if (el && it[field] !== undefined) el.value = it[field];
+                });
+            });
+            if (typeof window.rrRefreshConditions === 'function') window.rrRefreshConditions(form);
+            if (typeof window.rrSyncItemPhotos === 'function') window.rrSyncItemPhotos(form);
+        },
+        batchDraftCondition(fundingKey) {
+            const draft = this.batchDrafts[String(fundingKey || '')];
+            if (!draft || !Array.isArray(draft.items)) return { label: 'Good', warn: false };
+            let missing = 0;
+            let damaged = 0;
+            draft.items.forEach((it) => {
+                const art = String(it.article || '').trim();
+                const ord = String(it.ordered_qty ?? '').trim() !== '' ? parseInt(it.ordered_qty, 10) : null;
+                const rec = String(it.quantity ?? '').trim() !== '' ? parseInt(it.quantity, 10) : 0;
+                const dmg = String(it.damaged_qty ?? '').trim() !== '' ? parseInt(it.damaged_qty, 10) : 0;
+                if (!art && ord === null) return;
+                if (ord !== null && !isNaN(ord) && !isNaN(rec) && rec < ord) missing += (ord - rec);
+                if (!isNaN(dmg) && dmg > 0) damaged += dmg;
+            });
+            const parts = [];
+            if (missing > 0) parts.push(missing + ' Missing');
+            if (damaged > 0) parts.push(damaged + ' Damaged');
+            return { label: parts.join(' · '), warn: parts.length > 0 };
+        },
+        batchRrIndex() {
+            const idx = this.batchRrQueue.findIndex((item) => String(item.funding_key) === String(this.selectedFundingKey || ''));
+            return idx >= 0 ? idx : 0;
+        },
+        selectBatchRr(index) {
+            if (!this.batchRrQueue.length) return;
+            const safe = Math.max(0, Math.min(this.batchRrQueue.length - 1, index));
+            const target = this.batchRrQueue[safe];
+            if (!target) return;
+            if (String(target.funding_key) === String(this.selectedFundingKey || '')) return;
+            this.snapshotCurrentBatchDraft();
+            this.selectedFundingKey = String(target.funding_key);
+            const sel = this.$refs.createForm && this.$refs.createForm.querySelector('select[name=receiving_report_funding_key]');
+            if (sel) sel.value = this.selectedFundingKey;
+            this.applyRfcPrefill(this.selectedFundingKey);
+            this.$nextTick(() => this.restoreBatchDraft(this.selectedFundingKey));
+        },
+        prevBatchRr() {
+            if (this.batchRrIndex() > 0) this.selectBatchRr(this.batchRrIndex() - 1);
+        },
+        nextBatchRr() {
+            if (this.batchRrIndex() < this.batchRrQueue.length - 1) this.selectBatchRr(this.batchRrIndex() + 1);
+        },
+        openRrGroups: {},
+        toggleRrGroup(key) { this.openRrGroups[key] = !this.openRrGroups[key]; },
+        isRrGroupOpen(key) { return !!this.openRrGroups[key]; },
+        batchSubmitOpen: false,
+        batchSubmitStep: 'select',
+        batchSubmitPr: '',
+        batchSubmitItems: [],
+        batchSubmitting: false,
+        openBatchSubmitModal(prLabel, items) {
+            this.batchSubmitPr = prLabel || 'Receiving Reports';
+            this.batchSubmitItems = (Array.isArray(items) ? items : []).map((it) => ({
+                id: Number(it.id),
+                rr: String(it.rr || ''),
+                rfc: String(it.rfc || ''),
+                supplier: String(it.supplier || 'Supplier'),
+                payment: String(it.payment || 'Direct Payment'),
+                selected: true,
+            }));
+            this.batchSubmitStep = 'select';
+            this.batchSubmitting = false;
+            this.batchSubmitOpen = true;
+            this.$nextTick(() => {
+                if (window.lucide && window.lucide.createIcons) window.lucide.createIcons();
+            });
+        },
+        batchSubmitSelected() {
+            return (this.batchSubmitItems || []).filter((it) => it.selected);
+        },
+        batchSubmitSelectAll(val) {
+            (this.batchSubmitItems || []).forEach((it) => { it.selected = !!val; });
+        },
         rfcPrefill: JSON.parse(document.getElementById('rr-rfc-prefill').textContent || '{}'),
         cashAdvancePath: 'cash_advance',
 
@@ -95,10 +240,87 @@
         rrSubmitConfirmOpen: false,
         rrSubmitConfirmForm: null,
         rrSubmitConfirmSummary: { title: 'Submit for Second Count?', receivedFrom: '—', itemCount: '—', destination: 'Receiving Officer (Second Count)', okLabel: 'Confirm & Submit' },
+        batchCreateSubmitOpen: false,
+        batchCreateSubmitStep: 'select',
+        batchCreateSubmitItems: [],
+        batchCreateSubmitSubmitting: false,
+
+        batchCreateSubmitSelected() {
+            return (this.batchCreateSubmitItems || []).filter((it) => it.selected);
+        },
+        batchCreateSubmitSelectAll(val) {
+            (this.batchCreateSubmitItems || []).forEach((it) => { it.selected = !!val; });
+        },
+        confirmBatchCreateSubmit() {
+            const selected = this.batchCreateSubmitSelected();
+            if (!selected.length) return;
+            const form = this.$refs.createForm;
+            if (!form) return;
+
+            this.snapshotCurrentBatchDraft();
+
+            // If user skipped the currently displayed RR, switch to the first selected RR first.
+            const currentKey = String(this.selectedFundingKey || '');
+            const currentSelected = selected.some((it) => String(it.funding_key) === currentKey);
+            if (!currentSelected) {
+                const firstIdx = this.batchRrQueue.findIndex((q) => String(q.funding_key) === String(selected[0].funding_key));
+                if (firstIdx >= 0) {
+                    this.selectedFundingKey = String(selected[0].funding_key);
+                    const sel = form.querySelector('select[name=receiving_report_funding_key]');
+                    if (sel) sel.value = this.selectedFundingKey;
+                    this.applyRfcPrefill(this.selectedFundingKey);
+                    this.restoreBatchDraft(this.selectedFundingKey);
+                }
+            }
+
+            this.batchCreateSubmitSubmitting = true;
+            this.batchCreateSubmitOpen = false;
+            const saveInput = form.querySelector('input[name=save_action]');
+            if (saveInput) saveInput.value = 'submit';
+            const selInput = form.querySelector('input[name=batch_selected_rfcs]');
+            if (selInput) selInput.value = selected.map((it) => it.rfc_id).join(',');
+            const draftsInput = form.querySelector('input[name=batch_drafts_json]');
+            if (draftsInput) draftsInput.value = JSON.stringify(this.batchDrafts || {});
+            if (window.purchaserDocumentSignature && typeof window.purchaserDocumentSignature.flush === 'function') {
+                window.purchaserDocumentSignature.flush();
+            }
+            if (typeof form.requestSubmit === 'function') form.requestSubmit();
+            else form.submit();
+        },
 
         openRrSubmitConfirm(btn, isResubmit = false) {
             const form = btn ? btn.form : this.$refs.createForm;
             if (!form) return;
+
+            if (!isResubmit && form === this.$refs.createForm && this.batchRrQueue.length > 1) {
+                this.snapshotCurrentBatchDraft();
+                const currentKey = String(this.selectedFundingKey || '');
+                this.batchCreateSubmitItems = this.batchRrQueue.map((item) => {
+                    const fKey = String(item.funding_key || '');
+                    const cond = this.batchDraftCondition(fKey);
+                    return {
+                        rfc_id: Number(item.rfc_id),
+                        funding_key: fKey,
+                        rfc_number: String(item.rfc_number || ''),
+                        atp_number: String(item.atp_number || ''),
+                        request_no: String(item.request_no || ''),
+                        payment_label: String(item.payment_label || 'Direct Payment'),
+                        supplier_name: String(item.supplier_name || 'Supplier'),
+                        condition_label: cond.label,
+                        condition_warn: cond.warn,
+                        is_current: fKey === currentKey,
+                        selected: true,
+                    };
+                });
+                this.batchCreateSubmitStep = 'select';
+                this.batchCreateSubmitSubmitting = false;
+                this.batchCreateSubmitOpen = true;
+                this.$nextTick(() => {
+                    if (window.lucide && window.lucide.createIcons) window.lucide.createIcons();
+                });
+                return;
+            }
+
             const fromVal = (form.querySelector('[name=receiving_report_received_from]')?.value || '').trim();
             const articles = Array.from(form.querySelectorAll('input[name]'))
                 .filter(el => String(el.getAttribute('name') || '').endsWith('[article]'))
@@ -190,7 +412,13 @@
                 if (article) article.value = item.article ?? '';
                 const equipment = form.querySelector('[name=\'items[' + i + '][equipment_id]\']');
                 if (equipment) equipment.value = item.equipment_id ? String(item.equipment_id) : '';
-                if (unitPrice) unitPrice.value = item.unit_price ?? '';
+                if (unitPrice) {
+                    const rawP = String(item.unit_price ?? '').replace(/,/g, '').trim();
+                    const numP = rawP !== '' ? Number(rawP) : NaN;
+                    unitPrice.value = Number.isFinite(numP)
+                        ? numP.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+                        : '';
+                }
                 if (supplier && item.supplier_id) supplier.value = item.supplier_id;
                 if (supplierHidden && item.supplier_id) supplierHidden.value = item.supplier_id;
                 if (supplierNameInput && item.supplier_name) supplierNameInput.value = item.supplier_name;
@@ -394,7 +622,159 @@
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-gray-100 bg-white">
-                    @forelse($reports as $rr)
+                    @php
+                        $purRrDisplayGroups = [];
+                        $purRrGroupIndex = [];
+                        foreach ($reports as $rrItem) {
+                            $reqKeyRaw = trim((string) ($rrItem->receiving_report_request_no ?? ($rrItem->request_check_request_no ?? '')));
+                            $gKey = $reqKeyRaw !== '' ? ('pr-'.strtolower($reqKeyRaw)) : ('rr-'.$rrItem->receiving_report_id);
+                            if (!isset($purRrGroupIndex[$gKey])) {
+                                $purRrGroupIndex[$gKey] = count($purRrDisplayGroups);
+                                $purRrDisplayGroups[] = [
+                                    'key' => $gKey,
+                                    'request_no' => $reqKeyRaw,
+                                    'rows' => [],
+                                ];
+                            }
+                            $purRrDisplayGroups[$purRrGroupIndex[$gKey]]['rows'][] = $rrItem;
+                        }
+                    @endphp
+                    @forelse($purRrDisplayGroups as $rrGroup)
+                        @php
+                            $rrGroupRows = collect($rrGroup['rows']);
+                            $rrGroupCount = $rrGroupRows->count();
+                            $rrIsGrouped = $rrGroupCount > 1;
+                            $rrGroupKey = $rrGroup['key'];
+                        @endphp
+                        @if($rrIsGrouped)
+                            @php
+                                $rrGroupUrgent = $rrGroupRows->contains(fn ($x) => \App\Support\DocumentUrgency::isUrgent('RR', $x));
+                                $rrGroupSuppliers = $rrGroupRows->pluck('receiving_report_received_from')->filter()->unique()->values();
+                                $rrGroupRfcs = $rrGroupRows->pluck('request_check_form_number')->filter()->unique()->values();
+                                $rrGroupLatestDate = $rrGroupRows->pluck('receiving_report_date')->filter()->sortDesc()->first();
+                                $rrGrpCompleted = $rrGroupRows->filter(fn ($x) => in_array(trim((string) ($x->receiving_report_status ?? '')), ['Completed', 'Accepted', 'Delivered'], true))->count();
+                                $rrGrpIncomplete = $rrGroupRows->filter(fn ($x) => trim((string) ($x->receiving_report_status ?? '')) === 'Incomplete')->count();
+                                $rrGrpReturned = $rrGroupRows->filter(fn ($x) => in_array(trim((string) ($x->receiving_report_status ?? '')), ['Minor Revision', 'Returned', 'For revision'], true))->count();
+                                $rrGrpPending = $rrGroupRows->filter(fn ($x) => in_array(trim((string) ($x->receiving_report_status ?? '')), ['Pending', 'Submitted', 'Resubmitted', 'Under Review', 'In Review'], true))->count();
+                                $rrGrpDraft = $rrGroupRows->filter(fn ($x) => trim((string) ($x->receiving_report_status ?? '')) === 'Draft')->count();
+                                $rrGrpBadge = match (true) {
+                                    $rrGrpCompleted === $rrGroupCount => [
+                                        'pill' => 'Completed',
+                                        'sub' => 'All '.$rrGroupCount.' verified',
+                                        'bg' => '#ecfdf5', 'fg' => '#047857', 'border' => '#a7f3d0', 'dot' => '#059669',
+                                    ],
+                                    $rrGrpIncomplete > 0 => [
+                                        'pill' => 'Partial Receive',
+                                        'sub' => $rrGrpIncomplete.' of '.$rrGroupCount.' with Back Order',
+                                        'bg' => '#fffbeb', 'fg' => '#b45309', 'border' => '#fde68a', 'dot' => '#d97706',
+                                    ],
+                                    $rrGrpReturned > 0 => [
+                                        'pill' => 'Returned',
+                                        'sub' => $rrGrpReturned.' of '.$rrGroupCount.' for revision',
+                                        'bg' => '#fff7ed', 'fg' => '#c2410c', 'border' => '#fed7aa', 'dot' => '#ea580c',
+                                    ],
+                                    $rrGrpPending > 0 => [
+                                        'pill' => 'Pending',
+                                        'sub' => $rrGrpPending.' of '.$rrGroupCount.' for Second Count',
+                                        'bg' => '#f0f9ff', 'fg' => '#0369a1', 'border' => '#bae6fd', 'dot' => '#0284c7',
+                                    ],
+                                    default => [
+                                        'pill' => 'In Preparation',
+                                        'sub' => ($rrGrpDraft > 0 ? $rrGrpDraft : $rrGroupCount).' of '.$rrGroupCount.' draft',
+                                        'bg' => '#f1f5f9', 'fg' => '#475569', 'border' => '#cbd5e1', 'dot' => '#64748b',
+                                    ],
+                                };
+                            @endphp
+                            <tr
+                                @click="toggleRrGroup('{{ $rrGroupKey }}')"
+                                class="cursor-pointer bg-slate-50/60 transition hover:bg-slate-100/70"
+                            >
+                                <td class="px-5 py-4">
+                                    <div class="flex items-center gap-3">
+                                        <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-blue-200 bg-blue-50 text-[#0025cc]">
+                                            <i data-lucide="layers" class="h-4 w-4"></i>
+                                        </div>
+                                        <div>
+                                            <div class="flex flex-wrap items-center gap-2">
+                                                <p class="font-semibold text-gray-900">{{ $rrGroup['request_no'] }}</p>
+                                                <span class="inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-[#0025cc]">{{ $rrGroupCount }} RRs</span>
+                                                @include('partials.ris-urgency-badge', ['urgent' => $rrGroupUrgent, 'size' => 'sm'])
+                                            </div>
+                                            <p class="mt-0.5 text-[11px] text-gray-400">Click to expand individual RRs</p>
+                                        </div>
+                                    </div>
+                                </td>
+                                <td class="px-5 py-4">
+                                    @include('partials.procurement-request-no', ['requestNo' => $rrGroup['request_no'], 'inline' => true, 'showLabel' => false])
+                                </td>
+                                <td class="px-5 py-4 text-gray-600">
+                                    {{ $rrGroupRfcs->count() === 1 ? $rrGroupRfcs->first() : ($rrGroupRfcs->count().' RFCs') }}
+                                </td>
+                                <td class="px-5 py-4 text-gray-600">
+                                    {{ $rrGroupSuppliers->count() === 1 ? $rrGroupSuppliers->first() : ($rrGroupSuppliers->count().' suppliers') }}
+                                </td>
+                                <td class="whitespace-nowrap px-5 py-4 text-gray-600">
+                                    {{ $rrGroupLatestDate ? \Carbon\Carbon::parse($rrGroupLatestDate)->format('M d, Y') : '—' }}
+                                </td>
+                                <td class="px-5 py-4">
+                                    <div class="inline-flex flex-col items-start">
+                                        <span
+                                            class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-bold"
+                                            style="background:{{ $rrGrpBadge['bg'] }};color:{{ $rrGrpBadge['fg'] }};border-color:{{ $rrGrpBadge['border'] }};"
+                                        >
+                                            <span class="h-1.5 w-1.5 shrink-0 rounded-full" style="background:{{ $rrGrpBadge['dot'] }};"></span>
+                                            <span>{{ $rrGrpBadge['pill'] }}</span>
+                                        </span>
+                                        <span class="mt-1 whitespace-nowrap text-[11px] font-medium leading-tight text-slate-500">{{ $rrGrpBadge['sub'] }}</span>
+                                    </div>
+                                </td>
+                                <td class="px-5 py-4">
+                                    @php
+                                        $rrGrpSubmittable = !$archiveView
+                                            ? $rrGroupRows->filter(fn ($x) => in_array(trim((string) ($x->receiving_report_status ?? '')), ['Draft', 'Minor Revision'], true))
+                                                ->map(fn ($x) => [
+                                                    'id' => (int) $x->receiving_report_id,
+                                                    'rr' => (string) ($x->receiving_report_form_number ?: ('RR #'.$x->receiving_report_id)),
+                                                    'rfc' => (string) ($x->request_check_form_number ?? ''),
+                                                    'supplier' => (string) ($x->receiving_report_received_from ?: 'Supplier'),
+                                                    'payment' => (string) ($x->funding_type_label ?: \App\Support\ProcurementPaymentPath::label($x->authority_purchase_payment_path ?? ($x->request_check_funding_type ?? null)) ?: 'Direct Payment'),
+                                                ])
+                                                ->values()
+                                                ->all()
+                                            : [];
+                                        $rrGrpSubmittableCount = count($rrGrpSubmittable);
+                                    @endphp
+                                    <div class="flex items-center justify-center gap-1.5" @click.stop>
+                                        @if($rrGrpSubmittableCount >= 2)
+                                            <button
+                                                type="button"
+                                                @click='openBatchSubmitModal(@json($rrGroup["request_no"] ?: "Receiving Reports"), @json($rrGrpSubmittable))'
+                                                class="relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg shadow-sm transition"
+                                                style="background:#059669;color:#ffffff;"
+                                                onmouseenter="this.style.background='#047857'"
+                                                onmouseleave="this.style.background='#059669'"
+                                                title="Submit RRs for Second Count ({{ $rrGrpSubmittableCount }} ready)"
+                                                aria-label="Submit RRs for Second Count ({{ $rrGrpSubmittableCount }} ready)"
+                                            >
+                                                <i data-lucide="send" class="h-4 w-4"></i>
+                                                <span class="absolute -right-1.5 -top-1.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-bold leading-none text-white ring-2 ring-white">{{ $rrGrpSubmittableCount }}</span>
+                                            </button>
+                                        @endif
+                                        <button
+                                            type="button"
+                                            @click.stop="toggleRrGroup('{{ $rrGroupKey }}')"
+                                            class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-gray-200 bg-white text-gray-500 transition hover:bg-gray-50 hover:text-gray-900"
+                                            :aria-expanded="isRrGroupOpen('{{ $rrGroupKey }}') ? 'true' : 'false'"
+                                            title="Expand RRs"
+                                            aria-label="Expand RRs"
+                                        >
+                                            <i data-lucide="chevron-right" class="h-4 w-4 transition-transform duration-150" :class="isRrGroupOpen('{{ $rrGroupKey }}') ? 'rotate-90' : ''"></i>
+                                        </button>
+                                    </div>
+                                </td>
+                            </tr>
+                        @endif
+                        @foreach($rrGroupRows as $rr)
                         @php
                             $editable = in_array($rr->receiving_report_status, ['Draft','Minor Revision'], true) && !$archiveView;
                             $rrFundLabel = $rr->funding_type_label ?? \App\Support\ProcurementPaymentPath::label(
@@ -405,12 +785,21 @@
                                     $rr->authority_purchase_payment_path ?? ($rr->request_check_funding_type ?? null)
                                 );
                         @endphp
-                        <tr class="transition hover:bg-gray-50/70">
-                            <td class="px-5 py-4">
+                        <tr
+                            @if($rrIsGrouped) x-show="isRrGroupOpen('{{ $rrGroupKey }}')" x-cloak @endif
+                            class="transition {{ $rrIsGrouped ? 'bg-slate-50/30 hover:bg-slate-50/80' : 'hover:bg-gray-50/70' }}"
+                        >
+                            <td class="relative px-5 py-4 {{ $rrIsGrouped ? 'pl-14' : '' }}">
+                                @if($rrIsGrouped)
+                                    <span class="pointer-events-none absolute left-[37px] top-0 w-px bg-slate-200 {{ $loop->last ? 'h-1/2' : 'h-full' }}" aria-hidden="true"></span>
+                                    <span class="pointer-events-none absolute left-[37px] top-1/2 h-px w-4 bg-slate-200" aria-hidden="true"></span>
+                                @endif
                                 <div class="flex items-center gap-3">
-                                    <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-gray-200 bg-gray-50 text-gray-500">
-                                        <i data-lucide="package-check" class="h-4 w-4"></i>
-                                    </div>
+                                    @unless($rrIsGrouped)
+                                        <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-gray-200 bg-gray-50 text-gray-500">
+                                            <i data-lucide="package-check" class="h-4 w-4"></i>
+                                        </div>
+                                    @endunless
                                     <div>
                                         <div class="flex flex-wrap items-center gap-2">
                                             <p class="font-semibold text-gray-900">{{ $rr->receiving_report_form_number ?: '—' }}</p>
@@ -650,6 +1039,7 @@
                                 </div>
                             </td>
                         </tr>
+                        @endforeach
                     @empty
                         <tr>
                             <td colspan="7" class="px-6 py-16 text-center">
@@ -727,6 +1117,49 @@
                     >
                         @csrf
                         <input type="hidden" name="save_action" value="draft">
+                        <input type="hidden" name="batch_rfcs" :value="batchRrQueue.map((x) => x.rfc_id).join(',')">
+                        <input type="hidden" name="batch_selected_rfcs" value="">
+                        <input type="hidden" name="batch_drafts_json" value="">
+                        <div x-show="batchRrQueue.length > 1" x-cloak class="border-b border-blue-100 bg-blue-50/70 px-5 py-3 md:px-6">
+                            <div class="mx-auto flex w-full max-w-[1095px] flex-wrap items-center justify-between gap-2">
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <span class="inline-flex items-center rounded-full bg-[#0025cc] px-2.5 py-0.5 text-[11px] font-bold text-white" x-text="'RR ' + (batchRrIndex() + 1) + ' of ' + batchRrQueue.length"></span>
+                                    <div class="flex flex-wrap items-center gap-1.5">
+                                        <template x-for="(item, idx) in batchRrQueue" :key="item.funding_key">
+                                            <button
+                                                type="button"
+                                                @click="selectBatchRr(idx)"
+                                                class="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition"
+                                                :class="batchRrIndex() === idx ? 'border-[#0025cc] bg-white text-[#0025cc] shadow-sm' : 'border-blue-200/80 bg-white/60 text-slate-600 hover:bg-white'"
+                                            >
+                                                <span class="font-semibold" x-text="(idx + 1) + '.'"></span>
+                                                <span class="max-w-[160px] truncate" x-text="item.supplier_name"></span>
+                                            </button>
+                                        </template>
+                                    </div>
+                                </div>
+                                <div class="flex items-center gap-1.5">
+                                    <button
+                                        type="button"
+                                        @click="prevBatchRr()"
+                                        :disabled="batchRrIndex() <= 0"
+                                        class="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+                                    >
+                                        <i data-lucide="chevron-left" class="h-3.5 w-3.5"></i>
+                                        Prev
+                                    </button>
+                                    <button
+                                        type="button"
+                                        @click="nextBatchRr()"
+                                        :disabled="batchRrIndex() >= batchRrQueue.length - 1"
+                                        class="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+                                    >
+                                        Next
+                                        <i data-lucide="chevron-right" class="h-3.5 w-3.5"></i>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
                         <div class="bg-slate-100 p-3 md:p-5">
                             <div class="mx-auto mb-4 w-full max-w-[1095px]">
                                 <label class="text-xs font-medium text-gray-500">Approved funding request · ATP <span class="text-red-500">*</span> <span class="font-normal text-gray-400">(required to create)</span></label>
@@ -1201,7 +1634,7 @@
                         x-on:click="emptyOpen = false"
                         class="px-2 py-2 text-sm font-medium text-gray-600 transition hover:text-gray-950"
                     >
-                        Cancel
+                        Close
                     </button>
                     <a
                         href="{{ route(($pp ?? 'purchaser').'.rr.export-blank-xlsx') }}"
@@ -1241,6 +1674,372 @@
             </div>
         </div>
     </div>
+    </template>
+
+    {{-- BATCH SUBMIT FOR SECOND COUNT MODAL (2-step segmented pill) --}}
+    <template x-teleport="body">
+        <div
+            x-cloak
+            x-show="batchSubmitOpen"
+            x-transition.opacity
+            @keydown.escape.window="if (batchSubmitOpen) batchSubmitOpen = false"
+            @click.self="batchSubmitOpen = false"
+            class="fixed inset-0 z-[1050] flex items-center justify-center bg-black/50 p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="batch-rr-submit-title"
+        >
+            <div @click.stop class="w-full max-w-2xl overflow-hidden rounded-2xl bg-white shadow-2xl">
+                <div class="flex items-start justify-between gap-4 border-b border-slate-100 px-6 py-5">
+                    <div class="flex items-center gap-3.5">
+                        <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-700">
+                            <i data-lucide="send" class="h-5 w-5"></i>
+                        </div>
+                        <div>
+                            <div class="flex flex-wrap items-center gap-2">
+                                <h3 id="batch-rr-submit-title" class="text-base font-bold text-slate-900">Submit for Second Count</h3>
+                                <span
+                                    class="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700"
+                                    x-text="'• ' + batchSubmitSelected().length + ' of ' + batchSubmitItems.length + ' selected'"
+                                ></span>
+                            </div>
+                            <p class="mt-0.5 text-xs text-slate-500" x-text="batchSubmitPr + ' · Choose individual RRs or submit all'"></p>
+                        </div>
+                    </div>
+                    <button
+                        type="button"
+                        @click="batchSubmitOpen = false"
+                        class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+                        aria-label="Close"
+                    >
+                        <i data-lucide="x" class="h-4 w-4"></i>
+                    </button>
+                </div>
+
+                <form
+                    method="POST"
+                    action="{{ route(($pp ?? 'purchaser').'.rr.batch-submit') }}"
+                    @submit="batchSubmitting = true"
+                >
+                    @csrf
+                    <template x-for="item in batchSubmitSelected()" :key="'sub-rr-' + item.id">
+                        <input type="hidden" name="rr_ids[]" :value="item.id">
+                    </template>
+
+                    {{-- STEP 1: Submit / Skip per RR --}}
+                    <div x-show="batchSubmitStep === 'select'" class="px-6 py-5">
+                        <div class="max-h-[300px] divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200 bg-white">
+                            <template x-for="item in batchSubmitItems" :key="item.id">
+                                <div class="flex items-center justify-between gap-4 px-4 py-3.5 transition hover:bg-slate-50/70">
+                                    <div class="flex min-w-0 items-start gap-3">
+                                        <span
+                                            class="mt-1.5 h-2 w-2 shrink-0 rounded-full transition"
+                                            :class="item.selected ? 'bg-emerald-600' : 'bg-slate-300'"
+                                        ></span>
+                                        <div class="min-w-0">
+                                            <div class="flex flex-wrap items-center gap-2">
+                                                <span class="text-sm font-bold text-slate-900" x-text="item.rr"></span>
+                                                <span class="inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-[#0025cc]" x-text="item.payment"></span>
+                                            </div>
+                                            <p class="mt-0.5 truncate text-xs text-slate-500" x-text="[item.supplier, item.rfc].filter(Boolean).join(' · ')"></p>
+                                        </div>
+                                    </div>
+                                    <div class="inline-flex shrink-0 items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5">
+                                        <button
+                                            type="button"
+                                            @click="item.selected = true"
+                                            class="rounded-md px-3 py-1 text-xs font-semibold transition"
+                                            :class="item.selected ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-500 hover:text-slate-800'"
+                                        >
+                                            Submit
+                                        </button>
+                                        <button
+                                            type="button"
+                                            @click="item.selected = false"
+                                            class="rounded-md px-3 py-1 text-xs font-semibold transition"
+                                            :class="!item.selected ? 'bg-white text-slate-700 shadow-sm' : 'text-slate-500 hover:text-slate-800'"
+                                        >
+                                            Skip
+                                        </button>
+                                    </div>
+                                </div>
+                            </template>
+                        </div>
+
+                        <div class="mt-4 flex flex-wrap items-center justify-between gap-3">
+                            <div class="flex items-center gap-2.5 text-xs">
+                                <span class="text-slate-500">Quick action:</span>
+                                <button
+                                    type="button"
+                                    @click="batchSubmitSelectAll(true)"
+                                    class="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-semibold text-slate-700 transition hover:bg-slate-50"
+                                    x-text="'Submit all (' + batchSubmitItems.length + ')'"
+                                ></button>
+                                <button
+                                    type="button"
+                                    @click="batchSubmitSelectAll(false)"
+                                    class="px-1.5 py-1 font-medium text-slate-500 transition hover:text-slate-900"
+                                >
+                                    Reset
+                                </button>
+                            </div>
+                            <span
+                                class="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700"
+                                x-text="batchSubmitSelected().length + ' to submit'"
+                            ></span>
+                        </div>
+                    </div>
+
+                    {{-- STEP 2: Flat Confirmation List --}}
+                    <div x-show="batchSubmitStep === 'confirm'" x-cloak class="px-6 py-5">
+                        <p class="mb-3 text-xs font-medium text-slate-600">
+                            The following <strong class="text-slate-900" x-text="batchSubmitSelected().length"></strong> Receiving Report(s) will be sent to the <strong class="text-slate-900">Receiving Officer (Second Count)</strong>:
+                        </p>
+                        <div class="max-h-[260px] divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50/50">
+                            <template x-for="(item, idx) in batchSubmitSelected()" :key="'cfm-' + item.id">
+                                <div class="flex items-center justify-between gap-3 px-4 py-3 text-xs">
+                                    <div class="flex min-w-0 items-center gap-2.5">
+                                        <span class="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-[11px] font-bold text-emerald-700" x-text="idx + 1"></span>
+                                        <div class="min-w-0">
+                                            <p class="font-semibold text-slate-900" x-text="item.rr + ' · ' + item.supplier"></p>
+                                            <p class="text-[11px] text-slate-500" x-text="[item.rfc, item.payment].filter(Boolean).join(' · ')"></p>
+                                        </div>
+                                    </div>
+                                    <div class="flex shrink-0 items-center gap-1.5">
+                                        <span
+                                            x-show="item.condition_label"
+                                            class="rounded-full border px-2.5 py-0.5 text-[11px] font-semibold"
+                                            :class="item.condition_warn ? 'border-amber-200 bg-amber-50 text-amber-700' : 'border-emerald-200 bg-emerald-50 text-emerald-700'"
+                                            x-text="item.condition_label"
+                                        ></span>
+                                        <span class="rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-[11px] font-semibold text-[#0025cc]">Submit</span>
+                                    </div>
+                                </div>
+                            </template>
+                        </div>
+                    </div>
+
+                    <div class="flex items-center justify-between border-t border-slate-100 bg-slate-50/70 px-6 py-4">
+                        <div>
+                            <button
+                                type="button"
+                                x-show="batchSubmitStep === 'confirm'"
+                                x-cloak
+                                @click="batchSubmitStep = 'select'"
+                                class="px-2 py-2 text-sm font-medium text-slate-600 transition hover:text-slate-950"
+                            >
+                                Back
+                            </button>
+                        </div>
+                        <div class="flex items-center gap-2.5">
+                            <button
+                                type="button"
+                                @click="batchSubmitOpen = false"
+                                class="rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                type="button"
+                                x-show="batchSubmitStep === 'select'"
+                                :disabled="batchSubmitSelected().length === 0"
+                                @click="batchSubmitStep = 'confirm'"
+                                class="rounded-xl bg-[#0025cc] px-5 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-40"
+                                x-text="'Review & Confirm (' + batchSubmitSelected().length + '/' + batchSubmitItems.length + ')'"
+                            ></button>
+                            <button
+                                type="submit"
+                                x-show="batchSubmitStep === 'confirm'"
+                                x-cloak
+                                :disabled="batchSubmitting || batchSubmitSelected().length === 0"
+                                class="rounded-xl bg-[#0025cc] px-5 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50"
+                                x-text="batchSubmitting ? 'Submitting...' : ('Confirm & Submit (' + batchSubmitSelected().length + ')')"
+                            ></button>
+                        </div>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </template>
+
+    {{-- BATCH CREATE -> SUBMIT FOR SECOND COUNT PICKER MODAL (2-step segmented pill) --}}
+    <template x-teleport="body">
+        <div
+            x-cloak
+            x-show="batchCreateSubmitOpen"
+            x-transition.opacity
+            @keydown.escape.window="if (batchCreateSubmitOpen) batchCreateSubmitOpen = false"
+            @click.self="batchCreateSubmitOpen = false"
+            class="fixed inset-0 z-[1080] flex items-center justify-center bg-black/55 p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="batch-create-submit-title"
+        >
+            <div @click.stop class="w-full max-w-2xl overflow-hidden rounded-2xl bg-white shadow-2xl">
+                <div class="flex items-start justify-between gap-4 border-b border-slate-100 px-6 py-5">
+                    <div class="flex items-center gap-3.5">
+                        <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-blue-200 bg-blue-50 text-[#0025cc]">
+                            <i data-lucide="send" class="h-5 w-5"></i>
+                        </div>
+                        <div>
+                            <div class="flex flex-wrap items-center gap-2">
+                                <h3 id="batch-create-submit-title" class="text-base font-bold text-slate-900">Submit for Second Count</h3>
+                                <span
+                                    class="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700"
+                                    x-text="'• ' + batchCreateSubmitSelected().length + ' of ' + batchCreateSubmitItems.length + ' selected'"
+                                ></span>
+                            </div>
+                            <p class="mt-0.5 text-xs text-slate-500" x-text="(batchCreateSubmitItems[0]?.request_no ? (batchCreateSubmitItems[0].request_no + ' · ') : '') + 'Choose which RRs to submit or skip'"></p>
+                        </div>
+                    </div>
+                    <button
+                        type="button"
+                        @click="batchCreateSubmitOpen = false"
+                        class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+                        aria-label="Close"
+                    >
+                        <i data-lucide="x" class="h-4 w-4"></i>
+                    </button>
+                </div>
+
+                {{-- STEP 1: Submit / Skip per RR --}}
+                <div x-show="batchCreateSubmitStep === 'select'" class="px-6 py-5">
+                    <div class="max-h-[300px] divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200 bg-white">
+                        <template x-for="item in batchCreateSubmitItems" :key="'bcs-' + item.rfc_id">
+                            <div class="flex items-center justify-between gap-4 px-4 py-3.5 transition hover:bg-slate-50/70">
+                                <div class="flex min-w-0 items-start gap-3">
+                                    <span
+                                        class="mt-1.5 h-2 w-2 shrink-0 rounded-full transition"
+                                        :class="item.selected ? 'bg-[#0025cc]' : 'bg-slate-300'"
+                                    ></span>
+                                    <div class="min-w-0">
+                                        <div class="flex flex-wrap items-center gap-2">
+                                            <span class="text-sm font-bold text-slate-900" x-text="item.rfc_number"></span>
+                                            <span class="inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-[#0025cc]" x-text="item.payment_label"></span>
+                                            <span
+                                                x-show="item.condition_warn"
+                                                class="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700"
+                                                x-text="item.condition_label"
+                                            ></span>
+                                        </div>
+                                        <p class="mt-0.5 truncate text-xs text-slate-500" x-text="[item.supplier_name, item.atp_number].filter(Boolean).join(' · ')"></p>
+                                    </div>
+                                </div>
+                                <div class="inline-flex shrink-0 items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5">
+                                    <button
+                                        type="button"
+                                        @click="item.selected = true"
+                                        class="rounded-md px-3 py-1 text-xs font-semibold transition"
+                                        :class="item.selected ? 'bg-white text-[#0025cc] shadow-sm' : 'text-slate-500 hover:text-slate-800'"
+                                    >
+                                        Submit
+                                    </button>
+                                    <button
+                                        type="button"
+                                        @click="item.selected = false"
+                                        class="rounded-md px-3 py-1 text-xs font-semibold transition"
+                                        :class="!item.selected ? 'bg-white text-slate-700 shadow-sm' : 'text-slate-500 hover:text-slate-800'"
+                                    >
+                                        Skip
+                                    </button>
+                                </div>
+                            </div>
+                        </template>
+                    </div>
+
+                    <div class="mt-4 flex flex-wrap items-center justify-between gap-3">
+                        <div class="flex items-center gap-2.5 text-xs">
+                            <span class="text-slate-500">Quick action:</span>
+                            <button
+                                type="button"
+                                @click="batchCreateSubmitSelectAll(true)"
+                                class="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-semibold text-slate-700 transition hover:bg-slate-50"
+                                x-text="'Submit all (' + batchCreateSubmitItems.length + ')'"
+                            ></button>
+                            <button
+                                type="button"
+                                @click="batchCreateSubmitSelectAll(false)"
+                                class="px-1.5 py-1 font-medium text-slate-500 transition hover:text-slate-900"
+                            >
+                                Reset
+                            </button>
+                        </div>
+                        <span
+                            class="inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-bold text-[#0025cc]"
+                            x-text="batchCreateSubmitSelected().length + ' to submit'"
+                        ></span>
+                    </div>
+                </div>
+
+                {{-- STEP 2: Flat Confirmation List --}}
+                <div x-show="batchCreateSubmitStep === 'confirm'" x-cloak class="px-6 py-5">
+                    <p class="mb-3 text-xs font-medium text-slate-600">
+                        The following <strong class="text-slate-900" x-text="batchCreateSubmitSelected().length"></strong> Receiving Report(s) will be sent to the <strong class="text-slate-900">Receiving Officer (Second Count)</strong>:
+                    </p>
+                    <div class="max-h-[260px] divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50/50">
+                        <template x-for="(item, idx) in batchCreateSubmitSelected()" :key="'bcs-cfm-' + item.rfc_id">
+                            <div class="flex items-center justify-between gap-3 px-4 py-3 text-xs">
+                                <div class="flex min-w-0 items-center gap-2.5">
+                                    <span class="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-blue-100 text-[11px] font-bold text-[#0025cc]" x-text="idx + 1"></span>
+                                    <div class="min-w-0">
+                                        <p class="font-semibold text-slate-900" x-text="item.rfc_number + ' · ' + item.supplier_name"></p>
+                                        <p class="text-[11px] text-slate-500" x-text="[item.atp_number, item.payment_label].filter(Boolean).join(' · ')"></p>
+                                    </div>
+                                </div>
+                                <div class="flex shrink-0 items-center gap-1.5">
+                                    <span
+                                        x-show="item.condition_warn"
+                                        class="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-700"
+                                        x-text="item.condition_label"
+                                    ></span>
+                                    <span class="rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-[11px] font-semibold text-[#0025cc]">Submit</span>
+                                </div>
+                            </div>
+                        </template>
+                    </div>
+                </div>
+
+                <div class="flex items-center justify-between border-t border-slate-100 bg-slate-50/70 px-6 py-4">
+                    <div>
+                        <button
+                            type="button"
+                            x-show="batchCreateSubmitStep === 'confirm'"
+                            x-cloak
+                            @click="batchCreateSubmitStep = 'select'"
+                            class="px-2 py-2 text-sm font-medium text-slate-600 transition hover:text-slate-950"
+                        >
+                            Back
+                        </button>
+                    </div>
+                    <div class="flex items-center gap-2.5">
+                        <button
+                            type="button"
+                            @click="batchCreateSubmitOpen = false"
+                            class="rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+                        >
+                            Cancel
+                        </button>
+                        <button
+                            type="button"
+                            x-show="batchCreateSubmitStep === 'select'"
+                            :disabled="batchCreateSubmitSelected().length === 0"
+                            @click="batchCreateSubmitStep = 'confirm'"
+                            class="rounded-xl bg-[#0025cc] px-5 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-40"
+                            x-text="'Review & Confirm (' + batchCreateSubmitSelected().length + '/' + batchCreateSubmitItems.length + ')'"
+                        ></button>
+                        <button
+                            type="button"
+                            x-show="batchCreateSubmitStep === 'confirm'"
+                            x-cloak
+                            :disabled="batchCreateSubmitSubmitting || batchCreateSubmitSelected().length === 0"
+                            @click="confirmBatchCreateSubmit()"
+                            class="rounded-xl bg-[#0025cc] px-5 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50"
+                            x-text="batchCreateSubmitSubmitting ? 'Submitting...' : ('Confirm & Submit (' + batchCreateSubmitSelected().length + ')')"
+                        ></button>
+                    </div>
+                </div>
+            </div>
+        </div>
     </template>
 
     <div id="purDocSignatureDock" class="hidden" aria-hidden="true">

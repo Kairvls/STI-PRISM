@@ -1327,7 +1327,7 @@
                     @click="submitForm('draft')"
                     class="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
                 >
-                    Save draft
+                    Save for Later
                 </button>
                 <button
                     type="button"
@@ -1337,7 +1337,7 @@
                     onmouseenter="this.style.background='#001db3'"
                     onmouseleave="this.style.background='#0025cc'"
                 >
-                    Submit all item quotations
+                    Submit for Review
                 </button>
             </div>
         </div>

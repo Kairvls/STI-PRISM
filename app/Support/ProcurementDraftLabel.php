@@ -12,7 +12,7 @@ class ProcurementDraftLabel
 
     public const STATUS_LONG = 'In preparation — not submitted yet';
 
-    public const SAVE = 'Save for later';
+    public const SAVE = 'Save for Later';
 
     public const SAVE_SHORT = 'Save';
 

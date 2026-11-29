@@ -176,7 +176,7 @@ class ReceivingController extends Controller
                 $reports = $query
                     ->orderByDesc($sortColumn)
                     ->orderByDesc('receiving_reports_table.receiving_report_id')
-                    ->paginate(10)
+                    ->paginate(25)
                     ->withQueryString();
             } catch (\Throwable $e) {
                 $reports = $empty;
@@ -192,7 +192,7 @@ class ReceivingController extends Controller
                 $reports = $query
                     ->orderByDesc($sortColumn)
                     ->orderByDesc('receiving_reports_table.receiving_report_id')
-                    ->paginate(10)
+                    ->paginate(25)
                     ->withQueryString();
             } catch (\Throwable $e) {
                 $reports = $empty;
@@ -202,7 +202,7 @@ class ReceivingController extends Controller
                 $reports = $query
                     ->orderByDesc($sortColumn)
                     ->orderByDesc('receiving_reports_table.receiving_report_id')
-                    ->paginate(10)
+                    ->paginate(25)
                     ->withQueryString();
             } catch (\Throwable $e) {
                 $reports = $empty;
@@ -593,6 +593,186 @@ class ReceivingController extends Controller
                     : $sentTo
             );
         });
+    }
+
+    public function batchSecondCount(Request $request)
+    {
+        $validated = $request->validate([
+            'rr_ids' => ['required', 'array', 'min:1'],
+            'rr_ids.*' => ['integer', 'min:1'],
+            'second_count_by' => ['nullable', 'string', 'max:255'],
+            'signature_image' => ['nullable', 'string', 'max:2000000'],
+            'signature_file' => ['nullable', 'image', 'max:2048'],
+            'signature_data' => ['nullable', 'string', 'max:2000000'],
+            'verification_photos_by_rr' => ['nullable', 'array'],
+            'verification_photos_by_rr.*' => ['nullable', 'array', 'max:3'],
+            'verification_photos_by_rr.*.*' => ['nullable', 'image', 'max:5120'],
+            'received' => ['nullable', 'array'],
+            'received.*' => ['nullable', 'integer', 'min:0', 'max:999999'],
+            'damaged' => ['nullable', 'array'],
+            'damaged.*' => ['nullable', 'integer', 'min:0', 'max:999999'],
+            'damaged_remarks' => ['nullable', 'array'],
+            'damaged_remarks.*' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $ids = collect($validated['rr_ids'])->map(fn ($v) => (int) $v)->unique()->values();
+        $name = trim((string) $request->input('second_count_by', ''));
+        if ($name === '') {
+            $name = Auth::user()->user_full_name ?? 'Receiving Officer';
+        }
+        $signature = $this->resolveSecondCountSignature($request, $name);
+        if (!RisWorkflow::isDrawnSignature($signature)) {
+            return back()->with('error', 'Please draw, upload, or select a saved signature before confirming Second Count.');
+        }
+
+        $confirmed = 0;
+        $incomplete = 0;
+        $totalPendingLines = 0;
+        $skipped = [];
+
+        DB::transaction(function () use ($request, $ids, $name, $signature, &$confirmed, &$incomplete, &$totalPendingLines, &$skipped) {
+            foreach ($ids as $id) {
+                $rr = DB::table('receiving_reports_table')
+                    ->where('receiving_report_id', $id)
+                    ->whereIn('receiving_report_status', ['Pending', 'Submitted', 'Resubmitted', 'Under Review'])
+                    ->lockForUpdate()
+                    ->first();
+                if (!$rr) {
+                    $skipped[] = 'RR #'.$id;
+                    continue;
+                }
+
+                $inspection = $this->inspectUnverifiedRows($request, (int) $id);
+                if (is_string($inspection)) {
+                    $skipped[] = ($rr->receiving_report_form_number ?: 'RR #'.$id).': '.$inspection;
+                    continue;
+                }
+
+                $this->markRowsVerified($inspection);
+                $newBackOrders = BackOrders::syncForRr($rr, true);
+                $finalStatus = BackOrders::rrStatusAfterCount((int) $id);
+                $openBackOrders = (int) (BackOrders::unresolvedCounts([(int) $id])[(int) $id] ?? 0);
+
+                $photoPaths = [];
+                $rrPhotos = $request->file('verification_photos_by_rr.'.$id, []);
+                if (is_array($rrPhotos) && $rrPhotos !== []) {
+                    foreach (array_slice($rrPhotos, 0, 3) as $photoFile) {
+                        if ($photoFile && $photoFile->isValid()) {
+                            $storedPath = $photoFile->store('receiving-verification-photos', 'public');
+                            if ($storedPath) {
+                                $photoPaths[] = $storedPath;
+                            }
+                        }
+                    }
+                }
+
+                $update = [
+                    'receiving_report_status' => $finalStatus,
+                    'receiving_report_second_count_by' => $name,
+                    'receiving_report_second_count_by_user_id' => Auth::id(),
+                    'receiving_report_second_count_at' => now(),
+                    'receiving_report_second_count_signature' => $signature,
+                    'receiving_report_return_reason' => null,
+                    'receiving_report_updated_at' => now(),
+                ];
+
+                if ($photoPaths !== []) {
+                    $existing = [];
+                    if (!empty($rr->receiving_report_verification_photos)) {
+                        $decoded = json_decode((string) $rr->receiving_report_verification_photos, true);
+                        $existing = is_array($decoded) ? $decoded : [];
+                    }
+                    $update['receiving_report_verification_photos'] = json_encode(array_values(array_merge($existing, $photoPaths)));
+                }
+
+                DB::table('receiving_reports_table')->where('receiving_report_id', $id)->update($this->onlyExisting('receiving_reports_table', $update));
+
+                $rr = DB::table('receiving_reports_table')->where('receiving_report_id', $id)->first() ?? $rr;
+                $this->fillRisReceivedBy($rr, $name);
+                $countedItemIds = Schema::hasColumn('receiving_report_items_table', 'receiving_report_item_damaged_qty')
+                    ? array_keys($inspection)
+                    : null;
+                $replacementNotified = ReplacementDeliveries::notifyDelivered($rr, $countedItemIds, $finalStatus === 'Incomplete');
+                $pendingLines = $this->queueReceivingLinesForMaintenanceStock($rr, Auth::id(), ! $replacementNotified);
+                $totalPendingLines += $pendingLines;
+
+                $atpId = !empty($rr->receiving_report_atp_id) ? (int) $rr->receiving_report_atp_id : null;
+                $this->writeLog(
+                    (int) $rr->receiving_report_id,
+                    $atpId,
+                    'Second count completed',
+                    ($finalStatus === 'Incomplete' ? 'Items verified; RR is still Incomplete. ' : 'Items delivered. ')
+                        .($pendingLines > 0
+                            ? $pendingLines.' line'.($pendingLines === 1 ? '' : 's').' queued for the Administrator to add to inventory.'
+                            : 'No new lines to add to inventory.'),
+                    Auth::id(),
+                    $finalStatus === 'Incomplete' ? 'Incomplete' : 'Delivered'
+                );
+
+                if ($newBackOrders > 0) {
+                    $this->writeLog(
+                        (int) $rr->receiving_report_id,
+                        $atpId,
+                        'Back order recorded',
+                        $newBackOrders.' more line'.($newBackOrders === 1 ? ' was' : 's were').' found missing or damaged at second count.',
+                        Auth::id(),
+                        'Incomplete'
+                    );
+                }
+
+                if ($finalStatus === 'Incomplete') {
+                    $incomplete++;
+                    $this->notifyPurchaserRr(
+                        $rr,
+                        'Receiving Report incomplete',
+                        $openBackOrders.' back order'.($openBackOrders === 1 ? '' : 's').' still need delivery. Record a replacement or refund on the Back Orders page.',
+                        'rr_back_order',
+                        '/purchaser/back-orders'
+                    );
+                } else {
+                    \App\Support\ProcurementCompletion::syncFromRr($rr);
+                    $rrPath = null;
+                    if (! empty($rr->receiving_report_atp_id) && Schema::hasTable('authority_to_purchase_table')) {
+                        $rrPath = DB::table('authority_to_purchase_table')
+                            ->where('authority_purchase_id', $rr->receiving_report_atp_id)
+                            ->value('authority_purchase_payment_path');
+                    }
+                    if (! $rrPath && ! empty($rr->receiving_report_request_check_id) && Schema::hasTable('request_check_table')) {
+                        $rrPath = DB::table('request_check_table')
+                            ->where('request_check_id', $rr->receiving_report_request_check_id)
+                            ->value('request_check_funding_type');
+                    }
+                    $needsLiq = \App\Support\ProcurementPaymentPath::requiresLiquidation(\App\Support\ProcurementPaymentPath::normalize($rrPath));
+                    $this->notifyPurchaserRr(
+                        $rr,
+                        'Receiving completed',
+                        $needsLiq
+                            ? 'All items were delivered. You may create a Liquidation Report.'
+                            : 'All items were delivered and verified.',
+                        'rr_completed'
+                    );
+                }
+
+                $confirmed++;
+            }
+        });
+
+        if ($confirmed === 0) {
+            return back()->with('error', $skipped !== [] ? implode(' · ', $skipped) : 'No Receiving Reports were confirmed.');
+        }
+
+        $msg = 'Confirmed Second Count for '.$confirmed.' '.($confirmed === 1 ? 'Receiving Report' : 'Receiving Reports').'.';
+        if ($incomplete > 0) {
+            $msg .= ' '.$incomplete.' marked Partial Receive (Back Order open).';
+        }
+        if ($totalPendingLines > 0) {
+            $msg .= ' '.$totalPendingLines.' '.($totalPendingLines === 1 ? 'line' : 'lines').' queued for Inventory.';
+        }
+        if ($skipped !== []) {
+            $msg .= ' Skipped: '.implode(' · ', $skipped);
+        }
+
+        return back()->with('success', $msg);
     }
 
     public function returnRr(Request $request, $id)

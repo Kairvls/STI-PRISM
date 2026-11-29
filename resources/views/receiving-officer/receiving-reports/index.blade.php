@@ -5,6 +5,135 @@
     x-data="{
         viewOpen: false,
         selectedRr: null,
+        openRrGroups: {},
+        toggleRrGroup(key) { this.openRrGroups[key] = !this.openRrGroups[key]; },
+        isRrGroupOpen(key) { return !!this.openRrGroups[key]; },
+        batchScOpen: false,
+        batchScPr: '',
+        batchScItems: [],
+        batchScIdx: 0,
+        batchScConfirmOpen: false,
+        batchScConfirmStep: 'select',
+        batchScSubmitting: false,
+        syncBatchScSignatures() {
+            const hidden = document.getElementById('scSigImage-batch');
+            const src = hidden ? String(hidden.value || '') : '';
+            const hasSig = src.indexOf('data:image/') === 0;
+            (this.batchScItems || []).forEach((it) => {
+                const img = document.getElementById('scSigOverlay-batch-' + it.id);
+                if (img) {
+                    if (hasSig) {
+                        img.src = src;
+                        img.style.display = 'block';
+                    } else {
+                        img.removeAttribute('src');
+                        img.style.display = 'none';
+                    }
+                }
+            });
+        },
+        openBatchSecondCount(prLabel, items) {
+            this.batchScPr = prLabel || 'Receiving Reports';
+            this.batchScItems = (Array.isArray(items) ? items : []).map((it) => ({
+                id: Number(it.id),
+                rr: String(it.rr || ''),
+                rfc: String(it.rfc || ''),
+                supplier: String(it.supplier || 'Supplier'),
+                payment: String(it.payment || 'Direct Payment'),
+                condition_label: String(it.condition_label || ''),
+                condition_warn: !!it.condition_warn,
+                selected: true,
+            }));
+            this.batchScIdx = 0;
+            this.batchScConfirmOpen = false;
+            this.batchScConfirmStep = 'select';
+            this.batchScSubmitting = false;
+            this.batchScOpen = true;
+            this.$nextTick(() => {
+                if (window.receivingSignaturePanel && typeof window.receivingSignaturePanel.bind === 'function') {
+                    window.receivingSignaturePanel.bind('batch');
+                }
+                this.syncBatchScSignatures();
+                setTimeout(() => this.syncBatchScSignatures(), 120);
+                if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
+            });
+        },
+        selectBatchScSlide(idx) {
+            if (!this.batchScItems.length) return;
+            this.batchScIdx = Math.max(0, Math.min(this.batchScItems.length - 1, idx));
+            this.$nextTick(() => {
+                this.syncBatchScSignatures();
+                if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
+            });
+        },
+        refreshBatchScConditions() {
+            const form = this.$refs.batchScForm;
+            if (!form) return;
+            (this.batchScItems || []).forEach((it) => {
+                const slide = form.querySelector('[data-batch-sc-slide=' + JSON.stringify(String(it.id)) + ']');
+                if (!slide) return;
+                let missing = 0;
+                let damaged = 0;
+                slide.querySelectorAll('[data-batch-inspect-row]').forEach((tr) => {
+                    const ordAttr = tr.getAttribute('data-ordered');
+                    const ord = ordAttr !== null && ordAttr !== '' ? parseInt(ordAttr, 10) : null;
+                    const recInput = Array.from(tr.querySelectorAll('input')).find((el) => String(el.getAttribute('name') || '').startsWith('received['));
+                    const dmgInput = Array.from(tr.querySelectorAll('input')).find((el) => String(el.getAttribute('name') || '').startsWith('damaged['));
+                    const rec = recInput ? Math.max(0, parseInt(recInput.value, 10) || 0) : 0;
+                    const dmg = dmgInput ? Math.max(0, Math.min(rec, parseInt(dmgInput.value, 10) || 0)) : 0;
+                    if (ord !== null && !isNaN(ord) && rec < ord) missing += (ord - rec);
+                    if (dmg > 0) damaged += dmg;
+                });
+                const parts = [];
+                if (missing > 0) parts.push(missing + ' Missing');
+                if (damaged > 0) parts.push(damaged + ' Damaged');
+                it.condition_label = parts.join(' · ');
+                it.condition_warn = parts.length > 0;
+            });
+        },
+        batchScSelected() {
+            return (this.batchScItems || []).filter((it) => it.selected);
+        },
+        batchScSelectAll(val) {
+            (this.batchScItems || []).forEach((it) => { it.selected = !!val; });
+        },
+        openBatchScConfirm() {
+            this.syncBatchScSignatures();
+            this.refreshBatchScConditions();
+            const hidden = document.getElementById('scSigImage-batch');
+            const hasSig = hidden && String(hidden.value || '').indexOf('data:image/') === 0;
+            if (!hasSig) {
+                if (typeof window.showMpToast === 'function') {
+                    showMpToast('Please add a signature (draw, upload, or pick a saved one) before confirming.', {
+                        title: 'Signature required',
+                        type: 'warning',
+                        timer: 3600
+                    });
+                } else {
+                    alert('Please add a signature before confirming Second Count.');
+                }
+                return;
+            }
+            this.batchScConfirmStep = 'select';
+            this.batchScConfirmOpen = true;
+            this.$nextTick(() => {
+                if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
+            });
+        },
+        submitBatchSecondCount() {
+            const form = this.$refs.batchScForm;
+            if (!form || !this.batchScSelected().length) return;
+            const current = this.batchScItems[this.batchScIdx];
+            const activeName = current ? document.getElementById('scName-batch-' + current.id) : null;
+            const sharedName = document.getElementById('scName-batch');
+            if (sharedName && activeName && String(activeName.value || '').trim()) {
+                sharedName.value = String(activeName.value).trim();
+            } else if (sharedName && !String(sharedName.value || '').trim()) {
+                sharedName.value = @js(auth()->user()->user_full_name ?? 'Receiving Officer');
+            }
+            this.batchScSubmitting = true;
+            form.submit();
+        },
         actionMenu: null,
         actionMenuPos: { top: 0, left: 0 },
         reviseOpen: false,
@@ -204,14 +333,191 @@
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-slate-100">
-                        @forelse($reports as $rr)
+                        @php
+                            $roRrDisplayGroups = [];
+                            $roRrGroupIndex = [];
+                            foreach ($reports as $rrItem) {
+                                $reqKeyRaw = trim((string) ($rrItem->receiving_report_request_no ?? $rrItem->request_check_request_no ?? ''));
+                                $gKey = $reqKeyRaw !== '' ? ('pr-'.strtolower($reqKeyRaw)) : ('rr-'.$rrItem->receiving_report_id);
+                                if (!isset($roRrGroupIndex[$gKey])) {
+                                    $roRrGroupIndex[$gKey] = count($roRrDisplayGroups);
+                                    $roRrDisplayGroups[] = [
+                                        'key' => $gKey,
+                                        'request_no' => $reqKeyRaw,
+                                        'rows' => [],
+                                    ];
+                                }
+                                $roRrDisplayGroups[$roRrGroupIndex[$gKey]]['rows'][] = $rrItem;
+                            }
+                        @endphp
+                        @forelse($roRrDisplayGroups as $roGroup)
+                            @php
+                                $roGroupRows = collect($roGroup['rows']);
+                                $roGroupCount = $roGroupRows->count();
+                                $roIsGrouped = $roGroupCount > 1;
+                                $roGroupKey = $roGroup['key'];
+                            @endphp
+                            @if($roIsGrouped)
+                                @php
+                                    $roGroupUrgent = $roGroupRows->contains(fn ($x) => \App\Support\DocumentUrgency::isUrgent('RR', $x));
+                                    $roGroupSuppliers = $roGroupRows->pluck('receiving_report_received_from')->filter()->unique()->values();
+                                    $roGroupRfcs = $roGroupRows->pluck('request_check_form_number')->filter()->unique()->values();
+                                    $roGroupLatestDate = $roGroupRows->map(fn ($x) => $x->receiving_report_date ?? $x->receiving_report_submitted_at ?? $x->receiving_report_created_at ?? null)->filter()->sortDesc()->first();
+                                    $roGrpReviewable = $roGroupRows->filter(fn ($x) => in_array(trim((string) ($x->receiving_report_status ?? '')), ['Pending', 'Submitted', 'Resubmitted', 'Under Review', 'In Review'], true))->count();
+                                    $roGrpIncomplete = $roGroupRows->filter(fn ($x) => trim((string) ($x->receiving_report_status ?? '')) === 'Incomplete')->count();
+                                    $roGrpCompleted = $roGroupRows->filter(fn ($x) => in_array(trim((string) ($x->receiving_report_status ?? '')), ['Completed', 'Accepted', 'Delivered'], true))->count();
+                                    $roGrpReturned = $roGroupRows->filter(fn ($x) => in_array(trim((string) ($x->receiving_report_status ?? '')), ['Returned', 'Minor Revision', 'For revision'], true))->count();
+                                    $roGrpBadge = match (true) {
+                                        $roGrpReviewable > 0 => [
+                                            'pill' => 'Pending',
+                                            'sub' => $roGrpReviewable.' of '.$roGroupCount.' for Second Count',
+                                            'bg' => '#f0f9ff', 'fg' => '#0369a1', 'border' => '#bae6fd', 'dot' => '#0284c7',
+                                        ],
+                                        $roGrpIncomplete > 0 => [
+                                            'pill' => 'Partial Receive',
+                                            'sub' => $roGrpIncomplete.' of '.$roGroupCount.' with Back Order',
+                                            'bg' => '#fffbeb', 'fg' => '#b45309', 'border' => '#fde68a', 'dot' => '#d97706',
+                                        ],
+                                        $roGrpCompleted === $roGroupCount => [
+                                            'pill' => 'Completed',
+                                            'sub' => 'All '.$roGroupCount.' verified',
+                                            'bg' => '#ecfdf5', 'fg' => '#047857', 'border' => '#a7f3d0', 'dot' => '#059669',
+                                        ],
+                                        $roGrpReturned > 0 => [
+                                            'pill' => 'Returned',
+                                            'sub' => $roGrpReturned.' of '.$roGroupCount.' sent back',
+                                            'bg' => '#fff7ed', 'fg' => '#c2410c', 'border' => '#fed7aa', 'dot' => '#ea580c',
+                                        ],
+                                        default => [
+                                            'pill' => 'Pending',
+                                            'sub' => $roGroupCount.' RRs',
+                                            'bg' => '#f1f5f9', 'fg' => '#475569', 'border' => '#cbd5e1', 'dot' => '#64748b',
+                                        ],
+                                    };
+                                @endphp
+                                <tr
+                                    @click="toggleRrGroup('{{ $roGroupKey }}')"
+                                    class="cursor-pointer bg-slate-50/60 transition hover:bg-slate-100/70"
+                                >
+                                    <td class="px-5 py-4">
+                                        <div class="flex items-center gap-3">
+                                            <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-blue-200 bg-blue-50 text-[#0025cc]">
+                                                <i data-lucide="layers" class="h-4 w-4"></i>
+                                            </div>
+                                            <div>
+                                                <div class="flex flex-wrap items-center gap-2">
+                                                    <p class="font-semibold text-slate-950">{{ $roGroup['request_no'] }}</p>
+                                                    <span class="inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-[#0025cc]">{{ $roGroupCount }} RRs</span>
+                                                    @include('partials.ris-urgency-badge', ['urgent' => $roGroupUrgent, 'size' => 'sm'])
+                                                </div>
+                                                <p class="mt-0.5 text-[11px] text-slate-400">Click to expand individual RRs</p>
+                                            </div>
+                                        </div>
+                                    </td>
+                                    <td class="px-5 py-4">
+                                        @include('partials.procurement-request-no', ['requestNo' => $roGroup['request_no'], 'inline' => true, 'showLabel' => false])
+                                    </td>
+                                    <td class="px-5 py-4 text-slate-600">
+                                        {{ $roGroupRfcs->count() === 1 ? $roGroupRfcs->first() : ($roGroupRfcs->count().' RFCs') }}
+                                    </td>
+                                    <td class="px-5 py-4 text-slate-600">
+                                        {{ $roGroupSuppliers->count() === 1 ? $roGroupSuppliers->first() : ($roGroupSuppliers->count().' suppliers') }}
+                                    </td>
+                                    <td class="whitespace-nowrap px-5 py-4 text-slate-600">
+                                        {{ $roGroupLatestDate ? \Carbon\Carbon::parse($roGroupLatestDate)->format('M d, Y') : '-' }}
+                                    </td>
+                                    <td class="px-5 py-4">
+                                        <div class="inline-flex flex-col items-start">
+                                            <span
+                                                class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-bold"
+                                                style="background:{{ $roGrpBadge['bg'] }};color:{{ $roGrpBadge['fg'] }};border-color:{{ $roGrpBadge['border'] }};"
+                                            >
+                                                <span class="h-1.5 w-1.5 shrink-0 rounded-full" style="background:{{ $roGrpBadge['dot'] }};"></span>
+                                                <span>{{ $roGrpBadge['pill'] }}</span>
+                                            </span>
+                                            <span class="mt-1 whitespace-nowrap text-[11px] font-medium leading-tight text-slate-500">{{ $roGrpBadge['sub'] }}</span>
+                                        </div>
+                                    </td>
+                                    <td class="whitespace-nowrap px-5 py-4">
+                                        @php
+                                            $roGrpReviewableItems = $roGroupRows
+                                                ->filter(fn ($x) => in_array(trim((string) ($x->receiving_report_status ?? '')), ['Pending', 'Submitted', 'Resubmitted', 'Under Review'], true))
+                                                ->map(function ($x) use ($items) {
+                                                    $xLines = collect($items->get($x->receiving_report_id, collect()));
+                                                    $mQty = 0;
+                                                    $dQty = 0;
+                                                    foreach ($xLines as $ln) {
+                                                        $ord = $ln->receiving_report_item_ordered_qty ?? null;
+                                                        $rec = (int) ($ln->receiving_report_item_quantity ?? 0);
+                                                        $dmg = (int) ($ln->receiving_report_item_damaged_qty ?? 0);
+                                                        if ($ord !== null && $rec < (int) $ord) {
+                                                            $mQty += ((int) $ord - $rec);
+                                                        }
+                                                        if ($dmg > 0) {
+                                                            $dQty += $dmg;
+                                                        }
+                                                    }
+                                                    $cParts = [];
+                                                    if ($mQty > 0) $cParts[] = $mQty.' Missing';
+                                                    if ($dQty > 0) $cParts[] = $dQty.' Damaged';
+                                                    return [
+                                                        'id' => (int) $x->receiving_report_id,
+                                                        'rr' => (string) ($x->receiving_report_form_number ?: ('RR #'.$x->receiving_report_id)),
+                                                        'rfc' => (string) ($x->request_check_form_number ?? ''),
+                                                        'supplier' => (string) ($x->receiving_report_received_from ?: 'Supplier'),
+                                                        'payment' => (string) (\App\Support\ProcurementPaymentPath::label($x->authority_purchase_payment_path ?? ($x->request_check_funding_type ?? null)) ?: 'Direct Payment'),
+                                                        'condition_label' => implode(' · ', $cParts),
+                                                        'condition_warn' => $cParts !== [],
+                                                    ];
+                                                })
+                                                ->values()
+                                                ->all();
+                                            $roGrpRevCount = count($roGrpReviewableItems);
+                                        @endphp
+                                        <div class="flex items-center justify-end gap-1.5" @click.stop>
+                                            @if($roGrpRevCount >= 2)
+                                                <button
+                                                    type="button"
+                                                    @click='openBatchSecondCount(@json($roGroup["request_no"] ?: "Receiving Reports"), @json($roGrpReviewableItems))'
+                                                    class="relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition hover:opacity-85"
+                                                    style="background:#eff6ff;color:#0025cc;"
+                                                    data-tip="Second Count ({{ $roGrpRevCount }} RRs)"
+                                                    data-tip-place="above"
+                                                    aria-label="Second Count ({{ $roGrpRevCount }} RRs)"
+                                                >
+                                                    <i data-lucide="clipboard-check" class="h-4 w-4"></i>
+                                                    <span class="absolute -right-1.5 -top-1.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-bold leading-none text-white ring-2 ring-white">{{ $roGrpRevCount }}</span>
+                                                </button>
+                                            @endif
+                                            <button
+                                                type="button"
+                                                @click.stop="toggleRrGroup('{{ $roGroupKey }}')"
+                                                class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-50 hover:text-slate-900"
+                                                :aria-expanded="isRrGroupOpen('{{ $roGroupKey }}') ? 'true' : 'false'"
+                                                title="Expand RRs"
+                                                aria-label="Expand RRs"
+                                            >
+                                                <i data-lucide="chevron-right" class="h-4 w-4 transition-transform duration-150" :class="isRrGroupOpen('{{ $roGroupKey }}') ? 'rotate-90' : ''"></i>
+                                            </button>
+                                        </div>
+                                    </td>
+                                </tr>
+                            @endif
+                            @foreach($roGroupRows as $rr)
                             @php
                                 $reviewable = in_array($rr->receiving_report_status, ['Pending','Submitted','Resubmitted','Under Review'], true);
                                 $displayStatus = \App\Support\ProcurementStatus::label($rr->receiving_report_status, 'rr');
                                 $requestNo = trim((string) ($rr->receiving_report_request_no ?? $rr->request_check_request_no ?? ''));
                             @endphp
-                            <tr class="transition hover:bg-slate-50/70">
-                                <td class="px-5 py-4">
+                            <tr
+                                @if($roIsGrouped) x-show="isRrGroupOpen('{{ $roGroupKey }}')" x-cloak @endif
+                                class="transition {{ $roIsGrouped ? 'bg-slate-50/30 hover:bg-slate-50/80' : 'hover:bg-slate-50/70' }}"
+                            >
+                                <td class="relative px-5 py-4 {{ $roIsGrouped ? 'pl-14' : '' }}">
+                                    @if($roIsGrouped)
+                                        <span class="pointer-events-none absolute left-[37px] top-0 w-px bg-slate-200 {{ $loop->last ? 'h-1/2' : 'h-full' }}" aria-hidden="true"></span>
+                                        <span class="pointer-events-none absolute left-[37px] top-1/2 h-px w-4 bg-slate-200" aria-hidden="true"></span>
+                                    @endif
                                     <div class="flex flex-wrap items-center gap-2">
                                         <p class="font-semibold text-slate-950">{{ $rr->receiving_report_form_number }}</p>
                                         @include('partials.ris-urgency-badge', [
@@ -329,6 +635,7 @@
                                     </div>
                                 </td>
                             </tr>
+                            @endforeach
                         @empty
                             <tr>
                                 <td colspan="7" class="px-5 py-16 text-center">
@@ -963,6 +1270,477 @@
                 </button>
             </div>
         </form>
+    </div>
+
+    {{-- GROUP SECOND COUNT CAROUSEL MODAL --}}
+    <div
+        x-show="batchScOpen"
+        x-cloak
+        class="fixed inset-0 z-50 overflow-y-auto"
+        @keydown.escape.window="if (batchScConfirmOpen) { batchScConfirmOpen = false; } else if (batchScOpen) { batchScOpen = false; }"
+    >
+        <div class="fixed inset-0 bg-black/45" @click="batchScOpen = false"></div>
+        <div class="relative flex min-h-full items-start justify-center p-4 sm:p-6" @click="batchScOpen = false">
+            <div @click.stop class="relative my-auto w-full max-w-5xl overflow-hidden rounded-2xl bg-white shadow-2xl">
+                <div class="flex items-center justify-between gap-3 border-b border-slate-100 px-6 py-4">
+                    <div class="flex items-center gap-3">
+                        <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#0025cc] text-white">
+                            <i data-lucide="clipboard-check" class="h-5 w-5"></i>
+                        </div>
+                        <div>
+                            <h3 class="text-lg font-semibold text-slate-950">Confirm Second Count</h3>
+                            <p class="text-xs text-slate-500" x-text="batchScPr + ' · Review each RR then confirm Second Count'"></p>
+                        </div>
+                    </div>
+                    <button
+                        type="button"
+                        @click="batchScOpen = false"
+                        class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
+                        aria-label="Close"
+                    >
+                        <i data-lucide="x" class="h-4 w-4"></i>
+                    </button>
+                </div>
+
+                {{-- Carousel Switcher Bar --}}
+                <div class="border-b border-blue-100 bg-blue-50/70 px-6 py-3">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <span class="inline-flex items-center rounded-full bg-[#0025cc] px-2.5 py-0.5 text-[11px] font-bold text-white" x-text="'RR ' + (batchScIdx + 1) + ' of ' + batchScItems.length"></span>
+                            <div class="flex flex-wrap items-center gap-1.5">
+                                <template x-for="(item, idx) in batchScItems" :key="'bsc-tab-' + item.id">
+                                    <button
+                                        type="button"
+                                        @click="selectBatchScSlide(idx)"
+                                        class="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition"
+                                        :class="batchScIdx === idx ? 'border-[#0025cc] bg-white text-[#0025cc] shadow-sm' : 'border-blue-200/80 bg-white/60 text-slate-600 hover:bg-white'"
+                                    >
+                                        <span class="font-semibold" x-text="(idx + 1) + '.'"></span>
+                                        <span class="max-w-[150px] truncate" x-text="item.supplier"></span>
+                                        <span x-show="item.condition_warn" class="rounded-full bg-amber-100 px-1.5 py-0.2 text-[10px] font-bold text-amber-700" x-text="item.condition_label"></span>
+                                    </button>
+                                </template>
+                            </div>
+                        </div>
+                        <div class="flex items-center gap-1.5">
+                            <button
+                                type="button"
+                                @click="selectBatchScSlide(batchScIdx - 1)"
+                                :disabled="batchScIdx <= 0"
+                                class="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+                            >
+                                <i data-lucide="chevron-left" class="h-3.5 w-3.5"></i>
+                                Prev
+                            </button>
+                            <button
+                                type="button"
+                                @click="selectBatchScSlide(batchScIdx + 1)"
+                                :disabled="batchScIdx >= batchScItems.length - 1"
+                                class="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+                            >
+                                Next
+                                <i data-lucide="chevron-right" class="h-3.5 w-3.5"></i>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <form
+                    x-ref="batchScForm"
+                    method="POST"
+                    action="{{ route('receiving.rr.batch-second-count') }}"
+                    enctype="multipart/form-data"
+                    @click="setTimeout(() => syncBatchScSignatures(), 60)"
+                    @change="setTimeout(() => syncBatchScSignatures(), 60)"
+                >
+                    @csrf
+                    <input type="hidden" name="signature_image" id="scSigImage-batch" value="">
+                    <input type="hidden" name="second_count_by" id="scName-batch" value="{{ auth()->user()->user_full_name ?? 'Receiving Officer' }}">
+                    <img id="scSigOverlay-batch" alt="" class="hidden" style="display:none;">
+                    <template x-for="item in batchScSelected()" :key="'bsc-id-' + item.id">
+                        <input type="hidden" name="rr_ids[]" :value="item.id">
+                    </template>
+
+                    <div class="max-h-[70vh] overflow-y-auto bg-gray-100 p-6">
+                        @foreach($reports as $batchRr)
+                            @php
+                                $batchRrItems = $items->get($batchRr->receiving_report_id, collect())->values();
+                                $batchReviewable = in_array($batchRr->receiving_report_status, ['Pending','Submitted','Resubmitted','Under Review'], true);
+                            @endphp
+                            @if($batchReviewable)
+                                <div
+                                    data-batch-sc-slide="{{ $batchRr->receiving_report_id }}"
+                                    x-show="batchScItems[batchScIdx] && batchScItems[batchScIdx].id === {{ $batchRr->receiving_report_id }}"
+                                    x-cloak
+                                >
+                                    <div class="mx-auto mb-4 w-full max-w-[1095px]">
+                                        <div
+                                            class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm shadow-slate-900/5"
+                                            x-data="{
+                                                maxPhotos: 3,
+                                                photos: [],
+                                                limitNotice: '',
+                                                syncInput() {
+                                                    const dt = new DataTransfer();
+                                                    this.photos.forEach(p => dt.items.add(p.file));
+                                                    if (this.$refs.photoInput) this.$refs.photoInput.files = dt.files;
+                                                },
+                                                addFiles(event) {
+                                                    const picked = Array.from(event.target.files || []);
+                                                    this.limitNotice = '';
+                                                    let skipped = 0;
+                                                    for (const file of picked) {
+                                                        if (!file.type || !file.type.startsWith('image/')) continue;
+                                                        if (this.photos.length >= this.maxPhotos) { skipped++; continue; }
+                                                        this.photos.push({ id: Date.now() + '-' + Math.random().toString(36).slice(2, 7), file, name: file.name, url: URL.createObjectURL(file) });
+                                                    }
+                                                    if (skipped > 0) this.limitNotice = 'Maximum of ' + this.maxPhotos + ' photos allowed.';
+                                                    this.syncInput();
+                                                    if (event.target) event.target.value = '';
+                                                },
+                                                removePhoto(index) {
+                                                    const item = this.photos[index];
+                                                    if (item && item.url) URL.revokeObjectURL(item.url);
+                                                    this.photos.splice(index, 1);
+                                                    this.limitNotice = '';
+                                                    this.syncInput();
+                                                }
+                                            }"
+                                        >
+                                            <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+                                                <div>
+                                                    <label class="block text-sm font-medium text-gray-700">Product verification photos</label>
+                                                    <p class="text-xs text-gray-500">Optional. Upload up to 3 photos of the verified products.</p>
+                                                </div>
+                                                <span class="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-xs font-semibold tabular-nums text-slate-600" x-text="photos.length + ' / ' + maxPhotos"></span>
+                                            </div>
+                                            <input type="file" name="verification_photos_by_rr[{{ $batchRr->receiving_report_id }}][]" x-ref="photoInput" multiple accept="image/*" class="hidden">
+                                            <div class="flex flex-wrap items-center gap-2">
+                                                <label
+                                                    class="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100"
+                                                    :class="photos.length >= maxPhotos ? 'pointer-events-none opacity-50' : ''"
+                                                >
+                                                    <i data-lucide="image-plus" class="h-3.5 w-3.5"></i>
+                                                    <span x-text="photos.length >= maxPhotos ? 'Maximum reached (3)' : 'Choose Photos'"></span>
+                                                    <input type="file" accept="image/*" multiple class="hidden" :disabled="photos.length >= maxPhotos" @change="addFiles($event)">
+                                                </label>
+                                                <span x-show="limitNotice" x-text="limitNotice" class="text-xs font-medium text-amber-700" style="display:none;"></span>
+                                            </div>
+                                            <div x-show="photos.length > 0" class="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-3" style="display:none;">
+                                                <template x-for="(photo, idx) in photos" :key="photo.id">
+                                                    <div class="group relative flex items-center gap-2.5 rounded-lg border border-slate-200 bg-slate-50/70 p-2">
+                                                        <img :src="photo.url" :alt="photo.name" class="h-12 w-12 shrink-0 rounded-md border border-slate-200 bg-white object-cover">
+                                                        <div class="min-w-0 flex-1">
+                                                            <p class="truncate text-xs font-medium text-slate-700" :title="photo.name" x-text="photo.name"></p>
+                                                            <p class="text-[11px] text-slate-400" x-text="'Photo ' + (idx + 1)"></p>
+                                                        </div>
+                                                        <button type="button" @click="removePhoto(idx)" title="Remove photo" aria-label="Remove photo" class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-500 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600">
+                                                            <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+                                                        </button>
+                                                    </div>
+                                                </template>
+                                            </div>
+                                        </div>
+
+                                        @php
+                                            $bInspectLines = $batchRrItems
+                                                ->filter(fn ($line) => empty($line->receiving_report_item_verified) && filled($line->receiving_report_item_article ?? null))
+                                                ->values();
+                                            $bInspectLabels = \App\Support\BackOrders::replacementLabels($bInspectLines);
+                                            $bVerifiedCount = $batchRrItems->filter(fn ($line) => !empty($line->receiving_report_item_verified))->count();
+                                        @endphp
+                                        @if($bInspectLines->isNotEmpty())
+                                            @php
+                                                $bInspectInitRows = $bInspectLines->map(function ($line) {
+                                                    $ord = $line->receiving_report_item_ordered_qty !== null ? (int) $line->receiving_report_item_ordered_qty : null;
+                                                    $qty = (int) ($line->receiving_report_item_quantity ?? 0);
+                                                    $dmg = \App\Support\BackOrders::damagedQty($line);
+                                                    return [
+                                                        'id' => (int) $line->receiving_report_item_id,
+                                                        'ordered' => $ord,
+                                                        'delivered' => $qty,
+                                                        'damaged' => $dmg,
+                                                    ];
+                                                })->values()->all();
+                                            @endphp
+                                            <div
+                                                class="mt-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm shadow-slate-900/5"
+                                                x-data="{
+                                                    rows: @js($bInspectInitRows),
+                                                    goodOf(r) { const d = Math.max(0, Number(r.delivered) || 0); const b = Math.max(0, Math.min(d, Number(r.damaged) || 0)); return Math.max(0, d - b); },
+                                                    missingOf(r) { if (r.ordered === null || r.ordered === '') return 0; return Math.max(0, (Math.max(0, Number(r.ordered) || 0)) - (Math.max(0, Number(r.delivered) || 0))); },
+                                                    damagedOf(r) { const d = Math.max(0, Number(r.delivered) || 0); return Math.max(0, Math.min(d, Number(r.damaged) || 0)); },
+                                                    get totalBackOrder() { return this.rows.reduce((s, r) => s + this.missingOf(r) + this.damagedOf(r), 0); }
+                                                }"
+                                            >
+                                                <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+                                                    <div>
+                                                        <p class="text-sm font-semibold text-gray-800">Item inspection · second verification</p>
+                                                        @if($bVerifiedCount > 0)
+                                                            <p class="text-xs text-gray-500">{{ $bVerifiedCount }} row{{ $bVerifiedCount === 1 ? ' was' : 's were' }} already verified earlier and {{ $bVerifiedCount === 1 ? 'is' : 'are' }} not shown.</p>
+                                                        @endif
+                                                    </div>
+                                                    <div class="inline-flex items-center gap-1.5 text-xs">
+                                                        <span class="text-slate-500">Result:</span>
+                                                        <span
+                                                            class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-bold"
+                                                            :style="totalBackOrder > 0 ? 'background:#fffbeb;color:#b45309;border-color:#fde68a;' : 'background:#ecfdf5;color:#047857;border-color:#a7f3d0;'"
+                                                        >
+                                                            <span class="h-1.5 w-1.5 rounded-full" :style="totalBackOrder > 0 ? 'background:#d97706;' : 'background:#059669;'"></span>
+                                                            <span x-text="totalBackOrder > 0 ? 'Partial Receive' : 'Completed'"></span>
+                                                        </span>
+                                                    </div>
+                                                </div>
+                                                <div class="overflow-x-auto">
+                                                    <table class="w-full text-sm">
+                                                        <thead>
+                                                            <tr class="border-b border-gray-100 text-left text-xs uppercase tracking-wide text-gray-500">
+                                                                <th class="py-2 pr-3 font-medium">Article</th>
+                                                                <th class="py-2 pr-3 text-center font-medium">Ordered</th>
+                                                                <th class="py-2 pr-3 text-center font-medium">Purchaser count</th>
+                                                                <th class="w-24 py-2 pr-3 text-center font-medium"><span class="block">Delivered</span><span class="block text-[10px] font-normal normal-case text-gray-400">Total arrived</span></th>
+                                                                <th class="w-24 py-2 pr-3 text-center font-medium"><span class="block">Damaged</span><span class="block text-[10px] font-normal normal-case text-gray-400">Of delivered</span></th>
+                                                                <th class="w-24 py-2 pr-3 text-center font-medium"><span class="block">Good</span><span class="block text-[10px] font-normal normal-case text-gray-400">To inventory</span></th>
+                                                                <th class="py-2 pr-3 text-center font-medium"><span class="block">Back Order</span><span class="block text-[10px] font-normal normal-case text-gray-400">Missing + damaged</span></th>
+                                                                <th class="py-2 font-medium">Damage remarks</th>
+                                                            </tr>
+                                                        </thead>
+                                                        <tbody class="divide-y divide-gray-100">
+                                                            @foreach($bInspectLines as $bIdx => $bLine)
+                                                                @php
+                                                                    $bLineQty = (int) ($bLine->receiving_report_item_quantity ?? 0);
+                                                                    $bLineOrd = $bLine->receiving_report_item_ordered_qty;
+                                                                    $bLineDmg = \App\Support\BackOrders::damagedQty($bLine);
+                                                                    $bLineLabel = $bInspectLabels[(int) ($bLine->receiving_report_item_back_order_id ?? 0)] ?? null;
+                                                                @endphp
+                                                                <tr data-batch-inspect-row data-ordered="{{ $bLineOrd !== null ? (int) $bLineOrd : '' }}" class="{{ $bLineLabel ? 'bg-sky-50/50' : '' }}">
+                                                                    <td class="py-2 pr-3 text-gray-800">
+                                                                        {{ $bLine->receiving_report_item_article ?: 'Item' }}
+                                                                        @if($bLineLabel)
+                                                                            <span class="block text-[11px] font-semibold {{ $bLineLabel['new'] ? 'text-violet-700' : 'text-sky-700' }}">{{ $bLineLabel['label'] }}{{ filled($bLine->receiving_report_item_supplier_name ?? null) ? ' · '.$bLine->receiving_report_item_supplier_name : '' }}</span>
+                                                                        @endif
+                                                                    </td>
+                                                                    <td class="py-2 pr-3 text-center font-medium text-gray-700">{{ $bLineOrd ?? '-' }}</td>
+                                                                    <td class="py-2 pr-3 text-center text-xs text-gray-500">{{ $bLineQty }} delivered{{ $bLineDmg > 0 ? ' · '.$bLineDmg.' damaged' : '' }}</td>
+                                                                    <td class="py-2 pr-3">
+                                                                        <input type="number" min="0" @if($bLineOrd !== null) max="{{ (int) $bLineOrd }}" @endif step="1" name="received[{{ $bLine->receiving_report_item_id }}]" x-model.number="rows[{{ $bIdx }}].delivered" value="{{ $bLineQty }}" class="h-9 w-full rounded-lg border border-gray-300 px-2 text-center text-sm">
+                                                                    </td>
+                                                                    <td class="py-2 pr-3">
+                                                                        <input type="number" min="0" :max="Math.max(0, Number(rows[{{ $bIdx }}].delivered) || 0)" step="1" name="damaged[{{ $bLine->receiving_report_item_id }}]" x-model.number="rows[{{ $bIdx }}].damaged" value="{{ $bLineDmg }}" class="h-9 w-full rounded-lg border border-gray-300 px-2 text-center text-sm">
+                                                                    </td>
+                                                                    <td class="py-2 pr-3 text-center">
+                                                                        <span class="inline-flex min-w-[2.25rem] items-center justify-center rounded-full border px-2 py-0.5 text-xs font-bold tabular-nums" :style="goodOf(rows[{{ $bIdx }}]) > 0 ? 'background:#ecfdf5;color:#047857;border-color:#a7f3d0;' : 'background:#f1f5f9;color:#64748b;border-color:#cbd5e1;'" x-text="goodOf(rows[{{ $bIdx }}])"></span>
+                                                                    </td>
+                                                                    <td class="py-2 pr-3 text-center">
+                                                                        <span class="inline-flex items-center justify-center rounded-full border px-2 py-0.5 text-[11px] font-bold" :style="(missingOf(rows[{{ $bIdx }}]) + damagedOf(rows[{{ $bIdx }}])) > 0 ? 'background:#fffbeb;color:#b45309;border-color:#fde68a;' : 'background:#ecfdf5;color:#047857;border-color:#a7f3d0;'" x-text="(missingOf(rows[{{ $bIdx }}]) + damagedOf(rows[{{ $bIdx }}])) > 0 ? ((missingOf(rows[{{ $bIdx }}]) + damagedOf(rows[{{ $bIdx }}])) + ' back order') : 'None'"></span>
+                                                                    </td>
+                                                                    <td class="py-2">
+                                                                        <input type="text" maxlength="500" name="damaged_remarks[{{ $bLine->receiving_report_item_id }}]" value="{{ $bLine->receiving_report_item_damage_remarks ?? '' }}" placeholder="e.g. cracked casing" class="h-9 w-full rounded-lg border border-gray-300 px-3 text-sm">
+                                                                    </td>
+                                                                </tr>
+                                                            @endforeach
+                                                        </tbody>
+                                                    </table>
+                                                </div>
+                                            </div>
+                                        @endif
+                                    </div>
+
+                                    @include('partials.receiving-report-paper', [
+                                        'editable' => false,
+                                        'signSecondCount' => true,
+                                        'rr' => $batchRr,
+                                        'rows' => $batchRrItems,
+                                        'officerName' => auth()->user()->user_full_name ?? 'Receiving Officer',
+                                        'signSuffix' => 'batch-'.$batchRr->receiving_report_id,
+                                        'printId' => null,
+                                        'printClass' => '',
+                                    ])
+                                </div>
+                            @endif
+                        @endforeach
+
+                        <div id="roSigSlot-batch" class="mx-auto mt-4 w-full max-w-[1095px] min-w-0"></div>
+                    </div>
+
+                    <div class="flex items-center justify-end gap-2.5 border-t border-slate-200 bg-white px-6 py-4">
+                        <button type="button" @click="batchScOpen = false" class="rounded-lg px-4 py-2 text-sm font-medium text-slate-600 transition hover:text-slate-900">Cancel</button>
+                        <button
+                            type="button"
+                            @click="openBatchScConfirm()"
+                            class="rounded-lg bg-[#0025cc] px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800"
+                            x-text="'Confirm Second Count (' + batchScItems.length + ')'"
+                        ></button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    {{-- GROUP SECOND COUNT 2-STEP SEGMENTED-PILL CONFIRM MODAL --}}
+    <div
+        x-show="batchScConfirmOpen"
+        x-cloak
+        class="fixed inset-0 flex items-center justify-center bg-black/55 p-4"
+        style="z-index: 99999;"
+        @click.self="batchScConfirmOpen = false"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="batch-sc-confirm-title"
+    >
+        <div @click.stop class="w-full max-w-2xl overflow-hidden rounded-2xl bg-white shadow-2xl">
+            <div class="flex items-start justify-between gap-4 border-b border-slate-100 px-6 py-5">
+                <div class="flex items-center gap-3.5">
+                    <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-blue-200 bg-blue-50 text-[#0025cc]">
+                        <i data-lucide="clipboard-check" class="h-5 w-5"></i>
+                    </div>
+                    <div>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <h3 id="batch-sc-confirm-title" class="text-base font-bold text-slate-900">Confirm Second Count</h3>
+                            <span
+                                class="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700"
+                                x-text="'• ' + batchScSelected().length + ' of ' + batchScItems.length + ' selected'"
+                            ></span>
+                        </div>
+                        <p class="mt-0.5 text-xs text-slate-500" x-text="batchScPr + ' · Choose which RRs to confirm or skip'"></p>
+                    </div>
+                </div>
+                <button
+                    type="button"
+                    @click="batchScConfirmOpen = false"
+                    class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+                    aria-label="Close"
+                >
+                    <i data-lucide="x" class="h-4 w-4"></i>
+                </button>
+            </div>
+
+            {{-- STEP 1: Confirm / Skip per RR --}}
+            <div x-show="batchScConfirmStep === 'select'" class="px-6 py-5">
+                <div class="max-h-[300px] divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200 bg-white">
+                    <template x-for="item in batchScItems" :key="'bsc-sel-' + item.id">
+                        <div class="flex items-center justify-between gap-4 px-4 py-3.5 transition hover:bg-slate-50/70">
+                            <div class="flex min-w-0 items-start gap-3">
+                                <span class="mt-1.5 h-2 w-2 shrink-0 rounded-full transition" :class="item.selected ? 'bg-[#0025cc]' : 'bg-slate-300'"></span>
+                                <div class="min-w-0">
+                                    <div class="flex flex-wrap items-center gap-2">
+                                        <span class="text-sm font-bold text-slate-900" x-text="item.rr"></span>
+                                        <span class="inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-[#0025cc]" x-text="item.payment"></span>
+                                        <span x-show="item.condition_warn" class="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700" x-text="item.condition_label"></span>
+                                    </div>
+                                    <p class="mt-0.5 truncate text-xs text-slate-500" x-text="[item.supplier, item.rfc].filter(Boolean).join(' · ')"></p>
+                                </div>
+                            </div>
+                            <div class="inline-flex shrink-0 items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5">
+                                <button
+                                    type="button"
+                                    @click="item.selected = true"
+                                    class="rounded-md px-3 py-1 text-xs font-semibold transition"
+                                    :class="item.selected ? 'bg-white text-[#0025cc] shadow-sm' : 'text-slate-500 hover:text-slate-800'"
+                                >
+                                    Confirm
+                                </button>
+                                <button
+                                    type="button"
+                                    @click="item.selected = false"
+                                    class="rounded-md px-3 py-1 text-xs font-semibold transition"
+                                    :class="!item.selected ? 'bg-white text-slate-700 shadow-sm' : 'text-slate-500 hover:text-slate-800'"
+                                >
+                                    Skip
+                                </button>
+                            </div>
+                        </div>
+                    </template>
+                </div>
+
+                <div class="mt-4 flex flex-wrap items-center justify-between gap-3">
+                    <div class="flex items-center gap-2.5 text-xs">
+                        <span class="text-slate-500">Quick action:</span>
+                        <button
+                            type="button"
+                            @click="batchScSelectAll(true)"
+                            class="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-semibold text-slate-700 transition hover:bg-slate-50"
+                            x-text="'Confirm all (' + batchScItems.length + ')'"
+                        ></button>
+                        <button
+                            type="button"
+                            @click="batchScSelectAll(false)"
+                            class="px-1.5 py-1 font-medium text-slate-500 transition hover:text-slate-900"
+                        >
+                            Reset
+                        </button>
+                    </div>
+                    <span
+                        class="inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-bold text-[#0025cc]"
+                        x-text="batchScSelected().length + ' to confirm'"
+                    ></span>
+                </div>
+            </div>
+
+            {{-- STEP 2: Flat Confirmation List --}}
+            <div x-show="batchScConfirmStep === 'confirm'" x-cloak class="px-6 py-5">
+                <p class="mb-3 text-xs font-medium text-slate-600">
+                    Second Count will be confirmed for the following <strong class="text-slate-900" x-text="batchScSelected().length"></strong> Receiving Report(s):
+                </p>
+                <div class="max-h-[260px] divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50/50">
+                    <template x-for="(item, idx) in batchScSelected()" :key="'bsc-cfm-' + item.id">
+                        <div class="flex items-center justify-between gap-3 px-4 py-3 text-xs">
+                            <div class="flex min-w-0 items-center gap-2.5">
+                                <span class="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-blue-100 text-[11px] font-bold text-[#0025cc]" x-text="idx + 1"></span>
+                                <div class="min-w-0">
+                                    <p class="font-semibold text-slate-900" x-text="item.rr + ' · ' + item.supplier"></p>
+                                    <p class="text-[11px] text-slate-500" x-text="[item.rfc, item.payment].filter(Boolean).join(' · ')"></p>
+                                </div>
+                            </div>
+                            <div class="flex shrink-0 items-center gap-1.5">
+                                <span x-show="item.condition_warn" class="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-700" x-text="item.condition_label"></span>
+                                <span class="rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-[11px] font-semibold text-[#0025cc]">Confirm</span>
+                            </div>
+                        </div>
+                    </template>
+                </div>
+            </div>
+
+            <div class="flex items-center justify-between border-t border-slate-100 bg-slate-50/70 px-6 py-4">
+                <div>
+                    <button
+                        type="button"
+                        x-show="batchScConfirmStep === 'confirm'"
+                        x-cloak
+                        @click="batchScConfirmStep = 'select'"
+                        class="px-2 py-2 text-sm font-medium text-slate-600 transition hover:text-slate-950"
+                    >
+                        Back
+                    </button>
+                </div>
+                <div class="flex items-center gap-2.5">
+                    <button
+                        type="button"
+                        @click="batchScConfirmOpen = false"
+                        class="rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+                    >
+                        Cancel
+                    </button>
+                    <button
+                        type="button"
+                        x-show="batchScConfirmStep === 'select'"
+                        :disabled="batchScSelected().length === 0"
+                        @click="batchScConfirmStep = 'confirm'"
+                        class="rounded-xl bg-[#0025cc] px-5 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-40"
+                        x-text="'Review & Confirm (' + batchScSelected().length + '/' + batchScItems.length + ')'"
+                    ></button>
+                    <button
+                        type="button"
+                        x-show="batchScConfirmStep === 'confirm'"
+                        x-cloak
+                        :disabled="batchScSubmitting || batchScSelected().length === 0"
+                        @click="submitBatchSecondCount()"
+                        class="rounded-xl bg-[#0025cc] px-5 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50"
+                        x-text="batchScSubmitting ? 'Confirming...' : ('Confirm Second Count (' + batchScSelected().length + ')')"
+                    ></button>
+                </div>
+            </div>
+        </div>
     </div>
 </div>
 

@@ -2872,6 +2872,7 @@ Route::middleware(['auth', 'receiving'])
             [ReceivingController::class, 'destroySavedSignature']
         )->whereNumber('signature')->name('receiving.saved-signatures.destroy');
         Route::post('/reports/{id}/start-review', [ReceivingController::class, 'startRrReview'])->name('receiving.rr.start-review');
+        Route::post('/reports/batch-second-count', [ReceivingController::class, 'batchSecondCount'])->name('receiving.rr.batch-second-count');
         Route::post('/reports/{id}/second-count', [ReceivingController::class, 'secondCount'])->name('receiving.rr.second-count');
         Route::post('/reports/{id}/return', [ReceivingController::class, 'returnRr'])->name('receiving.rr.return');
         Route::post('/reports/{id}/revise', [ReceivingController::class, 'reviseRr'])->name('receiving.rr.revise');

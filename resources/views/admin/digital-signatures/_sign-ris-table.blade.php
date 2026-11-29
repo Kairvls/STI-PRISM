@@ -233,7 +233,7 @@
                                     style="background:#fffbeb;border-color:#fde68a;color:#b45309;"
                                 >
                                     <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 15L3 9m0 0l6-6M3 9h12a6 6 0 010 12h-3"/>
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/>
                                     </svg>
                                 </button>
                             @endif
@@ -263,21 +263,6 @@
                                 'items' => $costSummaryLines,
                             ];
                         @endphp
-                        <button
-                            type="button"
-                            onclick="window.openRisCostSummaryModal(this)"
-                            data-summary="{{ json_encode($costSummaryPayload, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT) }}"
-                            data-tip="View Cost Summary"
-                            data-tip-place="above"
-                            aria-label="View Cost Summary"
-                            class="inline-flex h-9 w-9 items-center justify-center rounded-lg border transition"
-                            style="{{ $requiresPresident ? 'background:#f0f9ff;border-color:#bae6fd;color:#0369a1;' : 'background:#f8fafc;border-color:#e2e8f0;color:#475569;' }}"
-                        >
-                            <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z"></path>
-                            </svg>
-                        </button>
-
                         @include('admin.partials.ris-president-remarks-button', ['ris' => $ris])
 
                         @if($isPresidentRejected && $risCanAct)

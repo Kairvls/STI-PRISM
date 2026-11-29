@@ -781,7 +781,7 @@
                             class="inline-flex items-center gap-2 rounded-lg bg-[#0025cc] px-4 py-2.5 text-[13px] font-semibold text-white shadow-sm transition hover:bg-blue-800"
                         >
                             <i data-lucide="send" class="h-4 w-4"></i>
-                            Submit to Accounting
+                            Submit for Verification
                         </button>
                     </div>
                 </form>
@@ -808,7 +808,7 @@
                         <i data-lucide="send" class="h-5 w-5"></i>
                     </div>
                     <div class="min-w-0 flex-1">
-                        <h3 id="liqSubmitConfirmTitle" class="text-base font-bold text-slate-900">Submit to Accounting?</h3>
+                        <h3 id="liqSubmitConfirmTitle" class="text-base font-bold text-slate-900">Submit for Verification?</h3>
                         <p class="mt-1 text-sm text-slate-600">
                             This Liquidation Report will be sent to <strong class="text-slate-900">Accounting</strong> (<strong class="text-slate-900" x-text="selectedAccountingName()"></strong>) for verification.
                         </p>

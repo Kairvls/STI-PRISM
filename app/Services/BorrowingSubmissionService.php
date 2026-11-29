@@ -93,11 +93,15 @@ class BorrowingSubmissionService
                 fn ($q) => $q->where(fn ($inner) => $inner->whereNull('rooms_table.room_is_archived')->orWhere('rooms_table.room_is_archived', false))
             )
             ->when(
-                Schema::hasTable('property_assignments_table'),
+                Schema::hasTable('property_assignments_table')
+                    && Schema::hasColumn('property_assignments_table', 'assignment_equipment_id'),
                 fn ($q) => $q->whereNotExists(function ($sub) {
                     $sub->select(DB::raw(1))
                         ->from('property_assignments_table')
-                        ->whereColumn('property_assignments_table.equipment_id', 'equipment_table.equipment_id')
+                        ->whereColumn(
+                            'property_assignments_table.assignment_equipment_id',
+                            'equipment_table.equipment_id'
+                        )
                         ->where('property_assignments_table.assignment_status', 'Active');
                 })
             );

@@ -202,6 +202,7 @@ Route::get('/request-check/{id}/export-docx', [RequestForCheckController::class,
 Route::get('/receiving-reports', [ReceivingReportController::class, 'index'])->name('rr.index');
 Route::get('/receiving-reports/export-pdf', [\App\Http\Controllers\ProcurementListPdfController::class, 'rr'])->name('rr.export-pdf');
 Route::post('/receiving-reports', [ReceivingReportController::class, 'store'])->name('rr.store');
+Route::post('/receiving-reports/batch-submit', [ReceivingReportController::class, 'batchSubmit'])->name('rr.batch-submit');
 Route::get('/receiving-reports/export-blank-xlsx', [ReceivingReportController::class, 'exportBlankExcel'])->name('rr.export-blank-xlsx');
 Route::get('/receiving-reports/export-blank-docx', [ReceivingReportController::class, 'exportBlankWord'])->name('rr.export-blank-docx');
 Route::put('/receiving-reports/{id}', [ReceivingReportController::class, 'update'])->name('rr.update');

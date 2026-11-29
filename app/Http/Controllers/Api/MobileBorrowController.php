@@ -10,8 +10,10 @@ use App\Support\EventTypes;
 use App\Support\ReporterPins;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 use RuntimeException;
+use Throwable;
 
 /**
  * Mobile reporter borrowing — same flows as web landing teacher-borrow
@@ -30,22 +32,33 @@ class MobileBorrowController extends Controller
             ], 401);
         }
 
-        $borrower = $borrowing->borrowerFromReporter($reporter);
+        try {
+            $borrower = $borrowing->borrowerFromReporter($reporter);
 
-        return response()->json([
-            'success' => true,
-            'borrower' => $borrower,
-            'caution' => $borrowing->cautionForReporter($reporter),
-            'equipment' => $borrowing->borrowableCatalog(),
-            'event_names' => EventNames::options()
-                ->map(fn ($row) => (string) $row->event_name_label)
-                ->values()
-                ->all(),
-            'event_types' => EventTypes::options()
-                ->map(fn ($row) => (string) $row->event_type_name)
-                ->values()
-                ->all(),
-        ]);
+            return response()->json([
+                'success' => true,
+                'borrower' => $borrower,
+                'caution' => $borrowing->cautionForReporter($reporter),
+                'equipment' => $borrowing->borrowableCatalog(),
+                'event_names' => EventNames::options()
+                    ->map(fn ($row) => (string) $row->event_name_label)
+                    ->values()
+                    ->all(),
+                'event_types' => EventTypes::options()
+                    ->map(fn ($row) => (string) $row->event_type_name)
+                    ->values()
+                    ->all(),
+            ]);
+        } catch (Throwable $e) {
+            Log::error('Mobile borrow bootstrap failed', [
+                'message' => $e->getMessage(),
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Could not load borrowable equipment. Please try again.',
+            ], 500);
+        }
     }
 
     public function store(Request $request, BorrowingSubmissionService $borrowing): JsonResponse

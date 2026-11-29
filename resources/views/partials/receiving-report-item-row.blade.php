@@ -60,9 +60,9 @@
     </td>
     <td class="border border-black">
         @if($cellsEditable)
-            <input type="number" {!! $rrQtyAttrs !!} name="items[{{ $i }}][quantity]" value="{{ $qty }}" class="h-7 w-full border-0 bg-transparent text-center outline-none text-[11px]">
+            <input type="number" {!! $rrQtyAttrs !!} name="items[{{ $i }}][quantity]" value="{{ $qty }}" placeholder="0" class="h-7 w-full border-0 bg-transparent text-center outline-none text-[11px]">
         @else
-            {{ $qty }}
+            {{ $qty !== '' && $qty !== null ? $qty : (($article !== '' || $orderedHasValue) ? '0' : '') }}
         @endif
     </td>
     <td class="border border-black">
@@ -176,11 +176,20 @@
         <td data-rr-supplier-col class="border border-black px-1 text-xs {{ ($isCashAdvanceRr ?? false) ? '' : 'hidden' }}">{{ $supplierName ?: '—' }}</td>
     @endif
     @if($cellsEditable)
+        @php
+            $unitPriceClean = str_replace(',', '', (string) $unitPrice);
+            $unitPriceFormatted = ($unitPriceClean !== '' && is_numeric($unitPriceClean))
+                ? number_format((float) $unitPriceClean, 2)
+                : '';
+        @endphp
         <td class="border border-black px-1">
-            <input type="number" step="0.01" min="0" max="{{ \App\Support\InputLimits::COST }}" inputmode="decimal" data-money name="items[{{ $i }}][unit_price]" value="{{ $unitPrice }}" class="h-7 w-full border-0 bg-transparent text-right outline-none text-[11px] tabular-nums">
+            <input type="text" inputmode="decimal" data-money name="items[{{ $i }}][unit_price]" value="{{ $unitPriceFormatted }}" placeholder="0.00" class="h-7 w-full border-0 bg-transparent text-right outline-none text-[11px] tabular-nums">
         </td>
     @else
-        <td class="border border-black px-1.5 text-right text-xs tabular-nums">{{ $unitPrice !== '' && $unitPrice !== null ? '₱'.number_format((float) $unitPrice, 2) : ($hasRowData ? '—' : '') }}</td>
+        @php
+            $unitPriceRoClean = str_replace(',', '', (string) $unitPrice);
+        @endphp
+        <td class="border border-black px-1.5 text-right text-xs tabular-nums">{{ $unitPriceRoClean !== '' && is_numeric($unitPriceRoClean) ? '₱'.number_format((float) $unitPriceRoClean, 2) : ($hasRowData ? '—' : '') }}</td>
     @endif
     <td class="border border-black px-1.5 py-0.5 text-left">
         @if($cellsEditable)

@@ -1310,12 +1310,37 @@
         if (sheet) syncItemPhotoSlots(sheet);
     };
 
+    function normalizeBlankReceived(row) {
+        if (!row) return;
+        var qtyInput = row.querySelector('input[name$="[quantity]"]');
+        if (!qtyInput || String(qtyInput.value).trim() !== '') return;
+        var ordered = num(row, 'ordered_qty');
+        var article = row.querySelector('input[name$="[article]"]');
+        var hasItem = ordered !== null || (article && article.value.trim() !== '');
+        if (!hasItem) return;
+        qtyInput.value = '0';
+        refreshRow(row);
+        syncItemPhotoSlots(paperRoot(row));
+    }
+
     document.addEventListener('input', function (event) {
         var row = event.target.closest && event.target.closest('[data-rr-row]');
         if (!row) return;
         refreshRow(row);
         syncItemPhotoSlots(paperRoot(row));
     });
+
+    document.addEventListener('focusout', function (event) {
+        var target = event.target;
+        if (!target || !target.matches || !target.matches('input[name$="[quantity]"]')) return;
+        normalizeBlankReceived(target.closest('[data-rr-row]'));
+    });
+
+    document.addEventListener('submit', function (event) {
+        var form = event.target;
+        if (!form || !form.querySelectorAll) return;
+        form.querySelectorAll('[data-rr-row]').forEach(normalizeBlankReceived);
+    }, true);
 
     document.addEventListener('click', function (event) {
         var hit = event.target.closest && event.target.closest('[data-doc-row-remove]');

@@ -1176,14 +1176,18 @@
                         <span class="font-semibold text-slate-900">{{ \App\Support\RisWorkflow::formNumber($ris) ?: '—' }}</span>
                     </div>
                     @if (!empty($fwdAtpNumbers))
-                        <div class="flex items-start justify-between gap-2">
-                            <span class="shrink-0 text-slate-500">Linked ATP(s)</span>
-                            <span class="text-right font-semibold text-slate-900">{{ implode(', ', $fwdAtpNumbers) }}</span>
+                        <div class="flex items-start justify-between gap-3 pt-0.5">
+                            <span class="shrink-0 pt-0.5 text-slate-500">Linked ATP(s)</span>
+                            <div class="flex flex-wrap justify-end gap-1">
+                                @foreach ($fwdAtpNumbers as $atpNo)
+                                    <span class="inline-flex whitespace-nowrap rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-800">{{ $atpNo }}</span>
+                                @endforeach
+                            </div>
                         </div>
                     @endif
-                    <div class="flex items-center justify-between gap-2">
-                        <span class="text-slate-500">Destination</span>
-                        <span id="adminForwardConfirmDest" class="font-semibold text-[#0025cc]">President</span>
+                    <div class="flex items-center justify-between gap-3 pt-0.5">
+                        <span class="shrink-0 text-slate-500">Destination</span>
+                        <span id="adminForwardConfirmDest" class="text-right font-semibold text-[#0025cc]">President</span>
                     </div>
                     <div id="adminForwardConfirmNoteWrap" class="hidden border-t border-slate-200/80 pt-1.5">
                         <span class="block text-[11px] font-semibold text-slate-500">Supporting details</span>
@@ -1214,7 +1218,15 @@
 </div>
 <script>
 (function () {
-    var form = document.getElementById('adminDirectApproveForm');
+    var form = document.getElementById('directApproveForm') || document.getElementById('adminDirectApproveForm');
+    var modalList = document.querySelectorAll('#adminForwardConfirmModal');
+    if (modalList.length > 1) {
+        for (var mi = 0; mi < modalList.length - 1; mi++) {
+            if (modalList[mi] && modalList[mi].parentElement === document.body) {
+                modalList[mi].remove();
+            }
+        }
+    }
     var modal = document.getElementById('adminForwardConfirmModal');
     var cancelBtn = document.getElementById('adminForwardConfirmCancel');
     var confirmBtn = document.getElementById('adminForwardConfirmSubmit');
@@ -1232,9 +1244,12 @@
             var txt = String(sel.options[sel.selectedIndex].text || '').trim();
             if (txt) return txt + ' (President)';
         }
-        var singleName = form.querySelector('.text-sm.font-semibold.text-slate-900');
-        if (singleName && singleName.textContent.trim()) {
-            return singleName.textContent.trim() + ' (President)';
+        var hiddenPres = form.querySelector('input[name="assigned_president_id"]');
+        if (hiddenPres && hiddenPres.parentElement) {
+            var nameEl = hiddenPres.parentElement.querySelector('.text-sm.font-semibold.text-slate-900');
+            if (nameEl && nameEl.textContent.trim()) {
+                return nameEl.textContent.trim() + ' (President)';
+            }
         }
         return 'President';
     }

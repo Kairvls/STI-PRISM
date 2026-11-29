@@ -31,6 +31,43 @@
         batchSubmitting: false,
         batchSigUrl: '',
         batchSignerName: @js(auth()->user()->user_full_name ?? 'Purchaser'),
+        batchRrPickerOpen: false,
+        batchRrPickerStep: 'select',
+        batchRrPickerPr: '',
+        batchRrPickerItems: [],
+        batchRrBaseUrl: @js(route(($pp ?? 'purchaser').'.rr.index')),
+
+        openBatchRrPicker(prLabel, items) {
+            this.batchRrPickerPr = prLabel || 'Request Checks';
+            this.batchRrPickerItems = (Array.isArray(items) ? items : []).map((it) => ({
+                id: Number(it.id),
+                rfc: String(it.rfc || ''),
+                atp: String(it.atp || ''),
+                payee: String(it.payee || 'Supplier'),
+                payment: String(it.payment || 'Direct Payment'),
+                selected: true,
+            }));
+            this.batchRrPickerStep = 'select';
+            this.batchRrPickerOpen = true;
+            this.$nextTick(() => {
+                if (window.lucide && window.lucide.createIcons) window.lucide.createIcons();
+            });
+        },
+
+        batchRrSelectedItems() {
+            return (this.batchRrPickerItems || []).filter((it) => it.selected);
+        },
+
+        batchRrSelectAll(val) {
+            (this.batchRrPickerItems || []).forEach((it) => { it.selected = !!val; });
+        },
+
+        proceedBatchRrPicker() {
+            const ids = this.batchRrSelectedItems().map((it) => it.id);
+            if (!ids.length) return;
+            const sep = this.batchRrBaseUrl.includes('?') ? '&' : '?';
+            window.location.href = this.batchRrBaseUrl + sep + 'batch_rfcs=' + encodeURIComponent(ids.join(','));
+        },
 
         syncBatchSigPreview() {
             const hidden = document.getElementById('purSigImage-rfc-batch');
@@ -731,7 +768,34 @@
                                     </div>
                                 </td>
                                 <td class="px-5 py-4 text-left">
+                                    @php
+                                        $rgNeedRrItems = !$archiveView
+                                            ? $rgRfcs->filter(fn ($x) => ($x->request_check_status ?? '') === 'Approved' && !empty($x->funds_released) && empty($x->has_rr))
+                                                ->map(fn ($x) => [
+                                                    'id' => (int) $x->request_check_id,
+                                                    'rfc' => (string) ($x->request_check_form_number ?? ('RFC #'.$x->request_check_id)),
+                                                    'atp' => (string) ($x->authority_purchase_form_number ?? ''),
+                                                    'payee' => (string) ($x->request_check_payee ?? 'Supplier'),
+                                                    'payment' => (string) (\App\Support\ProcurementPaymentPath::label($x->request_check_funding_type ?? null) ?: 'Direct Payment'),
+                                                ])
+                                                ->values()
+                                                ->all()
+                                            : [];
+                                        $rgNeedRrCount = count($rgNeedRrItems);
+                                    @endphp
                                     <div class="inline-flex items-center justify-start gap-1.5" @click.stop>
+                                        @if($rgNeedRrCount >= 2)
+                                            <button
+                                                type="button"
+                                                @click='openBatchRrPicker(@json($rgReqNo ?: "Request Checks"), @json($rgNeedRrItems))'
+                                                class="relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#0025cc] text-white shadow-sm transition hover:bg-blue-800"
+                                                title="Create RRs ({{ $rgNeedRrCount }} ready)"
+                                                aria-label="Create RRs ({{ $rgNeedRrCount }} ready)"
+                                            >
+                                                <i data-lucide="package-plus" class="h-4 w-4"></i>
+                                                <span class="absolute -right-1.5 -top-1.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-bold leading-none text-white ring-2 ring-white">{{ $rgNeedRrCount }}</span>
+                                            </button>
+                                        @endif
                                         <button
                                             type="button"
                                             @click='openRfcGroupCarousel(@json($rgReqNo ?: "Request Checks"), @json($rgIds))'
@@ -934,8 +998,8 @@
                                             $rfcSubmitTip = $rfcJointSubmit
                                                 ? 'Submit ATP + RFC together'
                                                 : ($rfc->request_check_status === 'Minor Revision'
-                                                    ? 'Resubmit to School Administrator'
-                                                    : 'Submit to School Administrator');
+                                                    ? 'Resubmit for Approval'
+                                                    : 'Submit for Approval');
                                         @endphp
                                         <form
                                             method="POST"
@@ -1895,6 +1959,173 @@
             </div>
         </div>
     </div>
+    </template>
+
+    {{-- BATCH CREATE RECEIVING REPORTS PICKER MODAL (2-step segmented pill) --}}
+    <template x-teleport="body">
+        <div
+            x-cloak
+            x-show="batchRrPickerOpen"
+            x-transition.opacity
+            @keydown.escape.window="if (batchRrPickerOpen) batchRrPickerOpen = false"
+            @click.self="batchRrPickerOpen = false"
+            class="fixed inset-0 z-[1050] flex items-center justify-center bg-black/50 p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="batch-rr-picker-title"
+        >
+            <div @click.stop class="w-full max-w-2xl overflow-hidden rounded-2xl bg-white shadow-2xl">
+                <div class="flex items-start justify-between gap-4 border-b border-slate-100 px-6 py-5">
+                    <div class="flex items-center gap-3.5">
+                        <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-blue-200 bg-blue-50 text-[#0025cc]">
+                            <i data-lucide="package-plus" class="h-5 w-5"></i>
+                        </div>
+                        <div>
+                            <div class="flex flex-wrap items-center gap-2">
+                                <h3 id="batch-rr-picker-title" class="text-base font-bold text-slate-900">Create Receiving Reports</h3>
+                                <span
+                                    class="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700"
+                                    x-text="'• ' + batchRrSelectedItems().length + ' of ' + batchRrPickerItems.length + ' selected'"
+                                ></span>
+                            </div>
+                            <p class="mt-0.5 text-xs text-slate-500" x-text="batchRrPickerPr + ' · Choose which suppliers to create RRs for'"></p>
+                        </div>
+                    </div>
+                    <button
+                        type="button"
+                        @click="batchRrPickerOpen = false"
+                        class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+                        aria-label="Close"
+                    >
+                        <i data-lucide="x" class="h-4 w-4"></i>
+                    </button>
+                </div>
+
+                {{-- STEP 1: Select / Skip per RFC --}}
+                <div x-show="batchRrPickerStep === 'select'" class="px-6 py-5">
+                    <div class="max-h-[300px] divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200 bg-white">
+                        <template x-for="item in batchRrPickerItems" :key="item.id">
+                            <div class="flex items-center justify-between gap-4 px-4 py-3.5 transition hover:bg-slate-50/70">
+                                <div class="flex min-w-0 items-start gap-3">
+                                    <span
+                                        class="mt-1.5 h-2 w-2 shrink-0 rounded-full transition"
+                                        :class="item.selected ? 'bg-[#0025cc]' : 'bg-slate-300'"
+                                    ></span>
+                                    <div class="min-w-0">
+                                        <div class="flex flex-wrap items-center gap-2">
+                                            <span class="text-sm font-bold text-slate-900" x-text="item.rfc"></span>
+                                            <span class="inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-[#0025cc]" x-text="item.payment"></span>
+                                        </div>
+                                        <p class="mt-0.5 truncate text-xs text-slate-500" x-text="[item.payee, item.atp].filter(Boolean).join(' · ')"></p>
+                                    </div>
+                                </div>
+                                <div class="inline-flex shrink-0 items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5">
+                                    <button
+                                        type="button"
+                                        @click="item.selected = true"
+                                        class="rounded-md px-3 py-1 text-xs font-semibold transition"
+                                        :class="item.selected ? 'bg-white text-[#0025cc] shadow-sm' : 'text-slate-500 hover:text-slate-800'"
+                                    >
+                                        Create RR
+                                    </button>
+                                    <button
+                                        type="button"
+                                        @click="item.selected = false"
+                                        class="rounded-md px-3 py-1 text-xs font-semibold transition"
+                                        :class="!item.selected ? 'bg-white text-slate-700 shadow-sm' : 'text-slate-500 hover:text-slate-800'"
+                                    >
+                                        Skip
+                                    </button>
+                                </div>
+                            </div>
+                        </template>
+                    </div>
+
+                    <div class="mt-4 flex flex-wrap items-center justify-between gap-3">
+                        <div class="flex items-center gap-2.5 text-xs">
+                            <span class="text-slate-500">Quick action:</span>
+                            <button
+                                type="button"
+                                @click="batchRrSelectAll(true)"
+                                class="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-semibold text-slate-700 transition hover:bg-slate-50"
+                                x-text="'Select all (' + batchRrPickerItems.length + ')'"
+                            ></button>
+                            <button
+                                type="button"
+                                @click="batchRrSelectAll(false)"
+                                class="px-1.5 py-1 font-medium text-slate-500 transition hover:text-slate-900"
+                            >
+                                Reset
+                            </button>
+                        </div>
+                        <span
+                            class="inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-bold text-[#0025cc]"
+                            x-text="batchRrSelectedItems().length + ' to create'"
+                        ></span>
+                    </div>
+                </div>
+
+                {{-- STEP 2: Flat Confirmation List --}}
+                <div x-show="batchRrPickerStep === 'confirm'" x-cloak class="px-6 py-5">
+                    <p class="mb-3 text-xs font-medium text-slate-600">
+                        You are about to open the Receiving Report carousel for the following <strong class="text-slate-900" x-text="batchRrSelectedItems().length"></strong> supplier(s):
+                    </p>
+                    <div class="max-h-[260px] divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50/50">
+                        <template x-for="(item, idx) in batchRrSelectedItems()" :key="item.id">
+                            <div class="flex items-center justify-between gap-3 px-4 py-3 text-xs">
+                                <div class="flex min-w-0 items-center gap-2.5">
+                                    <span class="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-blue-100 text-[11px] font-bold text-[#0025cc]" x-text="idx + 1"></span>
+                                    <div class="min-w-0">
+                                        <p class="font-semibold text-slate-900" x-text="item.rfc + ' · ' + item.payee"></p>
+                                        <p class="text-[11px] text-slate-500" x-text="[item.atp, item.payment].filter(Boolean).join(' · ')"></p>
+                                    </div>
+                                </div>
+                                <span class="shrink-0 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">Create RR</span>
+                            </div>
+                        </template>
+                    </div>
+                </div>
+
+                <div class="flex items-center justify-between border-t border-slate-100 bg-slate-50/70 px-6 py-4">
+                    <div>
+                        <button
+                            type="button"
+                            x-show="batchRrPickerStep === 'confirm'"
+                            x-cloak
+                            @click="batchRrPickerStep = 'select'"
+                            class="px-2 py-2 text-sm font-medium text-slate-600 transition hover:text-slate-950"
+                        >
+                            Back
+                        </button>
+                    </div>
+                    <div class="flex items-center gap-2.5">
+                        <button
+                            type="button"
+                            @click="batchRrPickerOpen = false"
+                            class="rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+                        >
+                            Cancel
+                        </button>
+                        <button
+                            type="button"
+                            x-show="batchRrPickerStep === 'select'"
+                            :disabled="batchRrSelectedItems().length === 0"
+                            @click="batchRrPickerStep = 'confirm'"
+                            class="rounded-xl bg-[#0025cc] px-5 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-40"
+                            x-text="'Review & Confirm (' + batchRrSelectedItems().length + '/' + batchRrPickerItems.length + ')'"
+                        ></button>
+                        <button
+                            type="button"
+                            x-show="batchRrPickerStep === 'confirm'"
+                            x-cloak
+                            @click="proceedBatchRrPicker()"
+                            class="rounded-xl bg-[#0025cc] px-5 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800"
+                            x-text="'Confirm & Open (' + batchRrSelectedItems().length + ')'"
+                        ></button>
+                    </div>
+                </div>
+            </div>
+        </div>
     </template>
 
     <div id="purDocSignatureDock" class="hidden" aria-hidden="true">

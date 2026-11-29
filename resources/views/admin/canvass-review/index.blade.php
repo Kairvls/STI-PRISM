@@ -354,7 +354,7 @@
                                         :disabled="busy"
                                         class="inline-flex h-8 w-8 items-center justify-center rounded-lg border transition hover:opacity-85 disabled:opacity-45"
                                         style="background:#fffbeb;border-color:#fcd34d;color:#b45309;"
-                                        title="Return for revision"
+                                        title="Return for Revision"
                                     >
                                         <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                                             <path stroke-linecap="round" stroke-linejoin="round" d="M9 15L3 9m0 0l6-6M3 9h12a6 6 0 010 12h-3"/>
@@ -1465,7 +1465,7 @@
                                     </div>
                                 </template>
 
-                                {{-- TELEPORTED REASON / VALIDATION MODAL (Return for revision / Reject) --}}
+                                {{-- TELEPORTED REASON / VALIDATION MODAL (Return for Revision / Reject) --}}
                                 <template x-teleport="body">
                                     <div
                                         x-cloak
