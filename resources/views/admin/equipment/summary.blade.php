@@ -25,7 +25,7 @@
     ];
 @endphp
 
-<div class="mx-auto max-w-6xl space-y-5 pb-12">
+<div class="mx-auto max-w-7xl space-y-5 pb-12">
     {{-- Top Bar: Header + Calendar Icon Filter Range + Export PDF --}}
     <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="flex flex-wrap items-center gap-2">

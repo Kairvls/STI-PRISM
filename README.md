@@ -451,3 +451,21 @@ this:
 	Pending	For Accounting review	Submitted to Accounting
 	Returned	For revision	Returned by Accounting for missing details/receipts
 	Approved	Liquidated & Closed	Approved by Accounting
+
+Recommended Default SLA Timeframes
+Priority	Response Target (Pending → Processing)	Resolution Target (Submitted → Resolved)
+Critical	1 hour	4 hours
+High	4 hours	24 hours (1 day)
+Medium	24 hours (1 day)	3 days
+Low	48 hours (2 days)	7 days
+
+Your current statuses are already correct and realistic — they map cleanly to a standard maintenance/helpdesk lifecycle and match your SLA flow:
+
+Pending → Ticket submitted, waiting for maintenance response (Response SLA clock)
+Processing → Maintenance personnel acknowledged and started inspecting/repairing (Resolution SLA clock)
+For Replacement → Beyond repair, handed off to Procurement (SLA paused)
+Resolved → Fixed and verified (Resolution SLA met/missed)
+Rejected → Invalid / no fault found / duplicate report
+Closed / Cancelled → Withdrawn or no longer needed
+
+(The only minor wording difference you sometimes see in other CMMS tools is calling Processing "In Progress", but Processing is completely clear and already wired cleanly across your database and reports — no change needed.)

@@ -32,6 +32,14 @@ class ReportStatuses
         self::CLOSED_CANCELLED,
     ];
 
+    /** User-facing display label (maps internal "Processing" to "In Progress"). */
+    public static function label(?string $status): string
+    {
+        $val = trim((string) $status);
+
+        return $val === self::PROCESSING ? 'In Progress' : $val;
+    }
+
     /** Statuses still being worked (not terminal). */
     public static function open(): array
     {

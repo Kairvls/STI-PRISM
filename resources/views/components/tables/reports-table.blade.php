@@ -1,4 +1,4 @@
-﻿<style>
+<style>
     @keyframes scanner {
         0% {
             left: -40%;
@@ -157,6 +157,65 @@
         onchange="this.form.requestSubmit()"
         class="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-sm text-slate-700 outline-none transition focus:border-slate-300 focus:ring-2 focus:ring-slate-900/5"
     />
+    @if (! $isPurchaserUrgent)
+        @php $slaGuideRules = \App\Support\ReportSla::rules(); @endphp
+        <div x-data="{ open: false }" class="relative" @click.outside="open = false">
+            <button
+                type="button"
+                @click="open = !open"
+                title="View SLA response and resolution timeframes set by System Admin"
+                class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 hover:text-slate-950"
+            >
+                <i data-lucide="clock" class="h-3.5 w-3.5 text-slate-500"></i>
+                <span>SLA guide</span>
+            </button>
+
+            <div
+                x-show="open"
+                x-cloak
+                class="absolute right-0 top-[calc(100%+0.45rem)] z-40 w-80 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl"
+            >
+                <div class="flex items-center justify-between border-b border-slate-100 px-4 py-3">
+                    <div>
+                        <p class="text-xs font-semibold text-slate-900">SLA Timeframe Guide</p>
+                        <p class="text-[11px] text-slate-400">Set by System Administrator</p>
+                    </div>
+                    <button type="button" @click="open = false" class="text-slate-400 hover:text-slate-600" aria-label="Close">×</button>
+                </div>
+                <div class="px-4 py-2.5">
+                    <div class="grid grid-cols-[minmax(0,1fr)_4.5rem_5rem] gap-2 border-b border-slate-100 pb-1.5 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                        <span>Priority</span>
+                        <span class="text-right">Response</span>
+                        <span class="text-right">Resolution</span>
+                    </div>
+                    <div class="divide-y divide-slate-100">
+                        @foreach (\App\Support\ReportSeverity::levels() as $pLevel)
+                            @php
+                                $pRule = $slaGuideRules[$pLevel] ?? ['response_hours' => 24, 'resolution_hours' => 72];
+                                $pPill = \App\Support\ReportSeverity::meta($pLevel)['pill'] ?? 'bg-slate-100 text-slate-700';
+                            @endphp
+                            <div class="grid grid-cols-[minmax(0,1fr)_4.5rem_5rem] items-center gap-2 py-2 text-xs">
+                                <div>
+                                    <span class="inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-semibold {{ $pPill }}">
+                                        {{ $pLevel }}
+                                    </span>
+                                </div>
+                                <span class="text-right font-semibold tabular-nums text-slate-700">
+                                    {{ \App\Support\ReportSla::formatHours($pRule['response_hours']) }}
+                                </span>
+                                <span class="text-right font-semibold tabular-nums text-slate-900">
+                                    {{ \App\Support\ReportSla::formatHours($pRule['resolution_hours']) }}
+                                </span>
+                            </div>
+                        @endforeach
+                    </div>
+                    <p class="mt-2 border-t border-slate-100 pt-2 text-[11px] text-slate-400">
+                        Response = Pending → In Progress · Resolution = Submitted → Resolved.
+                    </p>
+                </div>
+            </div>
+        </div>
+    @endif
 </form>
 </div>
 
@@ -252,7 +311,7 @@
                                 value="{{ $statusOption }}"
                                 {{ request("status") == $statusOption ? "selected" : "" }}
                             >
-                                {{ $statusOption }}
+                                {{ \App\Support\ReportStatuses::label($statusOption) }}
                             </option>
                         @endforeach
 
@@ -690,13 +749,22 @@
                         </td>
 
                         <td class="px-5 py-4">
-                            <span class="inline-flex items-center rounded-md px-2.5 py-1 text-[11px] font-medium {{ $urgencyPill }}" title="{{ $report->report_severity_reason ?? '' }}">
-                                {{ $severityLevel }}
-                            </span>
+                            @php $reportSla = \App\Support\ReportSla::evaluate($report); @endphp
+                            <div class="flex flex-col items-start gap-1">
+                                <span class="inline-flex items-center rounded-md px-2.5 py-1 text-[11px] font-medium {{ $urgencyPill }}" title="{{ $report->report_severity_reason ?? '' }}">
+                                    {{ $severityLevel }}
+                                </span>
+                                <span
+                                    class="inline-flex items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-0.5 text-[10px] font-semibold {{ $reportSla['badge_class'] }}"
+                                    title="{{ $reportSla['detail'] }}"
+                                >
+                                    {{ $reportSla['label'] }}
+                                </span>
+                            </div>
                         </td>
                         <td class="px-5 py-4">
                             <span class="inline-flex items-center rounded-md px-2.5 py-1 text-[11px] font-medium {{ $statusPill }}">
-                                {{ $currentStatus }}
+                                {{ \App\Support\ReportStatuses::label($currentStatus) }}
                             </span>
                         </td>
                         <td class="px-5 py-4 text-[12px] text-gray-600">
@@ -1089,7 +1157,7 @@
                             <div class="mt-2 flex items-center gap-2">
                                 <span class="h-2 w-2 rounded-full {{ $statusDotClasses }}"></span>
                                 <span class="text-sm font-semibold text-gray-900">
-                                    {{ $report->report_current_status }}
+                                    {{ \App\Support\ReportStatuses::label($report->report_current_status) }}
                                 </span>
                             </div>
                         </div>
@@ -1161,7 +1229,7 @@
                             >
                                 @if ($report->report_current_status == "Pending")
                                     <option value="" selected disabled>Select status</option>
-                                    <option value="Processing">Processing</option>
+                                    <option value="Processing">In Progress</option>
                                     <option value="Rejected">Rejected</option>
                                     <option value="Closed / Cancelled">Closed / Cancelled</option>
                                 @elseif ($report->report_current_status == "Processing")
@@ -1172,7 +1240,7 @@
                                     <option value="Closed / Cancelled">Closed / Cancelled</option>
                                 @else
                                     <option value="{{ $report->report_current_status }}" selected disabled>
-                                        {{ $report->report_current_status }}
+                                        {{ \App\Support\ReportStatuses::label($report->report_current_status) }}
                                     </option>
                                 @endif
                             </select>

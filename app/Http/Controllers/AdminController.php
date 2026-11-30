@@ -3716,6 +3716,27 @@ class AdminController extends Controller
         return back()->with('success', 'Borrow fees updated.');
     }
 
+    public function updateReportSla(Request $request)
+    {
+        abort_unless(RoleAccess::isAdmin(), 403);
+
+        $validated = $request->validate([
+            'sla' => ['required', 'array'],
+            'sla.Critical.response_hours' => ['required', 'integer', 'min:1', 'max:720'],
+            'sla.Critical.resolution_hours' => ['required', 'integer', 'min:1', 'max:2160'],
+            'sla.High.response_hours' => ['required', 'integer', 'min:1', 'max:720'],
+            'sla.High.resolution_hours' => ['required', 'integer', 'min:1', 'max:2160'],
+            'sla.Medium.response_hours' => ['required', 'integer', 'min:1', 'max:720'],
+            'sla.Medium.resolution_hours' => ['required', 'integer', 'min:1', 'max:2160'],
+            'sla.Low.response_hours' => ['required', 'integer', 'min:1', 'max:720'],
+            'sla.Low.resolution_hours' => ['required', 'integer', 'min:1', 'max:2160'],
+        ]);
+
+        \App\Support\ReportSla::saveRules($validated['sla']);
+
+        return back()->with('success', 'Report SLA timeframes updated.');
+    }
+
     public function updateCampusSetupPin(Request $request)
     {
         $setting = CampusSetupSetting::query()->first() ?? new CampusSetupSetting();

@@ -41,6 +41,7 @@
                 request()->is('admin/operations/back-orders*') && request('payment') === 'rfc' => ['Back Order Monitor · Request for Check', 'Short or damaged deliveries.'],
                 request()->is('admin/operations/back-orders*') && request('payment') === 'ca' => ['Back Order Monitor · Cash Advance', 'Short or damaged deliveries.'],
                 request()->is('admin/operations/back-orders*') => ['Back Order Monitor', 'Short or damaged deliveries.'],
+                request()->is('admin/reports/sla-performance*') => ['SLA Performance', 'Maintenance personnel SLA compliance and target timeframes.'],
                 request()->is('admin/equipment/summary*') => ['Inventory Summary', 'Equipment added to inventory across time periods.'],
                 request()->is('admin/borrowing/summary*') => ['Borrowing Summary', 'Returned equipment by condition (Good, Damaged, Missing) across time periods.'],
                 request()->is('admin/borrowing/borrowers*') => ['Borrowers', 'Borrow history and external borrowers.'],

@@ -138,7 +138,7 @@
                         class="w-full rounded-2xl border border-white/10 bg-[#0F172A] px-5 py-4 text-white focus:border-green-500 focus:outline-none"
                     >
                         @if ($report->report_current_status == "Pending")
-                            <option value="Processing">Processing</option>
+                            <option value="Processing">In Progress</option>
                             <option value="Rejected">Rejected</option>
                         @elseif ($report->report_current_status == "Processing" || $openItems->isNotEmpty())
                             <option value="Resolved">Resolved</option>

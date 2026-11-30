@@ -26,7 +26,7 @@
     ];
 @endphp
 
-<div class="mx-auto max-w-6xl space-y-5 pb-12">
+<div class="mx-auto max-w-7xl space-y-5 pb-12">
     {{-- Top Bar: Header + Calendar Filter Range Icon + Export PDF --}}
     <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="flex flex-wrap items-center gap-2">
@@ -47,6 +47,28 @@
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
+            {{-- Period Dropdown Filter --}}
+            <form method="GET" action="{{ route('admin.borrowing.summary') }}" class="inline-flex items-center">
+                @if ($conditionFilter !== 'all')
+                    <input type="hidden" name="condition" value="{{ $conditionFilter }}">
+                @endif
+                @if ($search !== '')
+                    <input type="hidden" name="search" value="{{ $search }}">
+                @endif
+                <select
+                    name="period"
+                    onchange="this.form.submit()"
+                    aria-label="Filter by period"
+                    class="h-9 rounded-xl border border-slate-200 bg-white px-3 pr-8 text-xs font-semibold text-slate-700 outline-none transition hover:bg-slate-50 focus:border-blue-500"
+                >
+                    <option value="" @selected($period === '' || $period === 'custom')>All time</option>
+                    <option value="today" @selected($period === 'today')>Today</option>
+                    <option value="week" @selected($period === 'week')>This week</option>
+                    <option value="month" @selected($period === 'month')>This month</option>
+                    <option value="year" @selected($period === 'year')>This year</option>
+                </select>
+            </form>
+
             {{-- Calendar Icon Filter Range Popover --}}
             <div x-data="{ open: false }" class="relative" @click.outside="open = false">
                 <button
@@ -137,48 +159,6 @@
                 <span>Export PDF</span>
             </a>
         </div>
-    </div>
-
-    {{-- 4 Period Cards: Today | This Week | This Month | This Year --}}
-    <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        @foreach (['today', 'week', 'month', 'year'] as $pKey)
-            @php
-                $card = $summaryReport[$pKey] ?? ['label' => ucfirst($pKey), 'sub' => '', 'total' => 0, 'good' => 0, 'damaged' => 0, 'missing' => 0, 'fines' => 0];
-                $isActive = $period === $pKey;
-                $cardHref = $isActive
-                    ? route('admin.borrowing.summary', array_filter(['condition' => $conditionFilter !== 'all' ? $conditionFilter : '', 'search' => $search]))
-                    : route('admin.borrowing.summary', array_filter(['period' => $pKey, 'condition' => $conditionFilter !== 'all' ? $conditionFilter : '', 'search' => $search]));
-            @endphp
-            <a
-                href="{{ $cardHref }}"
-                class="group rounded-2xl border p-4 shadow-sm transition {{ $isActive ? 'border-blue-400 bg-blue-50/40 ring-1 ring-blue-200' : 'border-slate-200 bg-white hover:border-slate-300' }}"
-            >
-                <div class="flex items-center justify-between gap-2">
-                    <span class="text-xs font-semibold {{ $isActive ? 'text-blue-700' : 'text-slate-700' }}">{{ $card['label'] }}</span>
-                    <span class="truncate text-[11px] font-medium text-slate-400">{{ $card['sub'] }}</span>
-                </div>
-                <div class="mt-3 flex items-baseline gap-1.5">
-                    <span class="text-3xl font-bold tracking-tight tabular-nums text-slate-900">{{ $card['total'] }}</span>
-                    <span class="text-xs text-slate-500">{{ $card['total'] === 1 ? 'item returned' : 'items returned' }}</span>
-                </div>
-                <div class="mt-3 flex flex-wrap items-center gap-1.5 text-[11px]">
-                    <span class="inline-flex items-center rounded-md bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-700">
-                        {{ $card['good'] }} Good
-                    </span>
-                    <span class="inline-flex items-center rounded-md bg-amber-50 px-2 py-0.5 font-semibold text-amber-800">
-                        {{ $card['damaged'] }} Damaged
-                    </span>
-                    <span class="inline-flex items-center rounded-md bg-rose-50 px-2 py-0.5 font-semibold text-rose-700">
-                        {{ $card['missing'] }} Missing
-                    </span>
-                </div>
-                @if (($card['fines'] ?? 0) > 0)
-                    <p class="mt-2 text-[11px] font-medium text-slate-500 tabular-nums">
-                        Fines: <span class="font-semibold text-slate-800">₱{{ number_format($card['fines'], 2) }}</span>
-                    </p>
-                @endif
-            </a>
-        @endforeach
     </div>
 
     {{-- Custom Date Range Highlight Strip --}}

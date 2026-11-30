@@ -479,6 +479,28 @@
                                             </p>
                                         @endif
 
+                                        @php $detailSla = \App\Support\ReportSla::evaluate($report); @endphp
+                                        <div class="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-xs">
+                                            <div class="flex items-center gap-1.5">
+                                                <span class="font-semibold text-slate-600">SLA:</span>
+                                                <span class="inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-semibold {{ $detailSla['badge_class'] }}">
+                                                    {{ $detailSla['label'] }}
+                                                </span>
+                                            </div>
+                                            @if ($detailSla['response_due'])
+                                                <span class="text-slate-500">
+                                                    Response: <strong class="font-semibold text-slate-800">{{ \App\Support\ReportSla::formatHours($detailSla['response_hours']) }}</strong>
+                                                    <span class="text-slate-400">({{ $detailSla['response_due']->format('M j, g:i A') }})</span>
+                                                </span>
+                                            @endif
+                                            @if ($detailSla['resolution_due'])
+                                                <span class="text-slate-500">
+                                                    Resolution: <strong class="font-semibold text-slate-800">{{ \App\Support\ReportSla::formatHours($detailSla['resolution_hours']) }}</strong>
+                                                    <span class="text-slate-400">({{ $detailSla['resolution_due']->format('M j, g:i A') }})</span>
+                                                </span>
+                                            @endif
+                                        </div>
+
                                         @if ($canChangeSeverity)
                                             <details class="group mt-3" @if ($severityFormHasErrors) open @endif>
                                                 <summary class="inline-flex cursor-pointer list-none items-center gap-1 text-xs font-semibold text-indigo-600 hover:text-indigo-800">
@@ -1063,7 +1085,7 @@
                             "Pending"
                         )
 
-                            <option value="Processing">Start Processing</option>
+                            <option value="Processing">In Progress</option>
                             <option value="Rejected">Reject Report</option>
                             <option value="Closed / Cancelled">Closed / Cancelled</option>
 

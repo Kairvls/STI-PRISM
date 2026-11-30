@@ -574,23 +574,56 @@
                                             {{ $equipmentLabel }}
                                         </td>
                                         <td class="px-4 py-3">
-                                            <span class="inline-flex rounded-full px-2.5 py-1 text-[11px] font-semibold {{ $urgencyClasses }}" title="{{ $report->report_severity_reason ?? '' }}">
-                                                {{ $severityLevel }}
-                                            </span>
+                                            @php $walkInSla = \App\Support\ReportSla::evaluate($report); @endphp
+                                            <div class="flex flex-col items-start gap-1">
+                                                <span class="inline-flex rounded-full px-2.5 py-1 text-[11px] font-semibold {{ $urgencyClasses }}" title="{{ $report->report_severity_reason ?? '' }}">
+                                                    {{ $severityLevel }}
+                                                </span>
+                                                <span
+                                                    class="inline-flex whitespace-nowrap rounded-md px-1.5 py-0.5 text-[10px] font-semibold {{ $walkInSla['badge_class'] }}"
+                                                    title="{{ $walkInSla['detail'] }}"
+                                                >
+                                                    {{ $walkInSla['label'] }}
+                                                </span>
+                                            </div>
                                         </td>
                                         <td class="px-4 py-3">
                                             <span class="inline-flex rounded-full px-2.5 py-1 text-[11px] font-semibold {{ $statusClasses }}">
-                                                {{ $report->report_current_status ?? '—' }}
+                                                {{ \App\Support\ReportStatuses::label($report->report_current_status) ?: '—' }}
                                             </span>
                                         </td>
                                         <td class="px-4 py-3 text-slate-700">
                                             {{ $report->report_logged_by_name ?? '—' }}
                                         </td>
                                         <td class="whitespace-nowrap px-4 py-3 text-right">
-                                            <x-view-action-button
-                                                :href="url(rtrim($reportDetailsBase, '/').'/'.$report->report_id)"
-                                                label="View"
-                                            />
+                                            @php
+                                                $walkInPreviewPayload = [
+                                                    'ticket' => \App\Support\ReportGrouping::ticketCode($report),
+                                                    'submitted' => $report->report_submitted_at ? \Carbon\Carbon::parse($report->report_submitted_at)->format('M d, Y g:i A') : '—',
+                                                    'reporter' => $report->reporter_full_name ?? 'Unknown',
+                                                    'employeeId' => $report->report_reporter_employee_id ?? '—',
+                                                    'location' => $locationLabel,
+                                                    'equipment' => $equipmentLabel,
+                                                    'priority' => $severityLevel,
+                                                    'priorityClass' => $urgencyClasses,
+                                                    'status' => \App\Support\ReportStatuses::label($report->report_current_status) ?: '—',
+                                                    'statusClass' => $statusClasses,
+                                                    'slaLabel' => $walkInSla['label'],
+                                                    'slaClass' => $walkInSla['badge_class'],
+                                                    'slaDetail' => $walkInSla['detail'],
+                                                    'loggedBy' => $report->report_logged_by_name ?? '—',
+                                                    'issue' => trim((string) ($report->report_issue_description ?? $report->report_description ?? '')),
+                                                    'detailsUrl' => url(rtrim($reportDetailsBase, '/').'/'.$report->report_id),
+                                                ];
+                                            @endphp
+                                            <button
+                                                type="button"
+                                                onclick="openWalkInPreview(@js($walkInPreviewPayload))"
+                                                class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 hover:text-slate-950"
+                                            >
+                                                <i data-lucide="eye" class="h-3.5 w-3.5 text-slate-500"></i>
+                                                <span>View</span>
+                                            </button>
                                         </td>
                                     </tr>
                                 @endforeach
@@ -623,6 +656,150 @@
             </div>
         </section>
     </div>
+
+    {{-- Walk-in Report Quick Preview Modal --}}
+    <div
+        id="walkInPreviewModal"
+        onclick="if (event.target === this) closeWalkInPreview()"
+        class="fixed inset-0 z-[100] hidden items-center justify-center bg-black/50 p-4"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="walkInPreviewTicket"
+    >
+        <div class="w-full max-w-lg overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+            <div class="flex items-start justify-between gap-3 border-b border-slate-100 px-6 py-4">
+                <div class="min-w-0">
+                    <p class="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Walk-in Report Preview</p>
+                    <h3 id="walkInPreviewTicket" class="mt-0.5 text-base font-bold tracking-tight text-slate-950">—</h3>
+                    <div class="mt-2 flex flex-wrap items-center gap-1.5">
+                        <span id="walkInPreviewStatus" class="inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold"></span>
+                        <span id="walkInPreviewPriority" class="inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold"></span>
+                        <span id="walkInPreviewSla" class="inline-flex rounded-md px-2 py-0.5 text-[11px] font-semibold"></span>
+                    </div>
+                </div>
+                <button
+                    type="button"
+                    onclick="closeWalkInPreview()"
+                    class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+                    aria-label="Close preview"
+                >
+                    <i data-lucide="x" class="h-4 w-4"></i>
+                </button>
+            </div>
+
+            <div class="space-y-4 px-6 py-4">
+                <div class="grid grid-cols-2 gap-x-4 gap-y-3 rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 text-xs">
+                    <div class="min-w-0">
+                        <p class="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Reporter</p>
+                        <p id="walkInPreviewReporter" class="mt-0.5 truncate font-semibold text-slate-900">—</p>
+                        <p id="walkInPreviewEmployeeId" class="truncate text-[11px] text-slate-500">—</p>
+                    </div>
+                    <div class="min-w-0">
+                        <p class="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Logged by</p>
+                        <p id="walkInPreviewLoggedBy" class="mt-0.5 truncate font-semibold text-slate-900">—</p>
+                        <p id="walkInPreviewSubmitted" class="truncate text-[11px] text-slate-500">—</p>
+                    </div>
+                    <div class="min-w-0">
+                        <p class="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Equipment</p>
+                        <p id="walkInPreviewEquipment" class="mt-0.5 truncate font-semibold text-slate-900">—</p>
+                    </div>
+                    <div class="min-w-0">
+                        <p class="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Location</p>
+                        <p id="walkInPreviewLocation" class="mt-0.5 truncate font-semibold text-slate-900">—</p>
+                    </div>
+                </div>
+
+                <div>
+                    <p class="mb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Reported Issue</p>
+                    <p id="walkInPreviewIssue" class="rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs leading-relaxed text-slate-700">—</p>
+                </div>
+
+                <p id="walkInPreviewSlaDetail" class="text-[11px] text-slate-500"></p>
+            </div>
+
+            <div class="flex items-center justify-end gap-2 border-t border-slate-100 bg-slate-50/50 px-6 py-3.5">
+                <button
+                    type="button"
+                    onclick="closeWalkInPreview()"
+                    class="inline-flex h-9 items-center rounded-lg border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+                >
+                    Close
+                </button>
+                <a
+                    id="walkInPreviewFullLink"
+                    href="#"
+                    class="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#0025cc] px-4 text-xs font-semibold text-white shadow-sm transition hover:bg-blue-800"
+                >
+                    <span>Open full details</span>
+                    <i data-lucide="arrow-up-right" class="h-3.5 w-3.5"></i>
+                </a>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        window.openWalkInPreview = function (data) {
+            const modal = document.getElementById('walkInPreviewModal');
+            if (!modal || !data) return;
+
+            const setText = (id, val) => {
+                const el = document.getElementById(id);
+                if (el) el.textContent = val || '—';
+            };
+
+            setText('walkInPreviewTicket', data.ticket);
+            setText('walkInPreviewReporter', data.reporter);
+            setText('walkInPreviewEmployeeId', data.employeeId);
+            setText('walkInPreviewLoggedBy', data.loggedBy);
+            setText('walkInPreviewSubmitted', data.submitted);
+            setText('walkInPreviewEquipment', data.equipment);
+            setText('walkInPreviewLocation', data.location);
+            setText('walkInPreviewIssue', data.issue || 'No additional description recorded.');
+            setText('walkInPreviewSlaDetail', data.slaDetail || '');
+
+            const statusEl = document.getElementById('walkInPreviewStatus');
+            if (statusEl) {
+                statusEl.textContent = data.status || '—';
+                statusEl.className = 'inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold ' + (data.statusClass || 'bg-slate-100 text-slate-600');
+            }
+            const prioEl = document.getElementById('walkInPreviewPriority');
+            if (prioEl) {
+                prioEl.textContent = data.priority || '—';
+                prioEl.className = 'inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold ' + (data.priorityClass || 'bg-slate-100 text-slate-600');
+            }
+            const slaEl = document.getElementById('walkInPreviewSla');
+            if (slaEl) {
+                slaEl.textContent = data.slaLabel || '';
+                slaEl.className = 'inline-flex rounded-md px-2 py-0.5 text-[11px] font-semibold ' + (data.slaClass || 'bg-slate-100 text-slate-600');
+            }
+            const linkEl = document.getElementById('walkInPreviewFullLink');
+            if (linkEl) {
+                linkEl.href = data.detailsUrl || '#';
+            }
+
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            document.body.style.overflow = 'hidden';
+            if (window.lucide) window.lucide.createIcons();
+        };
+
+        window.closeWalkInPreview = function () {
+            const modal = document.getElementById('walkInPreviewModal');
+            if (!modal) return;
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+            document.body.style.overflow = '';
+        };
+
+        document.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape') {
+                const modal = document.getElementById('walkInPreviewModal');
+                if (modal && !modal.classList.contains('hidden')) {
+                    closeWalkInPreview();
+                }
+            }
+        });
+    </script>
 
     <div
         id="walkInReportModal"

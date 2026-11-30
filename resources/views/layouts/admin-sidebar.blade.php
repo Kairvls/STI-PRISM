@@ -348,6 +348,12 @@
                     'active' => request()->is('admin/borrowing/summary*'),
                 ],
                 [
+                    'url' => route('admin.reports.sla-performance'),
+                    'label' => 'SLA Performance',
+                    'icon' => 'gauge',
+                    'active' => request()->is('admin/reports/sla-performance*'),
+                ],
+                [
                     'url' => url('/admin/reports/maintenance-history'),
                     'label' => 'Maintenance',
                     'icon' => 'wrench',

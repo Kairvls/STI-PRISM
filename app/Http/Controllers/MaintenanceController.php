@@ -11481,6 +11481,356 @@ class MaintenanceController extends Controller
 
     /*
     |--------------------------------------------------------------------------
+    | MAINTENANCE SLA PERFORMANCE & SCORECARD (System Admin)
+    |--------------------------------------------------------------------------
+    */
+
+    public function slaPerformance(Request $request)
+    {
+        $dateWindow = $this->resolveBorrowingSummaryWindow($request);
+        $period = $dateWindow['period'];
+        $dateFrom = $dateWindow['dateFrom'];
+        $dateTo = $dateWindow['dateTo'];
+        $dateRangeLabel = $dateWindow['label'];
+        $search = trim((string) $request->query('search', ''));
+        $ratingFilter = trim((string) $request->query('rating', 'all'));
+        if (! in_array($ratingFilter, ['all', 'Excellent', 'Good', 'Needs Attention', 'Poor'], true)) {
+            $ratingFilter = 'all';
+        }
+
+        $summaryReport = $this->buildSlaPeriodSummary($dateWindow['start'], $dateWindow['end']);
+        $scorecard = $this->buildPersonnelSlaScorecard($dateWindow['start'], $dateWindow['end'], $search, $ratingFilter);
+        $slaRules = \App\Support\ReportSla::rules();
+
+        return view('admin.reports.sla-performance', compact(
+            'summaryReport',
+            'scorecard',
+            'slaRules',
+            'period',
+            'dateFrom',
+            'dateTo',
+            'dateRangeLabel',
+            'search',
+            'ratingFilter'
+        ));
+    }
+
+    public function exportSlaPerformancePdf(Request $request)
+    {
+        $dateWindow = $this->resolveBorrowingSummaryWindow($request);
+        $search = trim((string) $request->query('search', ''));
+        $ratingFilter = trim((string) $request->query('rating', 'all'));
+
+        $scorecard = $this->buildPersonnelSlaScorecard($dateWindow['start'], $dateWindow['end'], $search, $ratingFilter);
+
+        $rows = collect($scorecard)->map(function (array $p) {
+            return [
+                $p['name'],
+                (string) $p['total'],
+                (string) $p['met'],
+                (string) $p['missed'],
+                (string) $p['in_progress'],
+                $p['compliance_pct'] !== null ? ($p['compliance_pct'].'%') : '—',
+                $p['avg_resolution_label'],
+                $p['rating'],
+            ];
+        })->all();
+
+        $subtitle = $dateWindow['label'] !== '' ? $dateWindow['label'] : 'All Time';
+
+        return \App\Support\TablePdfExport::download(
+            'Maintenance SLA Performance — '.$subtitle,
+            ['Personnel', 'Handled', 'Met SLA', 'Missed / Overdue', 'On Track', 'Compliance', 'Avg. Resolution', 'Rating'],
+            $rows,
+            'sla-performance-'.now()->format('Ymd-His').'.pdf'
+        );
+    }
+
+    /**
+     * @return array<string, array{label:string,sub:string,total:int,met:int,missed:int,on_track:int,compliance_pct:?int}>
+     */
+    private function buildSlaPeriodSummary(?Carbon $customStart, ?Carbon $customEnd): array
+    {
+        $now = now();
+        $windows = [
+            'today' => [
+                'label' => 'Today',
+                'sub' => $now->format('M j, Y'),
+                'start' => $now->copy()->startOfDay(),
+                'end' => $now->copy()->endOfDay(),
+            ],
+            'week' => [
+                'label' => 'This Week',
+                'sub' => $now->copy()->startOfWeek()->format('M j').' – '.$now->copy()->endOfWeek()->format('M j'),
+                'start' => $now->copy()->startOfWeek(),
+                'end' => $now->copy()->endOfWeek(),
+            ],
+            'month' => [
+                'label' => 'This Month',
+                'sub' => $now->format('F Y'),
+                'start' => $now->copy()->startOfMonth(),
+                'end' => $now->copy()->endOfMonth(),
+            ],
+            'year' => [
+                'label' => 'This Year',
+                'sub' => $now->format('Y'),
+                'start' => $now->copy()->startOfYear(),
+                'end' => $now->copy()->endOfYear(),
+            ],
+        ];
+
+        $compute = function (Carbon $start, Carbon $end): array {
+            $rows = DB::table('reports_table')
+                ->whereBetween('report_submitted_at', [$start, $end])
+                ->get();
+
+            $total = 0;
+            $met = 0;
+            $missed = 0;
+            $onTrack = 0;
+
+            foreach ($rows as $row) {
+                $sla = \App\Support\ReportSla::evaluate($row);
+                if (in_array($sla['state'], ['paused', 'closed', 'unknown'], true)) {
+                    continue;
+                }
+                $total++;
+                if ($sla['state'] === 'met') {
+                    $met++;
+                } elseif (in_array($sla['state'], ['missed', 'breached'], true)) {
+                    $missed++;
+                } else {
+                    $onTrack++;
+                }
+            }
+
+            $evaluated = $met + $missed;
+
+            return [
+                'total' => $total,
+                'met' => $met,
+                'missed' => $missed,
+                'on_track' => $onTrack,
+                'compliance_pct' => $evaluated > 0 ? (int) round(($met / $evaluated) * 100) : null,
+            ];
+        };
+
+        $out = [];
+        foreach ($windows as $key => $meta) {
+            $out[$key] = array_merge([
+                'label' => $meta['label'],
+                'sub' => $meta['sub'],
+            ], $compute($meta['start'], $meta['end']));
+        }
+
+        if ($customStart && $customEnd) {
+            $out['custom'] = array_merge([
+                'label' => 'Selected Range',
+                'sub' => $customStart->isSameDay($customEnd)
+                    ? $customStart->format('M j, Y')
+                    : $customStart->format('M j').' – '.$customEnd->format('M j, Y'),
+            ], $compute($customStart, $customEnd));
+        }
+
+        return $out;
+    }
+
+    /**
+     * @return list<array{
+     *     user_id:int,
+     *     name:string,
+     *     role:string,
+     *     total:int,
+     *     met:int,
+     *     missed:int,
+     *     in_progress:int,
+     *     paused:int,
+     *     compliance_pct:?int,
+     *     avg_resolution_label:string,
+     *     rating:string,
+     *     rating_class:string
+     * }>
+     */
+    private function buildPersonnelSlaScorecard(?Carbon $start, ?Carbon $end, string $search = '', string $ratingFilter = 'all'): array
+    {
+        $query = DB::table('reports_table as r')
+            ->leftJoin('users_table as u', 'u.user_id', '=', 'r.report_assigned_personnel_id')
+            ->leftJoin('roles_table as rl', 'rl.role_id', '=', 'u.user_role_id')
+            ->select([
+                'r.*',
+                'u.user_full_name as assigned_name',
+                'rl.role_name as assigned_role',
+            ]);
+
+        if ($start && $end) {
+            $query->whereBetween('r.report_submitted_at', [$start, $end]);
+        } elseif ($start) {
+            $query->where('r.report_submitted_at', '>=', $start);
+        } elseif ($end) {
+            $query->where('r.report_submitted_at', '<=', $end);
+        }
+
+        $reports = $query->get();
+
+        // Seed all active maintenance personnel so even staff with 0 tickets in a period are visible.
+        $buckets = [];
+        $staff = DB::table('users_table as u')
+            ->leftJoin('roles_table as rl', 'rl.role_id', '=', 'u.user_role_id')
+            ->where(function ($q) {
+                $q->whereRaw('LOWER(COALESCE(rl.role_name, "")) LIKE ?', ['%maintenance%'])
+                    ->orWhereExists(function ($sub) {
+                        $sub->select(DB::raw(1))
+                            ->from('user_roles_table as ur')
+                            ->join('roles_table as rl2', 'rl2.role_id', '=', 'ur.role_id')
+                            ->whereColumn('ur.user_id', 'u.user_id')
+                            ->whereRaw('LOWER(COALESCE(rl2.role_name, "")) LIKE ?', ['%maintenance%']);
+                    });
+            })
+            ->orderBy('u.user_full_name')
+            ->get(['u.user_id', 'u.user_full_name', 'rl.role_name as assigned_role']);
+
+        foreach ($staff as $u) {
+            $uid = (int) $u->user_id;
+            $buckets[$uid] = [
+                'user_id' => $uid,
+                'name' => trim((string) ($u->user_full_name ?: 'Maintenance Staff')),
+                'role' => trim((string) ($u->assigned_role ?: 'Maintenance Personnel')),
+                'total' => 0,
+                'met' => 0,
+                'missed' => 0,
+                'in_progress' => 0,
+                'paused' => 0,
+                'res_minutes_sum' => 0,
+                'res_minutes_count' => 0,
+            ];
+        }
+
+        foreach ($reports as $row) {
+            $uid = (int) ($row->report_assigned_personnel_id ?? 0);
+            if (! isset($buckets[$uid])) {
+                $buckets[$uid] = [
+                    'user_id' => $uid,
+                    'name' => $uid > 0 ? trim((string) ($row->assigned_name ?: 'Staff #'.$uid)) : 'Unassigned Queue',
+                    'role' => $uid > 0 ? trim((string) ($row->assigned_role ?: 'Maintenance')) : 'Not yet claimed',
+                    'total' => 0,
+                    'met' => 0,
+                    'missed' => 0,
+                    'in_progress' => 0,
+                    'paused' => 0,
+                    'res_minutes_sum' => 0,
+                    'res_minutes_count' => 0,
+                ];
+            }
+
+            $sla = \App\Support\ReportSla::evaluate($row);
+            if ($sla['state'] === 'closed' || $sla['state'] === 'unknown') {
+                continue;
+            }
+            if ($sla['state'] === 'paused') {
+                $buckets[$uid]['paused']++;
+                continue;
+            }
+
+            $buckets[$uid]['total']++;
+            if ($sla['state'] === 'met') {
+                $buckets[$uid]['met']++;
+            } elseif (in_array($sla['state'], ['missed', 'breached'], true)) {
+                $buckets[$uid]['missed']++;
+            } else {
+                $buckets[$uid]['in_progress']++;
+            }
+
+            if (($row->report_current_status ?? '') === 'Resolved' && $sla['submitted_at']) {
+                $rawResolved = $row->report_resolved_at
+                    ?? $row->report_date_resolved
+                    ?? $row->report_updated_at
+                    ?? $row->updated_at
+                    ?? null;
+                if ($rawResolved) {
+                    try {
+                        $resAt = Carbon::parse($rawResolved);
+                        if ($resAt->gte($sla['submitted_at'])) {
+                            $buckets[$uid]['res_minutes_sum'] += (int) $sla['submitted_at']->diffInMinutes($resAt);
+                            $buckets[$uid]['res_minutes_count']++;
+                        }
+                    } catch (\Throwable $e) {
+                        // ignore invalid timestamp
+                    }
+                }
+            }
+        }
+
+        $result = [];
+        foreach ($buckets as $b) {
+            // Skip Unassigned if it has 0 tickets in this period
+            if ($b['user_id'] === 0 && $b['total'] === 0) {
+                continue;
+            }
+
+            $evaluated = $b['met'] + $b['missed'];
+            $pct = $evaluated > 0 ? (int) round(($b['met'] / $evaluated) * 100) : null;
+
+            if ($pct === null) {
+                $rating = 'No Data';
+                $ratingClass = 'bg-slate-100 text-slate-500';
+            } elseif ($pct >= 90) {
+                $rating = 'Excellent';
+                $ratingClass = 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/70';
+            } elseif ($pct >= 75) {
+                $rating = 'Good';
+                $ratingClass = 'bg-blue-50 text-blue-700 ring-1 ring-blue-200/70';
+            } elseif ($pct >= 50) {
+                $rating = 'Needs Attention';
+                $ratingClass = 'bg-amber-50 text-amber-800 ring-1 ring-amber-200/70';
+            } else {
+                $rating = 'Poor';
+                $ratingClass = 'bg-rose-50 text-rose-700 ring-1 ring-rose-200/70';
+            }
+
+            $avgLabel = $b['res_minutes_count'] > 0
+                ? \App\Support\ReportSla::formatMinutes((int) round($b['res_minutes_sum'] / $b['res_minutes_count']))
+                : '—';
+
+            if ($search !== '' && stripos($b['name'].' '.$b['role'], $search) === false) {
+                continue;
+            }
+            if ($ratingFilter !== 'all' && $rating !== $ratingFilter) {
+                continue;
+            }
+
+            $result[] = [
+                'user_id' => $b['user_id'],
+                'name' => $b['name'],
+                'role' => $b['role'],
+                'total' => $b['total'],
+                'met' => $b['met'],
+                'missed' => $b['missed'],
+                'in_progress' => $b['in_progress'],
+                'paused' => $b['paused'],
+                'compliance_pct' => $pct,
+                'avg_resolution_label' => $avgLabel,
+                'rating' => $rating,
+                'rating_class' => $ratingClass,
+            ];
+        }
+
+        usort($result, function (array $a, array $b) {
+            if ($a['user_id'] === 0) {
+                return 1;
+            }
+            if ($b['user_id'] === 0) {
+                return -1;
+            }
+            $byTotal = $b['total'] <=> $a['total'];
+
+            return $byTotal !== 0 ? $byTotal : strcasecmp($a['name'], $b['name']);
+        });
+
+        return $result;
+    }
+
+    /*
+    |--------------------------------------------------------------------------
     | INVENTORY ADDED SUMMARY REPORT (Today / Week / Month / Year / Range)
     |--------------------------------------------------------------------------
     */
@@ -11507,7 +11857,7 @@ class MaintenanceController extends Controller
 
         $query = DB::table('equipment_table as e')
             ->leftJoin('rooms_table as r', 'e.equipment_room_id', '=', 'r.room_id')
-            ->leftJoin('equipment_categories_table as c', 'e.equipment_category_id', '=', 'c.category_id')
+            ->leftJoin('equipment_categories_table as c', 'e.equipment_category_id', '=', 'c.equipment_category_id')
             ->when(
                 Schema::hasColumn('equipment_table', 'equipment_is_archived'),
                 fn ($q) => $q->where(fn ($inner) => $inner->where('e.equipment_is_archived', false)->orWhereNull('e.equipment_is_archived'))
@@ -11550,7 +11900,7 @@ class MaintenanceController extends Controller
                     ->orWhere('e.equipment_brand_name', 'like', $like)
                     ->orWhere('e.equipment_serial_number', 'like', $like)
                     ->orWhere('r.room_name', 'like', $like)
-                    ->orWhere('c.category_name', 'like', $like);
+                    ->orWhere('c.equipment_category_name', 'like', $like);
             });
         }
 
@@ -11558,7 +11908,7 @@ class MaintenanceController extends Controller
             ->select([
                 'e.*',
                 'r.room_name',
-                'c.category_name',
+                'c.equipment_category_name as category_name',
                 DB::raw($dateExpr.' as added_at_resolved'),
             ])
             ->orderByDesc(DB::raw($dateExpr))
@@ -11589,7 +11939,7 @@ class MaintenanceController extends Controller
 
         $query = DB::table('equipment_table as e')
             ->leftJoin('rooms_table as r', 'e.equipment_room_id', '=', 'r.room_id')
-            ->leftJoin('equipment_categories_table as c', 'e.equipment_category_id', '=', 'c.category_id')
+            ->leftJoin('equipment_categories_table as c', 'e.equipment_category_id', '=', 'c.equipment_category_id')
             ->when(
                 Schema::hasColumn('equipment_table', 'equipment_is_archived'),
                 fn ($q) => $q->where(fn ($inner) => $inner->where('e.equipment_is_archived', false)->orWhereNull('e.equipment_is_archived'))
@@ -11630,7 +11980,7 @@ class MaintenanceController extends Controller
                 $q->where('e.equipment_name', 'like', $like)
                     ->orWhere('e.equipment_asset_tag', 'like', $like)
                     ->orWhere('r.room_name', 'like', $like)
-                    ->orWhere('c.category_name', 'like', $like);
+                    ->orWhere('c.equipment_category_name', 'like', $like);
             });
         }
 
@@ -11642,7 +11992,7 @@ class MaintenanceController extends Controller
                 'e.equipment_purchase_cost',
                 'e.equipment_acquisition_source',
                 'r.room_name',
-                'c.category_name',
+                'c.equipment_category_name as category_name',
                 DB::raw($dateExpr.' as added_at_resolved'),
             ])
             ->orderByDesc(DB::raw($dateExpr))

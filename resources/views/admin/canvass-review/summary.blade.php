@@ -27,7 +27,7 @@
     ];
 @endphp
 
-<div class="mx-auto max-w-6xl space-y-5 pb-12">
+<div class="mx-auto max-w-7xl space-y-5 pb-12">
     {{-- Top Bar: Period Summary Header + Calendar Range Icon + Export PDF --}}
     <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="flex flex-wrap items-center gap-2">
@@ -48,6 +48,28 @@
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
+            {{-- Period Dropdown Filter --}}
+            <form method="GET" action="{{ route($portalPrefix.'.approval-summary.index') }}" class="inline-flex items-center">
+                @if ($statusFilter !== 'all')
+                    <input type="hidden" name="status" value="{{ $statusFilter }}">
+                @endif
+                @if ($search !== '')
+                    <input type="hidden" name="search" value="{{ $search }}">
+                @endif
+                <select
+                    name="period"
+                    onchange="this.form.submit()"
+                    aria-label="Filter by period"
+                    class="h-9 rounded-xl border border-slate-200 bg-white px-3 pr-8 text-xs font-semibold text-slate-700 outline-none transition hover:bg-slate-50 focus:border-blue-500"
+                >
+                    <option value="" @selected($period === '' || $period === 'custom')>All time</option>
+                    <option value="today" @selected($period === 'today')>Today</option>
+                    <option value="week" @selected($period === 'week')>This week</option>
+                    <option value="month" @selected($period === 'month')>This month</option>
+                    <option value="year" @selected($period === 'year')>This year</option>
+                </select>
+            </form>
+
             {{-- Calendar Filter Icon + Range Popover --}}
             <div x-data="{ open: false }" class="relative" @click.outside="open = false">
                 <button
@@ -142,45 +164,6 @@
                 Export PDF
             </a>
         </div>
-    </div>
-
-    {{-- 4 Period Summary Cards: Today | This Week | This Month | This Year --}}
-    <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        @foreach (['today', 'week', 'month', 'year'] as $pKey)
-            @php
-                $card = $summaryReport[$pKey] ?? ['label' => ucfirst($pKey), 'sub' => '', 'submitted' => 0, 'approved' => 0, 'pending' => 0, 'returned_rejected' => 0];
-                $isActive = $period === $pKey;
-                $cardHref = $isActive
-                    ? route($portalPrefix.'.approval-summary.index', array_filter(['status' => $statusFilter !== 'all' ? $statusFilter : '', 'search' => $search]))
-                    : route($portalPrefix.'.approval-summary.index', array_filter(['period' => $pKey, 'status' => $statusFilter !== 'all' ? $statusFilter : '', 'search' => $search]));
-            @endphp
-            <a
-                href="{{ $cardHref }}"
-                class="group rounded-2xl border p-4 shadow-sm transition {{ $isActive ? 'border-blue-400 bg-blue-50/40 ring-1 ring-blue-200' : 'border-slate-200 bg-white hover:border-slate-300' }}"
-            >
-                <div class="flex items-center justify-between gap-2">
-                    <span class="text-xs font-semibold {{ $isActive ? 'text-blue-700' : 'text-slate-700' }}">{{ $card['label'] }}</span>
-                    <span class="truncate text-[11px] font-medium text-slate-400">{{ $card['sub'] }}</span>
-                </div>
-                <div class="mt-3 flex items-baseline gap-1.5">
-                    <span class="text-3xl font-bold tracking-tight tabular-nums text-slate-900">{{ $card['submitted'] }}</span>
-                    <span class="text-xs text-slate-500">{{ $card['submitted'] === 1 ? 'canvass' : 'canvasses' }}</span>
-                </div>
-                <div class="mt-3 flex flex-wrap items-center gap-1.5 text-[11px]">
-                    <span class="inline-flex items-center rounded-md bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-700">
-                        {{ $card['approved'] }} approved
-                    </span>
-                    <span class="inline-flex items-center rounded-md bg-amber-50 px-2 py-0.5 font-semibold text-amber-700">
-                        {{ $card['pending'] }} pending
-                    </span>
-                    @if (($card['returned_rejected'] ?? 0) > 0)
-                        <span class="inline-flex items-center rounded-md bg-rose-50 px-2 py-0.5 font-semibold text-rose-700">
-                            {{ $card['returned_rejected'] }} ret/rej
-                        </span>
-                    @endif
-                </div>
-            </a>
-        @endforeach
     </div>
 
     {{-- Custom Date Range Highlight Strip (when custom range is applied) --}}

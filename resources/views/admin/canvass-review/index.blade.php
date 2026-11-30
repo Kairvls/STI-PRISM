@@ -34,7 +34,7 @@
     $hasDateFilter = $period !== '' || $dateFrom !== '' || $dateTo !== '';
 @endphp
 
-<div class="mx-auto max-w-6xl space-y-4 pb-12">
+<div class="mx-auto max-w-7xl space-y-4 pb-12">
     {{-- Shared 3-Phase Switcher: Pending review | Reviewed RIS | Awaiting Issued by --}}
     @include('admin.partials.ris-phase-tabs', [
         'phase' => 'accept',

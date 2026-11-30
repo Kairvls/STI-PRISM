@@ -778,6 +778,8 @@ Route::middleware(['auth', 'admin'])
         Route::get('/borrowing/summary/export-pdf', [MaintenanceController::class, 'exportBorrowingSummaryPdf'])->name('borrowing.summary.export-pdf');
         Route::get('/equipment/summary', [MaintenanceController::class, 'equipmentSummary'])->name('equipment.summary');
         Route::get('/equipment/summary/export-pdf', [MaintenanceController::class, 'exportEquipmentSummaryPdf'])->name('equipment.summary.export-pdf');
+        Route::get('/reports/sla-performance', [MaintenanceController::class, 'slaPerformance'])->name('reports.sla-performance');
+        Route::get('/reports/sla-performance/export-pdf', [MaintenanceController::class, 'exportSlaPerformancePdf'])->name('reports.sla-performance.export-pdf');
         Route::get('/borrowing/borrowers', [MaintenanceController::class, 'borrowers'])->name('borrowing.borrowers');
         Route::get('/borrowing/borrowers/records', [MaintenanceController::class, 'borrowerRecords'])->name('borrowing.borrowers.records');
         Route::get('/borrowing/event-types', [MaintenanceController::class, 'eventTypes'])->name('borrowing.event-types');
@@ -981,6 +983,11 @@ Route::middleware(['auth', 'admin'])
             '/settings/borrow-fees',
             [AdminController::class, 'updateBorrowFees']
         )->name('settings.borrow-fees.update');
+
+        Route::post(
+            '/settings/report-sla',
+            [AdminController::class, 'updateReportSla']
+        )->name('settings.report-sla.update');
 
         // ==========================================
         // QUICK ACCESS MODAL CONTENT (AJAX)
