@@ -52,17 +52,14 @@
     function isBackdropTarget(el) {
         if (!(el instanceof HTMLElement)) return false;
         if (el === document.body || el === document.documentElement) return false;
+        if (el.closest('button, a, label, input, select, textarea')) return false;
         if (!isVisible(el) || !isFixedOrAbsolute(el)) return false;
+        if (!coversViewport(el)) return false;
 
         var cls = classNameOf(el);
 
-        // Dedicated backdrop layers
+        // Dedicated backdrop layers or single-node fixed inset-0 overlays
         if (/\b(backdrop|overlay|modal-backdrop)\b/i.test(cls) || hasInset0(el)) {
-            return coversViewport(el) || hasInset0(el);
-        }
-
-        // Single-node overlay: fixed inset-0 flex centering with a semi-transparent bg
-        if (/\bfixed\b/.test(cls) && hasInset0(el) && coversViewport(el)) {
             return true;
         }
 

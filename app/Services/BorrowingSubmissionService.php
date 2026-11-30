@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Support\BorrowingDecisionMail;
 use App\Support\BorrowingSlipNumber;
+use App\Support\ComputerSetQrCodes;
 use App\Support\Custodians;
 use App\Support\EquipmentConditions;
 use App\Support\EquipmentInventoryStatuses;
@@ -84,6 +85,14 @@ class BorrowingSubmissionService
                 'rooms_table.room_id'
             )
             ->where('equipment_inventory_status', EquipmentInventoryStatuses::ACTIVE)
+            ->when(
+                Schema::hasColumn('equipment_table', 'equipment_is_borrowable'),
+                fn ($q) => $q->where('equipment_table.equipment_is_borrowable', true)
+            )
+            ->when(
+                Schema::hasColumn('equipment_table', 'workstation_id'),
+                fn ($q) => $q->whereNull('equipment_table.workstation_id')
+            )
             ->where(function ($query) {
                 $query->whereNull('equipment_table.equipment_condition_status')
                     ->orWhereNotIn('equipment_table.equipment_condition_status', EquipmentConditions::NOT_BORROWABLE);
@@ -112,6 +121,9 @@ class BorrowingSubmissionService
             'equipment_table.equipment_quantity',
             'equipment_table.equipment_tracking_mode',
             'equipment_table.equipment_asset_tag',
+            'equipment_table.equipment_serial_number',
+            'equipment_table.equipment_brand_name',
+            'equipment_table.equipment_model',
             'equipment_table.equipment_room_id',
             'rooms_table.room_name',
         ];
@@ -119,6 +131,8 @@ class BorrowingSubmissionService
         $rows = $query
             ->select($select)
             ->orderBy('equipment_name', 'asc')
+            ->orderBy('equipment_asset_tag', 'asc')
+            ->orderBy('equipment_id', 'asc')
             ->get()
             ->map(function ($item) use ($onLoanByEquipment, $pendingByBulkId, $pendingByPool) {
                 $stock = max(1, (int) ($item->equipment_quantity ?? 1));
@@ -135,7 +149,10 @@ class BorrowingSubmissionService
                     'name' => (string) $item->equipment_name,
                     'room' => (string) ($item->room_name ?? ''),
                     'roomId' => $roomId,
-                    'assetTag' => (string) ($item->equipment_asset_tag ?? ''),
+                    'assetTag' => trim((string) ($item->equipment_asset_tag ?? '')),
+                    'serial' => trim((string) ($item->equipment_serial_number ?? '')),
+                    'brand' => trim((string) ($item->equipment_brand_name ?? '')),
+                    'model' => trim((string) ($item->equipment_model ?? '')),
                     'tracking' => $tracking,
                     'stock' => $stock,
                     'available' => $available,
@@ -146,7 +163,88 @@ class BorrowingSubmissionService
             ->values()
             ->all();
 
-        return $this->presentBorrowableCatalog($rows);
+        return $rows;
+    }
+
+    /**
+     * Resolve a scanned equipment QR into a borrowable catalog row.
+     * Computer-set QRs are rejected — scan the unit you want to borrow.
+     *
+     * @return array{success:bool,equipment?:array,code?:string,message?:string,status?:int}
+     */
+    public function resolveBorrowableByQr(string $rawQr): array
+    {
+        $qr = trim(urldecode($rawQr));
+        if (str_contains($qr, '/')) {
+            $qr = basename(parse_url($qr, PHP_URL_PATH) ?: $qr);
+        }
+        $qr = trim($qr);
+
+        if ($qr === '') {
+            return [
+                'success' => false,
+                'code' => 'empty',
+                'message' => 'No QR code detected. Try again.',
+                'status' => 422,
+            ];
+        }
+
+        if (ComputerSetQrCodes::ready()) {
+            $set = ComputerSetQrCodes::findByCode($qr);
+            if (! $set && Schema::hasTable('computer_sets_table')) {
+                $set = DB::table('computer_sets_table')
+                    ->whereRaw('LOWER(computer_set_qr_code) = ?', [mb_strtolower($qr)])
+                    ->first();
+            }
+            if ($set) {
+                return [
+                    'success' => false,
+                    'code' => 'computer_set',
+                    'message' => 'That QR is for a computer set. Scan the QR on the specific equipment unit you want to borrow.',
+                    'status' => 422,
+                ];
+            }
+        }
+
+        if (! Schema::hasTable('equipment_table')
+            || ! Schema::hasColumn('equipment_table', 'equipment_qr_code')) {
+            return [
+                'success' => false,
+                'code' => 'unavailable',
+                'message' => 'QR lookup is not available right now.',
+                'status' => 503,
+            ];
+        }
+
+        $equipmentId = (int) (DB::table('equipment_table')
+            ->whereRaw('LOWER(equipment_qr_code) = ?', [mb_strtolower($qr)])
+            ->value('equipment_id') ?? 0);
+
+        if ($equipmentId <= 0) {
+            return [
+                'success' => false,
+                'code' => 'not_found',
+                'message' => 'No equipment matches this QR code.',
+                'status' => 404,
+            ];
+        }
+
+        $row = collect($this->borrowableCatalog())
+            ->firstWhere('id', $equipmentId);
+
+        if (! is_array($row)) {
+            return [
+                'success' => false,
+                'code' => 'not_borrowable',
+                'message' => 'This equipment is not available to borrow right now (it may be out, assigned, under maintenance, or not marked borrowable).',
+                'status' => 422,
+            ];
+        }
+
+        return [
+            'success' => true,
+            'equipment' => $row,
+        ];
     }
 
     /**
@@ -181,12 +279,30 @@ class BorrowingSubmissionService
 
             usort($members, fn (array $a, array $b) => ((int) $a['id']) <=> ((int) $b['id']));
             $first = $members[0];
+            $tags = array_values(array_filter(array_map(fn (array $m) => trim((string) ($m['assetTag'] ?? '')), $members)));
+            $tagRange = '';
+            if (count($tags) === 1) {
+                $tagRange = $tags[0];
+            } elseif (count($tags) > 1) {
+                $firstTag = $tags[0];
+                $lastTag = $tags[count($tags) - 1];
+                $lastDash = strrpos($lastTag, '-');
+                $firstDash = strrpos($firstTag, '-');
+                $samePrefix = $firstDash !== false && $lastDash !== false
+                    && substr($firstTag, 0, $firstDash) === substr($lastTag, 0, $lastDash);
+                $tagRange = $samePrefix
+                    ? ($firstTag.' – '.substr($lastTag, $lastDash + 1))
+                    : ($firstTag.' – '.$lastTag);
+            }
             $presented[] = [
                 'id' => (int) $first['id'],
                 'name' => (string) $first['name'],
                 'room' => (string) ($first['room'] ?? ''),
                 'roomId' => (int) ($first['roomId'] ?? 0),
-                'assetTag' => '',
+                'assetTag' => $tagRange,
+                'serial' => '',
+                'brand' => (string) ($first['brand'] ?? ''),
+                'model' => (string) ($first['model'] ?? ''),
                 'tracking' => 'Bulk',
                 'stock' => array_sum(array_map(fn (array $member) => (int) $member['stock'], $members)),
                 'available' => array_sum(array_map(fn (array $member) => (int) $member['available'], $members)),
@@ -289,6 +405,14 @@ class BorrowingSubmissionService
         $units = DB::table('equipment_table')
             ->where('equipment_room_id', $roomId)
             ->where('equipment_inventory_status', EquipmentInventoryStatuses::ACTIVE)
+            ->when(
+                Schema::hasColumn('equipment_table', 'equipment_is_borrowable'),
+                fn ($q) => $q->where('equipment_table.equipment_is_borrowable', true)
+            )
+            ->when(
+                Schema::hasColumn('equipment_table', 'workstation_id'),
+                fn ($q) => $q->whereNull('equipment_table.workstation_id')
+            )
             ->where(function ($query) {
                 $query->whereNull('equipment_condition_status')
                     ->orWhereNotIn('equipment_condition_status', EquipmentConditions::NOT_BORROWABLE);
@@ -355,6 +479,17 @@ class BorrowingSubmissionService
      */
     private function assertBorrowableCondition(object $equipment): void
     {
+        $name = trim((string) ($equipment->equipment_name ?? ''));
+        $label = $name !== '' ? $name : 'This equipment';
+
+        if (property_exists($equipment, 'equipment_is_borrowable') && ! (bool) $equipment->equipment_is_borrowable) {
+            throw new RuntimeException($label.' is marked as non-borrowable and cannot be borrowed.');
+        }
+
+        if (property_exists($equipment, 'workstation_id') && ! empty($equipment->workstation_id)) {
+            throw new RuntimeException($label.' is assigned to a Computer Set and cannot be borrowed.');
+        }
+
         $condition = (string) ($equipment->equipment_condition_status ?? '');
         $status = (string) ($equipment->equipment_inventory_status ?? '');
         $blocked = EquipmentConditions::blocksBorrowing($condition)
@@ -364,8 +499,6 @@ class BorrowingSubmissionService
             return;
         }
 
-        $name = trim((string) ($equipment->equipment_name ?? ''));
-        $label = $name !== '' ? $name : 'This equipment';
         $reason = match (true) {
             $condition === EquipmentConditions::DAMAGED => 'damaged',
             $condition === EquipmentConditions::DEFECTIVE => 'defective',

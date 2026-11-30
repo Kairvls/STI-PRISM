@@ -1,10 +1,11 @@
 @extends ("layouts.maintenance-layout")
 
-@section ("title", ($isStockPage ?? false) ? "Inventory" : "All Equipment")
+@section ("title", ($isStockPage ?? false) ? "Equipment in Storage" : "Equipment Inventory")
 
 @section ("content")
     @php
         $isStockPage = $isStockPage ?? (($scope ?? 'stock') === 'stock');
+        $isInventoryHub = ! $isStockPage;
         $canMaintain = \App\Support\RoleAccess::hasRole(\App\Support\RoleAccess::MAINTENANCE);
         $inAdminPortal = request()->is('admin/*');
         // The Administrator adds, edits and disposes; Maintenance only transfers stock out and views the full register.
@@ -15,21 +16,21 @@
         $disposeAction = $inAdminPortal ? '/admin/inventory/dispose' : '/maintenance/disposal/store';
         $markReplacedAction = $inAdminPortal ? '/admin/inventory/mark-replaced' : '/maintenance/disposal/mark-replaced';
         $inventoryExportPdfUrl = $inAdminPortal ? '/admin/inventory/export-pdf' : '/maintenance/equipment/inventory/export-pdf';
-        $showHistory = $isStockPage && ($movementHistory ?? null) !== null && request('view') === 'history';
-        $showReplacementArrived = $isStockPage && request('view') === 'replacement';
+        $showHistory = $isInventoryHub && ($movementHistory ?? null) !== null && request('view') === 'history';
+        $showReplacementArrived = $isInventoryHub && request('view') === 'replacement';
         $selectable = $canTransfer && ! $showHistory && ! $showReplacementArrived;
         $acquisitionReady = \App\Support\EquipmentAcquisition::ready();
         $acquisitionSuppliers = \App\Support\EquipmentAcquisition::supplierOptions();
         $equipmentBrands = \App\Support\EquipmentBrands::options();
         $equipmentModels = \App\Support\EquipmentModels::options();
-        $acquisitionPeople = $isStockPage ? \App\Support\Custodians::assignable() : collect();
+        $acquisitionPeople = ($isStockPage || $isInventoryHub) ? \App\Support\Custodians::assignable() : collect();
         $transferNeedsApproval = $canTransfer && \App\Support\TransferRequests::requiresApproval();
         $pendingTransferIds = $canTransfer ? \App\Support\TransferRequests::pendingEquipmentIds() : [];
         $pendingTransferCount = $canTransfer ? \App\Support\TransferRequests::pendingCount() : 0;
         $transferRequestsUrl = $inAdminPortal ? '/admin/inventory/transfer-requests' : '/maintenance/equipment/transfer-requests';
         $transferPeople = $canTransfer ? $acquisitionPeople : collect();
         $transferDepartments = $canTransfer ? \App\Support\Departments::options() : collect();
-        $replacementCandidates = $isStockPage ? \App\Support\EquipmentAcquisition::replacementCandidates() : collect();
+        $replacementCandidates = $isInventoryHub ? \App\Support\EquipmentAcquisition::replacementCandidates() : collect();
         $eqImageUrl = function ($path) {
             if (!filled($path)) {
                 return '';
@@ -87,7 +88,7 @@
             $openBalanceReports = $openBalance['reports'] ?? [];
             $openBalancePending = (int) (($openBalance['totals']['pending_stock'] ?? 0));
             $openBalancePendingReplacement = (int) (($openBalance['totals']['pending_replacement'] ?? 0));
-            $showOpenBalanceBtn = $isStockPage && $canManage && ! empty($openBalanceReports);
+            $showOpenBalanceBtn = $isInventoryHub && $canManage && ! empty($openBalanceReports);
 
             $exportQuery = http_build_query(request()->only(['search', 'category', 'condition', 'status', 'room', 'date_from', 'date_to', 'edited_from', 'edited_to', 'sort']));
             $inventoryUrl = $inAdminPortal ? url('/admin/inventory') : url('/maintenance/equipment/inventory');
@@ -101,7 +102,7 @@
         <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="flex min-w-0 items-center gap-2">
                 <h1 class="truncate text-lg font-semibold tracking-tight text-slate-900">
-                    {{ $isStockPage ? 'Inventory' : 'All Equipment' }}
+                    {{ $isStockPage ? 'Equipment in Storage' : 'Equipment Inventory' }}
                 </h1>
                 <span class="inline-flex shrink-0 items-center rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
                     {{ number_format($equipment->total()) }} {{ \Illuminate\Support\Str::plural('item', $equipment->total()) }}
@@ -121,7 +122,7 @@
                         >
                             <i data-lucide="more-horizontal" class="h-4 w-4 text-slate-500"></i>
                             <span>Actions</span>
-                            <span id="inventoryToolsBadge" class="{{ ($pendingTransferCount + ($showOpenBalanceBtn ? $openBalancePending : 0)) > 0 ? '' : 'hidden' }} inline-flex min-w-[1.15rem] items-center justify-center rounded-full bg-slate-900 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">{{ $pendingTransferCount + ($showOpenBalanceBtn ? $openBalancePending : 0) }}</span>
+                            <span id="inventoryToolsBadge" class="{{ $pendingTransferCount > 0 ? '' : 'hidden' }} inline-flex min-w-[1.15rem] items-center justify-center rounded-full bg-slate-900 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">{{ $pendingTransferCount }}</span>
                             <i data-lucide="chevron-down" class="h-3.5 w-3.5 text-slate-400"></i>
                         </button>
 
@@ -131,23 +132,6 @@
                             role="menu"
                             class="fixed z-[90] hidden w-60 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl shadow-slate-950/10"
                         >
-                            @if ($showOpenBalanceBtn)
-                                <button
-                                    type="button"
-                                    role="menuitem"
-                                    onclick="closeEqMenus(); openInventoryOpenBalanceModal()"
-                                    class="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-amber-800 transition hover:bg-amber-50"
-                                >
-                                    <span class="inline-flex items-center gap-2">
-                                        <i data-lucide="scale" class="h-3.5 w-3.5 text-amber-600"></i>
-                                        RR ready to stock
-                                    </span>
-                                    @if ($openBalancePending > 0)
-                                        <span class="inline-flex min-w-[1.2rem] items-center justify-center rounded-full bg-amber-600 px-1.5 py-0.5 text-[10px] font-bold text-white">{{ $openBalancePending }}</span>
-                                    @endif
-                                </button>
-                                <div class="my-1 border-t border-slate-100"></div>
-                            @endif
                             @if ($canTransfer)
                                 @if (! $showHistory && ! $showReplacementArrived)
                                     <button
@@ -160,7 +144,7 @@
                                     >
                                         <span class="inline-flex items-center gap-2">
                                             <i data-lucide="check-square" class="h-3.5 w-3.5 text-slate-400"></i>
-                                            Transfer selected
+                                            Deploy selected
                                         </span>
                                         <span id="inventoryTransferSelectedCount" class="inline-flex min-w-[1.2rem] items-center justify-center rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-700">0</span>
                                     </button>
@@ -187,8 +171,8 @@
                                         @if (empty($stockTransferIds ?? [])) disabled @endif
                                         class="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-slate-700 transition hover:bg-slate-50 hover:text-slate-950 disabled:cursor-not-allowed disabled:opacity-45"
                                     >
-                                        <i data-lucide="arrow-right-left" class="h-3.5 w-3.5 text-sky-600"></i>
-                                        <span>Transfer all filtered</span>
+                                        <i data-lucide="arrow-right-from-line" class="h-3.5 w-3.5 text-sky-600"></i>
+                                        <span>Deploy all filtered</span>
                                     </button>
                                     <div class="my-1 border-t border-slate-100"></div>
                                 @endif
@@ -216,18 +200,6 @@
                             </a>
                         </div>
                     </div>
-
-                    @if ($canManage)
-                        <button
-                            type="button"
-                            onclick="openAddEquipmentModal()"
-                            class="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#0025cc] px-3.5 text-xs font-semibold text-white shadow-sm transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50"
-                            @if (!($defaultStorageRoomId ?? null)) disabled @endif
-                        >
-                            <i data-lucide="plus" class="h-4 w-4"></i>
-                            <span>Add Equipment</span>
-                        </button>
-                    @endif
                 @else
                     <div class="relative">
                         <button
@@ -240,6 +212,9 @@
                         >
                             <i data-lucide="more-horizontal" class="h-4 w-4 text-slate-500"></i>
                             <span>Actions</span>
+                            @if ($showOpenBalanceBtn && $openBalancePending > 0)
+                                <span class="inline-flex min-w-[1.15rem] items-center justify-center rounded-full bg-amber-600 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">{{ $openBalancePending }}</span>
+                            @endif
                             <i data-lucide="chevron-down" class="h-3.5 w-3.5 text-slate-400"></i>
                         </button>
 
@@ -247,8 +222,25 @@
                             id="allEquipmentUtilitiesMenu"
                             data-eq-menu
                             role="menu"
-                            class="fixed z-[90] hidden w-56 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl shadow-slate-950/10"
+                            class="fixed z-[90] hidden w-60 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl shadow-slate-950/10"
                         >
+                            @if ($showOpenBalanceBtn)
+                                <button
+                                    type="button"
+                                    role="menuitem"
+                                    onclick="closeEqMenus(); openInventoryOpenBalanceModal()"
+                                    class="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-amber-800 transition hover:bg-amber-50"
+                                >
+                                    <span class="inline-flex items-center gap-2">
+                                        <i data-lucide="scale" class="h-3.5 w-3.5 text-amber-600"></i>
+                                        RR ready to stock
+                                    </span>
+                                    @if ($openBalancePending > 0)
+                                        <span class="inline-flex min-w-[1.2rem] items-center justify-center rounded-full bg-amber-600 px-1.5 py-0.5 text-[10px] font-bold text-white">{{ $openBalancePending }}</span>
+                                    @endif
+                                </button>
+                                <div class="my-1 border-t border-slate-100"></div>
+                            @endif
                             <a
                                 href="{{ $inventoryExportPdfUrl }}?{{ $exportQuery }}"
                                 role="menuitem"
@@ -273,7 +265,7 @@
                                 class="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 hover:text-slate-950"
                             >
                                 <i data-lucide="warehouse" class="h-3.5 w-3.5 text-slate-400"></i>
-                                <span>Storage Inventory</span>
+                                <span>Equipment in Storage</span>
                             </a>
                             <a
                                 href="{{ $historyUrl }}"
@@ -294,6 +286,18 @@
                             </a>
                         </div>
                     </div>
+
+                    @if ($canManage)
+                        <button
+                            type="button"
+                            onclick="openAddEquipmentModal()"
+                            class="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#0025cc] px-3.5 text-xs font-semibold text-white shadow-sm transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50"
+                            @if (!($defaultStorageRoomId ?? null)) disabled @endif
+                        >
+                            <i data-lucide="plus" class="h-4 w-4"></i>
+                            <span>Add Equipment</span>
+                        </button>
+                    @endif
                 @endif
             </div>
         </div>
@@ -302,7 +306,7 @@
             <div class="flex items-start gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
                 <i data-lucide="info" class="mt-0.5 h-4 w-4 shrink-0 text-slate-400"></i>
                 <p>
-                    Transfer stock to a room, a person or a department from here.
+                    Deploy equipment in storage to a room, a person or a department from here.
                     @if ($transferNeedsApproval)
                         Each transfer is sent to the Administrator for approval first.
                     @endif
@@ -479,13 +483,13 @@
             </form>
         </div>-->
 
-        @if ($isStockPage)
+        @if ($isInventoryHub)
             @php
                 $replacementArrivedCount = (int) ($pendingReplacementReceivableCount ?? ($pendingReplacementLines ?? collect())->count());
                 $viewTabs = [
-                    'stock' => [
-                        'label' => 'In storage',
-                        'icon' => 'warehouse',
+                    'all' => [
+                        'label' => 'All equipment',
+                        'icon' => 'layers',
                         'count' => $equipment->total(),
                         'url' => request()->fullUrlWithQuery(['view' => null, 'history' => null, 'history_search' => null, 'history_page' => null]),
                     ],
@@ -502,7 +506,7 @@
                         'url' => request()->fullUrlWithQuery(['view' => 'history', 'page' => null]),
                     ],
                 ];
-                $activeViewTab = $showHistory ? 'history' : ($showReplacementArrived ? 'replacement' : 'stock');
+                $activeViewTab = $showHistory ? 'history' : ($showReplacementArrived ? 'replacement' : 'all');
             @endphp
             <div id="inventory-tables" class="-mb-3 flex scroll-mt-24 items-center">
                 <div class="inline-flex rounded-xl bg-slate-100 p-1" role="tablist" aria-label="Inventory view">
@@ -980,22 +984,39 @@
                                         \App\Support\EquipmentInventoryStatuses::DISPOSED,
                                         \App\Support\EquipmentInventoryStatuses::PENDING_DISPOSAL,
                                     ], true);
+                                $rowCondition = trim((string) ($item->equipment_condition_status ?? 'Good'));
+                                $rowInvStatus = trim((string) ($item->equipment_inventory_status ?? ''));
+                                $rowIsDeployable = ($rowCondition === '' || $rowCondition === 'Good')
+                                    && in_array($rowInvStatus, ['', \App\Support\EquipmentInventoryStatuses::ACTIVE, 'In Stock'], true);
                                 $rowPendingTransfer = $canTransfer && isset($pendingTransferIds[(int) $item->equipment_id]);
-                                $rowCanTransfer = $canTransfer && ! $rowPendingTransfer;
-                                $rowCanEditStock = $canManage && $isStockPage && empty($item->grouped_bulk);
-                                $rowCanMarkReplaced = $canManage && ($item->equipment_inventory_status ?? '') === 'For Replacement';
-                                $rowCanStockMove = $canManage && $isStoresRow && ($item->equipment_inventory_status ?? '') !== 'Disposed';
+                                $rowCanTransfer = $canTransfer && ! $rowPendingTransfer && $rowIsDeployable;
+                                $rowCanEditStock = $canManage && $isInventoryHub && empty($item->grouped_bulk);
+                                $rowCanMarkReplaced = $canManage && $rowInvStatus === 'For Replacement';
                                 $rowCanAdminDispose = $canManage && $canDisposeRow;
                                 $rowCanMaintEdit = $canEditStatus && empty($item->grouped_bulk);
                                 $rowCanMaintDispose = $rowCanMaintEdit && $canDisposeRow;
-                                $rowHasMenu = $rowPendingTransfer
+                                $rowOnlyDeploy = $rowCanTransfer
+                                    && ! $rowPendingTransfer
+                                    && ! $rowCanEditStock
+                                    && ! $rowCanMarkReplaced
+                                    && ! $rowCanAdminDispose
+                                    && ! $rowCanMaintEdit
+                                    && ! $rowCanMaintDispose;
+                                $rowOnlyDispose = ($rowCanAdminDispose || $rowCanMaintDispose)
+                                    && ! $rowCanTransfer
+                                    && ! $rowPendingTransfer
+                                    && ! $rowCanEditStock
+                                    && ! $rowCanMarkReplaced
+                                    && ! $rowCanMaintEdit;
+                                $rowHasMenu = ! $rowOnlyDeploy && ! $rowOnlyDispose && (
+                                    $rowPendingTransfer
                                     || $rowCanTransfer
                                     || $rowCanEditStock
                                     || $rowCanMarkReplaced
-                                    || $rowCanStockMove
                                     || $rowCanAdminDispose
                                     || $rowCanMaintEdit
-                                    || $rowCanMaintDispose;
+                                    || $rowCanMaintDispose
+                                );
                                 $rowMenuId = 'eqRowMenu_' . (int) $item->equipment_id . '_' . $loop->index;
                             @endphp
                             <tr class="align-middle transition-colors duration-150 hover:bg-slate-50/80">
@@ -1075,7 +1096,7 @@
 
                                 <td class="px-3.5 py-3 align-middle">
                                     <p class="text-[13px] font-medium leading-tight {{ filled($item->room_name) ? 'text-slate-700' : 'text-slate-400' }}">{{ $item->room_name ?: 'Unassigned' }}</p>
-                                    @if ($placementZone !== '')
+                                    @if ($placementZone !== '' && strcasecmp($placementZone, 'Holding') !== 0)
                                         <p class="mt-0.5 text-[11px] leading-tight text-slate-400">{{ $placementZone }}</p>
                                     @endif
                                 </td>
@@ -1155,8 +1176,43 @@
                                             <span>View</span>
                                         </button>
 
-                                        {{-- COMPACT "..." SECONDARY ACTIONS MENU --}}
-                                        @if ($rowHasMenu)
+                                        @if ($rowOnlyDeploy)
+                                            <button
+                                                type="button"
+                                                onclick="openInventoryTransferToModal(
+                                                    {{ (int) $item->equipment_id }},
+                                                    {{ json_encode($item->equipment_name) }},
+                                                    {{ json_encode($item->room_name ?? '') }},
+                                                    {{ json_encode($item->equipment_asset_tag ?? '') }},
+                                                    {{ json_encode($item->equipment_tracking_mode ?? 'Individual') }},
+                                                    {{ (int) ($item->equipment_quantity ?? 1) }}
+                                                )"
+                                                class="inline-flex h-7 items-center justify-center gap-1 rounded-md border border-sky-200 bg-sky-50/70 px-2.5 text-xs font-semibold text-sky-700 transition hover:border-sky-300 hover:bg-sky-100 hover:text-sky-900"
+                                                aria-label="Deploy {{ $item->equipment_name }}"
+                                                title="{{ $transferNeedsApproval ? 'Request deployment' : 'Deploy to a room' }}"
+                                            >
+                                                <i data-lucide="arrow-right-from-line" class="h-3.5 w-3.5"></i>
+                                                <span>{{ $transferNeedsApproval ? 'Request' : 'Deploy' }}</span>
+                                            </button>
+                                        @elseif ($rowOnlyDispose)
+                                            <button
+                                                type="button"
+                                                onclick="openInventoryDisposeModal(
+                                                    {{ (int) $item->equipment_id }},
+                                                    {{ json_encode($item->equipment_name) }},
+                                                    {{ (int) ($item->equipment_room_id ?? 0) }},
+                                                    {{ json_encode($item->equipment_asset_tag ?? '') }},
+                                                    {{ json_encode($item->equipment_category_name ?? '') }},
+                                                    {{ json_encode($item->equipment_quantity ?? 1) }}
+                                                )"
+                                                class="inline-flex h-7 items-center justify-center gap-1 rounded-md border border-rose-200 bg-rose-50/70 px-2.5 text-xs font-semibold text-rose-700 transition hover:border-rose-300 hover:bg-rose-100 hover:text-rose-900"
+                                                aria-label="Dispose {{ $item->equipment_name }}"
+                                                title="Send to Equipment Disposal"
+                                            >
+                                                <i data-lucide="archive-x" class="h-3.5 w-3.5"></i>
+                                                <span>Dispose</span>
+                                            </button>
+                                        @elseif ($rowHasMenu)
                                             <button
                                                 type="button"
                                                 onclick="toggleEqMenu(this, '{{ $rowMenuId }}', event)"
@@ -1198,8 +1254,8 @@
                                                         )"
                                                         class="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-50 hover:text-slate-950"
                                                     >
-                                                        <i data-lucide="arrow-right-left" class="h-3.5 w-3.5 text-sky-600"></i>
-                                                        <span>{{ $transferNeedsApproval ? 'Send for approval' : 'Transfer' }}</span>
+                                                        <i data-lucide="arrow-right-from-line" class="h-3.5 w-3.5 text-sky-600"></i>
+                                                        <span>{{ $transferNeedsApproval ? 'Request deployment' : 'Deploy' }}</span>
                                                     </button>
                                                 @endif
 
@@ -1225,7 +1281,8 @@
                                                             '{{ $item->equipment_warranty_expiration ? \Carbon\Carbon::parse($item->equipment_warranty_expiration)->format('Y-m-d') : '' }}',
                                                             '{{ $item->equipment_useful_life_years ?? '' }}',
                                                             {{ json_encode($eqImageUrl($item->equipment_image)) }},
-                                                            {{ json_encode(\App\Support\EquipmentAcquisition::formPayload($item)) }}
+                                                            {{ json_encode(\App\Support\EquipmentAcquisition::formPayload($item)) }},
+                                                            {{ (isset($item->equipment_is_borrowable) ? (bool) $item->equipment_is_borrowable : true) ? 'true' : 'false' }}
                                                         )"
                                                         class="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-50 hover:text-slate-950"
                                                     >
@@ -1249,22 +1306,6 @@
                                                     </button>
                                                 @endif
 
-                                                @if ($rowCanStockMove)
-                                                    <button
-                                                        type="button"
-                                                        role="menuitem"
-                                                        onclick="closeEqMenus(); openStockMovementModal(
-                                                            {{ (int) $item->equipment_id }},
-                                                            {{ json_encode($item->equipment_name) }},
-                                                            {{ (int) ($item->equipment_quantity ?? 0) }}
-                                                        )"
-                                                        class="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-50 hover:text-slate-950"
-                                                    >
-                                                        <i data-lucide="clipboard-list" class="h-3.5 w-3.5 text-slate-500"></i>
-                                                        <span>Stock movement</span>
-                                                    </button>
-                                                @endif
-
                                                 @if ($rowCanMaintEdit)
                                                     <button
                                                         type="button"
@@ -1283,7 +1324,7 @@
                                                 @endif
 
                                                 @if ($rowCanAdminDispose || $rowCanMaintDispose)
-                                                    @if ($rowPendingTransfer || $rowCanTransfer || $rowCanEditStock || $rowCanMarkReplaced || $rowCanStockMove || $rowCanMaintEdit)
+                                                    @if ($rowPendingTransfer || $rowCanTransfer || $rowCanEditStock || $rowCanMarkReplaced || $rowCanMaintEdit)
                                                         <div class="my-1 border-t border-slate-100"></div>
                                                     @endif
                                                     <button
@@ -1667,7 +1708,7 @@
             </div>
         @endif
 
-        @if ($isStockPage && $canManage)
+        @if ($isInventoryHub && $canManage)
             @include('maintenance-personnel.equipment.partials.inventory-open-balance')
         @endif
     </div>
@@ -1680,7 +1721,7 @@
         @include('maintenance-personnel.equipment.partials.equipment-asset-drawer', [
             'equipmentActiveMeansInStock' => $isStockPage,
         ])
-    @if ($isStockPage && $canManage)
+    @if ($isInventoryHub && $canManage)
         @include('maintenance-personnel.equipment.partials.add-equipment-wizard', ['isStockPage' => true, 'wizardTitle' => 'Add to inventory'])
         @include('maintenance-personnel.equipment.partials.batch-add-wizard')
     @endif
@@ -1754,23 +1795,22 @@
                     <div class="space-y-4 rounded-2xl bg-slate-50/80 p-4 ring-1 ring-slate-200/80">
                         <p class="text-[11px] font-semibold uppercase tracking-wide text-slate-400">What & where</p>
                         <div>
-                            <label for="edit_equipment_name" class="{{ $eqLabel }}">Equipment name <span class="text-rose-500">*</span></label>
+                            <label for="edit_equipment_name" class="{{ $eqLabel }}">Equipment name</label>
                             <input id="edit_equipment_name" type="text" name="equipment_name" required maxlength="{{ \App\Support\InputLimits::NAME }}" class="{{ $eqField }}" />
                         </div>
                         <div>
                             <label for="edit_category" class="{{ $eqLabel }}">Classification</label>
-                            <select id="edit_category" name="equipment_category_id" required class="{{ $eqField }} bg-slate-100 text-slate-600" disabled>
+                            <select id="edit_category" name="equipment_category_id" required class="{{ $eqField }} bg-slate-100 text-slate-600 cursor-not-allowed" disabled title="Classification cannot be changed after stock-in.">
                                 <option value="">Select classification</option>
                                 @foreach ($categories as $category)
                                     <option value="{{ $category->equipment_category_id }}">{{ $category->equipment_category_name }}</option>
                                 @endforeach
                             </select>
                             <input type="hidden" id="edit_category_locked" name="equipment_category_id" value="" disabled />
-                            <p class="mt-1.5 text-[11px] leading-4 text-slate-500">Classification is set when the item is stocked and cannot be changed here.</p>
                         </div>
                         <div>
                             <label for="edit_room" class="{{ $eqLabel }}">Room</label>
-                            <select id="edit_room" name="equipment_room_id" required class="{{ $eqField }} bg-slate-100 text-slate-600" disabled>
+                            <select id="edit_room" name="equipment_room_id" required class="{{ $eqField }} bg-slate-100 text-slate-600 cursor-not-allowed" disabled title="To move this item, use Deploy or Transfer.">
                                 <option value="">Select room</option>
                                 @foreach ($rooms as $room)
                                     <option value="{{ $room->room_id }}">
@@ -1779,7 +1819,6 @@
                                 @endforeach
                             </select>
                             <input type="hidden" id="edit_room_locked" name="equipment_room_id" value="" disabled />
-                            <p id="edit_room_hint" class="mt-1.5 text-[11px] leading-4 text-slate-500">To move this item, use Transfer from Inventory.</p>
                         </div>
                     </div>
                     <div class="space-y-4 rounded-2xl bg-slate-50/80 p-4 ring-1 ring-slate-200/80">
@@ -1787,31 +1826,44 @@
                         <div class="grid grid-cols-2 gap-3">
                             <div>
                                 <label for="edit_quantity" class="{{ $eqLabel }}">Qty</label>
-                                <input id="edit_quantity" type="number" min="1" max="{{ \App\Support\InputLimits::QTY }}" name="equipment_quantity" class="{{ $eqField }}" @if (\App\Support\EquipmentStockLedger::enabled()) readonly @endif />
-                                @if (\App\Support\EquipmentStockLedger::enabled())
-                                    <p class="mt-1.5 text-[11px] leading-4 text-slate-500">On-hand quantity changes through receipts, transfers, issue, spoilage, or a count adjustment.</p>
-                                @endif
+                                <input
+                                    id="edit_quantity"
+                                    type="number"
+                                    min="1"
+                                    max="{{ \App\Support\InputLimits::QTY }}"
+                                    name="equipment_quantity"
+                                    class="{{ $eqField }} bg-slate-100 text-slate-600 cursor-not-allowed"
+                                    readonly
+                                    tabindex="-1"
+                                    title="Quantity cannot be changed here."
+                                />
                             </div>
                             <div>
                                 <label for="edit_condition" class="{{ $eqLabel }}">Condition</label>
-                                <select id="edit_condition" name="equipment_condition_status" class="{{ $eqField }}">
+                                <select id="edit_condition" class="{{ $eqField }} bg-slate-100 text-slate-600 cursor-not-allowed" disabled title="Condition is updated through Damage Reports, Maintenance, and Borrow Returns.">
                                     <option value="Good">Good</option>
                                     <option value="Under Maintenance">Under Maintenance</option>
                                     <option value="Defective">Defective</option>
                                     <option value="Damaged">Damaged</option>
                                 </select>
-                                <p id="edit_condition_hint" class="mt-1.5 text-[11px] leading-4 text-slate-500">Damaged equipment can be disposed from Equipment Disposal.</p>
+                                <input type="hidden" id="edit_condition_locked" name="equipment_condition_status" value="" />
                             </div>
                         </div>
                         <div>
                             <label for="edit_status" class="{{ $eqLabel }}">Inventory status</label>
-                            <select id="edit_status" name="equipment_inventory_status" class="{{ $eqField }}">
+                            <select id="edit_status" class="{{ $eqField }} bg-slate-100 text-slate-600 cursor-not-allowed" disabled title="Inventory status is managed automatically by Borrowing, Maintenance, Replacement, and Disposal.">
                                 <option value="Active">{{ $isStockPage ? \App\Support\EquipmentInventoryStatuses::IN_STOCK_LABEL : 'Active' }}</option>
                                 <option value="Under Maintenance">Under maintenance</option>
                             </select>
-                            <input type="hidden" id="edit_status_locked" value="" disabled />
-                            <p class="mt-1.5 text-[11px] leading-4 text-slate-500">Borrowed, replacement, and disposal are set by their own records.</p>
-                            <p id="edit_disposal_lock_note" class="mt-1.5 hidden text-[11px] leading-4 text-slate-500">This unit is already disposed. Condition and inventory status stay with Equipment Disposal.</p>
+                            <input type="hidden" id="edit_status_locked" name="equipment_inventory_status" value="" />
+                            <p id="edit_disposal_lock_note" class="mt-1.5 hidden text-[11px] leading-4 text-slate-500">This unit is already disposed.</p>
+                        </div>
+                        <div>
+                            <label for="edit_is_borrowable" class="{{ $eqLabel }}">Borrowing policy</label>
+                            <select id="edit_is_borrowable" name="equipment_is_borrowable" class="{{ $eqField }}">
+                                <option value="1">Borrowable</option>
+                                <option value="0">Not borrowable</option>
+                            </select>
                         </div>
                     </div>
                 </div>
@@ -1864,16 +1916,15 @@
                         </div>
                         <div>
                             <label for="edit_purchase_date" class="{{ $eqLabel }}">Purchased</label>
-                            <input id="edit_purchase_date" type="date" name="equipment_purchase_date" class="{{ $eqField }} bg-slate-100 text-slate-600" readonly tabindex="-1" />
-                            <p class="mt-1 text-[11px] text-slate-500">From intake or procurement; not editable here.</p>
+                            <input id="edit_purchase_date" type="date" name="equipment_purchase_date" class="{{ $eqField }} bg-slate-100 text-slate-600 cursor-not-allowed" readonly tabindex="-1" title="From intake or procurement; not editable here." />
                         </div>
                         <div>
                             <label for="edit_acquired_date" class="{{ $eqLabel }}">Acquired</label>
-                            <input id="edit_acquired_date" type="date" name="equipment_acquired_date" class="{{ $eqField }} bg-slate-100 text-slate-600" readonly tabindex="-1" />
+                            <input id="edit_acquired_date" type="date" name="equipment_acquired_date" class="{{ $eqField }} bg-slate-100 text-slate-600 cursor-not-allowed" readonly tabindex="-1" title="From intake or procurement; not editable here." />
                         </div>
                         <div>
                             <label for="edit_purchase_cost" class="{{ $eqLabel }}">Purchase cost (₱)</label>
-                            <input id="edit_purchase_cost" type="number" name="equipment_purchase_cost" min="0" max="{{ \App\Support\InputLimits::COST }}" step="0.01" placeholder="0.00" class="{{ $eqField }} bg-slate-100 text-slate-600" readonly tabindex="-1" />
+                            <input id="edit_purchase_cost" type="number" name="equipment_purchase_cost" min="0" max="{{ \App\Support\InputLimits::COST }}" step="0.01" placeholder="0.00" class="{{ $eqField }} bg-slate-100 text-slate-600 cursor-not-allowed" readonly tabindex="-1" title="From intake or procurement; not editable here." />
                         </div>
                         <div>
                             <label
@@ -1902,7 +1953,6 @@
                                 placeholder="Default 5"
                                 class="{{ $eqField }}"
                             />
-                            <p class="mt-1 text-[11px] text-slate-500">Used for replacement broadcasts when equipment nears end of life.</p>
                         </div>
                     </div>
                     @if ($acquisitionReady)
@@ -2078,7 +2128,7 @@
                     }
                     select.value = condition;
                 }
-                select.disabled = locked;
+                select.disabled = true;
             }
             const statusSelect = document.getElementById("edit_status");
             if (statusSelect && locked) {
@@ -2112,10 +2162,16 @@
             warranty,
             usefulLifeYears,
             imageUrl,
-            acquisition
+            acquisition,
+            isBorrowable = true
         ) {
             document.getElementById("editEquipmentForm").action =
                 @json($equipmentActionBase.'/update/') + id;
+
+            const borrowableSelect = document.getElementById("edit_is_borrowable");
+            if (borrowableSelect) {
+                borrowableSelect.value = isBorrowable === false ? "0" : "1";
+            }
 
             document.getElementById("edit_equipment_name").value = name;
 
@@ -2158,8 +2214,23 @@
             document.getElementById("edit_quantity").value = quantity;
 
             setEqSelectValue("edit_condition", condition);
+            const condSelect = document.getElementById("edit_condition");
+            const condLocked = document.getElementById("edit_condition_locked");
+            if (condSelect) condSelect.disabled = true;
+            if (condLocked) condLocked.value = condition || "";
 
             lockDocumentStatus("edit_status", "edit_status_locked", status);
+            const statusSelect = document.getElementById("edit_status");
+            const statusLocked = document.getElementById("edit_status_locked");
+            if (statusSelect) {
+                statusSelect.disabled = true;
+                statusSelect.removeAttribute("name");
+            }
+            if (statusLocked) {
+                statusLocked.disabled = false;
+                statusLocked.setAttribute("name", "equipment_inventory_status");
+                statusLocked.value = status || "";
+            }
 
             syncEditDisposalLock(condition, status);
 
@@ -2215,21 +2286,46 @@
         }
 
         function syncEditProcurementLocks(linkedRr) {
-            ["edit_purchase_date", "edit_acquired_date", "edit_purchase_cost"].forEach(function (id) {
-                const el = document.getElementById(id);
+            const setFieldLocked = function (el, locked, fieldName) {
                 if (!el) return;
-                el.readOnly = true;
-                el.removeAttribute("name");
-            });
-            ["edit_brand", "edit_model"].forEach(function (id) {
-                const el = document.getElementById(id);
-                if (!el) return;
-                el.disabled = linkedRr;
-                if (linkedRr) {
-                    el.removeAttribute("name");
+                const isSelect = el.tagName === "SELECT";
+                if (isSelect) {
+                    el.disabled = locked;
                 } else {
-                    el.setAttribute("name", id === "edit_brand" ? "equipment_brand_name" : "equipment_model");
+                    el.readOnly = locked;
+                    el.tabIndex = locked ? -1 : 0;
                 }
+                el.classList.toggle("bg-slate-100", locked);
+                el.classList.toggle("text-slate-600", locked);
+                el.classList.toggle("cursor-not-allowed", locked);
+                if (locked) {
+                    el.removeAttribute("name");
+                    el.title = "Already recorded and locked.";
+                } else if (fieldName) {
+                    el.setAttribute("name", fieldName);
+                    el.title = "Not yet recorded — can be filled once.";
+                }
+            };
+
+            // Always locked procurement/intake dates & cost
+            ["edit_purchase_date", "edit_acquired_date", "edit_purchase_cost"].forEach(function (id) {
+                setFieldLocked(document.getElementById(id), true, null);
+            });
+
+            // Fill-once identity fields: locked once populated, editable only if currently blank
+            const fillOnceFields = [
+                ["edit_equipment_name", "equipment_name"],
+                ["edit_asset_tag", "equipment_asset_tag"],
+                ["edit_brand", "equipment_brand_name"],
+                ["edit_model", "equipment_model"],
+                ["edit_serial", "equipment_serial_number"],
+            ];
+            fillOnceFields.forEach(function (pair) {
+                const el = document.getElementById(pair[0]);
+                if (!el) return;
+                const hasValue = String(el.value || "").trim() !== "";
+                const shouldLock = hasValue || (linkedRr && pair[0] === "edit_equipment_name");
+                setFieldLocked(el, shouldLock, pair[1]);
             });
         }
 
@@ -2830,7 +2926,7 @@
                         <div class="mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-sky-50 text-sky-700">
                             <i data-lucide="check-square" class="h-4 w-4"></i>
                         </div>
-                        <h2 class="text-lg font-semibold tracking-tight text-slate-950">Transfer selected</h2>
+                        <h2 class="text-lg font-semibold tracking-tight text-slate-950">Deploy selected</h2>
                         <p class="mt-1 text-sm text-slate-500">
                             Choose a destination for each of
                             <span id="inventoryTransferSelectedModalCount" class="font-semibold text-slate-800">0</span>
@@ -2912,7 +3008,7 @@
                     <div class="mb-4 flex h-10 w-10 items-center justify-center rounded-full bg-sky-50 text-sky-700">
                         <i data-lucide="move" class="h-4 w-4"></i>
                     </div>
-                    <h2 class="text-lg font-semibold tracking-tight text-slate-950">Transfer equipment</h2>
+                    <h2 class="text-lg font-semibold tracking-tight text-slate-950">Deploy equipment</h2>
                     <p class="mt-2 text-sm leading-6 text-slate-500">
                         Send this item to a room, a person or a department. It lands in Holding until placed on the floor.
                     </p>
@@ -3397,7 +3493,7 @@
         })();
     </script>
 
-    @if ($isStockPage && $canManage && request()->boolean('add'))
+    @if ($isInventoryHub && $canManage && request()->boolean('add'))
         <script>
             (function () {
                 let opened = false;

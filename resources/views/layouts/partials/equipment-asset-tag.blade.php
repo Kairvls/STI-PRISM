@@ -8,6 +8,29 @@
 
         const reserved = new Set();
 
+        const CATEGORY_CODES = [
+            [/audio\s*visual|audiovisual|\bav\b/i, 'AVE'],
+            [/computer|\bict\b|\bit\s+equip/i, 'CEQ'],
+            [/furniture|fixture/i, 'FAF'],
+            [/office/i, 'OEQ'],
+            [/laboratory|\blab\b/i, 'LBE'],
+            [/kitchen|culinary|appliance/i, 'KEQ'],
+            [/electrical|power/i, 'EEQ'],
+            [/air\s*condition|hvac|cooling/i, 'ACE'],
+            [/network|communic|telecom/i, 'NEQ'],
+            [/security|cctv|safety/i, 'SEQ'],
+            [/maintenance|tool/i, 'MNT'],
+            [/clean|janitor/i, 'CLN'],
+            [/sport|athlet|gym/i, 'SPE'],
+            [/medical|clinic|health/i, 'MED'],
+            [/library|book/i, 'LIB'],
+            [/music|instrument/i, 'MUS'],
+            [/vehicle|transport/i, 'VEH'],
+            [/consumable|suppl/i, 'SUP'],
+        ];
+
+        const STOP_WORDS = new Set(['AND', 'OF', 'THE', 'FOR', 'IN', 'TO', 'WITH', 'A', 'AN']);
+
         function part(value, fallback) {
             return String(value || '')
                 .toUpperCase()
@@ -15,14 +38,50 @@
                 || fallback;
         }
 
-        function prefix(roomName, equipmentName) {
-            const room = part(roomName, 'ROOM');
-            const equipment = part(equipmentName, 'EQ');
-            return `${room} - ${equipment} - `;
+        function categoryCode(categoryName) {
+            const raw = String(categoryName || '').trim();
+            if (!raw) return 'EQP';
+
+            for (const [pattern, code] of CATEGORY_CODES) {
+                if (pattern.test(raw)) {
+                    return code;
+                }
+            }
+
+            const words = raw
+                .toUpperCase()
+                .replace(/[^A-Z0-9\s]+/g, ' ')
+                .split(/\s+/)
+                .filter((w) => w && !STOP_WORDS.has(w));
+
+            if (words.length >= 3) {
+                return (words[0][0] + words[1][0] + words[2][0]).slice(0, 3);
+            }
+            if (words.length === 2) {
+                return (words[0].slice(0, 2) + words[1][0]).slice(0, 3);
+            }
+            if (words.length === 1) {
+                return words[0].slice(0, 3).padEnd(2, 'X');
+            }
+
+            return 'EQP';
+        }
+
+        function equipmentNamePart(equipmentName) {
+            const stripped = String(equipmentName || '')
+                .replace(/\s*\([^)]*\)\s*/g, ' ')
+                .trim();
+            return part(stripped || equipmentName, 'EQP');
+        }
+
+        function prefix(categoryName, equipmentName) {
+            const code = categoryCode(categoryName || equipmentName);
+            const eq = equipmentNamePart(equipmentName);
+            return `${code}-${eq}-`;
         }
 
         function formatTag(tagPrefix, sequence) {
-            return `${tagPrefix}${String(sequence).padStart(3, '0')}`;
+            return `${tagPrefix}${String(sequence).padStart(5, '0')}`;
         }
 
         function isTaken(tag) {
@@ -60,9 +119,15 @@
             return sequence;
         }
 
-        function generate(roomName, equipmentName, count = 1) {
-            const qty = Math.min(200, Math.max(1, Number(count) || 1));
-            const tagPrefix = prefix(roomName, equipmentName);
+        function generateByCategory(categoryName, equipmentName, count = 1) {
+            let eqName = equipmentName;
+            let qtyArg = count;
+            if (typeof equipmentName === 'number') {
+                qtyArg = equipmentName;
+                eqName = categoryName;
+            }
+            const qty = Math.min(200, Math.max(1, Number(qtyArg) || 1));
+            const tagPrefix = prefix(categoryName, eqName);
             const tags = [];
             let sequence = nextSequence(tagPrefix);
 
@@ -77,6 +142,13 @@
             }
 
             return tags;
+        }
+
+        function generate(firstArg, secondArg, count = 1) {
+            if (typeof secondArg === 'number') {
+                return generateByCategory(firstArg, firstArg, secondArg);
+            }
+            return generateByCategory(firstArg, secondArg || firstArg, count);
         }
 
         function release(tags) {
@@ -103,9 +175,11 @@
 
         return {
             part,
+            categoryCode,
             prefix,
             formatTag,
             generate,
+            generateByCategory,
             register,
             release,
             resetReserved,

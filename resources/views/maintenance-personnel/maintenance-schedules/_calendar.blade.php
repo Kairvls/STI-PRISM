@@ -3368,14 +3368,117 @@
         if (window.lucide) lucide.createIcons();
     }
     function scheduleEquipmentCart(catalog) {
+        const now = new Date();
+        const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+        const months = [
+            "January", "February", "March", "April", "May", "June",
+            "July", "August", "September", "October", "November", "December",
+        ];
+        const toIso = (date) => {
+            const y = date.getFullYear();
+            const m = String(date.getMonth() + 1).padStart(2, "0");
+            const d = String(date.getDate()).padStart(2, "0");
+            return `${y}-${m}-${d}`;
+        };
+        const fromIso = (iso) => {
+            const [y, m, d] = String(iso || '').split("-").map(Number);
+            if (!y || !m || !d) return null;
+            return new Date(y, m - 1, d);
+        };
+        const todayIso = toIso(today);
+
         return {
             catalog: Array.isArray(catalog) ? catalog : [],
             query: '',
             open: false,
             highlight: 0,
             cart: [],
+            activeIndex: 0,
             pickerError: '',
             cartError: '',
+            copiedNotice: '',
+            confirmModal: {
+                open: false,
+                type: '',
+                index: -1,
+                title: '',
+                message: '',
+                cancelLabel: 'Cancel',
+                confirmLabel: 'Confirm',
+            },
+            viewYear: today.getFullYear(),
+            viewMonth: today.getMonth(),
+            todayIso,
+            weekdays: ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"],
+            get activeItem() {
+                if (!this.cart.length) return null;
+                const idx = Math.max(0, Math.min(this.cart.length - 1, this.activeIndex));
+                return this.cart[idx] || null;
+            },
+            get readyCount() {
+                return this.cart.filter((line) => this.isLineReady(line)).length;
+            },
+            get activeDateDisplay() {
+                const iso = this.activeItem?.next_date;
+                if (!iso) return 'Select a date';
+                const parsed = fromIso(iso);
+                if (!parsed) return 'Select a date';
+                return parsed.toLocaleDateString("en-US", {
+                    weekday: "short",
+                    month: "short",
+                    day: "numeric",
+                    year: "numeric",
+                });
+            },
+            get monthLabel() {
+                return `${months[this.viewMonth]} ${this.viewYear}`;
+            },
+            get calendarDays() {
+                const selectedIso = this.activeItem?.next_date || '';
+                const first = new Date(this.viewYear, this.viewMonth, 1);
+                const start = first.getDay();
+                const daysInMonth = new Date(this.viewYear, this.viewMonth + 1, 0).getDate();
+                const prevDays = new Date(this.viewYear, this.viewMonth, 0).getDate();
+                const cells = [];
+
+                for (let i = 0; i < 42; i += 1) {
+                    let year = this.viewYear;
+                    let month = this.viewMonth;
+                    let date;
+                    let outside = false;
+
+                    if (i < start) {
+                        date = prevDays - start + i + 1;
+                        month -= 1;
+                        if (month < 0) {
+                            month = 11;
+                            year -= 1;
+                        }
+                        outside = true;
+                    } else if (i >= start + daysInMonth) {
+                        date = i - start - daysInMonth + 1;
+                        month += 1;
+                        if (month > 11) {
+                            month = 0;
+                            year += 1;
+                        }
+                        outside = true;
+                    } else {
+                        date = i - start + 1;
+                    }
+
+                    const iso = toIso(new Date(year, month, date));
+                    cells.push({
+                        d: date,
+                        iso,
+                        outside,
+                        isToday: iso === this.todayIso,
+                        selected: iso === selectedIso,
+                    });
+                }
+
+                return cells;
+            },
             get filtered() {
                 const q = String(this.query || '').trim().toLowerCase();
                 const selectedIds = new Set(this.cart.map((line) => line.id));
@@ -3398,13 +3501,172 @@
                 if (item.qr) bits.push(item.qr);
                 return bits.join(' · ') || 'QR-ready equipment';
             },
+            formatDateShort(iso) {
+                const parsed = fromIso(iso);
+                if (!parsed) return 'No date';
+                return parsed.toLocaleDateString("en-US", {
+                    month: "short",
+                    day: "numeric",
+                    year: "numeric",
+                });
+            },
+            isLineReady(line) {
+                return Boolean(
+                    line
+                    && String(line.title || '').trim() !== ''
+                    && String(line.frequency || '').trim() !== ''
+                    && String(line.next_date || '').trim() !== ''
+                );
+            },
+            syncCalendarToActive() {
+                const parsed = fromIso(this.activeItem?.next_date) || today;
+                this.viewYear = parsed.getFullYear();
+                this.viewMonth = parsed.getMonth();
+            },
+            selectSlide(index) {
+                if (!this.cart.length) {
+                    this.activeIndex = 0;
+                    return;
+                }
+                this.activeIndex = Math.max(0, Math.min(this.cart.length - 1, Number(index) || 0));
+                this.copiedNotice = '';
+                this.syncCalendarToActive();
+                this.$nextTick(() => { if (window.lucide) window.lucide.createIcons(); });
+            },
+            prevSlide() {
+                this.selectSlide(this.activeIndex - 1);
+            },
+            nextSlide() {
+                this.selectSlide(this.activeIndex + 1);
+            },
+            applyCurrentToAll() {
+                const src = this.activeItem;
+                if (!src || this.cart.length < 2) return;
+                this.cart.forEach((line, idx) => {
+                    if (idx === this.activeIndex) return;
+                    line.title = src.title;
+                    line.description = src.description;
+                    line.frequency = src.frequency;
+                    line.next_date = src.next_date;
+                });
+                this.cartError = '';
+                this.copiedNotice = `Applied "${src.title || 'current settings'}" to all ${this.cart.length} equipment.`;
+            },
+            prevMonth() {
+                if (this.viewMonth === 0) {
+                    this.viewMonth = 11;
+                    this.viewYear -= 1;
+                    return;
+                }
+                this.viewMonth -= 1;
+            },
+            nextMonth() {
+                if (this.viewMonth === 11) {
+                    this.viewMonth = 0;
+                    this.viewYear += 1;
+                    return;
+                }
+                this.viewMonth += 1;
+            },
+            pickDate(day) {
+                if (!this.activeItem) return;
+                this.activeItem.next_date = day.iso;
+                this.cartError = '';
+                if (!day.outside) return;
+                const selected = fromIso(day.iso);
+                if (selected) {
+                    this.viewYear = selected.getFullYear();
+                    this.viewMonth = selected.getMonth();
+                }
+            },
+            goTodayActiveDate() {
+                if (!this.activeItem) return;
+                this.activeItem.next_date = this.todayIso;
+                this.viewYear = today.getFullYear();
+                this.viewMonth = today.getMonth();
+                this.cartError = '';
+            },
+            clearActiveDate() {
+                if (!this.activeItem) return;
+                this.activeItem.next_date = '';
+            },
             reset() {
                 this.query = '';
                 this.open = false;
                 this.highlight = 0;
                 this.cart = [];
+                this.activeIndex = 0;
                 this.pickerError = '';
                 this.cartError = '';
+                this.copiedNotice = '';
+                this.confirmModal = {
+                    open: false,
+                    type: '',
+                    index: -1,
+                    title: '',
+                    message: '',
+                    cancelLabel: 'Cancel',
+                    confirmLabel: 'Confirm',
+                };
+                this.viewYear = today.getFullYear();
+                this.viewMonth = today.getMonth();
+            },
+            lineHasChanges(line) {
+                if (!line) return false;
+                return Boolean(
+                    String(line.title || '').trim() !== ''
+                    || String(line.description || '').trim() !== ''
+                    || String(line.frequency || 'Monthly') !== 'Monthly'
+                    || (String(line.next_date || '') !== '' && String(line.next_date) !== this.todayIso)
+                );
+            },
+            hasAnyAction() {
+                return this.cart.length > 0 || String(this.query || '').trim() !== '';
+            },
+            requestRemoveLine(index) {
+                const line = this.cart[index];
+                if (!line) return;
+                if (!this.lineHasChanges(line)) {
+                    this.removeLine(index);
+                    return;
+                }
+                this.confirmModal = {
+                    open: true,
+                    type: 'remove',
+                    index,
+                    title: `Remove ${line.name}?`,
+                    message: 'The schedule details you entered for this equipment will be lost.',
+                    cancelLabel: 'Keep',
+                    confirmLabel: 'Remove',
+                };
+            },
+            requestClose() {
+                if (!this.hasAnyAction()) {
+                    closeScheduleModal();
+                    return;
+                }
+                this.confirmModal = {
+                    open: true,
+                    type: 'close',
+                    index: -1,
+                    title: 'Discard schedules?',
+                    message: 'The equipment and schedule details you entered will be lost.',
+                    cancelLabel: 'Keep editing',
+                    confirmLabel: 'Discard',
+                };
+            },
+            cancelConfirm() {
+                this.confirmModal.open = false;
+            },
+            acceptConfirm() {
+                const type = this.confirmModal.type;
+                const index = this.confirmModal.index;
+                this.confirmModal.open = false;
+                if (type === 'remove') {
+                    this.removeLine(index);
+                } else if (type === 'close') {
+                    closeScheduleModal();
+                }
             },
             move(delta) {
                 if (!this.filtered.length) return;
@@ -3421,15 +3683,29 @@
                     this.pickerError = 'That equipment is already in the list.';
                     return;
                 }
-                this.cart.push({ ...item });
+                this.cart.push({
+                    ...item,
+                    title: '',
+                    description: '',
+                    frequency: 'Monthly',
+                    next_date: this.todayIso,
+                });
+                this.activeIndex = this.cart.length - 1;
                 this.query = '';
                 this.open = false;
                 this.highlight = 0;
                 this.cartError = '';
+                this.copiedNotice = '';
+                this.syncCalendarToActive();
                 this.$nextTick(() => { if (window.lucide) window.lucide.createIcons(); });
             },
             removeLine(index) {
                 this.cart.splice(index, 1);
+                if (this.activeIndex >= this.cart.length) {
+                    this.activeIndex = Math.max(0, this.cart.length - 1);
+                }
+                this.copiedNotice = '';
+                this.syncCalendarToActive();
                 this.$nextTick(() => { if (window.lucide) window.lucide.createIcons(); });
             },
             prepareSubmit(event) {
@@ -3439,10 +3715,26 @@
                     this.cartError = 'Add at least one equipment item.';
                     return;
                 }
-                const nextDate = document.getElementById('scheduleNextDate')?.value;
-                if (!nextDate) {
-                    event.preventDefault();
-                    this.cartError = 'Please choose a next maintenance date.';
+                for (let i = 0; i < this.cart.length; i += 1) {
+                    const line = this.cart[i];
+                    if (!String(line.title || '').trim()) {
+                        event.preventDefault();
+                        this.selectSlide(i);
+                        this.cartError = `Enter a schedule name for ${line.name} (Equipment ${i + 1} of ${this.cart.length}).`;
+                        return;
+                    }
+                    if (!String(line.frequency || '').trim()) {
+                        event.preventDefault();
+                        this.selectSlide(i);
+                        this.cartError = `Select a frequency for ${line.name} (Equipment ${i + 1} of ${this.cart.length}).`;
+                        return;
+                    }
+                    if (!String(line.next_date || '').trim()) {
+                        event.preventDefault();
+                        this.selectSlide(i);
+                        this.cartError = `Choose a next maintenance date for ${line.name} (Equipment ${i + 1} of ${this.cart.length}).`;
+                        return;
+                    }
                 }
             },
         };

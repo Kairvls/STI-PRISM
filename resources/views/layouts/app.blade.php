@@ -1005,7 +1005,7 @@
     <script src="{{ asset('js/sidebar-nav-fast.js') }}?v=3" defer></script>
     <script src="{{ asset('js/input-limits.js') }}" defer></script>
     <script src="{{ asset('js/signature-image.js') }}?v=2" defer></script>
-    <script src="{{ asset('js/modal-backdrop-close.js') }}" defer></script>
+    <script src="{{ asset('js/modal-backdrop-close.js') }}?v=2" defer></script>
     <script src="{{ asset('js/collapsible-signature-panels.js') }}?v=2" defer></script>
 
     @include('layouts.partials.floating-tip')

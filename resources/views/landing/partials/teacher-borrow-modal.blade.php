@@ -57,23 +57,57 @@
                         </p>
                     </div>
 
+                    <button
+                        type="button"
+                        id="teacherBorrowQrCard"
+                        class="group flex w-full items-center gap-3 rounded-2xl bg-[#0025cc] px-3.5 py-3 text-left text-white shadow-sm transition hover:bg-[#001fad] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0025cc]/40"
+                    >
+                        <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/15 text-[#fff200]">
+                            <i data-lucide="qr-code" class="h-5 w-5" aria-hidden="true"></i>
+                        </span>
+                        <span class="min-w-0 flex-1">
+                            <span class="block text-sm font-extrabold tracking-tight">Scan equipment QR</span>
+                            <span class="mt-0.5 block text-xs font-medium text-white/75">Adds the unit to your borrow list</span>
+                        </span>
+                        <i data-lucide="chevron-right" class="h-5 w-5 shrink-0 text-white/80" aria-hidden="true"></i>
+                    </button>
+                    <p id="teacherBorrowQrError" class="hidden text-xs font-medium text-red-600" role="alert"></p>
+
+                    <div class="relative flex items-center gap-3 py-1">
+                        <div class="h-px flex-1 bg-slate-200"></div>
+                        <span class="text-[11px] font-semibold uppercase tracking-wide text-slate-400">or search below</span>
+                        <div class="h-px flex-1 bg-slate-200"></div>
+                    </div>
+
                     <div class="relative">
                         <label for="teacherBorrowSearch" class="mb-1 block text-sm font-medium text-slate-700">Add equipment</label>
-                        <p id="teacherBorrowSearchHint" class="mb-2 text-xs text-slate-500">All available equipment (in storage and deployed) is shown. Select an item to add it to your request.</p>
-                        <div class="relative">
-                            <i data-lucide="search" aria-hidden="true" class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"></i>
-                            <input
-                                type="text"
-                                id="teacherBorrowSearch"
-                                role="combobox"
-                                aria-autocomplete="list"
-                                aria-expanded="false"
-                                aria-controls="teacherBorrowSearchList"
-                                aria-describedby="teacherBorrowSearchHint"
-                                placeholder="Search by equipment name or room"
-                                autocomplete="off"
-                                class="h-11 w-full rounded-xl border-0 bg-white pl-10 pr-3.5 text-sm text-slate-900 outline-none ring-1 ring-slate-200/90 placeholder:text-slate-400 transition focus-visible:ring-2 focus-visible:ring-[#0025cc]/40"
-                            >
+                        <p id="teacherBorrowSearchHint" class="mb-2 text-xs text-slate-500">Filter by room or search by name, asset tag, or serial number.</p>
+                        <div class="grid grid-cols-1 gap-2 sm:grid-cols-[11.5rem_minmax(0,1fr)]">
+                            <div class="relative">
+                                <select
+                                    id="teacherBorrowRoomFilter"
+                                    aria-label="Filter equipment by room"
+                                    class="h-11 w-full appearance-none rounded-xl border-0 bg-white pl-3 pr-8 text-sm font-medium text-slate-700 outline-none ring-1 ring-slate-200/90 transition focus-visible:ring-2 focus-visible:ring-[#0025cc]/40"
+                                >
+                                    <option value="">All rooms</option>
+                                </select>
+                                <i data-lucide="chevron-down" aria-hidden="true" class="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"></i>
+                            </div>
+                            <div class="relative">
+                                <i data-lucide="search" aria-hidden="true" class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"></i>
+                                <input
+                                    type="text"
+                                    id="teacherBorrowSearch"
+                                    role="combobox"
+                                    aria-autocomplete="list"
+                                    aria-expanded="false"
+                                    aria-controls="teacherBorrowSearchList"
+                                    aria-describedby="teacherBorrowSearchHint"
+                                    placeholder="Search name, tag, or serial"
+                                    autocomplete="off"
+                                    class="h-11 w-full rounded-xl border-0 bg-white pl-10 pr-3.5 text-sm text-slate-900 outline-none ring-1 ring-slate-200/90 placeholder:text-slate-400 transition focus-visible:ring-2 focus-visible:ring-[#0025cc]/40"
+                                >
+                            </div>
                         </div>
                         <div id="teacherBorrowSearchResults"
                              class="absolute left-0 right-0 top-[calc(100%+0.35rem)] z-40 hidden overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl">
@@ -255,6 +289,69 @@
     </div>
 </div>
 
+<div
+    id="teacherBorrowDiscardModal"
+    class="fixed inset-0 z-[99999] hidden items-center justify-center bg-black/50 p-4"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="tbDiscardTitle"
+>
+    <div class="w-full max-w-sm overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xl">
+        <div class="flex items-start gap-3.5 px-5 pb-4 pt-5">
+            <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amber-200/80 bg-amber-50 text-amber-600">
+                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/>
+                    <path d="M12 9v4"/>
+                    <path d="M12 17h.01"/>
+                </svg>
+            </div>
+            <div class="min-w-0 flex-1 pt-0.5">
+                <h3 id="tbDiscardTitle" class="text-[15px] font-semibold tracking-tight text-slate-900">Discard changes?</h3>
+                <p class="mt-1 text-[13px] leading-relaxed text-slate-500">Your unsaved borrow details will be lost.</p>
+            </div>
+        </div>
+        <div class="flex items-center justify-end gap-2 border-t border-slate-100 bg-slate-50/60 px-5 py-3.5">
+            <button
+                type="button"
+                id="tbDiscardKeepBtn"
+                class="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+            >
+                Keep Editing
+            </button>
+            <button
+                type="button"
+                id="tbDiscardConfirmBtn"
+                class="rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-rose-700"
+            >
+                Discard
+            </button>
+        </div>
+    </div>
+</div>
+
+{{-- Borrow QR scanner overlay (html5-qrcode, same lib as reporter form) --}}
+<div
+    id="teacherBorrowQrOverlay"
+    class="fixed inset-0 z-[100000] hidden items-center justify-center bg-black/60 p-4"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="teacherBorrowQrTitle"
+>
+    <div class="w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-2xl">
+        <div class="flex items-center justify-between border-b border-slate-100 px-4 py-3">
+            <h3 id="teacherBorrowQrTitle" class="text-sm font-extrabold text-slate-900">Scan equipment QR</h3>
+            <button type="button" id="teacherBorrowQrClose" class="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100" aria-label="Close scanner">
+                <i data-lucide="x" class="h-4 w-4" aria-hidden="true"></i>
+            </button>
+        </div>
+        <div class="space-y-3 p-4">
+            <p id="teacherBorrowQrStatus" class="text-xs font-medium text-slate-500">Point your camera at the equipment QR label.</p>
+            <p id="teacherBorrowQrScanError" class="hidden text-xs font-medium text-red-600" role="alert"></p>
+            <div id="teacherBorrowQrReader" class="overflow-hidden rounded-xl bg-slate-900"></div>
+        </div>
+    </div>
+</div>
+
 <script>
 (function () {
     const modal = document.getElementById('teacherBorrowModal');
@@ -288,6 +385,18 @@
     const returnTimeInput = document.getElementById('teacherBorrowReturnTime');
     const purposeInput = document.getElementById('teacherBorrowPurpose');
     const locationInput = document.getElementById('teacherBorrowLocation');
+    const qrCard = document.getElementById('teacherBorrowQrCard');
+    const qrCardError = document.getElementById('teacherBorrowQrError');
+    const qrOverlay = document.getElementById('teacherBorrowQrOverlay');
+    const qrClose = document.getElementById('teacherBorrowQrClose');
+    const qrStatus = document.getElementById('teacherBorrowQrStatus');
+    const qrScanError = document.getElementById('teacherBorrowQrScanError');
+    const qrReader = document.getElementById('teacherBorrowQrReader');
+    const libUrl = @json(asset('vendor/html5-qrcode/html5-qrcode.min.js'));
+    let qrLibPromise = null;
+    let qrScanner = null;
+    let qrBusy = false;
+    const roomFilterSelect = document.getElementById('teacherBorrowRoomFilter');
     const cautionWrap = document.getElementById('teacherBorrowCautionWrap');
     const cautionBtn = document.getElementById('teacherBorrowCautionBtn');
     const cautionPanel = document.getElementById('teacherBorrowCautionPanel');
@@ -332,8 +441,14 @@
 
     function meta(item) {
         const bits = [];
+        const isBulk = String(item.tracking || '') === 'Bulk' || Number(item.available || 0) > 1;
+        if (isBulk) bits.push('Bulk lot');
+        if (item.assetTag) bits.push(item.assetTag);
+        if (item.serial) bits.push('SN ' + item.serial);
+        const brandModel = [item.brand, item.model].filter(Boolean).join(' ');
+        if (brandModel) bits.push(brandModel);
         if (item.room) bits.push(item.room);
-        bits.push(item.available + ' available');
+        if (isBulk) bits.push(item.available + ' available');
         const pending = Number(item.pending || 0);
         if (pending > 0) {
             bits.push(pending + ' pending');
@@ -341,13 +456,39 @@
         return bits.join(' · ');
     }
 
+    function populateRoomFilter() {
+        if (!roomFilterSelect) return;
+        const current = roomFilterSelect.value;
+        const rooms = Array.from(new Set(catalog.map((i) => String(i.room || '').trim()).filter(Boolean)))
+            .sort((a, b) => a.localeCompare(b));
+        roomFilterSelect.innerHTML = '<option value="">All rooms</option>'
+            + rooms.map((r) => `<option value="${escapeHtml(r)}">${escapeHtml(r)}</option>`).join('');
+        if (rooms.includes(current)) {
+            roomFilterSelect.value = current;
+        }
+    }
+
+    if (roomFilterSelect) {
+        roomFilterSelect.addEventListener('change', () => {
+            highlight = 0;
+            openResults();
+        });
+    }
+
     function filtered() {
         const q = String(searchInput.value || '').trim().toLowerCase();
+        const roomVal = roomFilterSelect ? String(roomFilterSelect.value || '').trim() : '';
         return catalog
             .filter((item) => item.available > 0)
+            .filter((item) => !cart.some((line) => line.id === item.id))
+            .filter((item) => !roomVal || String(item.room || '').trim() === roomVal)
             .filter((item) => {
                 if (!q) return true;
-                return [item.name, item.room, item.assetTag].join(' ').toLowerCase().includes(q);
+                return [item.name, item.room, item.assetTag, item.serial, item.brand, item.model]
+                    .filter(Boolean)
+                    .join(' ')
+                    .toLowerCase()
+                    .includes(q);
             })
             .slice(0, 40);
     }
@@ -428,16 +569,17 @@
 
     function addItem(item) {
         showText(pickerError, '', false);
+        showText(qrCardError, '', false);
         if (!item || item.available < 1) {
             showText(pickerError, 'This item is not available right now.', true);
-            return;
+            return false;
         }
         const existing = cart.find((line) => line.id === item.id);
         if (existing) {
             if (existing.quantity >= existing.available) {
                 showText(pickerError, 'All available units of ' + existing.name + ' (' + existing.available + ') are already added.', true);
                 closeResults();
-                return;
+                return false;
             }
             existing.quantity += 1;
             announce('Increased ' + existing.name + ' to ' + existing.quantity + ' of ' + existing.available + '.');
@@ -447,6 +589,9 @@
                 name: item.name,
                 room: item.room,
                 assetTag: item.assetTag,
+                serial: item.serial || '',
+                brand: item.brand || '',
+                model: item.model || '',
                 tracking: item.tracking,
                 available: item.available,
                 pending: Number(item.pending || 0),
@@ -454,11 +599,139 @@
             });
             announce('Added ' + item.name + ' to your request.');
         }
+        // Keep catalog in sync if QR resolved a row not yet loaded.
+        if (!catalog.some((row) => Number(row.id) === Number(item.id))) {
+            catalog.push(item);
+            populateRoomFilter();
+        }
         searchInput.value = '';
         highlight = 0;
         closeResults();
         showText(cartError, '', false);
         renderCart();
+        return true;
+    }
+
+    function loadQrLib() {
+        if (window.Html5Qrcode) return Promise.resolve();
+        if (!qrLibPromise) {
+            qrLibPromise = new Promise((resolve, reject) => {
+                const script = document.createElement('script');
+                script.src = libUrl;
+                script.onload = resolve;
+                script.onerror = () => {
+                    qrLibPromise = null;
+                    reject(new Error('load'));
+                };
+                document.head.appendChild(script);
+            });
+        }
+        return qrLibPromise;
+    }
+
+    async function stopQrScanner() {
+        if (!qrScanner) return;
+        try {
+            const running = qrScanner.isScanning && qrScanner.isScanning();
+            if (running) await qrScanner.stop();
+        } catch (_) {}
+        try { await qrScanner.clear(); } catch (_) {}
+        qrScanner = null;
+    }
+
+    async function closeQrOverlay() {
+        qrBusy = false;
+        await stopQrScanner();
+        if (qrOverlay) {
+            qrOverlay.classList.add('hidden');
+            qrOverlay.classList.remove('flex');
+        }
+        if (qrScanError) {
+            qrScanError.textContent = '';
+            qrScanError.classList.add('hidden');
+        }
+        if (qrStatus) {
+            qrStatus.textContent = 'Point your camera at the equipment QR label.';
+        }
+        refreshIcons();
+    }
+
+    async function openQrOverlay() {
+        showText(qrCardError, '', false);
+        if (!qrOverlay || !qrReader) return;
+        qrOverlay.classList.remove('hidden');
+        qrOverlay.classList.add('flex');
+        if (qrStatus) qrStatus.textContent = 'Starting camera…';
+        refreshIcons();
+        try {
+            await loadQrLib();
+            await stopQrScanner();
+            qrScanner = new Html5Qrcode('teacherBorrowQrReader');
+            qrBusy = false;
+            if (qrStatus) qrStatus.textContent = 'Point your camera at the equipment QR label.';
+            await qrScanner.start(
+                { facingMode: 'environment' },
+                { fps: 8, qrbox: { width: 220, height: 220 } },
+                async (decoded) => {
+                    if (qrBusy) return;
+                    qrBusy = true;
+                    if (qrStatus) qrStatus.textContent = 'Looking up equipment…';
+                    try {
+                        const code = String(decoded || '').trim();
+                        const response = await fetch('/reporter/borrow/qr/' + encodeURIComponent(code), {
+                            headers: {
+                                Accept: 'application/json',
+                                'X-Requested-With': 'XMLHttpRequest',
+                            },
+                            credentials: 'same-origin',
+                        });
+                        const data = await response.json().catch(() => ({}));
+                        if (data.pin_required) {
+                            await closeQrOverlay();
+                            window.closeTeacherBorrowModal({ keepSession: true });
+                            if (typeof window.openBorrowModal === 'function') {
+                                window.openBorrowModal();
+                            }
+                            return;
+                        }
+                        if (!response.ok || !data.success || !data.equipment) {
+                            throw new Error(data.message || 'Could not resolve this QR code.');
+                        }
+                        const ok = addItem(data.equipment);
+                        await closeQrOverlay();
+                        if (!ok) {
+                            showText(qrCardError, data.message || pickerError?.textContent || 'Could not add that item.', true);
+                        }
+                    } catch (err) {
+                        qrBusy = false;
+                        if (qrScanError) {
+                            qrScanError.textContent = err?.message || 'Could not resolve this QR code.';
+                            qrScanError.classList.remove('hidden');
+                        }
+                        if (qrStatus) qrStatus.textContent = 'Try scanning again.';
+                    }
+                },
+                () => {}
+            );
+        } catch (err) {
+            if (qrScanError) {
+                qrScanError.textContent = 'Camera unavailable. Allow camera access or search below.';
+                qrScanError.classList.remove('hidden');
+            }
+            if (qrStatus) qrStatus.textContent = 'Could not start the scanner.';
+        }
+    }
+
+    if (qrCard) {
+        qrCard.addEventListener('click', () => { openQrOverlay(); });
+    }
+    if (qrClose) {
+        qrClose.addEventListener('click', () => { closeQrOverlay(); });
+    }
+    if (qrOverlay) {
+        qrOverlay.addEventListener('click', (e) => {
+            if (e.target === qrOverlay) closeQrOverlay();
+        });
     }
 
     function renderCart() {
@@ -748,6 +1021,7 @@
         cart = [];
         highlight = 0;
         searchInput.value = '';
+        if (roomFilterSelect) roomFilterSelect.value = '';
         purposeInput.value = '';
         if (locationInput) locationInput.value = '';
         showText(pickerError, '', false);
@@ -817,6 +1091,7 @@
                 throw new Error(data.message || 'Could not load borrow form.');
             }
             catalog = Array.isArray(data.equipment) ? data.equipment : [];
+            populateRoomFilter();
             setIdentity(data.borrower);
             setCaution(data.caution || null);
             if (!catalog.length) {
@@ -865,25 +1140,45 @@
         });
     }
 
+    function confirmDiscardTeacherBorrow() {
+        return new Promise(function (resolve) {
+            const dlg = document.getElementById('teacherBorrowDiscardModal');
+            const keepBtn = document.getElementById('tbDiscardKeepBtn');
+            const confirmBtn = document.getElementById('tbDiscardConfirmBtn');
+            if (!dlg || !keepBtn || !confirmBtn) {
+                resolve(window.confirm('Discard changes?'));
+                return;
+            }
+            if (dlg.parentElement !== document.body) {
+                document.body.appendChild(dlg);
+            }
+            const finish = function (accepted) {
+                dlg.classList.add('hidden');
+                dlg.classList.remove('flex');
+                keepBtn.removeEventListener('click', onKeep);
+                confirmBtn.removeEventListener('click', onConfirm);
+                dlg.removeEventListener('click', onBackdrop);
+                document.removeEventListener('keydown', onKey);
+                resolve(accepted);
+            };
+            const onKeep = function () { finish(false); };
+            const onConfirm = function () { finish(true); };
+            const onBackdrop = function (e) { if (e.target === dlg) finish(false); };
+            const onKey = function (e) { if (e.key === 'Escape') { e.preventDefault(); finish(false); } };
+
+            keepBtn.addEventListener('click', onKeep);
+            confirmBtn.addEventListener('click', onConfirm);
+            dlg.addEventListener('click', onBackdrop);
+            document.addEventListener('keydown', onKey);
+            dlg.classList.remove('hidden');
+            dlg.classList.add('flex');
+            keepBtn.focus();
+        });
+    }
+
     window.requestCloseTeacherBorrowModal = async function () {
         if (formHasInput()) {
-            let discard = false;
-            if (window.Swal) {
-                const result = await Swal.fire({
-                    icon: 'warning',
-                    title: 'Discard changes?',
-                    text: 'The borrow details you entered will be lost.',
-                    showCancelButton: true,
-                    confirmButtonText: 'Discard',
-                    cancelButtonText: 'Keep editing',
-                    confirmButtonColor: '#0025cc',
-                    reverseButtons: true,
-                    focusCancel: true,
-                });
-                discard = !!result.isConfirmed;
-            } else {
-                discard = window.confirm('Discard changes?');
-            }
+            const discard = await confirmDiscardTeacherBorrow();
             if (!discard) return;
         }
         window.closeTeacherBorrowModal();

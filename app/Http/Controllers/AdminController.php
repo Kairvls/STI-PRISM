@@ -3702,13 +3702,15 @@ class AdminController extends Controller
         abort_unless(RoleAccess::isAdmin(), 403);
 
         $validated = $request->validate([
-            'late_fee_per_day' => ['required', 'numeric', 'min:0', 'max:99999.99'],
-            'damage_fee' => ['required', 'numeric', 'min:0', 'max:99999.99'],
+            'late_fee_per_day' => ['required', 'numeric', 'min:0', 'max:999999.99'],
+            'damage_fee' => ['required', 'numeric', 'min:0', 'max:999999.99'],
+            'missing_fee' => ['nullable', 'numeric', 'min:0', 'max:999999.99'],
         ]);
 
         BorrowingFees::saveRates(
             (float) $validated['late_fee_per_day'],
-            (float) $validated['damage_fee']
+            (float) $validated['damage_fee'],
+            (float) ($validated['missing_fee'] ?? 0)
         );
 
         return back()->with('success', 'Borrow fees updated.');

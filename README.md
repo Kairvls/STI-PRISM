@@ -407,6 +407,8 @@ make it what you put a serial number on rr will be fetch when adding this equipm
 
 this is already good, but the rfc can be rejected? i think its not then about the draft maybe we main the In Preparation then sub label the draft
 
+make the print slip creates a new tab not another new google window tab
+
 this:
 
 1. Canvass (Created by Purchaser)	Draft	In preparation	Purchaser still adding quotations

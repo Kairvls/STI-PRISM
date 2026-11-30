@@ -286,7 +286,7 @@
             if (transfers.length) {
                 const block = document.createElement('div');
                 block.className = 'overflow-hidden rounded-xl border border-slate-200 bg-white';
-                block.innerHTML = '<div class="border-b border-slate-100 bg-slate-50/60 px-3.5 py-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500">Recent moves</div>';
+                block.innerHTML = '<div class="border-b border-slate-100 bg-slate-50/60 px-3.5 py-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500">Recent movements</div>';
                 transfers.forEach((move, index) => {
                     const item = document.createElement('div');
                     item.className = `px-3.5 py-2 ${index ? 'border-t border-slate-100' : ''}`;
@@ -502,7 +502,10 @@
             setEquipmentModalText('eqAssetModal_warranty', formatEquipmentAssetDate(asset.warranty_expiration));
             setEquipmentModalText('eqAssetModal_acquired_date', formatEquipmentAssetDate(asset.acquired_date || asset.purchase_date));
             setEquipmentModalText('eqAssetModal_room', asset.room_name);
-            setEquipmentModalText('eqAssetModal_zone', asset.placement_zone || asset.location);
+            const rawZone = String(asset.placement_zone || asset.location || '').trim();
+            const showZone = rawZone !== '' && rawZone.toLowerCase() !== 'holding';
+            setEquipmentModalText('eqAssetModal_zone', showZone ? rawZone : '');
+            document.getElementById('eqAssetModal_zone_row')?.classList.toggle('hidden', !showZone);
             setEquipmentModalText('eqAssetModal_supplier', '');
             setEquipmentModalText('eqAssetModal_rr', '');
             setEquipmentModalText('eqAssetModal_atp_ris', '');

@@ -203,6 +203,14 @@
             <span>Signature History</span>
         </a>
 
+        <a
+            href="{{ route('school-admin.approval-summary.index') }}"
+            class="menu-item {{ request()->is('school-admin/approval-summary*') ? 'active' : '' }}"
+        >
+            <i data-lucide="bar-chart-3"></i>
+            <span>Approval Summary</span>
+        </a>
+
         {{-- ====================================== --}}
         {{-- MONITORING --}}
         {{-- ====================================== --}}
@@ -231,7 +239,7 @@
 
         @php
             $equipmentLinks = [
-                ['url' => route('school-admin.operations.equipment'), 'active' => request()->is('school-admin/operations/equipment*'), 'icon' => 'monitor', 'label' => 'All Equipment'],
+                ['url' => route('school-admin.operations.equipment'), 'active' => request()->is('school-admin/operations/equipment*'), 'icon' => 'monitor', 'label' => 'Equipment Inventory'],
                 ['url' => route('school-admin.operations.borrowing'), 'active' => request()->is('school-admin/operations/borrowing*'), 'icon' => 'hand-helping', 'label' => 'Borrowed Equipment'],
                 ['url' => route('school-admin.operations.schedules', ['filter' => 'overdue']), 'active' => request()->is('school-admin/operations/schedules*'), 'icon' => 'calendar-clock', 'label' => 'Overdue Schedules'],
                 ['url' => route('school-admin.disposal.index'), 'active' => request()->is('school-admin/disposal*'), 'icon' => 'trash-2', 'label' => 'Disposed Equipment'],

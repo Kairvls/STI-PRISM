@@ -9,12 +9,12 @@ use Illuminate\Support\Facades\Schema;
 class BorrowingFees
 {
     /**
-     * @return array{late_fee_per_day: float, damage_fee: float}
+     * @return array{late_fee_per_day: float, damage_fee: float, missing_fee: float}
      */
     public static function rates(): array
     {
         if (! Schema::hasTable('borrowing_fee_settings_table')) {
-            return ['late_fee_per_day' => 0.0, 'damage_fee' => 0.0];
+            return ['late_fee_per_day' => 0.0, 'damage_fee' => 0.0, 'missing_fee' => 0.0];
         }
 
         $row = DB::table('borrowing_fee_settings_table')->orderBy('borrowing_fee_setting_id')->first();
@@ -22,10 +22,11 @@ class BorrowingFees
         return [
             'late_fee_per_day' => round((float) ($row->late_fee_per_day ?? 0), 2),
             'damage_fee' => round((float) ($row->damage_fee ?? 0), 2),
+            'missing_fee' => round((float) ($row->missing_fee ?? 0), 2),
         ];
     }
 
-    public static function saveRates(float $lateFeePerDay, float $damageFee): void
+    public static function saveRates(float $lateFeePerDay, float $damageFee, float $missingFee = 0.0): void
     {
         if (! Schema::hasTable('borrowing_fee_settings_table')) {
             return;
@@ -36,6 +37,10 @@ class BorrowingFees
             'damage_fee' => round(max(0, $damageFee), 2),
             'updated_at' => now(),
         ];
+
+        if (Schema::hasColumn('borrowing_fee_settings_table', 'missing_fee')) {
+            $payload['missing_fee'] = round(max(0, $missingFee), 2);
+        }
 
         $id = DB::table('borrowing_fee_settings_table')->orderBy('borrowing_fee_setting_id')->value('borrowing_fee_setting_id');
         if ($id) {

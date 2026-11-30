@@ -9,15 +9,71 @@ class EquipmentQrCodes
     public const CAMPUS_PREFIX = 'OMC';
 
     public const AUTO_CATEGORY_CODES = [
-        'Computer Equipment' => 'COE',
+        'Computer Equipment' => 'CEQ',
         'Audio Visual Equipment' => 'AVE',
+        'Furniture and Fixtures' => 'FAF',
+        'Office Equipment' => 'OEQ',
+        'Laboratory Equipment' => 'LBE',
+        'Kitchen Equipment' => 'KEQ',
+        'Electrical Equipment' => 'EEQ',
+        'Network Equipment' => 'NEQ',
     ];
 
     public static function codeForCategoryName(?string $categoryName): ?string
     {
         $name = trim((string) $categoryName);
+        if ($name === '') {
+            return 'EQP';
+        }
 
-        return self::AUTO_CATEGORY_CODES[$name] ?? null;
+        if (isset(self::AUTO_CATEGORY_CODES[$name])) {
+            return self::AUTO_CATEGORY_CODES[$name];
+        }
+
+        $patterns = [
+            '/audio\s*visual|audiovisual|\bav\b/i' => 'AVE',
+            '/computer|\bict\b|\bit\s+equip/i' => 'CEQ',
+            '/furniture|fixture/i' => 'FAF',
+            '/office/i' => 'OEQ',
+            '/laboratory|\blab\b/i' => 'LBE',
+            '/kitchen|culinary|appliance/i' => 'KEQ',
+            '/electrical|power/i' => 'EEQ',
+            '/air\s*condition|hvac|cooling/i' => 'ACE',
+            '/network|communic|telecom/i' => 'NEQ',
+            '/security|cctv|safety/i' => 'SEQ',
+            '/maintenance|tool/i' => 'MNT',
+            '/clean|janitor/i' => 'CLN',
+            '/sport|athlet|gym/i' => 'SPE',
+            '/medical|clinic|health/i' => 'MED',
+            '/library|book/i' => 'LIB',
+            '/music|instrument/i' => 'MUS',
+            '/vehicle|transport/i' => 'VEH',
+            '/consumable|suppl/i' => 'SUP',
+        ];
+
+        foreach ($patterns as $pattern => $code) {
+            if (preg_match($pattern, $name)) {
+                return $code;
+            }
+        }
+
+        $stop = ['AND', 'OF', 'THE', 'FOR', 'IN', 'TO', 'WITH', 'A', 'AN'];
+        $words = array_values(array_filter(
+            preg_split('/\s+/', preg_replace('/[^A-Z0-9\s]+/', ' ', strtoupper($name))),
+            fn ($w) => $w !== '' && ! in_array($w, $stop, true)
+        ));
+
+        if (count($words) >= 3) {
+            return substr($words[0][0].$words[1][0].$words[2][0], 0, 3);
+        }
+        if (count($words) === 2) {
+            return substr(substr($words[0], 0, 2).$words[1][0], 0, 3);
+        }
+        if (count($words) === 1) {
+            return str_pad(substr($words[0], 0, 3), 2, 'X');
+        }
+
+        return 'EQP';
     }
 
     public static function assignIfEligible(int $equipmentId): ?string

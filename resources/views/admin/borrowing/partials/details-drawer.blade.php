@@ -196,6 +196,15 @@
             <div class="flex shrink-0 items-center justify-end gap-2 border-t border-slate-200 bg-slate-50 px-6 py-4">
                 <button
                     type="button"
+                    id="viewPrintFineSlipBtn"
+                    class="hidden inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 hover:text-slate-950"
+                >
+                    <i data-lucide="printer" class="h-4 w-4 text-slate-500"></i>
+                    <span>Print fine slip</span>
+                </button>
+
+                <button
+                    type="button"
                     onclick="closeViewModal()"
                     class="inline-flex h-10 items-center justify-center rounded-lg border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
                 >
@@ -435,6 +444,31 @@
 
             loadBorrowEquipment(record.equipmentId);
 
+            const printFineBtn = document.getElementById("viewPrintFineSlipBtn");
+            if (printFineBtn) {
+                const totalFine = Number(record.lateFee || 0) + Number(record.damageFee || 0) + Number(record.missingFine || 0);
+                const canPrintFine = typeof window.printBorrowFineSlip === "function" && totalFine > 0;
+                printFineBtn.classList.toggle("hidden", !canPrintFine);
+                printFineBtn.onclick = canPrintFine
+                    ? function () {
+                        window.printBorrowFineSlip({
+                            slipNo: record.slipNo || ("#" + recordId),
+                            borrower: safeBorrower,
+                            department: safeDept,
+                            date: formatViewDate(record.actualReturn) || new Date().toLocaleDateString("en-PH"),
+                            processedBy: record.returnedBy || "Property Custodian",
+                            lateDays: Number(record.lateDays || 0),
+                            lateFee: Number(record.lateFee || 0),
+                            damageFee: Number(record.damageFee || 0),
+                            missingFine: Number(record.missingFine || 0),
+                            total: totalFine,
+                            remarks: record.returnRemarks || "",
+                            items: Array.isArray(record.fineItems) ? record.fineItems : [],
+                        });
+                    }
+                    : null;
+            }
+
             const returnButton = document.getElementById("viewReturnButton");
             if (returnButton) {
                 returnButton.classList.toggle("hidden", !isOut);
@@ -443,6 +477,9 @@
                         closeViewModal();
                         openReturnModal({
                             id: recordId,
+                            slipNo: record.slipNo || '',
+                            borrower: safeBorrower,
+                            department: safeDept,
                             equipment: safeEquipment,
                             assetTag: record.assetTag || '',
                             uniqueness: Array.isArray(record.uniqueness) ? record.uniqueness : [],

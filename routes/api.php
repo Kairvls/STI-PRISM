@@ -86,6 +86,11 @@ Route::get(
     [MobileBorrowController::class, 'status']
 )->middleware('throttle:30,1');
 
+Route::get(
+    '/reporter/borrow/qr/{qr}',
+    [MobileBorrowController::class, 'equipmentByQr']
+)->where('qr', '.*')->middleware('throttle:60,1');
+
 Route::post(
     '/reporter/borrow',
     [MobileBorrowController::class, 'store']

@@ -73,6 +73,7 @@
         >
             @csrf
             <input type="hidden" name="equipment_tracking_mode" :value="tracking">
+            <input type="hidden" name="equipment_is_borrowable" :value="isBorrowable ? '1' : '0'">
             <input type="hidden" name="equipment_quantity" :value="quantity">
             @if ($isStockPage)
                 <input type="hidden" name="require_receiving_basis" value="1">
@@ -185,18 +186,18 @@
                                     </button>
                                 </div>
                             </div>
-                            <div class="overflow-y-auto" :class="fullscreen ? 'max-h-[calc(100dvh-22rem)] min-h-[16rem]' : 'max-h-[min(20rem,calc(85vh-24rem))] min-h-[12rem]'">
+                            <div class="overflow-y-auto" :class="fullscreen ? 'max-h-[calc(100dvh-22rem)] min-h-[16rem]' : 'max-h-[min(24rem,calc(85vh-21rem))] min-h-[12rem]'">
                                 <template x-if="rrLoading">
-                                    <p class="px-3 py-4 text-xs text-slate-400">Loading delivered lines…</p>
+                                    <p class="px-4 py-4 text-xs text-slate-400">Loading delivered lines…</p>
                                 </template>
                                 <template x-if="!rrLoading && rrGuide.length === 0">
-                                    <p class="px-3 py-4 text-xs text-amber-700">No completed receiving lines yet. Finish second count on an RR first.</p>
+                                    <p class="px-4 py-4 text-xs text-amber-700">No completed receiving lines yet. Finish second count on an RR first.</p>
                                 </template>
                                 <ul class="divide-y divide-slate-100" x-show="!rrLoading && rrGuide.length > 0">
                                     <template x-for="group in rrGroupsPending" :key="group.key">
                                         <li>
                                             <div class="flex items-center">
-                                            <label class="flex shrink-0 items-center self-stretch pl-3" :class="group.ready > 0 ? 'cursor-pointer' : ''" :title="group.ready > 0 ? 'Select all ready lines on this RR' : ''">
+                                            <label class="flex shrink-0 items-center self-stretch pl-3.5" :class="group.ready > 0 ? 'cursor-pointer' : ''" :title="group.ready > 0 ? 'Select all ready lines on this RR' : ''">
                                                 <input
                                                     type="checkbox"
                                                     class="h-4 w-4 rounded border-slate-300 text-[#0025cc] focus:ring-[#0025cc]/30 disabled:opacity-40"
@@ -209,64 +210,55 @@
                                             </label>
                                             <button
                                                 type="button"
-                                                class="flex min-w-0 flex-1 items-center gap-3 px-3 py-2.5 text-left transition hover:bg-slate-50"
+                                                class="flex min-w-0 flex-1 items-center gap-2.5 px-3 py-3 text-left transition hover:bg-slate-50/90"
                                                 :aria-expanded="isRrGroupOpen(group) ? 'true' : 'false'"
                                                 @click="toggleRrGroup(group)"
                                             >
-                                                <span class="inline-flex h-4 w-4 shrink-0 text-slate-400 transition-transform" :class="isRrGroupOpen(group) ? 'rotate-90' : ''">
+                                                <span class="inline-flex h-4 w-4 shrink-0 text-slate-400 transition-transform" :class="isRrGroupOpen(group) ? 'rotate-90 text-slate-700' : ''">
                                                     <i data-lucide="chevron-right" class="h-4 w-4"></i>
                                                 </span>
                                                 <div class="min-w-0 flex-1">
                                                     <p class="truncate text-sm font-semibold text-slate-900">
                                                         <span x-text="group.rr_number"></span>
-                                                        <span class="ml-1 text-xs font-normal text-slate-500" x-text="group.lines.length + (group.lines.length === 1 ? ' equipment' : ' equipments')"></span>
+                                                        <span class="ml-1.5 text-xs font-normal text-slate-400" x-text="group.lines.length + (group.lines.length === 1 ? ' item' : ' items')"></span>
                                                     </p>
-                                                    <p class="mt-0.5 truncate text-[11px] text-slate-600" x-text="rrGroupMeta(group)"></p>
-                                                    <p x-show="rrGroupPaperwork(group)" class="mt-0.5 truncate text-[11px] text-slate-600" x-text="rrGroupPaperwork(group)"></p>
-                                                    <p
+                                                    <p class="mt-0.5 truncate text-xs text-slate-500" x-text="[rrGroupMeta(group), rrGroupPaperwork(group)].filter(Boolean).join(' · ')"></p>
+                                                </div>
+                                                <div class="flex shrink-0 items-center gap-1.5">
+                                                    <span
                                                         x-show="(group.backorder || 0) > 0"
                                                         x-cloak
-                                                        class="mt-1 text-[11px] font-medium text-rose-700"
-                                                        x-text="(group.backorder || 0) + ' still pending on back order (ordered but not yet received)'"
-                                                    ></p>
-                                                </div>
-                                                <div class="flex shrink-0 flex-col items-end gap-1">
-                                                    <span
-                                                        class="rounded-full px-2 py-0.5 text-[10px] font-semibold"
-                                                        :class="group.remaining > 0 ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700'"
-                                                        x-text="group.remaining > 0
-                                                            ? (group.remaining + ' equipment quantity available')
-                                                            : 'All equipment in this RR already added'"
+                                                        class="rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-medium text-rose-700 ring-1 ring-rose-200/70"
+                                                        :title="(group.backorder || 0) + ' item(s) still on back order (ordered but not yet received)'"
+                                                        x-text="(group.backorder || 0) + ' back order'"
                                                     ></span>
                                                     <span
-                                                        x-show="(group.backorder || 0) > 0"
-                                                        x-cloak
-                                                        class="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-rose-800 ring-1 ring-rose-200/80"
-                                                        x-text="(group.backorder || 0) + ' back order'"
+                                                        class="rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
+                                                        :class="group.remaining > 0 ? 'bg-amber-50 text-amber-800 ring-1 ring-amber-200/80' : 'bg-emerald-50 text-emerald-700'"
+                                                        x-text="group.remaining > 0 ? (group.remaining + ' ready') : 'Added'"
                                                     ></span>
                                                 </div>
                                             </button>
                                             </div>
-                                            <ul x-show="isRrGroupOpen(group)" x-cloak class="border-t border-slate-100 bg-white">
+                                            <ul x-show="isRrGroupOpen(group)" x-cloak class="border-t border-slate-100 bg-slate-50/70">
                                                 <template x-for="(line, lineIndex) in group.lines" :key="line.id">
-                                                    <li class="relative border-b border-slate-100 last:border-b-0">
-                                                        {{-- Tree connector: |-- under RR chevron --}}
-                                                        <span class="pointer-events-none absolute left-[2.75rem] top-0 bottom-0 w-5" aria-hidden="true">
+                                                    <li class="relative border-b border-slate-200/60 last:border-b-0">
+                                                        <span class="pointer-events-none absolute left-[2.65rem] top-0 bottom-0 w-4" aria-hidden="true">
                                                             <span
-                                                                class="absolute left-0 w-px bg-slate-300"
+                                                                class="absolute left-0 w-px bg-slate-200"
                                                                 :class="lineIndex === group.lines.length - 1 ? 'top-0 h-1/2' : 'inset-y-0'"
                                                             ></span>
-                                                            <span class="absolute left-0 top-1/2 h-px w-full -translate-y-px bg-slate-300"></span>
+                                                            <span class="absolute left-0 top-1/2 h-px w-full -translate-y-px bg-slate-200"></span>
                                                         </span>
                                                         <label
-                                                            class="flex w-full items-start gap-3 py-2 pl-14 pr-3 text-left transition"
+                                                            class="flex w-full items-center gap-3 py-2.5 pl-14 pr-3.5 text-left transition"
                                                             :class="isRrSelected(line)
-                                                                ? 'bg-[#0025cc]/5 ring-inset ring-1 ring-[#0025cc]/20'
-                                                                : (line.is_selectable ? 'cursor-pointer hover:bg-slate-50' : 'bg-white')"
+                                                                ? 'bg-[#0025cc]/[0.05] ring-inset ring-1 ring-[#0025cc]/20'
+                                                                : (line.is_selectable ? 'cursor-pointer hover:bg-white/80' : '')"
                                                         >
                                                             <input
                                                                 type="checkbox"
-                                                                class="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 text-[#0025cc] focus:ring-[#0025cc]/30 disabled:opacity-40"
+                                                                class="h-4 w-4 shrink-0 rounded border-slate-300 text-[#0025cc] focus:ring-[#0025cc]/30 disabled:opacity-40"
                                                                 :checked="isRrSelected(line)"
                                                                 :disabled="!line.is_selectable"
                                                                 @change="toggleRrLine(line)"
@@ -274,34 +266,27 @@
                                                             >
                                                             <div class="min-w-0 flex-1">
                                                                 <p class="truncate text-sm font-medium text-slate-900" x-text="line.article"></p>
-                                                                <p x-show="rrLineCost(line)" class="mt-0.5 truncate text-[13px] font-medium text-slate-700" x-text="rrLineCost(line)"></p>
-                                                                <p class="mt-0.5 text-xs text-slate-600">
-                                                                    <template x-if="line.ordered_qty != null">
-                                                                        <span>Ordered <span x-text="line.ordered_qty"></span> · </span>
-                                                                    </template>
-                                                                    Received <span x-text="line.received_qty || 0"></span>
-                                                                    · In inventory <span x-text="line.stocked_qty || 0"></span>
-                                                                    · Left <span class="font-semibold" :class="(line.remaining_qty || 0) > 0 ? 'text-amber-700' : 'text-slate-600'" x-text="line.remaining_qty || 0"></span>
+                                                                <p class="mt-0.5 truncate text-xs text-slate-500">
+                                                                    <span x-show="rrLineCost(line)" x-text="rrLineCost(line)"></span>
+                                                                    <span x-show="rrLineCost(line) && (line.stocked_qty || 0) > 0" class="mx-1 text-slate-300">·</span>
+                                                                    <span x-show="(line.stocked_qty || 0) > 0" x-text="(line.stocked_qty || 0) + ' in inventory'"></span>
+                                                                    <span x-show="rrLineCost(line) || (line.stocked_qty || 0) > 0" class="mx-1 text-slate-300">·</span>
+                                                                    <span class="font-medium" :class="(line.remaining_qty || 0) > 0 ? 'text-amber-700' : 'text-slate-500'" x-text="(line.remaining_qty || 0) + ' left'"></span>
                                                                 </p>
-                                                                <p
+                                                            </div>
+                                                            <div class="flex shrink-0 items-center gap-1.5">
+                                                                <span
                                                                     x-show="(line.backorder_qty || 0) > 0"
                                                                     x-cloak
-                                                                    class="mt-0.5 text-[11px] font-medium text-rose-700"
-                                                                    x-text="'Still pending on back order: ' + (line.backorder_qty || 0) + ' (this RR line only covers what was received)'"
-                                                                ></p>
-                                                            </div>
-                                                            <div class="mt-0.5 flex shrink-0 flex-col items-end gap-1">
+                                                                    class="rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-medium text-rose-700 ring-1 ring-rose-200/70"
+                                                                    :title="'Ordered ' + (line.ordered_qty || 0) + ' · Received ' + (line.received_qty || 0) + ' · ' + (line.backorder_qty || 0) + ' on back order'"
+                                                                    x-text="(line.backorder_qty || 0) + ' back order'"
+                                                                ></span>
                                                                 <span
                                                                     x-show="group.remaining > 0"
                                                                     class="rounded-full px-2 py-0.5 text-[10px] font-semibold"
                                                                     :class="line.is_selectable ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700'"
-                                                                    x-text="line.status_label || (line.is_selectable ? 'Ready' : 'Done')"
-                                                                ></span>
-                                                                <span
-                                                                    x-show="(line.backorder_qty || 0) > 0"
-                                                                    x-cloak
-                                                                    class="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-rose-800 ring-1 ring-rose-200/80"
-                                                                    x-text="(line.backorder_qty || 0) + ' back order'"
+                                                                    x-text="line.is_selectable ? 'Ready' : 'Done'"
                                                                 ></span>
                                                             </div>
                                                         </label>
@@ -314,7 +299,7 @@
                                         <li>
                                             <button
                                                 type="button"
-                                                class="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left transition hover:bg-slate-50"
+                                                class="flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left transition hover:bg-slate-50"
                                                 @click="showCompletedRr = !showCompletedRr; $nextTick(() => { if (window.lucide) window.lucide.createIcons(); })"
                                                 :aria-expanded="showCompletedRr ? 'true' : 'false'"
                                             >
@@ -323,17 +308,16 @@
                                                         <i data-lucide="chevron-right" class="h-4 w-4"></i>
                                                     </span>
                                                     <span class="min-w-0">
-                                                        <span class="block text-sm font-semibold text-slate-800" x-text="showCompletedRr ? 'Hide previous completed RRs' : 'Show previous completed RRs'"></span>
-                                                        <span class="mt-0.5 block text-[11px] text-slate-500" x-text="rrGroupsCompleted.length + ' receiving report' + (rrGroupsCompleted.length === 1 ? '' : 's') + ' already in inventory'"></span>
+                                                        <span class="block text-xs font-semibold text-slate-700" x-text="showCompletedRr ? 'Hide completed RRs' : 'Show completed RRs'"></span>
                                                     </span>
                                                 </span>
-                                                <span class="shrink-0 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-700" x-text="rrGroupsCompleted.length + ' done'"></span>
+                                                <span class="shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700" x-text="rrGroupsCompleted.length + ' done'"></span>
                                             </button>
                                             <ul x-show="showCompletedRr" x-cloak class="divide-y divide-slate-100 border-t border-slate-100">
                                                 <template x-for="group in rrGroupsCompleted" :key="'done-' + group.key">
                                                     <li>
                                                         <div class="flex items-center">
-                                                            <label class="flex shrink-0 items-center self-stretch pl-3 opacity-60" title="Already in inventory">
+                                                            <label class="flex shrink-0 items-center self-stretch pl-3.5 opacity-50" title="Already in inventory">
                                                                 <input
                                                                     type="checkbox"
                                                                     class="h-4 w-4 rounded border-slate-300 text-[#0025cc] focus:ring-[#0025cc]/30 disabled:opacity-40"
@@ -343,7 +327,7 @@
                                                             </label>
                                                             <button
                                                                 type="button"
-                                                                class="flex min-w-0 flex-1 items-center gap-3 px-3 py-2.5 text-left transition hover:bg-slate-50"
+                                                                class="flex min-w-0 flex-1 items-center gap-2.5 px-3 py-2.5 text-left transition hover:bg-slate-50"
                                                                 :aria-expanded="isRrGroupOpen(group) ? 'true' : 'false'"
                                                                 @click="toggleRrGroup(group)"
                                                             >
@@ -351,73 +335,56 @@
                                                                     <i data-lucide="chevron-right" class="h-4 w-4"></i>
                                                                 </span>
                                                                 <div class="min-w-0 flex-1">
-                                                                    <p class="truncate text-sm font-semibold text-slate-900">
+                                                                    <p class="truncate text-sm font-semibold text-slate-700">
                                                                         <span x-text="group.rr_number"></span>
-                                                                        <span class="ml-1 text-xs font-normal text-slate-500" x-text="group.lines.length + (group.lines.length === 1 ? ' equipment' : ' equipments')"></span>
+                                                                        <span class="ml-1.5 text-xs font-normal text-slate-400" x-text="group.lines.length + (group.lines.length === 1 ? ' item' : ' items')"></span>
                                                                     </p>
-                                                                    <p class="mt-0.5 truncate text-[11px] text-slate-600" x-text="rrGroupMeta(group)"></p>
-                                                                    <p x-show="rrGroupPaperwork(group)" class="mt-0.5 truncate text-[11px] text-slate-600" x-text="rrGroupPaperwork(group)"></p>
-                                                                    <p
-                                                                        x-show="(group.backorder || 0) > 0"
-                                                                        x-cloak
-                                                                        class="mt-1 text-[11px] font-medium text-rose-700"
-                                                                        x-text="(group.backorder || 0) + ' still pending on back order (ordered but not yet received)'"
-                                                                    ></p>
+                                                                    <p class="mt-0.5 truncate text-xs text-slate-500" x-text="[rrGroupMeta(group), rrGroupPaperwork(group)].filter(Boolean).join(' · ')"></p>
                                                                 </div>
-                                                                <div class="flex shrink-0 flex-col items-end gap-1">
-                                                                    <span class="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">All equipment in this RR already added</span>
+                                                                <div class="flex shrink-0 items-center gap-1.5">
                                                                     <span
                                                                         x-show="(group.backorder || 0) > 0"
                                                                         x-cloak
-                                                                        class="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-rose-800 ring-1 ring-rose-200/80"
+                                                                        class="rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-medium text-rose-700 ring-1 ring-rose-200/70"
                                                                         x-text="(group.backorder || 0) + ' back order'"
                                                                     ></span>
+                                                                    <span class="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">Added</span>
                                                                 </div>
                                                             </button>
                                                         </div>
-                                                        <ul x-show="isRrGroupOpen(group)" x-cloak class="border-t border-slate-100 bg-white">
+                                                        <ul x-show="isRrGroupOpen(group)" x-cloak class="border-t border-slate-100 bg-slate-50/60">
                                                             <template x-for="(line, lineIndex) in group.lines" :key="line.id">
-                                                                <li class="relative border-b border-slate-100 last:border-b-0">
-                                                                    <span class="pointer-events-none absolute left-[2.75rem] top-0 bottom-0 w-5" aria-hidden="true">
+                                                                <li class="relative border-b border-slate-200/60 last:border-b-0">
+                                                                    <span class="pointer-events-none absolute left-[2.65rem] top-0 bottom-0 w-4" aria-hidden="true">
                                                                         <span
-                                                                            class="absolute left-0 w-px bg-slate-300"
+                                                                            class="absolute left-0 w-px bg-slate-200"
                                                                             :class="lineIndex === group.lines.length - 1 ? 'top-0 h-1/2' : 'inset-y-0'"
                                                                         ></span>
-                                                                        <span class="absolute left-0 top-1/2 h-px w-full -translate-y-px bg-slate-300"></span>
+                                                                        <span class="absolute left-0 top-1/2 h-px w-full -translate-y-px bg-slate-200"></span>
                                                                     </span>
-                                                                    <label class="flex w-full items-start gap-3 bg-white py-2 pl-14 pr-3 text-left">
+                                                                    <label class="flex w-full items-center gap-3 py-2 pl-14 pr-3.5 text-left">
                                                                         <input
                                                                             type="checkbox"
-                                                                            class="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 text-[#0025cc] focus:ring-[#0025cc]/30 disabled:opacity-40"
+                                                                            class="h-4 w-4 shrink-0 rounded border-slate-300 text-[#0025cc] focus:ring-[#0025cc]/30 disabled:opacity-40"
                                                                             disabled
                                                                             :aria-label="line.article"
                                                                         >
                                                                         <div class="min-w-0 flex-1">
-                                                                            <p class="truncate text-sm font-medium text-slate-900" x-text="line.article"></p>
-                                                                            <p x-show="rrLineCost(line)" class="mt-0.5 truncate text-[13px] font-medium text-slate-700" x-text="rrLineCost(line)"></p>
-                                                                            <p class="mt-0.5 text-xs text-slate-600">
-                                                                                <template x-if="line.ordered_qty != null">
-                                                                                    <span>Ordered <span x-text="line.ordered_qty"></span> · </span>
-                                                                                </template>
-                                                                                Received <span x-text="line.received_qty || 0"></span>
-                                                                                · In inventory <span x-text="line.stocked_qty || 0"></span>
-                                                                                · Left <span class="font-semibold text-slate-600" x-text="line.remaining_qty || 0"></span>
+                                                                            <p class="truncate text-sm font-medium text-slate-700" x-text="line.article"></p>
+                                                                            <p class="mt-0.5 truncate text-xs text-slate-500">
+                                                                                <span x-show="rrLineCost(line)" x-text="rrLineCost(line)"></span>
+                                                                                <span x-show="rrLineCost(line)" class="mx-1 text-slate-300">·</span>
+                                                                                <span x-text="(line.stocked_qty || 0) + ' in inventory'"></span>
                                                                             </p>
-                                                                            <p
-                                                                                x-show="(line.backorder_qty || 0) > 0"
-                                                                                x-cloak
-                                                                                class="mt-0.5 text-[11px] font-medium text-rose-700"
-                                                                                x-text="'Still pending on back order: ' + (line.backorder_qty || 0) + ' (this RR line only covers what was received)'"
-                                                                            ></p>
                                                                         </div>
-                                                                        <div class="mt-0.5 flex shrink-0 flex-col items-end gap-1">
-                                                                            <span class="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700" x-text="line.status_label || 'Done'"></span>
+                                                                        <div class="flex shrink-0 items-center gap-1.5">
                                                                             <span
                                                                                 x-show="(line.backorder_qty || 0) > 0"
                                                                                 x-cloak
-                                                                                class="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-rose-800 ring-1 ring-rose-200/80"
+                                                                                class="rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-medium text-rose-700 ring-1 ring-rose-200/70"
                                                                                 x-text="(line.backorder_qty || 0) + ' back order'"
                                                                             ></span>
+                                                                            <span class="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">Done</span>
                                                                         </div>
                                                                     </label>
                                                                 </li>
@@ -701,255 +668,458 @@
                         </div>
                     </div>
                 </div>
-                <div class="grid grid-cols-1 gap-3.5 lg:grid-cols-2">
-                    <div class="space-y-3 rounded-xl bg-slate-50/80 p-3.5 ring-1 ring-slate-200/80">
-                        <p class="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Identity &amp; specifications</p>
-                        <div>
-                            <label for="add_equipment_name" class="{{ $eqLabel }}">Equipment name <span class="text-rose-500">*</span></label>
-                            <div
-                                x-show="!manualIntake()"
-                                x-cloak
-                                class="flex h-9 items-center justify-between gap-2 rounded-lg bg-white px-3 text-xs ring-1 ring-slate-200/80"
-                                title="The equipment name comes from the Receiving Report line."
-                            >
-                                <span class="inline-flex min-w-0 items-center gap-1.5 font-semibold text-slate-900">
-                                    <i data-lucide="lock" class="h-3.5 w-3.5 shrink-0 text-slate-400"></i>
-                                    <span class="truncate" x-text="name || '—'"></span>
-                                </span>
-                                <span class="shrink-0 text-[10px] font-medium text-slate-400">From RR</span>
-                            </div>
-                            <input type="hidden" name="equipment_name" :value="name" :disabled="manualIntake()">
-                            <select
-                                id="add_equipment_name"
-                                x-show="manualIntake()"
-                                x-cloak
-                                :name="manualIntake() ? 'equipment_name' : null"
-                                :disabled="!manualIntake()"
-                                x-model="name"
-                                data-searchable="1"
-                                data-search-placeholder="Search equipment…"
-                                data-add-url="{{ url('/admin/inventory/equipment-types/quick-add') }}"
-                                data-add-label="Add new equipment"
-                                data-add-placeholder="New equipment name"
-                                data-add-requires-category="1"
-                                data-link-category-select="add_equipment_category"
-                                @change="clearError('name'); onNameInput(); syncAssetTag()"
-                                class="{{ $eqField }}"
-                                :class="errors.name ? 'bg-rose-50/50 ring-rose-300 focus:ring-rose-200' : ''"
-                            >
-                                <option value="">Select equipment</option>
-                                @foreach ($equipmentTypeOptions->groupBy('equipment_category_name') as $groupLabel => $typeRows)
-                                    <optgroup label="{{ $groupLabel }}">
-                                        @foreach ($typeRows as $typeRow)
-                                            <option
-                                                value="{{ $typeRow->type_name }}"
-                                                data-category-id="{{ $typeRow->equipment_category_id }}"
-                                            >{{ $typeRow->type_name }}</option>
-                                        @endforeach
-                                    </optgroup>
-                                @endforeach
-                            </select>
-                            <p x-show="errors.name" x-cloak class="mt-1.5 text-xs font-medium text-rose-600" x-text="errors.name"></p>
-                        </div>
-                        <div>
-                            <label for="add_equipment_category" class="{{ $eqLabel }}">Classification <span class="text-rose-500">*</span></label>
-                            <select
-                                id="add_equipment_category"
-                                name="equipment_category_id"
-                                x-model="category"
-                                data-searchable="1"
-                                data-search-placeholder="Search classifications…"
-                                data-add-url="{{ url('/admin/inventory/classifications/quick-add') }}"
-                                data-add-label="Add new classification"
-                                data-add-placeholder="New classification name"
-                                @change="clearError('category'); onCategoryChange()"
-                                class="{{ $eqField }}"
-                                :class="errors.category ? 'bg-rose-50/50 ring-rose-300 focus:ring-rose-200' : ''"
-                            >
-                                <option value="">Select classification</option>
-                                @foreach ($categories as $category)
-                                    <option value="{{ $category->equipment_category_id }}">{{ $category->equipment_category_name }}</option>
-                                @endforeach
-                            </select>
-                            <p x-show="errors.category" x-cloak class="mt-1.5 text-xs font-medium text-rose-600" x-text="errors.category"></p>
-                            <!--<p x-show="!errors.category" class="mt-1.5 text-xs text-slate-400">Filled from the equipment name list. You can still choose another category.</p>-->
-                        </div>
-                        <div class="grid grid-cols-2 gap-3" x-show="!needsItemStep()" x-cloak>
+                <div class="grid grid-cols-1 items-start gap-3.5 lg:grid-cols-2">
+                    <div class="space-y-3.5">
+                        <div class="space-y-3 rounded-xl bg-slate-50/80 p-3.5 ring-1 ring-slate-200/80">
+                            <p class="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Identity &amp; specifications</p>
                             <div>
-                                <label for="add_equipment_brand" class="{{ $eqLabel }}">Brand name <span class="text-red-500">*</span></label>
+                                <label for="add_equipment_name" class="{{ $eqLabel }}">Equipment name <span class="text-rose-500">*</span></label>
                                 <div
-                                    x-show="!manualIntake() && _brandFromRis"
+                                    x-show="!manualIntake()"
                                     x-cloak
                                     class="flex h-9 items-center justify-between gap-2 rounded-lg bg-white px-3 text-xs ring-1 ring-slate-200/80"
-                                    title="The brand was recorded on the RIS for this equipment."
+                                    title="The equipment name comes from the Receiving Report line."
                                 >
                                     <span class="inline-flex min-w-0 items-center gap-1.5 font-semibold text-slate-900">
                                         <i data-lucide="lock" class="h-3.5 w-3.5 shrink-0 text-slate-400"></i>
-                                        <span class="truncate" x-text="brand || '—'"></span>
-                                    </span>
-                                    <span class="shrink-0 text-[10px] font-medium text-slate-400">From RIS</span>
-                                </div>
-                                <input type="hidden" name="equipment_brand_name" :value="brand" :disabled="manualIntake() || !_brandFromRis">
-                                <select
-                                    id="add_equipment_brand"
-                                    x-show="manualIntake() || !_brandFromRis"
-                                    x-cloak
-                                    :name="(manualIntake() || !_brandFromRis) ? 'equipment_brand_name' : null"
-                                    :disabled="!manualIntake() && _brandFromRis"
-                                    x-model="brand"
-                                    data-searchable="1"
-                                    data-search-placeholder="Search brands…"
-                                    data-add-url="{{ url('/admin/inventory/brands/quick-add') }}"
-                                    data-add-label="Add new brand"
-                                    data-add-placeholder="New brand name"
-                                    @change="clearError('brand'); syncCatalogOption($el, brand)"
-                                    :class="errors.brand ? 'bg-rose-50/50 ring-rose-300 focus:ring-rose-200' : ''"
-                                    class="{{ $eqField }}"
-                                >
-                                    <option value="">Select brand</option>
-                                    @foreach ($equipmentBrands as $brandOption)
-                                        <option value="{{ $brandOption }}">{{ $brandOption }}</option>
-                                    @endforeach
-                                </select>
-                                <p x-show="errors.brand" x-cloak class="mt-1.5 text-xs font-medium text-rose-600" x-text="errors.brand"></p>
-                            </div>
-                            <div>
-                                <label for="add_equipment_model" class="{{ $eqLabel }}">Model <span class="text-red-500">*</span></label>
-                                <select
-                                    id="add_equipment_model"
-                                    name="equipment_model"
-                                    x-model="model"
-                                    data-searchable="1"
-                                    data-search-placeholder="Search models…"
-                                    data-add-url="{{ url('/admin/inventory/models/quick-add') }}"
-                                    data-add-label="Add new model"
-                                    data-add-placeholder="New model name"
-                                    @change="clearError('model'); syncCatalogOption($el, model)"
-                                    :class="errors.model ? 'bg-rose-50/50 ring-rose-300 focus:ring-rose-200' : ''"
-                                    class="{{ $eqField }}"
-                                >
-                                    <option value="">Select model</option>
-                                    @foreach ($equipmentModels as $modelOption)
-                                        <option value="{{ $modelOption }}">{{ $modelOption }}</option>
-                                    @endforeach
-                                </select>
-                                <p x-show="errors.model" x-cloak class="mt-1.5 text-xs font-medium text-rose-600" x-text="errors.model"></p>
-                            </div>
-                        </div>
-                        <div class="grid grid-cols-2 gap-3" x-show="!needsItemStep()" x-cloak>
-                            <div class="relative group">
-                                <label for="add_equipment_asset_tag" class="{{ $eqLabel }}">Asset tag <span class="text-red-500">*</span></label>
-                                <input
-                                    id="add_equipment_asset_tag"
-                                    type="text"
-                                    name="equipment_asset_tag"
-                                    x-model="assetTag"
-                                    maxlength="{{ \App\Support\InputLimits::ASSET_TAG }}"
-                                    @input="assetTagManual = true; clearError('asset_tag')"
-                                    :class="errors.asset_tag ? 'bg-rose-50/50 ring-rose-300 focus:ring-rose-200' : ''"
-                                    class="{{ $eqField }} font-mono"
-                                />
-                                <div
-                                    x-show="String(assetTag || '').trim() !== ''"
-                                    x-cloak
-                                    class="pointer-events-none invisible absolute bottom-full left-0 z-30 mb-1.5 max-w-[min(24rem,80vw)] whitespace-nowrap rounded-lg bg-slate-900 px-2.5 py-1.5 font-mono text-[11px] font-medium text-white opacity-0 shadow-lg transition-opacity duration-150 group-hover:visible group-hover:opacity-100"
-                                >
-                                    <span x-text="assetTag"></span>
-                                </div>
-                                <p x-show="errors.asset_tag" x-cloak class="mt-1 text-xs font-medium text-rose-600" x-text="errors.asset_tag"></p>
-                            </div>
-                            <div>
-                                <label for="add_equipment_serial" class="{{ $eqLabel }}">Serial number <span class="text-red-500">*</span></label>
-                                <input
-                                    id="add_equipment_serial"
-                                    type="text"
-                                    name="equipment_serial_number"
-                                    x-model="serial"
-                                    maxlength="{{ \App\Support\InputLimits::SERIAL }}"
-                                    placeholder="e.g. SN-ABC/12+34"
-                                    @input="serial = String(serial || '').slice(0, {{ \App\Support\InputLimits::SERIAL }}); clearError('serial')"
-                                    :class="errors.serial ? 'bg-rose-50/50 ring-rose-300 focus:ring-rose-200' : ''"
-                                    class="{{ $eqField }}"
-                                />
-                                <p x-show="errors.serial" x-cloak class="mt-1.5 text-xs font-medium text-rose-600" x-text="errors.serial"></p>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="space-y-3 rounded-xl bg-slate-50/80 p-3.5 ring-1 ring-slate-200/80">
-                        <p class="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Quantity, condition &amp; tracking</p>
-                        <div class="grid grid-cols-2 gap-3">
-                            <div>
-                                <label for="add_equipment_quantity" class="{{ $eqLabel }}">Qty <span class="text-red-500">*</span></label>
-                                <div
-                                    x-show="!manualIntake()"
-                                    x-cloak
-                                    class="flex h-9 items-center justify-between gap-2 rounded-lg bg-white px-3 text-xs ring-1 ring-slate-200/80"
-                                    title="Quantity is fetched from the selected Receiving Report line."
-                                >
-                                    <span class="inline-flex items-center gap-1.5 font-semibold text-slate-900">
-                                        <i data-lucide="lock" class="h-3.5 w-3.5 shrink-0 text-slate-400"></i>
-                                        <span x-text="quantity"></span>
+                                        <span class="truncate" x-text="name || '—'"></span>
                                     </span>
                                     <span class="shrink-0 text-[10px] font-medium text-slate-400">From RR</span>
                                 </div>
-                                <input
-                                    id="add_equipment_quantity"
-                                    type="number"
+                                <input type="hidden" name="equipment_name" :value="name" :disabled="manualIntake()">
+                                <select
+                                    id="add_equipment_name"
                                     x-show="manualIntake()"
                                     x-cloak
+                                    :name="manualIntake() ? 'equipment_name' : null"
                                     :disabled="!manualIntake()"
-                                    data-qty
-                                    min="1"
-                                    :max="maxAddQty()"
-                                    x-model.number="quantity"
-                                    @input="onQuantityInput()"
+                                    x-model="name"
+                                    data-searchable="1"
+                                    data-search-placeholder="Search equipment…"
+                                    data-add-url="{{ url('/admin/inventory/equipment-types/quick-add') }}"
+                                    data-add-label="Add new equipment"
+                                    data-add-placeholder="New equipment name"
+                                    data-add-requires-category="1"
+                                    data-link-category-select="add_equipment_category"
+                                    @change="clearError('name'); onNameInput(); syncAssetTag()"
                                     class="{{ $eqField }}"
-                                    :class="errors.quantity ? 'bg-rose-50/50 ring-rose-300 focus:ring-rose-200' : ''"
-                                />
-                                <p x-show="errors.quantity" x-cloak class="mt-1 text-xs font-medium text-rose-600" x-text="errors.quantity"></p>
+                                    :class="errors.name ? 'bg-rose-50/50 ring-rose-300 focus:ring-rose-200' : ''"
+                                >
+                                    <option value="">Select equipment</option>
+                                    @foreach ($equipmentTypeOptions->groupBy('equipment_category_name') as $groupLabel => $typeRows)
+                                        <optgroup label="{{ $groupLabel }}">
+                                            @foreach ($typeRows as $typeRow)
+                                                <option
+                                                    value="{{ $typeRow->type_name }}"
+                                                    data-category-id="{{ $typeRow->equipment_category_id }}"
+                                                >{{ $typeRow->type_name }}</option>
+                                            @endforeach
+                                        </optgroup>
+                                    @endforeach
+                                </select>
+                                <p x-show="errors.name" x-cloak class="mt-1.5 text-xs font-medium text-rose-600" x-text="errors.name"></p>
                             </div>
                             <div>
-                                <label for="add_equipment_condition" class="{{ $eqLabel }}">Condition</label>
-                                <div
-                                    x-show="!manualIntake()"
-                                    class="flex h-9 items-center justify-between gap-2 rounded-lg bg-white px-3 text-xs ring-1 ring-slate-200/80"
-                                    title="New deliveries from a Receiving Report are always recorded as Good."
-                                >
-                                    <span class="inline-flex items-center gap-1.5 font-semibold text-slate-900">
-                                        <i data-lucide="lock" class="h-3.5 w-3.5 text-slate-400"></i>
-                                        Good
-                                    </span>
-                                    <span class="text-[10px] font-medium text-slate-400">New delivery</span>
-                                </div>
+                                <label for="add_equipment_category" class="{{ $eqLabel }}">Classification <span class="text-rose-500">*</span></label>
                                 <select
-                                    id="add_equipment_condition"
-                                    name="equipment_condition_status"
-                                    x-model="condition"
-                                    x-show="manualIntake()"
-                                    x-cloak
-                                    :disabled="!manualIntake()"
+                                    id="add_equipment_category"
+                                    name="equipment_category_id"
+                                    x-model="category"
+                                    data-searchable="1"
+                                    data-search-placeholder="Search classifications…"
+                                    data-add-url="{{ url('/admin/inventory/classifications/quick-add') }}"
+                                    data-add-label="Add new classification"
+                                    data-add-placeholder="New classification name"
+                                    @change="clearError('category'); onCategoryChange()"
                                     class="{{ $eqField }}"
+                                    :class="errors.category ? 'bg-rose-50/50 ring-rose-300 focus:ring-rose-200' : ''"
                                 >
-                                    <option value="Good">Good</option>
-                                    <option value="Under Maintenance">Under Maintenance</option>
-                                    <option value="Defective">Defective</option>
-                                    <option value="Damaged">Damaged</option>
+                                    <option value="">Select classification</option>
+                                    @foreach ($categories as $category)
+                                        <option value="{{ $category->equipment_category_id }}">{{ $category->equipment_category_name }}</option>
+                                    @endforeach
                                 </select>
+                                <p x-show="errors.category" x-cloak class="mt-1.5 text-xs font-medium text-rose-600" x-text="errors.category"></p>
+                            </div>
+                            <div class="grid grid-cols-2 gap-3" x-show="!needsItemStep()" x-cloak>
+                                <div class="relative group">
+                                    <label for="add_equipment_asset_tag" class="{{ $eqLabel }}">Asset tag <span class="text-red-500">*</span></label>
+                                    <input
+                                        id="add_equipment_asset_tag"
+                                        type="text"
+                                        name="equipment_asset_tag"
+                                        x-model="assetTag"
+                                        maxlength="{{ \App\Support\InputLimits::ASSET_TAG }}"
+                                        @input="assetTagManual = true; clearError('asset_tag')"
+                                        :class="errors.asset_tag ? 'bg-rose-50/50 ring-rose-300 focus:ring-rose-200' : ''"
+                                        class="{{ $eqField }} font-mono"
+                                    />
+                                    <div
+                                        x-show="String(assetTag || '').trim() !== ''"
+                                        x-cloak
+                                        class="pointer-events-none invisible absolute bottom-full left-0 z-30 mb-1.5 max-w-[min(24rem,80vw)] whitespace-nowrap rounded-lg bg-slate-900 px-2.5 py-1.5 font-mono text-[11px] font-medium text-white opacity-0 shadow-lg transition-opacity duration-150 group-hover:visible group-hover:opacity-100"
+                                    >
+                                        <span x-text="assetTag"></span>
+                                    </div>
+                                    <p x-show="errors.asset_tag" x-cloak class="mt-1 text-xs font-medium text-rose-600" x-text="errors.asset_tag"></p>
+                                </div>
+                                <div>
+                                    <label for="add_equipment_serial" class="{{ $eqLabel }}">Serial number <span class="text-red-500">*</span></label>
+                                    <input
+                                        id="add_equipment_serial"
+                                        type="text"
+                                        name="equipment_serial_number"
+                                        x-model="serial"
+                                        maxlength="{{ \App\Support\InputLimits::SERIAL }}"
+                                        placeholder="e.g. SN-ABC/12+34"
+                                        @input="serial = String(serial || '').slice(0, {{ \App\Support\InputLimits::SERIAL }}); clearError('serial')"
+                                        :class="errors.serial ? 'bg-rose-50/50 ring-rose-300 focus:ring-rose-200' : ''"
+                                        class="{{ $eqField }}"
+                                    />
+                                    <p x-show="errors.serial" x-cloak class="mt-1.5 text-xs font-medium text-rose-600" x-text="errors.serial"></p>
+                                </div>
+                            </div>
+                            <div class="grid grid-cols-2 gap-3" x-show="!needsItemStep()" x-cloak>
+                                <div>
+                                    <label for="add_equipment_brand" class="{{ $eqLabel }}">Brand name <span class="text-red-500">*</span></label>
+                                    <div
+                                        x-show="!manualIntake() && _brandFromRis"
+                                        x-cloak
+                                        class="flex h-9 items-center justify-between gap-2 rounded-lg bg-white px-3 text-xs ring-1 ring-slate-200/80"
+                                        title="The brand was recorded on the RIS for this equipment."
+                                    >
+                                        <span class="inline-flex min-w-0 items-center gap-1.5 font-semibold text-slate-900">
+                                            <i data-lucide="lock" class="h-3.5 w-3.5 shrink-0 text-slate-400"></i>
+                                            <span class="truncate" x-text="brand || '—'"></span>
+                                        </span>
+                                        <span class="shrink-0 text-[10px] font-medium text-slate-400">From RIS</span>
+                                    </div>
+                                    <input type="hidden" name="equipment_brand_name" :value="brand" :disabled="manualIntake() || !_brandFromRis">
+                                    <select
+                                        id="add_equipment_brand"
+                                        x-show="manualIntake() || !_brandFromRis"
+                                        x-cloak
+                                        :name="(manualIntake() || !_brandFromRis) ? 'equipment_brand_name' : null"
+                                        :disabled="!manualIntake() && _brandFromRis"
+                                        x-model="brand"
+                                        data-searchable="1"
+                                        data-search-placeholder="Search brands…"
+                                        data-add-url="{{ url('/admin/inventory/brands/quick-add') }}"
+                                        data-add-label="Add new brand"
+                                        data-add-placeholder="New brand name"
+                                        @change="clearError('brand'); syncCatalogOption($el, brand)"
+                                        :class="errors.brand ? 'bg-rose-50/50 ring-rose-300 focus:ring-rose-200' : ''"
+                                        class="{{ $eqField }}"
+                                    >
+                                        <option value="">Select brand</option>
+                                        @foreach ($equipmentBrands as $brandOption)
+                                            <option value="{{ $brandOption }}">{{ $brandOption }}</option>
+                                        @endforeach
+                                    </select>
+                                    <p x-show="errors.brand" x-cloak class="mt-1.5 text-xs font-medium text-rose-600" x-text="errors.brand"></p>
+                                </div>
+                                <div>
+                                    <label for="add_equipment_model" class="{{ $eqLabel }}">Model</label>
+                                    <select
+                                        id="add_equipment_model"
+                                        name="equipment_model"
+                                        x-model="model"
+                                        data-searchable="1"
+                                        data-search-placeholder="Search models…"
+                                        data-add-url="{{ url('/admin/inventory/models/quick-add') }}"
+                                        data-add-label="Add new model"
+                                        data-add-placeholder="New model name"
+                                        @change="clearError('model'); syncCatalogOption($el, model)"
+                                        :class="errors.model ? 'bg-rose-50/50 ring-rose-300 focus:ring-rose-200' : ''"
+                                        class="{{ $eqField }}"
+                                    >
+                                        <option value="">Select model</option>
+                                        @foreach ($equipmentModels as $modelOption)
+                                            <option value="{{ $modelOption }}">{{ $modelOption }}</option>
+                                        @endforeach
+                                    </select>
+                                    <p x-show="errors.model" x-cloak class="mt-1.5 text-xs font-medium text-rose-600" x-text="errors.model"></p>
+                                </div>
                             </div>
                         </div>
-                        <div>
-                            <label class="{{ $eqLabel }}">Tracking mode</label>
-                            <div class="flex h-9 rounded-lg bg-slate-100 p-1">
-                                <button
-                                    type="button"
-                                    @click="if (categoryLocksIndividual()) return; tracking = 'Bulk'; assetTagManual = false; syncAssetTag(); onSharedPhotoModeChange()"
-                                    class="flex-1 rounded-md text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-40"
-                                    :class="tracking === 'Bulk' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'"
-                                    :disabled="categoryLocksIndividual()"
-                                >Bulk</button>
-                                <button type="button" @click="tracking = 'Individual'; assetTagManual = false; syncAssetTag(); onSharedPhotoModeChange(); if (needsItemStep()) buildItems()" class="flex-1 rounded-md text-xs font-semibold transition" :class="tracking === 'Individual' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'">Individual</button>
+
+                        <div x-show="!needsItemStep()" x-cloak class="space-y-3 rounded-xl bg-slate-50/80 p-3.5 ring-1 ring-slate-200/80">
+                            <p class="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Warranty &amp; lifespan</p>
+                            <div class="grid grid-cols-1 items-end gap-3 sm:grid-cols-2">
+                                <div>
+                                    <label for="add_warranty_expiration" class="{{ $eqLabel }} whitespace-nowrap">
+                                        <span>Warranty expiration</span> <span class="text-red-500">*</span>
+                                    </label>
+                                    <input
+                                        id="add_warranty_expiration"
+                                        type="date"
+                                        name="equipment_warranty_expiration"
+                                        x-model="warranty"
+                                        @input="clearError('warranty')"
+                                        :class="errors.warranty ? 'bg-rose-50/50 ring-rose-300 focus:ring-rose-200' : ''"
+                                        class="{{ $eqField }}"
+                                    />
+                                    <p x-show="errors.warranty" x-cloak class="mt-1 text-xs font-medium text-rose-600" x-text="errors.warranty"></p>
+                                </div>
+                                <div>
+                                    <label for="add_useful_life_years" class="{{ $eqLabel }} whitespace-nowrap">
+                                        <span>Lifespan (years)</span> <span class="text-red-500">*</span>
+                                    </label>
+                                    <input
+                                        id="add_useful_life_years"
+                                        type="number"
+                                        name="equipment_useful_life_years"
+                                        min="1"
+                                        max="{{ \App\Support\EquipmentLifecycle::MAX_USEFUL_LIFE_YEARS }}"
+                                        step="1"
+                                        x-model="usefulLifeYears"
+                                        placeholder="1–{{ \App\Support\EquipmentLifecycle::MAX_USEFUL_LIFE_YEARS }}"
+                                        @input="onUsefulLifeInput()"
+                                        :class="(errors.useful_life || isInvalidUsefulLife(usefulLifeYears)) ? 'bg-rose-50/50 ring-rose-300 focus:ring-rose-200' : ''"
+                                        class="{{ $eqField }}"
+                                    />
+                                    <p x-show="errors.useful_life" x-cloak class="mt-1 text-xs font-medium text-rose-600" x-text="errors.useful_life"></p>
+                                    <p x-show="!errors.useful_life && isInvalidUsefulLife(usefulLifeYears)" x-cloak class="mt-1 text-xs font-medium text-rose-600">Enter a whole number from 1 to {{ \App\Support\EquipmentLifecycle::MAX_USEFUL_LIFE_YEARS }}.</p>
+                                </div>
                             </div>
                         </div>
+                    </div>
+
+                    <div class="space-y-3.5">
+                        <div class="space-y-3 rounded-xl bg-slate-50/80 p-3.5 ring-1 ring-slate-200/80">
+                            <p class="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Quantity, condition &amp; tracking</p>
+                            <div class="grid grid-cols-2 gap-3">
+                                <div>
+                                    <label for="add_equipment_quantity" class="{{ $eqLabel }}">Qty <span class="text-red-500">*</span></label>
+                                    <div
+                                        x-show="!manualIntake()"
+                                        x-cloak
+                                        class="flex h-9 items-center justify-between gap-2 rounded-lg bg-white px-3 text-xs ring-1 ring-slate-200/80"
+                                        title="Quantity is fetched from the selected Receiving Report line."
+                                    >
+                                        <span class="inline-flex items-center gap-1.5 font-semibold text-slate-900">
+                                            <i data-lucide="lock" class="h-3.5 w-3.5 shrink-0 text-slate-400"></i>
+                                            <span x-text="quantity"></span>
+                                        </span>
+                                        <span class="shrink-0 text-[10px] font-medium text-slate-400">From RR</span>
+                                    </div>
+                                    <input
+                                        id="add_equipment_quantity"
+                                        type="number"
+                                        x-show="manualIntake()"
+                                        x-cloak
+                                        :disabled="!manualIntake()"
+                                        data-qty
+                                        min="1"
+                                        :max="maxAddQty()"
+                                        x-model.number="quantity"
+                                        @input="onQuantityInput()"
+                                        class="{{ $eqField }}"
+                                        :class="errors.quantity ? 'bg-rose-50/50 ring-rose-300 focus:ring-rose-200' : ''"
+                                    />
+                                    <p x-show="errors.quantity" x-cloak class="mt-1 text-xs font-medium text-rose-600" x-text="errors.quantity"></p>
+                                </div>
+                                <div>
+                                    <label for="add_equipment_condition" class="{{ $eqLabel }}">Condition</label>
+                                    <div
+                                        x-show="!manualIntake()"
+                                        class="flex h-9 items-center justify-between gap-2 rounded-lg bg-white px-3 text-xs ring-1 ring-slate-200/80"
+                                        title="New deliveries from a Receiving Report are always recorded as Good."
+                                    >
+                                        <span class="inline-flex items-center gap-1.5 font-semibold text-slate-900">
+                                            <i data-lucide="lock" class="h-3.5 w-3.5 text-slate-400"></i>
+                                            Good
+                                        </span>
+                                        <span class="text-[10px] font-medium text-slate-400">New delivery</span>
+                                    </div>
+                                    <select
+                                        id="add_equipment_condition"
+                                        name="equipment_condition_status"
+                                        x-model="condition"
+                                        x-show="manualIntake()"
+                                        x-cloak
+                                        :disabled="!manualIntake()"
+                                        class="{{ $eqField }}"
+                                    >
+                                        <option value="Good">Good</option>
+                                        <option value="Under Maintenance">Under Maintenance</option>
+                                        <option value="Defective">Defective</option>
+                                        <option value="Damaged">Damaged</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div>
+                                <label class="{{ $eqLabel }}">Tracking mode</label>
+                                <div class="flex h-9 rounded-lg bg-slate-100 p-1">
+                                    <button
+                                        type="button"
+                                        @click="if (categoryLocksIndividual()) return; tracking = 'Bulk'; assetTagManual = false; syncAssetTag(); onSharedPhotoModeChange()"
+                                        class="flex-1 rounded-md text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-40"
+                                        :class="tracking === 'Bulk' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'"
+                                        :disabled="categoryLocksIndividual()"
+                                    >Bulk</button>
+                                    <button type="button" @click="tracking = 'Individual'; assetTagManual = false; syncAssetTag(); onSharedPhotoModeChange(); if (needsItemStep()) buildItems()" class="flex-1 rounded-md text-xs font-semibold transition" :class="tracking === 'Individual' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'">Individual</button>
+                                </div>
+                            </div>
+                            <div>
+                                <label class="{{ $eqLabel }}">Allow borrowing</label>
+                                <div class="flex h-9 rounded-lg bg-slate-100 p-1">
+                                    <button
+                                        type="button"
+                                        @click="isBorrowable = true"
+                                        class="flex-1 rounded-md text-xs font-semibold transition"
+                                        :class="isBorrowable ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-500'"
+                                    >Borrowable</button>
+                                    <button
+                                        type="button"
+                                        @click="isBorrowable = false"
+                                        class="flex-1 rounded-md text-xs font-semibold transition"
+                                        :class="!isBorrowable ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'"
+                                    >Not borrowable</button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div x-show="!needsItemStep()" x-cloak class="space-y-3 rounded-xl bg-slate-50/80 p-3.5 ring-1 ring-slate-200/80">
+                            <p class="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Placement &amp; room</p>
+                            @if ($isStockPage)
+                                <div>
+                                    <label class="{{ $eqLabel }}">After adding to inventory</label>
+                                    <div class="flex h-9 rounded-lg bg-slate-100 p-1">
+                                        <button type="button" @click="setPlacement('storage')" class="flex-1 rounded-md text-xs font-semibold transition" :class="placement === 'storage' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'">Keep in storage</button>
+                                        <button type="button" @click="setPlacement('deploy')" class="flex-1 rounded-md text-xs font-semibold transition" :class="placement === 'deploy' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'">Deploy to a room now</button>
+                                    </div>
+                                </div>
+                            @endif
+                            <div x-show="placement !== 'deploy'">
+                                @if ($isStockPage)
+                                    <label class="{{ $eqLabel }}">Storage room</label>
+                                    <input type="hidden" id="add_equipment_room" name="equipment_room_id" :value="room">
+                                    <div class="flex h-9 items-center justify-between gap-2 rounded-lg bg-white px-3 text-xs ring-1 ring-slate-200/80">
+                                        <span class="inline-flex min-w-0 items-center gap-1.5 font-semibold text-slate-900">
+                                            <i data-lucide="lock" class="h-3.5 w-3.5 shrink-0 text-slate-400"></i>
+                                            <span class="truncate" x-text="defaultStorageRoomName"></span>
+                                        </span>
+                                        <span class="shrink-0 text-[10px] font-medium text-slate-400">Auto</span>
+                                    </div>
+                                @else
+                                    <label for="add_equipment_room" class="{{ $eqLabel }}">Room <span class="text-rose-500">*</span></label>
+                                    <select
+                                        id="add_equipment_room"
+                                        name="equipment_room_id"
+                                        x-model="room"
+                                        @change="clearError('room'); syncAssetTag()"
+                                        class="{{ $eqField }}"
+                                        :class="errors.room ? 'bg-rose-50/50 ring-rose-300 focus:ring-rose-200' : ''"
+                                    >
+                                        <option value="">Select room</option>
+                                        @foreach ($rooms as $room)
+                                            @php
+                                                $isStorageRoom = \App\Support\RoomCategories::isStorageType($room->room_type ?? null);
+                                                $roomLabel = $isStorageRoom ? 'Storage · '.$room->room_name : $room->room_name;
+                                            @endphp
+                                            <option value="{{ $room->room_id }}">{{ $roomLabel }}</option>
+                                        @endforeach
+                                    </select>
+                                @endif
+                                <p x-show="errors.room" x-cloak class="mt-1 text-xs font-medium text-rose-600" x-text="errors.room"></p>
+                            </div>
+                            @if ($isStockPage)
+                                <div x-show="placement === 'deploy'" x-cloak>
+                                    <label for="add_deploy_room" class="{{ $eqLabel }}" x-text="hasUnitsStep() ? 'Deploy to (default room)' : 'Deploy to'"></label>
+                                    <select
+                                        id="add_deploy_room"
+                                        name="deploy_room_id"
+                                        x-model="deployRoom"
+                                        @change="clearError('deploy'); syncAssetTag(); syncReplacementSelection()"
+                                        :disabled="placement !== 'deploy'"
+                                        data-searchable="1"
+                                        data-search-placeholder="Search rooms…"
+                                        class="{{ $eqField }}"
+                                        :class="errors.deploy ? 'bg-rose-50/50 ring-rose-300 focus:ring-rose-200' : ''"
+                                    >
+                                        <option value="">Select room</option>
+                                        @foreach (($deployRooms ?? collect()) as $deployRoomOption)
+                                            <option value="{{ $deployRoomOption->room_id }}">{{ $deployRoomOption->room_name }}</option>
+                                        @endforeach
+                                    </select>
+                                    <p x-show="errors.deploy || errors.room" x-cloak class="mt-1 text-xs font-medium text-rose-600" x-text="errors.deploy || errors.room"></p>
+                                </div>
+                            @endif
+                        </div>
+
+                        @if ($isStockPage)
+                            <div x-show="!needsItemStep()" x-cloak class="space-y-3 rounded-xl bg-slate-50/80 p-3.5 ring-1 ring-slate-200/80">
+                                <p class="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Accountability &amp; replacement</p>
+                                <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                                    <div>
+                                        <label for="add_custodian" class="{{ $eqLabel }}">Accountable person</label>
+                                        <select
+                                            id="add_custodian"
+                                            name="custodian_id"
+                                            x-model="custodianId"
+                                            @change="clearError('custodian')"
+                                            :disabled="!canAssignPerson()"
+                                            data-searchable="1"
+                                            data-search-placeholder="Search people…"
+                                            class="{{ $eqField }}"
+                                            :class="errors.custodian ? 'bg-rose-50/50 ring-rose-300 focus:ring-rose-200' : ''"
+                                        >
+                                            <option value="">No one yet</option>
+                                            @foreach ($acquisitionPeople as $person)
+                                                <option value="{{ $person->custodian_id }}">{{ $person->custodian_full_name }}{{ $person->custodian_department ? ' · '.$person->custodian_department : '' }}</option>
+                                            @endforeach
+                                        </select>
+                                        <p x-show="errors.custodian" x-cloak class="mt-1 text-xs font-medium text-rose-600" x-text="errors.custodian"></p>
+                                    </div>
+                                    <div x-effect="syncReplacementSelection()">
+                                        <label for="add_replaces" class="{{ $eqLabel }}">Replaces equipment</label>
+                                        <div
+                                            x-show="(!stockAndLinkMode && placement !== 'deploy') || filteredReplacementCandidates().length === 0"
+                                            x-cloak
+                                            class="flex h-9 cursor-not-allowed items-center justify-between gap-2 rounded-lg bg-slate-50 px-3 text-xs opacity-60 ring-1 ring-slate-200/80"
+                                        >
+                                            <span class="inline-flex min-w-0 items-center gap-1.5 font-medium text-slate-500">
+                                                <i data-lucide="lock" class="h-3.5 w-3.5 shrink-0 text-slate-400"></i>
+                                                <span class="truncate">Not a replacement</span>
+                                            </span>
+                                            <span class="shrink-0 text-[10px] font-medium text-slate-400" x-text="placement !== 'deploy' ? 'In storage' : (!deployRoom ? 'Select room' : 'None found')"></span>
+                                        </div>
+                                        <input
+                                            type="hidden"
+                                            name="replaces_equipment_id"
+                                            value=""
+                                            :disabled="(stockAndLinkMode || placement === 'deploy') && filteredReplacementCandidates().length > 0"
+                                        >
+                                        <select
+                                            id="add_replaces"
+                                            x-show="(stockAndLinkMode || placement === 'deploy') && filteredReplacementCandidates().length > 0"
+                                            x-cloak
+                                            :name="((stockAndLinkMode || placement === 'deploy') && filteredReplacementCandidates().length > 0) ? 'replaces_equipment_id' : null"
+                                            :disabled="(!stockAndLinkMode && placement !== 'deploy') || filteredReplacementCandidates().length === 0"
+                                            x-model="replacesId"
+                                            data-searchable="1"
+                                            data-search-placeholder="Search matching equipment…"
+                                            class="{{ $eqField }}"
+                                        >
+                                            <option value="">Not a replacement</option>
+                                            <template x-for="candidate in filteredReplacementCandidates()" :key="candidate.equipment_id">
+                                                <option
+                                                    :value="String(candidate.equipment_id)"
+                                                    :selected="String(replacesId) === String(candidate.equipment_id)"
+                                                    x-text="[candidate.room_name, candidate.equipment_name, candidate.equipment_asset_tag].filter(Boolean).join(' · ')"
+                                                ></option>
+                                            </template>
+                                        </select>
+                                        <p
+                                            x-show="stockAndLinkMode || replacesId"
+                                            x-cloak
+                                            class="mt-1 text-[11px] font-medium text-violet-700"
+                                        >Stock &amp; Link: tied to this replaced equipment.</p>
+                                    </div>
+                                </div>
+                            </div>
+                        @endif
                     </div>
                 </div>
 
@@ -1061,7 +1231,7 @@
                                 </div>
                             </div>
 
-                            <div class="grid grid-cols-1 gap-3.5 lg:grid-cols-2">
+                            <div class="grid grid-cols-1 items-start gap-3.5 lg:grid-cols-2">
                                 {{-- Left: Unit Identity --}}
                                 <div class="space-y-3">
                                     <div class="grid grid-cols-2 gap-3">
@@ -1106,7 +1276,7 @@
                                             </select>
                                         </div>
                                         <div>
-                                            <label class="{{ $eqLabel }}" :for="'carousel_unit_model_' + index">Model <span class="text-rose-500">*</span></label>
+                                            <label class="{{ $eqLabel }}" :for="'carousel_unit_model_' + index">Model</label>
                                             <select
                                                 :id="'carousel_unit_model_' + index"
                                                 :name="'items[' + index + '][equipment_model]'"
@@ -1346,57 +1516,35 @@
                         </button>
                     </div>
 
-                    {{-- Carousel navigation bar (clickable item pills + Previous / Next) --}}
+                    {{-- Clean single-row carousel navigation bar --}}
                     <div
                         x-show="multiLines.length > 1"
                         x-cloak
                         class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2"
                     >
-                        <div class="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
-                            <template x-for="(row, idx) in multiLines" :key="'pill-' + row.id">
-                                <button
-                                    type="button"
-                                    @click="goToMultiSlide(idx)"
-                                    class="inline-flex max-w-[13rem] items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold transition"
-                                    :class="activeMultiIndex === idx
-                                        ? (multiRowHasError(row)
-                                            ? 'bg-rose-600 text-white shadow-sm'
-                                            : 'bg-[#0025cc] text-white shadow-sm')
-                                        : (multiRowHasError(row)
-                                            ? 'bg-rose-50 text-rose-700 ring-1 ring-rose-200 hover:bg-rose-100'
-                                            : (isMultiRowComplete(row)
-                                                ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/80 hover:bg-emerald-100'
-                                                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'))"
-                                >
-                                    <span
-                                        class="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full text-[9px] font-bold"
-                                        :class="activeMultiIndex === idx
-                                            ? 'bg-white/20 text-white'
-                                            : (multiRowHasError(row)
-                                                ? 'bg-rose-500 text-white'
-                                                : (isMultiRowComplete(row)
-                                                    ? 'bg-emerald-500 text-white'
-                                                    : 'bg-slate-200 text-slate-600'))"
-                                        x-text="multiRowHasError(row) ? '!' : (isMultiRowComplete(row) ? '✓' : (idx + 1))"
-                                    ></span>
-                                    <span class="truncate" x-text="row.name || row.article || ('Item ' + (idx + 1))"></span>
-                                    <span
-                                        class="shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none"
-                                        :class="activeMultiIndex === idx
-                                            ? 'bg-white/20 text-white'
-                                            : (multiRowHasError(row)
-                                                ? 'bg-rose-200/70 text-rose-800'
-                                                : (isMultiRowComplete(row)
-                                                    ? 'bg-emerald-200/70 text-emerald-800'
-                                                    : 'bg-slate-200/80 text-slate-600'))"
-                                        x-text="'×' + (Number(row.quantity) || 1)"
-                                    ></span>
-                                </button>
-                            </template>
+                        <div class="flex min-w-0 flex-1 items-center gap-2">
+                            <select
+                                :value="String(activeMultiIndex)"
+                                @change="goToMultiSlide(Number($event.target.value))"
+                                aria-label="Jump to equipment item"
+                                class="h-8 min-w-0 max-w-xs flex-1 truncate rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs font-semibold text-slate-800 outline-none transition focus:border-[#0025cc] focus:bg-white"
+                            >
+                                <template x-for="(row, idx) in multiLines" :key="'jump-' + row.id">
+                                    <option
+                                        :value="String(idx)"
+                                        :selected="activeMultiIndex === idx"
+                                        x-text="(idx + 1) + '. ' + (row.name || row.article || ('Item ' + (idx + 1))) + ' (×' + (Number(row.quantity) || 1) + ')' + (multiRowHasError(row) ? ' — needs attention' : (isMultiRowComplete(row) ? ' ✓' : ''))"
+                                    ></option>
+                                </template>
+                            </select>
+                            <span
+                                class="hidden shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600 sm:inline-flex"
+                                x-text="multiLines.filter((r) => isMultiRowComplete(r)).length + ' / ' + multiLines.length + ' ready'"
+                            ></span>
                         </div>
 
                         <div class="flex shrink-0 items-center gap-1.5">
-                            <span class="text-[11px] font-semibold text-slate-500" x-text="'Item ' + (activeMultiIndex + 1) + ' of ' + multiLines.length"></span>
+                            <span class="text-[11px] font-semibold text-slate-500" x-text="(activeMultiIndex + 1) + ' / ' + multiLines.length"></span>
                             <button
                                 type="button"
                                 @click="prevMultiSlide()"
@@ -1512,7 +1660,7 @@
                                         data-add-url="{{ url('/admin/inventory/classifications/quick-add') }}"
                                         data-add-label="Add new classification"
                                         data-add-placeholder="New classification name"
-                                        @change="row.categoryManual = true; clearMultiError(row, 'category'); applyExpressDefaultsToRow(row, true); if (!rowAllowsBulk(row)) { row.tracking = 'Individual'; syncPieces(row); } $nextTick(() => { if (window.lucide) window.lucide.createIcons(); })"
+                                        @change="row.categoryManual = true; clearMultiError(row, 'category'); applyExpressDefaultsToRow(row, true); if (!rowAllowsBulk(row)) { row.tracking = 'Individual'; syncPieces(row); } fillMultiTags(false); $nextTick(() => { if (window.lucide) window.lucide.createIcons(); })"
                                         class="{{ $eqField }}"
                                         :class="multiError(row, 'category') ? 'bg-rose-50/50 ring-rose-300 focus:ring-rose-200' : ''"
                                     >
@@ -1564,7 +1712,7 @@
                                     </div>
                                     <div>
                                         <label class="{{ $eqLabel }}" :for="'multi_model_' + row.id">
-                                            <span x-text="hasPieces(row) ? 'Model (all pcs)' : 'Model'"></span> <span class="text-red-500">*</span>
+                                            <span x-text="hasPieces(row) ? 'Model (all pcs)' : 'Model'"></span>
                                         </label>
                                         <select
                                             :id="'multi_model_' + row.id"
@@ -1844,6 +1992,71 @@
                                     </div>
                                 </div>
                             @endif
+
+                            {{-- Per-item Warranty, Lifespan & Cost inside the active carousel card --}}
+                            <div class="mt-3.5 border-t border-slate-200/80 pt-3">
+                                <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+                                    <p class="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                                        Warranty, lifespan &amp; cost
+                                        <span x-show="!isMultiManual() && row.unit_cost != null" class="ml-1.5 font-normal normal-case text-slate-500" x-text="'· ' + (row.purchase_date || 'No date') + ' · ' + formatPeso(row.unit_cost) + ' each'"></span>
+                                    </p>
+                                    <button
+                                        type="button"
+                                        x-show="multiLines.length > 1"
+                                        @click="applyWarrantyLifespanToAll(row)"
+                                        class="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-[#0025cc] transition hover:bg-blue-50"
+                                        title="Copy this item's warranty date and lifespan to all items"
+                                    >
+                                        <i data-lucide="copy" class="h-3 w-3"></i>
+                                        <span>Apply warranty &amp; lifespan to all</span>
+                                    </button>
+                                </div>
+                                <div class="grid grid-cols-1 gap-3" :class="isMultiManual() ? 'sm:grid-cols-3' : 'sm:grid-cols-2'">
+                                    <div x-show="isMultiManual()">
+                                        <label class="{{ $eqLabel }}" :for="'multi_cost_' + row.id" x-text="acqSource === 'donation' ? 'Est. value / unit (₱)' : 'Cost / unit (₱)'"></label>
+                                        <input
+                                            :id="'multi_cost_' + row.id"
+                                            type="number"
+                                            min="0"
+                                            max="{{ \App\Support\InputLimits::COST }}"
+                                            step="0.01"
+                                            inputmode="decimal"
+                                            data-money
+                                            x-model="row.cost"
+                                            placeholder="0.00"
+                                            class="{{ $eqField }}"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label class="{{ $eqLabel }}" :for="'multi_warranty_' + row.id">Warranty expiration <span class="text-rose-500">*</span></label>
+                                        <input
+                                            :id="'multi_warranty_' + row.id"
+                                            type="date"
+                                            x-model="row.warranty"
+                                            @input="clearError('warranty')"
+                                            class="{{ $eqField }}"
+                                            :class="row.warranty ? 'text-slate-900' : 'text-slate-400'"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label class="{{ $eqLabel }}" :for="'multi_lifespan_' + row.id">Lifespan (years) <span class="text-rose-500">*</span></label>
+                                        <input
+                                            :id="'multi_lifespan_' + row.id"
+                                            type="number"
+                                            min="1"
+                                            max="{{ \App\Support\EquipmentLifecycle::MAX_USEFUL_LIFE_YEARS }}"
+                                            step="1"
+                                            x-model="row.useful_life_years"
+                                            @input="row.useful_life_years = clampUsefulLife(row.useful_life_years); clearError('useful_life')"
+                                            placeholder="5"
+                                            class="{{ $eqField }}"
+                                            :class="isInvalidUsefulLife(row.useful_life_years) ? 'bg-rose-50/50 ring-rose-300 focus:ring-rose-200' : ''"
+                                        />
+                                    </div>
+                                </div>
+                                <p x-show="errors.warranty" x-cloak class="mt-1.5 text-xs font-medium text-rose-600" x-text="errors.warranty"></p>
+                                <p x-show="errors.useful_life" x-cloak class="mt-1.5 text-xs font-medium text-rose-600" x-text="errors.useful_life"></p>
+                            </div>
                         </div>
                     </template>
                     <button
@@ -1858,327 +2071,64 @@
                 </div>
                 </div>
 
-                <div x-show="page === 2 && (isMulti() || !needsItemStep())" x-cloak class="mt-3.5 grid grid-cols-1 gap-3.5 lg:grid-cols-2">
-                    <div :class="isMulti() ? 'lg:col-span-2 grid grid-cols-1 gap-3.5 lg:grid-cols-2' : 'space-y-3.5'">
-                        <div x-show="manualIntake() || isMulti()" x-cloak class="space-y-3 rounded-xl bg-slate-50/80 p-3.5 ring-1 ring-slate-200/80">
-                            <p class="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Purchase</p>
-                            <template x-if="!manualIntake()">
-                                <div class="space-y-2.5">
-                                    <div x-show="isMulti()" class="overflow-hidden rounded-lg bg-white ring-1 ring-slate-200/80">
-                                        <template x-for="row in multiLines" :key="'buy-' + row.id">
-                                            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-3 py-2 last:border-b-0">
-                                                <div class="min-w-0">
-                                                    <p class="truncate text-xs font-semibold text-slate-900" x-text="row.name || row.article"></p>
-                                                    <p class="truncate text-[11px] text-slate-500" x-text="[row.rr_number, row.supplier_name].filter(Boolean).join(' · ')"></p>
-                                                </div>
-                                                <p class="shrink-0 text-[11px] text-slate-500">
-                                                    <span x-text="row.purchase_date || 'No date'"></span>
-                                                    <span class="mx-1 text-slate-300">·</span>
-                                                    <span class="font-semibold text-slate-900" x-text="formatPeso(row.unit_cost)"></span> each
-                                                </p>
-                                            </div>
-                                        </template>
-                                    </div>
-                                </div>
-                            </template>
-                            <div x-show="manualIntake()" class="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-                                <div>
-                                    <label for="add_manual_purchase_date" class="{{ $eqLabel }}" x-text="acqSource === 'donation' ? 'Donation date' : 'Purchase date'"></label>
-                                    <input
-                                        id="add_manual_purchase_date"
-                                        type="date"
-                                        name="equipment_purchase_date"
-                                        x-model="purchaseDate"
-                                        :max="todayIso()"
-                                        :disabled="!manualIntake()"
-                                        @input="clearError('purchase_date'); clearError('received_date')"
-                                        :class="errors.purchase_date ? 'bg-rose-50/50 ring-rose-300 focus:ring-rose-200' : ''"
-                                        class="{{ $eqField }}"
-                                    />
-                                    <p x-show="errors.purchase_date" x-cloak class="mt-1 text-xs font-medium text-rose-600" x-text="errors.purchase_date"></p>
-                                </div>
-                                <div x-show="!isMultiManual()">
-                                    <label for="add_manual_purchase_cost" class="{{ $eqLabel }}">
-                                        <span x-text="acqSource === 'donation' ? 'Est. value / unit (₱)' : 'Cost / unit (₱)'"></span> <span class="text-red-500">*</span>
-                                    </label>
-                                    <input
-                                        id="add_manual_purchase_cost"
-                                        type="number"
-                                        name="equipment_purchase_cost"
-                                        x-model="purchaseCost"
-                                        :disabled="!manualIntake()"
-                                        min="0"
-                                        max="{{ \App\Support\InputLimits::COST }}"
-                                        step="0.01"
-                                        inputmode="decimal"
-                                        data-money
-                                        placeholder="0.00"
-                                        @input="clearError('purchase_cost')"
-                                        :class="errors.purchase_cost ? 'bg-rose-50/50 ring-rose-300 focus:ring-rose-200' : ''"
-                                        class="{{ $eqField }}"
-                                    />
-                                    <p x-show="errors.purchase_cost" x-cloak class="mt-1 text-xs font-medium text-rose-600" x-text="errors.purchase_cost"></p>
-                                </div>
-                                <div>
-                                    <label for="add_received_date" class="{{ $eqLabel }}">Received on</label>
-                                    <input
-                                        id="add_received_date"
-                                        type="date"
-                                        name="equipment_acquired_date"
-                                        x-model="receivedDate"
-                                        :max="todayIso()"
-                                        :min="purchaseDate || null"
-                                        :disabled="!manualIntake()"
-                                        @input="clearError('received_date')"
-                                        :class="errors.received_date ? 'bg-rose-50/50 ring-rose-300 focus:ring-rose-200' : ''"
-                                        class="{{ $eqField }}"
-                                    />
-                                    <p x-show="errors.received_date" x-cloak class="mt-1 text-xs font-medium text-rose-600" x-text="errors.received_date"></p>
-                                </div>
+                <div x-show="page === 2 && manualIntake() && (isMulti() || !needsItemStep())" x-cloak class="mt-3.5">
+                    <div class="space-y-3 rounded-xl bg-slate-50/80 p-3.5 ring-1 ring-slate-200/80">
+                        <p class="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Purchase</p>
+                        <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                            <div>
+                                <label for="add_manual_purchase_date" class="{{ $eqLabel }}" x-text="acqSource === 'donation' ? 'Donation date' : 'Purchase date'"></label>
+                                <input
+                                    id="add_manual_purchase_date"
+                                    type="date"
+                                    name="equipment_purchase_date"
+                                    x-model="purchaseDate"
+                                    :max="todayIso()"
+                                    :disabled="!manualIntake()"
+                                    @input="clearError('purchase_date'); clearError('received_date')"
+                                    :class="errors.purchase_date ? 'bg-rose-50/50 ring-rose-300 focus:ring-rose-200' : ''"
+                                    class="{{ $eqField }}"
+                                />
+                                <p x-show="errors.purchase_date" x-cloak class="mt-1 text-xs font-medium text-rose-600" x-text="errors.purchase_date"></p>
+                            </div>
+                            <div x-show="!isMultiManual()">
+                                <label for="add_manual_purchase_cost" class="{{ $eqLabel }}">
+                                    <span x-text="acqSource === 'donation' ? 'Est. value / unit (₱)' : 'Cost / unit (₱)'"></span> <span class="text-red-500">*</span>
+                                </label>
+                                <input
+                                    id="add_manual_purchase_cost"
+                                    type="number"
+                                    name="equipment_purchase_cost"
+                                    x-model="purchaseCost"
+                                    :disabled="!manualIntake()"
+                                    min="0"
+                                    max="{{ \App\Support\InputLimits::COST }}"
+                                    step="0.01"
+                                    inputmode="decimal"
+                                    data-money
+                                    placeholder="0.00"
+                                    @input="clearError('purchase_cost')"
+                                    :class="errors.purchase_cost ? 'bg-rose-50/50 ring-rose-300 focus:ring-rose-200' : ''"
+                                    class="{{ $eqField }}"
+                                />
+                                <p x-show="errors.purchase_cost" x-cloak class="mt-1 text-xs font-medium text-rose-600" x-text="errors.purchase_cost"></p>
+                            </div>
+                            <div>
+                                <label for="add_received_date" class="{{ $eqLabel }}">Received on</label>
+                                <input
+                                    id="add_received_date"
+                                    type="date"
+                                    name="equipment_acquired_date"
+                                    x-model="receivedDate"
+                                    :max="todayIso()"
+                                    :min="purchaseDate || null"
+                                    :disabled="!manualIntake()"
+                                    @input="clearError('received_date')"
+                                    :class="errors.received_date ? 'bg-rose-50/50 ring-rose-300 focus:ring-rose-200' : ''"
+                                    class="{{ $eqField }}"
+                                />
+                                <p x-show="errors.received_date" x-cloak class="mt-1 text-xs font-medium text-rose-600" x-text="errors.received_date"></p>
                             </div>
                         </div>
-                        <div class="space-y-3 rounded-xl bg-slate-50/80 p-3.5 ring-1 ring-slate-200/80">
-                            <p class="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Warranty &amp; lifespan</p>
-                            <div x-show="!isMulti()" class="grid grid-cols-1 items-end gap-3 sm:grid-cols-2">
-                                <div>
-                                    <label for="add_warranty_expiration" class="{{ $eqLabel }} whitespace-nowrap">
-                                        <span>Warranty expiration</span> <span class="text-red-500">*</span>
-                                    </label>
-                                    <input
-                                        id="add_warranty_expiration"
-                                        type="date"
-                                        name="equipment_warranty_expiration"
-                                        x-model="warranty"
-                                        @input="clearError('warranty')"
-                                        :class="errors.warranty ? 'bg-rose-50/50 ring-rose-300 focus:ring-rose-200' : ''"
-                                        class="{{ $eqField }}"
-                                    />
-                                    <p x-show="errors.warranty" x-cloak class="mt-1 text-xs font-medium text-rose-600" x-text="errors.warranty"></p>
-                                </div>
-                                <div>
-                                    <label for="add_useful_life_years" class="{{ $eqLabel }} whitespace-nowrap">
-                                        <span>Lifespan (years)</span> <span class="text-red-500">*</span>
-                                    </label>
-                                    <input
-                                        id="add_useful_life_years"
-                                        type="number"
-                                        name="equipment_useful_life_years"
-                                        min="1"
-                                        max="{{ \App\Support\EquipmentLifecycle::MAX_USEFUL_LIFE_YEARS }}"
-                                        step="1"
-                                        x-model="usefulLifeYears"
-                                        placeholder="1–{{ \App\Support\EquipmentLifecycle::MAX_USEFUL_LIFE_YEARS }}"
-                                        @input="onUsefulLifeInput()"
-                                        :class="(errors.useful_life || isInvalidUsefulLife(usefulLifeYears)) ? 'bg-rose-50/50 ring-rose-300 focus:ring-rose-200' : ''"
-                                        class="{{ $eqField }}"
-                                    />
-                                    <p x-show="errors.useful_life" x-cloak class="mt-1 text-xs font-medium text-rose-600" x-text="errors.useful_life"></p>
-                                    <p x-show="!errors.useful_life && isInvalidUsefulLife(usefulLifeYears)" x-cloak class="mt-1 text-xs font-medium text-rose-600">Enter a whole number from 1 to {{ \App\Support\EquipmentLifecycle::MAX_USEFUL_LIFE_YEARS }}.</p>
-                                </div>
-                            </div>
-                            <div x-show="isMulti()" x-cloak class="space-y-2">
-                                <div class="overflow-hidden rounded-lg bg-white ring-1 ring-slate-200/80">
-                                    <div
-                                        class="hidden gap-2 border-b border-slate-100 bg-slate-50 px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-slate-400 sm:grid"
-                                        :class="isMultiManual() ? 'grid-cols-[minmax(0,1fr)_6.5rem_9.5rem_5.5rem]' : 'grid-cols-[minmax(0,1fr)_9.5rem_6rem]'"
-                                    >
-                                        <span>Item</span>
-                                        <span x-show="isMultiManual()" x-text="acqSource === 'donation' ? 'Value (₱)' : 'Cost (₱)'"></span>
-                                        <span>Warranty <span class="text-rose-500">*</span></span>
-                                        <span>Lifespan <span class="text-rose-500">*</span></span>
-                                    </div>
-                                    <template x-for="row in multiLines" :key="'warranty-' + row.id">
-                                        <div
-                                            class="grid grid-cols-1 items-center gap-2 border-b border-slate-100 px-2.5 py-2 last:border-b-0"
-                                            :class="isMultiManual() ? 'sm:grid-cols-[minmax(0,1fr)_6.5rem_9.5rem_5.5rem]' : 'sm:grid-cols-[minmax(0,1fr)_9.5rem_6rem]'"
-                                        >
-                                            <div class="min-w-0">
-                                                <p class="truncate text-xs font-semibold text-slate-900" x-text="row.name || row.article || 'Unnamed item'"></p>
-                                                <p class="truncate text-[10px] text-slate-500" x-text="[row.tracking === 'Bulk' ? 'Bulk · ' + row.quantity : (row.quantity + ' units'), row.rr_number].filter(Boolean).join(' · ')"></p>
-                                            </div>
-                                            <template x-if="isMultiManual()">
-                                                <input
-                                                    type="number"
-                                                    min="0"
-                                                    max="{{ \App\Support\InputLimits::COST }}"
-                                                    step="0.01"
-                                                    inputmode="decimal"
-                                                    data-money
-                                                    x-model="row.cost"
-                                                    placeholder="0.00"
-                                                    class="h-8 w-full min-w-0 rounded-md border border-slate-200 px-2 text-xs"
-                                                    :aria-label="'Cost per unit for ' + (row.name || 'item')"
-                                                />
-                                            </template>
-                                            <input
-                                                type="date"
-                                                x-model="row.warranty"
-                                                @input="clearError('warranty')"
-                                                class="h-8 w-full min-w-0 rounded-md border border-slate-200 px-2 text-xs"
-                                                :class="row.warranty ? 'text-slate-900' : 'text-slate-400'"
-                                                :aria-label="'Warranty expiration for ' + (row.name || row.article)"
-                                            />
-                                            <input
-                                                type="number"
-                                                min="1"
-                                                max="{{ \App\Support\EquipmentLifecycle::MAX_USEFUL_LIFE_YEARS }}"
-                                                step="1"
-                                                x-model="row.useful_life_years"
-                                                @input="row.useful_life_years = clampUsefulLife(row.useful_life_years); clearError('useful_life')"
-                                                placeholder="5"
-                                                class="h-8 w-full min-w-0 rounded-md border border-slate-200 px-2 text-xs"
-                                                :class="isInvalidUsefulLife(row.useful_life_years) ? 'bg-rose-50/50 ring-rose-300 focus:ring-rose-200' : ''"
-                                                :aria-label="'Useful lifespan in years for ' + (row.name || row.article)"
-                                            />
-                                        </div>
-                                    </template>
-                                </div>
-                                <p x-show="errors.warranty" x-cloak class="text-xs font-medium text-rose-600" x-text="errors.warranty"></p>
-                                <p x-show="errors.useful_life" x-cloak class="text-xs font-medium text-rose-600" x-text="errors.useful_life"></p>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div x-show="!isMulti()" x-cloak class="space-y-3.5">
-                        <div class="space-y-3 rounded-xl bg-slate-50/80 p-3.5 ring-1 ring-slate-200/80">
-                            <p class="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Placement &amp; room</p>
-                            @if ($isStockPage)
-                                <div>
-                                    <label class="{{ $eqLabel }}">After adding to inventory</label>
-                                    <div class="flex h-9 rounded-lg bg-slate-100 p-1">
-                                        <button type="button" @click="setPlacement('storage')" class="flex-1 rounded-md text-xs font-semibold transition" :class="placement === 'storage' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'">Keep in storage</button>
-                                        <button type="button" @click="setPlacement('deploy')" class="flex-1 rounded-md text-xs font-semibold transition" :class="placement === 'deploy' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'">Deploy to a room now</button>
-                                    </div>
-                                </div>
-                            @endif
-                            <div x-show="placement !== 'deploy'">
-                                @if ($isStockPage)
-                                    <label class="{{ $eqLabel }}">Storage room</label>
-                                    <input type="hidden" id="add_equipment_room" name="equipment_room_id" :value="room">
-                                    <div class="flex h-9 items-center justify-between gap-2 rounded-lg bg-white px-3 text-xs ring-1 ring-slate-200/80">
-                                        <span class="inline-flex min-w-0 items-center gap-1.5 font-semibold text-slate-900">
-                                            <i data-lucide="lock" class="h-3.5 w-3.5 shrink-0 text-slate-400"></i>
-                                            <span class="truncate" x-text="defaultStorageRoomName"></span>
-                                        </span>
-                                        <span class="shrink-0 text-[10px] font-medium text-slate-400">Auto</span>
-                                    </div>
-                                @else
-                                    <label for="add_equipment_room" class="{{ $eqLabel }}">Room <span class="text-rose-500">*</span></label>
-                                    <select
-                                        id="add_equipment_room"
-                                        name="equipment_room_id"
-                                        x-model="room"
-                                        @change="clearError('room'); syncAssetTag()"
-                                        class="{{ $eqField }}"
-                                        :class="errors.room ? 'bg-rose-50/50 ring-rose-300 focus:ring-rose-200' : ''"
-                                    >
-                                        <option value="">Select room</option>
-                                        @foreach ($rooms as $room)
-                                            @php
-                                                $isStorageRoom = \App\Support\RoomCategories::isStorageType($room->room_type ?? null);
-                                                $roomLabel = $isStorageRoom ? 'Storage · '.$room->room_name : $room->room_name;
-                                            @endphp
-                                            <option value="{{ $room->room_id }}">{{ $roomLabel }}</option>
-                                        @endforeach
-                                    </select>
-                                @endif
-                                <p x-show="errors.room" x-cloak class="mt-1 text-xs font-medium text-rose-600" x-text="errors.room"></p>
-                            </div>
-                            @if ($isStockPage)
-                                <div x-show="placement === 'deploy'" x-cloak>
-                                    <label for="add_deploy_room" class="{{ $eqLabel }}" x-text="hasUnitsStep() ? 'Deploy to (default room)' : 'Deploy to'"></label>
-                                    <select
-                                        id="add_deploy_room"
-                                        name="deploy_room_id"
-                                        x-model="deployRoom"
-                                        @change="clearError('deploy'); syncAssetTag(); syncReplacementSelection()"
-                                        :disabled="placement !== 'deploy'"
-                                        data-searchable="1"
-                                        data-search-placeholder="Search rooms…"
-                                        class="{{ $eqField }}"
-                                        :class="errors.deploy ? 'bg-rose-50/50 ring-rose-300 focus:ring-rose-200' : ''"
-                                    >
-                                        <option value="">Select room</option>
-                                        @foreach (($deployRooms ?? collect()) as $deployRoomOption)
-                                            <option value="{{ $deployRoomOption->room_id }}">{{ $deployRoomOption->room_name }}</option>
-                                        @endforeach
-                                    </select>
-                                    <p x-show="errors.deploy || errors.room" x-cloak class="mt-1 text-xs font-medium text-rose-600" x-text="errors.deploy || errors.room"></p>
-                                </div>
-                            @endif
-                        </div>
-                        @if ($isStockPage)
-                            <div class="space-y-3 rounded-xl bg-slate-50/80 p-3.5 ring-1 ring-slate-200/80">
-                                <p class="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Accountability &amp; replacement</p>
-                                <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                                    <div :class="isMulti() ? 'sm:col-span-2' : ''">
-                                        <label for="add_custodian" class="{{ $eqLabel }}" x-text="isMulti() ? 'Accountable person (default)' : 'Accountable person'"></label>
-                                        <select
-                                            id="add_custodian"
-                                            name="custodian_id"
-                                            x-model="custodianId"
-                                            @change="clearError('custodian')"
-                                            :disabled="!canAssignPerson()"
-                                            data-searchable="1"
-                                            data-search-placeholder="Search people…"
-                                            class="{{ $eqField }}"
-                                            :class="errors.custodian ? 'bg-rose-50/50 ring-rose-300 focus:ring-rose-200' : ''"
-                                        >
-                                            <option value="">No one yet</option>
-                                            @foreach ($acquisitionPeople as $person)
-                                                <option value="{{ $person->custodian_id }}">{{ $person->custodian_full_name }}{{ $person->custodian_department ? ' · '.$person->custodian_department : '' }}</option>
-                                            @endforeach
-                                        </select>
-                                        <p x-show="errors.custodian" x-cloak class="mt-1 text-xs font-medium text-rose-600" x-text="errors.custodian"></p>
-                                    </div>
-                                    <div x-show="!isMulti()" x-effect="syncReplacementSelection()">
-                                        <label for="add_replaces" class="{{ $eqLabel }}">Replaces equipment</label>
-                                        <div
-                                            x-show="(!stockAndLinkMode && placement !== 'deploy') || filteredReplacementCandidates().length === 0"
-                                            x-cloak
-                                            class="flex h-9 cursor-not-allowed items-center justify-between gap-2 rounded-lg bg-slate-50 px-3 text-xs opacity-60 ring-1 ring-slate-200/80"
-                                        >
-                                            <span class="inline-flex min-w-0 items-center gap-1.5 font-medium text-slate-500">
-                                                <i data-lucide="lock" class="h-3.5 w-3.5 shrink-0 text-slate-400"></i>
-                                                <span class="truncate">Not a replacement</span>
-                                            </span>
-                                            <span class="shrink-0 text-[10px] font-medium text-slate-400" x-text="placement !== 'deploy' ? 'In storage' : (!deployRoom ? 'Select room' : 'None found')"></span>
-                                        </div>
-                                        <input
-                                            type="hidden"
-                                            name="replaces_equipment_id"
-                                            value=""
-                                            :disabled="(stockAndLinkMode || placement === 'deploy') && filteredReplacementCandidates().length > 0"
-                                        >
-                                        <select
-                                            id="add_replaces"
-                                            x-show="(stockAndLinkMode || placement === 'deploy') && filteredReplacementCandidates().length > 0"
-                                            x-cloak
-                                            :name="((stockAndLinkMode || placement === 'deploy') && filteredReplacementCandidates().length > 0) ? 'replaces_equipment_id' : null"
-                                            :disabled="(!stockAndLinkMode && placement !== 'deploy') || filteredReplacementCandidates().length === 0"
-                                            x-model="replacesId"
-                                            data-searchable="1"
-                                            data-search-placeholder="Search matching equipment…"
-                                            class="{{ $eqField }}"
-                                        >
-                                            <option value="">Not a replacement</option>
-                                            <template x-for="candidate in filteredReplacementCandidates()" :key="candidate.equipment_id">
-                                                <option
-                                                    :value="String(candidate.equipment_id)"
-                                                    :selected="String(replacesId) === String(candidate.equipment_id)"
-                                                    x-text="[candidate.room_name, candidate.equipment_name, candidate.equipment_asset_tag].filter(Boolean).join(' · ')"
-                                                ></option>
-                                            </template>
-                                        </select>
-                                        <p
-                                            x-show="stockAndLinkMode || replacesId"
-                                            x-cloak
-                                            class="mt-1 text-[11px] font-medium text-violet-700"
-                                        >Stock &amp; Link: tied to this replaced equipment.</p>
-                                    </div>
-                                </div>
-                            </div>
-                        @endif
                     </div>
                 </div>
             </div>
@@ -2476,8 +2426,51 @@
                             </button>
                         </div>
                     </div>
-                    <template x-for="row in multiLines" :key="'units-' + row.id">
-                        <div class="overflow-hidden rounded-xl border border-slate-200 bg-white">
+                    <div
+                        x-show="multiLines.length > 1"
+                        x-cloak
+                        class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2"
+                    >
+                        <div class="flex min-w-0 flex-1 items-center gap-2">
+                            <select
+                                :value="String(activeMultiIndex)"
+                                @change="goToMultiSlide(Number($event.target.value))"
+                                aria-label="Jump to equipment units"
+                                class="h-8 min-w-0 max-w-xs flex-1 truncate rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs font-semibold text-slate-800 outline-none transition focus:border-[#0025cc] focus:bg-white"
+                            >
+                                <template x-for="(row, idx) in multiLines" :key="'unit-jump-' + row.id">
+                                    <option
+                                        :value="String(idx)"
+                                        :selected="activeMultiIndex === idx"
+                                        x-text="(idx + 1) + '. ' + (row.name || row.article || ('Item ' + (idx + 1))) + ' (' + ((row.units || []).length) + ' ' + (((row.units || []).length) === 1 ? 'record' : 'records') + ')'"
+                                    ></option>
+                                </template>
+                            </select>
+                        </div>
+                        <div class="flex shrink-0 items-center gap-1.5">
+                            <span class="text-[11px] font-semibold text-slate-500" x-text="(activeMultiIndex + 1) + ' / ' + multiLines.length"></span>
+                            <button
+                                type="button"
+                                @click="prevMultiSlide()"
+                                :disabled="activeMultiIndex <= 0"
+                                class="inline-flex h-7 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 text-[11px] font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+                            >
+                                <i data-lucide="chevron-left" class="h-3.5 w-3.5"></i>
+                                <span>Prev</span>
+                            </button>
+                            <button
+                                type="button"
+                                @click="nextMultiSlide()"
+                                :disabled="activeMultiIndex >= multiLines.length - 1"
+                                class="inline-flex h-7 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 text-[11px] font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+                            >
+                                <span>Next</span>
+                                <i data-lucide="chevron-right" class="h-3.5 w-3.5"></i>
+                            </button>
+                        </div>
+                    </div>
+                    <template x-for="(row, uRowIdx) in multiLines" :key="'units-' + row.id">
+                        <div x-show="multiLines.length === 1 || activeMultiIndex === uRowIdx" class="overflow-hidden rounded-xl border border-slate-200 bg-white">
                             <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/80 px-3.5 py-2">
                                 <div class="min-w-0">
                                     <div class="flex flex-wrap items-center gap-2">
@@ -2669,8 +2662,8 @@
                     x-text="submitting
                         ? 'Saving…'
                         : (isMulti()
-                            ? ('Save ' + multiLines.length + ' items to Inventory')
-                            : (needsItemStep() ? ('Save ' + items.length + ' assets to Inventory') : 'Save to Inventory'))"
+                            ? ('Review ' + multiLines.length + ' items')
+                            : (needsItemStep() ? ('Review ' + items.length + ' assets') : 'Review & save'))"
                 ></button>
             </div>
         </form>
@@ -2962,7 +2955,9 @@
                             class="inline-flex h-10 items-center gap-2 rounded-xl bg-[#0025cc] px-5 text-sm font-semibold text-white shadow-sm shadow-blue-900/20 transition hover:bg-blue-800 disabled:cursor-wait disabled:opacity-60"
                         >
                             <i data-lucide="check" class="h-4 w-4" x-show="!submitting"></i>
-                            <span x-text="submitting ? 'Adding…' : 'Add to inventory'"></span>
+                            <span x-text="submitting
+                                ? 'Saving…'
+                                : (deploying() ? 'Confirm & Deploy' : 'Confirm & Save to Inventory')"></span>
                         </button>
                     </div>
                 </div>
@@ -3036,6 +3031,18 @@
                 stockAndLinkMode: false,
                 fullscreen: false,
                 tracking: 'Individual',
+                isBorrowable: true,
+                isDefaultBorrowable(name) {
+                    const lower = String(name || '').toLowerCase();
+                    if (!lower) return true;
+                    const nonBorrowable = [
+                        'air conditioner', 'airconditioner', 'aircon', 'ac unit', 'hvac',
+                        'door knob', 'doorknob', 'ceiling fan', 'wall fan', 'exhaust fan',
+                        'whiteboard', 'blackboard', 'cctv', 'security camera',
+                        'desktop computer', 'wire', 'bulb', 'light', 'fixture',
+                    ];
+                    return !nonBorrowable.some((kw) => lower.includes(kw));
+                },
                 consumableNeedles: @json(\App\Support\EquipmentTrackingModes::CONSUMABLE_NEEDLES),
                 name: '',
                 category: '',
@@ -3158,7 +3165,8 @@
                     if (Object.prototype.hasOwnProperty.call(this.rrExpanded, group.key)) {
                         return this.rrExpanded[group.key];
                     }
-                    return group.ready > 0 || group.lines.some((line) => this.isRrSelected(line));
+                    return (this.rrGroupsPending.length === 1 && group.ready > 0)
+                        || group.lines.some((line) => this.isRrSelected(line));
                 },
                 toggleRrGroup(group) {
                     this.rrExpanded = { ...this.rrExpanded, [group.key]: !this.isRrGroupOpen(group) };
@@ -3230,6 +3238,7 @@
                         quantity: 1,
                         max: 200,
                         tracking: 'Individual',
+                        is_borrowable: true,
                         condition: 'Good',
                         cost: '',
                         warranty: '',
@@ -3423,6 +3432,7 @@
                             quantity: max,
                             max,
                             tracking: 'Individual',
+                            is_borrowable: this.isDefaultBorrowable(article),
                             warranty: '',
                             useful_life_years: 5,
                             cost: line.unit_cost != null ? String(line.unit_cost) : '',
@@ -3472,7 +3482,9 @@
                     if (!String(row.name || row.article || '').trim()) return false;
                     if (!String(row.category || '').trim()) return false;
                     if (!String(row.brand || '').trim()) return false;
-                    if (!String(row.model || '').trim()) return false;
+                    if (!String(row.warranty || '').trim()) return false;
+                    const life = Number(row.useful_life_years);
+                    if (!Number.isInteger(life) || life < 1 || life > this.maxUsefulLife()) return false;
                     const qty = Number(row.quantity);
                     if (!Number.isInteger(qty) || qty < 1) return false;
                     if (isStockPage) {
@@ -3481,6 +3493,16 @@
                     }
                     return true;
                 },
+                applyWarrantyLifespanToAll(src) {
+                    if (!src) return;
+                    (this.multiLines || []).forEach((row) => {
+                        if (row.id === src.id) return;
+                        if (src.warranty) row.warranty = src.warranty;
+                        if (src.useful_life_years) row.useful_life_years = src.useful_life_years;
+                    });
+                    this.clearError('warranty');
+                    this.clearError('useful_life');
+                },
                 applyExpressDefaultsToRow(row, forceTracking = true) {
                     if (!row) return;
                     if (!String(row.category || '').trim() && !row.categoryManual && typeof detectEquipmentCategoryId === 'function') {
@@ -3488,7 +3510,7 @@
                         if (detected) row.category = String(detected);
                     }
                     if (forceTracking || !row.tracking) {
-                        row.tracking = this.rowAllowsBulk(row) ? 'Bulk' : 'Individual';
+                        row.tracking = 'Individual';
                     } else if (!this.rowAllowsBulk(row)) {
                         row.tracking = 'Individual';
                     }
@@ -3604,13 +3626,10 @@
                         this.replacesId = String(line.replaces_equipment_id);
                     }
                     this.clearError('quantity');
+                    this.isBorrowable = this.isDefaultBorrowable(this.name);
                     this.syncAssetTag();
                     this.applyRrTrackingLock();
                     this.ensureBrandModelOptions();
-                    if (this.categoryAllowsBulk()) {
-                        this.tracking = 'Bulk';
-                        this.onSharedPhotoModeChange();
-                    }
                 },
                 isConsumableCategory(categoryId) {
                     const name = String(this.categoryName(categoryId) || '').toLowerCase();
@@ -3783,6 +3802,7 @@
                     // Hard-cap to RR remaining / max with no subtitle — value at max is valid.
                     this.quantity = Math.max(1, Math.min(Math.trunc(qty), max));
                     this.clearError('quantity');
+                    this.isBorrowable = this.isDefaultBorrowable(this.name);
                     this.syncAssetTag();
                     this.onSharedPhotoModeChange();
                 },
@@ -3850,19 +3870,25 @@
                 roomCount(roomIds) {
                     return new Set((roomIds || []).map((id) => String(id || this.deployRoom || '')).filter(Boolean)).size;
                 },
-                generateTag(roomName, equipmentName) {
-                    const name = String(equipmentName || '').trim();
-                    if (!roomName || !name || typeof window.equipmentAssetTags?.generate !== 'function') return '';
-                    return window.equipmentAssetTags.generate(roomName, name, 1)[0] || '';
+                generateTag(categoryName, equipmentName) {
+                    const cat = String(categoryName || '').trim();
+                    const eq = String(equipmentName || '').trim();
+                    const gen = window.equipmentAssetTags;
+                    if ((!cat && !eq) || !gen) return '';
+                    if (typeof gen.generateByCategory === 'function') {
+                        return gen.generateByCategory(cat || eq, eq || cat, 1)[0] || '';
+                    }
+                    if (typeof gen.generate === 'function') {
+                        return gen.generate(cat || eq, eq || cat, 1)[0] || '';
+                    }
+                    return '';
                 },
                 fillItemTags(force) {
                     window.equipmentAssetTags?.resetReserved?.();
+                    const categoryLabel = this.categoryName(this.category) || this.optionText('add_equipment_category');
                     (this.items || []).forEach((item) => {
                         if (item._tagManual && !force) return;
-                        const roomLabel = item.placement === 'deploy'
-                            ? this.deployRoomName(item.deploy_room_id)
-                            : this.storageRoomName(this.room);
-                        item.equipment_asset_tag = this.generateTag(roomLabel || this.storageRoomName(this.room), this.name);
+                        item.equipment_asset_tag = this.generateTag(categoryLabel, this.name);
                         if (force) item._tagManual = false;
                     });
                 },
@@ -3911,7 +3937,6 @@
                     if (!String(item.equipment_asset_tag || '').trim()) return false;
                     if (!String(item.equipment_serial_number || '').trim()) return false;
                     if (!String(item.equipment_brand_name || this.brand || '').trim()) return false;
-                    if (!String(item.equipment_model || '').trim()) return false;
                     if (!String(item.equipment_warranty_expiration || '').trim()) return false;
                     const life = Number(item.equipment_useful_life_years);
                     if (!Number.isInteger(life) || life < 1 || life > this.maxUsefulLife()) return false;
@@ -3993,13 +4018,10 @@
                 fillMultiTags(force) {
                     window.equipmentAssetTags?.resetReserved?.();
                     (this.multiLines || []).forEach((row) => {
-                        const rowDeploy = this.rowDeploying(row);
+                        const categoryLabel = this.categoryName(row.category);
                         (row.units || []).forEach((unit) => {
                             if (unit._tagManual && !force) return;
-                            const roomLabel = rowDeploy
-                                ? this.deployRoomName(unit.deploy_room_id || row.deployRoom)
-                                : this.storageRoomName(row.room || this.room);
-                            unit.asset_tag = this.generateTag(roomLabel, row.name);
+                            unit.asset_tag = this.generateTag(categoryLabel, row.name);
                             if (force) unit._tagManual = false;
                         });
                     });
@@ -4099,10 +4121,6 @@
                             this.formError = 'Brand name is required for ' + (row.name || row.article || 'each item') + '.';
                             return false;
                         }
-                        if (!String(row.model || '').trim()) {
-                            this.formError = 'Model is required for ' + (row.name || row.article || 'each item') + '.';
-                            return false;
-                        }
                         for (let i = 0; i < (row.units || []).length; i++) {
                             const unit = row.units[i];
                             const label = (row.name || row.article) + ' #' + (i + 1);
@@ -4128,10 +4146,6 @@
                             }
                             if (!brand) {
                                 this.formError = 'Brand name is required for ' + label + '.';
-                                return false;
-                            }
-                            if (!model) {
-                                this.formError = 'Model is required for ' + label + '.';
                                 return false;
                             }
                             if (!warranty) {
@@ -4397,7 +4411,6 @@
                                 if (!String(row.name || '').trim()) rowError.name = 'Equipment name is required.';
                                 if (!String(row.category || '').trim()) rowError.category = 'Please select a classification.';
                                 if (!String(row.brand || '').trim()) rowError.brand = 'Brand name is required.';
-                                if (!String(row.model || '').trim()) rowError.model = 'Model is required.';
                                 const qty = Number(row.quantity);
                                 if (!Number.isInteger(qty) || qty < 1) {
                                     rowError.quantity = 'Quantity must be at least 1.';
@@ -4438,9 +4451,6 @@
                             if (!this.needsItemStep()) {
                                 if (!String(this.brand || '').trim()) {
                                     next.brand = 'Brand name is required.';
-                                }
-                                if (!String(this.model || '').trim()) {
-                                    next.model = 'Model is required.';
                                 }
                                 if (!String(this.assetTag || '').trim()) {
                                     next.asset_tag = 'Asset tag is required.';
@@ -4592,12 +4602,6 @@
                             this.$nextTick(() => { if (window.lucide) window.lucide.createIcons(); });
                             return false;
                         }
-                        if (!model) {
-                            this.activeUnitIndex = i;
-                            this.formError = `Model is required on Unit ${row}.`;
-                            this.$nextTick(() => { if (window.lucide) window.lucide.createIcons(); });
-                            return false;
-                        }
                         if (!warranty) {
                             this.activeUnitIndex = i;
                             this.formError = `Warranty expiration is required on Unit ${row}.`;
@@ -4664,15 +4668,8 @@
                         if (this.category) this.clearError('category');
                     }
                     this.applyRrTrackingLock();
-                    if (
-                        isStockPage
-                        && this.intakeBasis !== 'non_procurement'
-                        && this.categoryAllowsBulk()
-                        && this.tracking !== 'Bulk'
-                    ) {
-                        this.tracking = 'Bulk';
-                        this.onSharedPhotoModeChange();
-                    }
+                    this.syncAssetTag();
+                    this.fillItemTags(false);
                 },
                 onCategoryChange() {
                     if (
@@ -4680,10 +4677,14 @@
                         && String(this.category) === String(detectEquipmentCategoryId(this.name) || '')
                     ) {
                         this.applyRrTrackingLock();
+                        this.syncAssetTag();
+                        this.fillItemTags(false);
                         return;
                     }
                     this.categoryManual = true;
                     this.applyRrTrackingLock();
+                    this.syncAssetTag();
+                    this.fillItemTags(false);
                 },
                 reset() {
                     this.reviewOpen = false;
@@ -5016,14 +5017,17 @@
                     if (this.assetTagManual || !this.shouldAutoAssetTag()) {
                         return;
                     }
-                    const roomName = this.selectedRoomName();
+                    const categoryName = String(this.categoryName(this.category) || this.optionText('add_equipment_category') || '').trim();
                     const equipmentName = String(this.name || '').trim();
-                    if (!roomName || !equipmentName || typeof window.equipmentAssetTags?.generate !== 'function') {
+                    const gen = window.equipmentAssetTags;
+                    if ((!categoryName && !equipmentName) || !gen || (typeof gen.generateByCategory !== 'function' && typeof gen.generate !== 'function')) {
                         this.assetTag = '';
                         return;
                     }
-                    window.equipmentAssetTags.resetReserved();
-                    const tags = window.equipmentAssetTags.generate(roomName, equipmentName, 1);
+                    gen.resetReserved();
+                    const tags = typeof gen.generateByCategory === 'function'
+                        ? gen.generateByCategory(categoryName || equipmentName, equipmentName || categoryName, 1)
+                        : gen.generate(categoryName || equipmentName, equipmentName || categoryName, 1);
                     this.assetTag = tags[0] || '';
                 },
                 buildItems() {
@@ -5521,6 +5525,7 @@
                         form.append(key + '[name]', String(row.name || '').trim());
                         form.append(key + '[category_id]', String(row.category));
                         form.append(key + '[tracking]', row.tracking);
+                        form.append(key + '[is_borrowable]', row.is_borrowable === false ? '0' : '1');
                         form.append(key + '[quantity]', String(Number(row.quantity)));
                         form.append(key + '[brand]', String(row.brand || '').trim());
                         form.append(key + '[model]', String(row.model || '').trim());
@@ -5651,6 +5656,7 @@
                         form.append(key + '[name]', String(row.name || '').trim());
                         form.append(key + '[category_id]', String(row.category));
                         form.append(key + '[tracking]', row.tracking);
+                        form.append(key + '[is_borrowable]', row.is_borrowable === false ? '0' : '1');
                         form.append(key + '[quantity]', String(Number(row.quantity)));
                         form.append(key + '[condition]', row.condition || 'Good');
                         form.append(key + '[brand]', String(row.brand || '').trim());

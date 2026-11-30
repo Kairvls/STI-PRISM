@@ -199,6 +199,16 @@ $schoolAdminModuleRoutes = function () {
     )->name('canvass-review.export-pdf');
 
     Route::get(
+        '/approval-summary',
+        [\App\Http\Controllers\CanvassReviewController::class, 'summaryReport']
+    )->name('approval-summary.index');
+
+    Route::get(
+        '/approval-summary/export-pdf',
+        [\App\Http\Controllers\CanvassReviewController::class, 'exportSummaryPdf']
+    )->name('approval-summary.export-pdf');
+
+    Route::get(
         '/canvass-review/{canvassId}',
         [\App\Http\Controllers\CanvassReviewController::class, 'show']
     )->whereNumber('canvassId')->name('canvass-review.show');
@@ -764,6 +774,10 @@ Route::middleware(['auth', 'admin'])
 
         // Borrowing: lending equipment out and recording returns
         Route::get('/borrowing', [MaintenanceController::class, 'borrowing'])->name('borrowing.index');
+        Route::get('/borrowing/summary', [MaintenanceController::class, 'borrowingSummary'])->name('borrowing.summary');
+        Route::get('/borrowing/summary/export-pdf', [MaintenanceController::class, 'exportBorrowingSummaryPdf'])->name('borrowing.summary.export-pdf');
+        Route::get('/equipment/summary', [MaintenanceController::class, 'equipmentSummary'])->name('equipment.summary');
+        Route::get('/equipment/summary/export-pdf', [MaintenanceController::class, 'exportEquipmentSummaryPdf'])->name('equipment.summary.export-pdf');
         Route::get('/borrowing/borrowers', [MaintenanceController::class, 'borrowers'])->name('borrowing.borrowers');
         Route::get('/borrowing/borrowers/records', [MaintenanceController::class, 'borrowerRecords'])->name('borrowing.borrowers.records');
         Route::get('/borrowing/event-types', [MaintenanceController::class, 'eventTypes'])->name('borrowing.event-types');
@@ -1608,6 +1622,11 @@ Route::get(
     '/reporter/borrow/status',
     [ReporterController::class, 'borrowStatus']
 )->middleware('throttle:30,1')->name('reporter.borrow.status');
+
+Route::get(
+    '/reporter/borrow/qr/{qr}',
+    [ReporterController::class, 'borrowEquipmentByQr']
+)->where('qr', '.*')->middleware('throttle:60,1')->name('reporter.borrow.qr');
 
 Route::post(
     '/reporter/borrow',

@@ -117,7 +117,7 @@
                 role="tab"
                 aria-selected="false"
             >
-                Activity
+                Movements
             </button>
         </div>
     </div>
@@ -217,7 +217,7 @@
                         <span class="shrink-0 text-xs text-slate-500">Room</span>
                         <span id="eqAssetModal_room" class="truncate text-right text-xs font-medium text-slate-800">—</span>
                     </div>
-                    <div class="flex items-center justify-between gap-3 px-3.5 py-2">
+                    <div id="eqAssetModal_zone_row" class="flex items-center justify-between gap-3 px-3.5 py-2">
                         <span class="shrink-0 text-xs text-slate-500">Zone</span>
                         <span id="eqAssetModal_zone" class="truncate text-right text-xs font-medium text-slate-800">—</span>
                     </div>
@@ -245,10 +245,9 @@
         </div>
 
         <div id="eqAssetModal_panel_activity" class="eq-asset-panel hidden space-y-3">
-            <h4 class="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Recent activity</h4>
-            <div id="eqAssetModal_activity_loading" class="hidden rounded-xl border border-slate-200 bg-white px-3.5 py-5 text-center text-xs text-slate-400">Loading activity…</div>
+            <div id="eqAssetModal_activity_loading" class="hidden rounded-xl border border-slate-200 bg-white px-3.5 py-5 text-center text-xs text-slate-400">Loading movements…</div>
             <div id="eqAssetModal_activity_content" class="hidden space-y-3"></div>
-            <p id="eqAssetModal_activity_empty" class="hidden rounded-xl border border-slate-200 bg-white px-3.5 py-5 text-center text-xs text-slate-400">No recent activity.</p>
+            <p id="eqAssetModal_activity_empty" class="hidden rounded-xl border border-slate-200 bg-white px-3.5 py-5 text-center text-xs text-slate-400">No recent movements.</p>
         </div>
     </div>
 

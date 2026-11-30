@@ -18,156 +18,134 @@
         }
     }
 @endphp
-<div class="{{ $rrPending > 0 ? 'bg-slate-100' : 'bg-white' }}">
+<div class="bg-white">
     <button
         type="button"
-        class="grid w-full grid-cols-[minmax(0,1fr)_3.5rem_3.5rem_4.5rem] items-center gap-2 px-5 py-3 text-left transition {{ $rrPending > 0 ? 'border-l-4 border-l-amber-500 hover:bg-slate-200/70' : 'border-l-4 border-l-transparent hover:bg-slate-100' }}"
+        class="grid w-full grid-cols-[minmax(0,1fr)_3.5rem_3.5rem_4.5rem] items-center gap-3 px-6 py-3.5 text-left transition hover:bg-slate-50/90"
         :aria-expanded="openRr['{{ $rrKey }}'] ? 'true' : 'false'"
         @click="toggleRr('{{ $rrKey }}')"
     >
-        <span class="flex min-w-0 items-start gap-2.5">
-            <span class="mt-0.5 inline-flex h-4 w-4 shrink-0 text-slate-400 transition-transform" :class="openRr['{{ $rrKey }}'] ? 'rotate-90' : ''">
+        <span class="flex min-w-0 items-center gap-3">
+            <span class="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-slate-400 transition-transform" :class="openRr['{{ $rrKey }}'] ? 'rotate-90 text-slate-700' : ''">
                 <i data-lucide="chevron-right" class="h-4 w-4"></i>
             </span>
-            <span class="min-w-0">
+            <span class="min-w-0 flex-1">
                 <span class="flex flex-wrap items-center gap-2">
-                    <span class="text-base font-semibold text-slate-900">{{ $report['rr_number'] }}</span>
-                    @if ($rrPending > 0)
-                        <span class="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-700 ring-1 ring-amber-300 shadow-sm">
-                            <i data-lucide="package-plus" class="h-3 w-3"></i>
-                            {{ $rrPending }} pending
-                        </span>
-                    @else
+                    <span class="text-sm font-semibold text-slate-900">{{ $report['rr_number'] }}</span>
+                    @if ($rrPending <= 0)
                         <span class="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">In inventory</span>
                     @endif
                     @if ($rrBackorder > 0)
                         <span
-                            class="inline-flex items-center gap-1 rounded-full bg-rose-100 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-rose-800 ring-1 ring-rose-200/80"
-                            title="{{ $rrBackorder }} {{ \Illuminate\Support\Str::plural('item', $rrBackorder) }} still on back order (ordered but not yet received)"
+                            class="rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-medium text-rose-700 ring-1 ring-rose-200/70"
+                            title="Ordered {{ (int) ($rrTotals['ordered'] ?? 0) }} · Received {{ (int) ($rrTotals['received'] ?? 0) }} · {{ $rrBackorder }} on back order"
                         >
-                            <i data-lucide="package-x" class="h-3 w-3"></i>
                             {{ $rrBackorder }} back order
                         </span>
                     @endif
                     @if (!empty($report['has_replacement']))
-                        @php $rrPendingReplacement = (int) ($report['pending_replacement'] ?? 0); @endphp
                         <span
-                            class="rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-semibold text-violet-800"
+                            class="rounded-full bg-violet-50 px-2 py-0.5 text-[10px] font-medium text-violet-700 ring-1 ring-violet-200/70"
                             @if (!empty($report['replaces_label'])) title="Replaces {{ $report['replaces_label'] }}" @endif
                         >
-                            {{ $rrPendingReplacement > 0 ? $rrPendingReplacement.' replacement' : 'Replacement' }}
+                            Replacement
                         </span>
                     @endif
                 </span>
-                <span class="mt-0.5 block truncate text-[13px] text-slate-600">
-                    {{ $report['supplier_name'] ?: 'No supplier' }}
-                    @if ($rrDate)
-                        <span class="text-slate-400">·</span> {{ $rrDate }}
-                    @endif
-                    <span class="text-slate-400">·</span>
-                    {{ $rrLineCount }} {{ $rrLineCount === 1 ? 'equipment' : 'equipments' }}
-                    @if ((float) ($report['amount'] ?? 0) > 0)
-                        <span class="text-slate-400">·</span> ₱{{ number_format((float) $report['amount'], 2) }}
-                    @endif
+                @php
+                    $rrMetaParts = array_filter([
+                        $report['supplier_name'] ?: null,
+                        $rrDate,
+                        $rrLineCount.' '.($rrLineCount === 1 ? 'item' : 'items'),
+                        ((float) ($report['amount'] ?? 0) > 0) ? '₱'.number_format((float) $report['amount'], 2) : null,
+                        $rrPaperwork !== '' ? $rrPaperwork : null,
+                    ]);
+                @endphp
+                <span class="mt-0.5 block truncate text-xs text-slate-500">
+                    {{ implode(' · ', $rrMetaParts) }}
                 </span>
-                @if ($rrPaperwork !== '')
-                    <span class="mt-0.5 block truncate text-[13px] text-slate-600">{{ $rrPaperwork }}</span>
-                @endif
-                @if ($rrBackorder > 0)
-                    <span class="mt-1 block text-[12px] font-medium text-rose-700">
-                        {{ $rrBackorder }} {{ \Illuminate\Support\Str::plural('item', $rrBackorder) }} still pending on back order
-                        <span class="font-normal text-rose-600/90">(ordered {{ (int) ($rrTotals['ordered'] ?? 0) }} · received {{ (int) ($rrTotals['received'] ?? 0) }})</span>
-                    </span>
-                @endif
             </span>
         </span>
-        <span class="text-right tabular-nums">{{ (int) $rrTotals['received'] }}</span>
-        <span class="text-right tabular-nums">{{ (int) $rrTotals['stocked'] }}</span>
-        <span class="justify-self-end text-right tabular-nums {{ $rrPending > 0 ? 'inline-flex w-fit rounded-md bg-white px-1.5 py-0.5 text-slate-900 ring-1 ring-slate-200/80' : 'text-slate-500' }}">{{ $rrPending }}</span>
+        <span class="text-right text-sm tabular-nums text-slate-600">{{ (int) $rrTotals['received'] }}</span>
+        <span class="text-right text-sm tabular-nums text-slate-500">{{ (int) $rrTotals['stocked'] }}</span>
+        <span class="justify-self-end text-right text-xs font-semibold tabular-nums {{ $rrPending > 0 ? 'inline-flex min-w-[2rem] justify-center rounded-full bg-amber-50 px-2 py-0.5 text-amber-800 ring-1 ring-amber-200/80' : 'text-slate-400' }}">{{ $rrPending }}</span>
     </button>
 
     <div
         x-show="openRr['{{ $rrKey }}']"
         x-cloak
-        class="border-t border-slate-200 bg-white"
+        class="border-t border-slate-100 bg-slate-50/70"
     >
         @foreach (collect($report['lines'])->sortByDesc(fn ($l) => (int) ($l['pending_stock'] ?? 0))->values() as $line)
             @php
                 $lineId = (int) $line['receiving_report_item_id'];
                 $pending = (int) $line['pending_stock'];
+                $stocked = (int) ($line['stocked'] ?? 0);
                 $lineBackorder = (int) ($line['backorder'] ?? max(0, (int) ($line['ordered'] ?? 0) - (int) ($line['received'] ?? 0)));
                 $units = $line['units'] ?? [];
                 $isLastLine = $loop->last;
+                $lineCost = implode(' · ', array_filter([
+                    !empty($line['unit']) ? (int) $line['received'].' '.$line['unit'] : null,
+                    $line['unit_cost'] !== null ? '₱'.number_format((float) $line['unit_cost'], 2).' each' : null,
+                    $line['amount'] !== null && (int) $line['received'] > 1 ? '₱'.number_format((float) $line['amount'], 2).' total' : null,
+                ]));
             @endphp
-            <div class="relative border-b border-slate-200 last:border-b-0 {{ $pending > 0 ? 'border-l-4 border-l-amber-500 bg-slate-100' : 'border-l-4 border-l-transparent bg-white' }}">
-                {{-- Tree connector: |-- under the RR chevron --}}
-                <span class="pointer-events-none absolute left-[1.625rem] top-0 bottom-0 w-5" aria-hidden="true">
-                    <span class="absolute left-0 w-px bg-slate-400 {{ $isLastLine ? 'top-0 h-1/2' : 'inset-y-0' }}"></span>
-                    <span class="absolute left-0 top-1/2 h-px w-full -translate-y-px bg-slate-400"></span>
+            <div class="relative border-b border-slate-200/70 last:border-b-0">
+                <span class="pointer-events-none absolute left-[2.1rem] top-0 bottom-0 w-4" aria-hidden="true">
+                    <span class="absolute left-0 w-px bg-slate-200 {{ $isLastLine ? 'top-0 h-1/2' : 'inset-y-0' }}"></span>
+                    <span class="absolute left-0 top-1/2 h-px w-full -translate-y-px bg-slate-200"></span>
                 </span>
 
-                <div class="grid grid-cols-[minmax(0,1fr)_3.5rem_3.5rem_4.5rem] items-center gap-2 py-2.5 pl-14 pr-5">
-                    <div class="min-w-0">
+                <div class="flex flex-wrap items-center justify-between gap-3 py-3 pl-14 pr-6">
+                    <div class="min-w-0 flex-1">
                         <div class="flex flex-wrap items-center gap-2">
-                            <p class="truncate font-medium text-slate-900">{{ $line['article'] }}</p>
-                            @if ($pending > 0)
-                                <span class="rounded-full bg-white px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-700 ring-1 ring-amber-300">
-                                    {{ $pending }} pending
-                                </span>
-                            @endif
+                            <p class="truncate text-sm font-medium text-slate-900">{{ $line['article'] }}</p>
                             @if ($lineBackorder > 0)
                                 <span
-                                    class="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-rose-800 ring-1 ring-rose-200/80"
+                                    class="rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-medium text-rose-700 ring-1 ring-rose-200/70"
                                     title="Ordered {{ (int) ($line['ordered'] ?? 0) }}, received {{ (int) ($line['received'] ?? 0) }} — {{ $lineBackorder }} still on back order"
                                 >
                                     {{ $lineBackorder }} back order
                                 </span>
                             @endif
                             @if (!empty($line['is_replacement']))
-                                <span
-                                    class="rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-semibold text-violet-800"
-                                    @if (!empty($line['replaces_label'])) title="Replaces {{ $line['replaces_label'] }}" @endif
-                                >Replacement</span>
+                                <span class="rounded-full bg-violet-50 px-2 py-0.5 text-[10px] font-medium text-violet-700 ring-1 ring-violet-200/70">Replacement</span>
                             @endif
                         </div>
                         @if (!empty($line['is_replacement']) && !empty($line['replaces_label']))
-                            <p class="mt-0.5 truncate text-[11px] text-violet-700">Replaces {{ $line['replaces_label'] }}</p>
+                            <p class="mt-0.5 truncate text-xs text-violet-700">Replaces {{ $line['replaces_label'] }}</p>
                         @endif
-                        @php
-                            $lineCost = implode(' · ', array_filter([
-                                !empty($line['unit']) ? (int) $line['received'].' '.$line['unit'] : null,
-                                $line['unit_cost'] !== null ? '₱'.number_format((float) $line['unit_cost'], 2).' each' : null,
-                                $line['amount'] !== null && (int) $line['received'] > 1 ? '₱'.number_format((float) $line['amount'], 2).' total' : null,
-                            ]));
-                        @endphp
-                        @if ($lineCost !== '')
-                            <p class="mt-1 truncate text-[13px] font-medium text-slate-700">{{ $lineCost }}</p>
-                        @endif
-                        @if ($lineBackorder > 0)
-                            <p class="mt-1 text-[12px] font-medium text-rose-700">
-                                Still pending on back order: {{ $lineBackorder }}
-                                <span class="font-normal text-rose-600/90">(ordered {{ (int) ($line['ordered'] ?? 0) }} · received {{ (int) ($line['received'] ?? 0) }})</span>
-                            </p>
-                        @endif
-                        <div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
-                            <span class="font-mono">L{{ $lineId }}</span>
-                            <span>{{ (int) $line['in_storage'] }} in storage · {{ (int) $line['deployed'] }} deployed{{ (int) $line['disposed'] > 0 ? ' · '.(int) $line['disposed'].' disposed' : '' }}</span>
-                            @if (!empty($units))
-                                <button type="button" class="inline-flex items-center gap-1 font-semibold text-[#0025cc] hover:underline" @click="toggleLine('{{ $lineId }}')">
-                                    <span x-text="openLine['{{ $lineId }}'] ? 'Hide equipment' : 'View {{ count($units) }} {{ \Illuminate\Support\Str::plural('record', count($units)) }}'"></span>
-                                </button>
+                        <div class="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-slate-500">
+                            @if ($lineCost !== '')
+                                <span>{{ $lineCost }}</span>
                             @endif
-                            @if ($pending > 0)
-                                <button type="button" class="inline-flex items-center gap-1.5 rounded-lg bg-[#0025cc] px-2.5 py-1 text-[11px] font-bold text-white shadow-sm transition hover:bg-[#001db3]" onclick="openAddEquipmentModal({{ $lineId }})">
-                                    <i data-lucide="package-plus" class="h-3.5 w-3.5"></i>
-                                    Add {{ $pending }} to inventory
+                            @if ($stocked > 0)
+                                <span class="text-slate-300">·</span>
+                                <span>{{ (int) $line['in_storage'] }} in storage · {{ (int) $line['deployed'] }} deployed{{ (int) $line['disposed'] > 0 ? ' · '.(int) $line['disposed'].' disposed' : '' }}</span>
+                            @endif
+                            @if (!empty($units))
+                                <span class="text-slate-300">·</span>
+                                <button type="button" class="font-medium text-[#0025cc] hover:underline" @click="toggleLine('{{ $lineId }}')">
+                                    <span x-text="openLine['{{ $lineId }}'] ? 'Hide records' : 'View {{ count($units) }} {{ \Illuminate\Support\Str::plural('record', count($units)) }}'"></span>
                                 </button>
                             @endif
                         </div>
                     </div>
-                    <span class="text-right tabular-nums">{{ (int) $line['received'] }}</span>
-                    <span class="text-right tabular-nums">{{ (int) $line['stocked'] }}</span>
-                    <span class="justify-self-end text-right tabular-nums {{ $pending > 0 ? 'inline-flex w-fit rounded-md bg-white px-1.5 py-0.5 text-slate-900 ring-1 ring-slate-200/80' : 'text-slate-500' }}">{{ $pending }}</span>
+
+                    <div class="flex shrink-0 items-center gap-3">
+                        @if ($pending > 0)
+                            <button
+                                type="button"
+                                class="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#0025cc] px-3 text-xs font-semibold text-white shadow-sm transition hover:bg-[#001db3]"
+                                onclick="openAddEquipmentModal({{ $lineId }})"
+                            >
+                                <i data-lucide="plus" class="h-3.5 w-3.5"></i>
+                                Add {{ $pending }} to inventory
+                            </button>
+                        @else
+                            <span class="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-medium text-emerald-700">Stocked</span>
+                        @endif
+                    </div>
                 </div>
 
                 @if (!empty($units))

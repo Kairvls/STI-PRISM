@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use Carbon\Carbon;
 use App\Services\ReportSubmissionService;
 use App\Support\Custodians;
 use App\Support\Departments;
@@ -5623,16 +5624,18 @@ class MaintenanceController extends Controller
 
         $usedAssetTags = collect(\App\Support\EquipmentIdentity::reservedAssetTags());
 
-        $pendingReceivableLines = $isStockPage
+        $isInventoryHub = ! $isStockPage;
+
+        $pendingReceivableLines = $isInventoryHub
             ? ReceivableStockLines::pending()
             : collect();
         $pendingReceivableCount = $pendingReceivableLines->count();
-        $pendingReplacementLines = $isStockPage
+        $pendingReplacementLines = $isInventoryHub
             ? $pendingReceivableLines->filter(fn ($line) => ! empty($line->is_replacement))->values()
             : collect();
         $pendingReplacementReceivableCount = $pendingReplacementLines->count();
 
-        $openBalance = $isStockPage
+        $openBalance = $isInventoryHub
             ? EquipmentOpenBalance::summary(50)
             : ['lines' => [], 'totals' => []];
 
@@ -5645,8 +5648,8 @@ class MaintenanceController extends Controller
             ]
             : null;
 
-        $movementHistory = $isStockPage ? StockMovementHistory::paginate($request) : null;
-        $movementCounts = $isStockPage ? StockMovementHistory::counts() : null;
+        $movementHistory = $isInventoryHub ? StockMovementHistory::paginate($request) : null;
+        $movementCounts = $isInventoryHub ? StockMovementHistory::counts() : null;
 
         /*
         |--------------------------------------------------------------------------
@@ -8989,7 +8992,6 @@ class MaintenanceController extends Controller
             ],
 
             'equipment_model' => [
-                \Illuminate\Validation\Rule::requiredIf(fn () => blank($request->input('items'))),
                 'nullable',
                 'string',
                 \App\Support\InputLimits::name(),
@@ -9047,7 +9049,7 @@ class MaintenanceController extends Controller
 
             'items.*.equipment_brand_name' => 'required|string|'.\App\Support\InputLimits::name(),
 
-            'items.*.equipment_model' => 'required|string|'.\App\Support\InputLimits::name(),
+            'items.*.equipment_model' => 'nullable|string|'.\App\Support\InputLimits::name(),
 
             'items.*.equipment_condition_status' => 'nullable|'.\App\Support\EquipmentConditions::assignableRule(),
 
@@ -9097,6 +9099,7 @@ class MaintenanceController extends Controller
         // Inventory stocking should come from a completed RR line (what was delivered).
         // Non-procurement intake remains available with a required reason (donation/legacy).
         $isInventoryRedirect = str_contains((string) $request->headers->get('referer', ''), '/admin/inventory')
+            || str_contains((string) $request->headers->get('referer', ''), '/admin/equipment/all')
             || $request->boolean('require_receiving_basis');
 
         if ($isInventoryRedirect || $intakeBasis === 'receiving' || $rrItemId > 0) {
@@ -9356,7 +9359,8 @@ class MaintenanceController extends Controller
                 $rrLine,
                 $hasLotCode,
                 $lotCode,
-                $acquisitionColumns
+                $acquisitionColumns,
+                $request
             ): array {
                 $payload = array_merge($payload, $acquisitionColumns);
                 if ($hasSupplierColumn && $supplierId) {
@@ -9370,6 +9374,11 @@ class MaintenanceController extends Controller
                 }
                 if ($hasLotCode && $lotCode) {
                     $payload['equipment_stock_lot_code'] = $lotCode;
+                }
+                if (Schema::hasColumn('equipment_table', 'equipment_is_borrowable')) {
+                    $payload['equipment_is_borrowable'] = $request->has('equipment_is_borrowable')
+                        ? $request->boolean('equipment_is_borrowable')
+                        : true;
                 }
 
                 return $payload;
@@ -9922,23 +9931,10 @@ class MaintenanceController extends Controller
 
         $editReason = trim((string) $request->input('equipment_edit_reason', ''));
 
-        if ($alreadyDisposed) {
-            $savedCondition = $equipment->equipment_condition_status;
-            $savedInventoryStatus = $equipment->equipment_inventory_status;
-        } else {
-            $request->validate([
-                'equipment_condition_status' => ['required', Rule::in(EquipmentConditions::ASSIGNABLE)],
-                'equipment_inventory_status' => ['required', Rule::in(EquipmentInventoryStatuses::ALL)],
-            ], [
-                'equipment_condition_status.in' => 'Disposed is set only from Equipment Disposal. Choose Good, Under Maintenance, Defective, or Damaged.',
-                'equipment_inventory_status.in' => 'Choose a known inventory status.',
-            ]);
-            $savedCondition = $request->equipment_condition_status;
-            $savedInventoryStatus = $this->keptInventoryStatus(
-                (string) ($equipment->equipment_inventory_status ?? ''),
-                (string) $request->equipment_inventory_status
-            );
-        }
+        // Condition and inventory status are workflow-driven (Damage Reports, Maintenance, Borrowing, Disposal)
+        // and cannot be manually overwritten from Edit Equipment.
+        $savedCondition = $equipment->equipment_condition_status;
+        $savedInventoryStatus = $equipment->equipment_inventory_status;
 
         $acquisitionColumns = EquipmentAcquisition::ready()
             && (int) ($equipment->equipment_receiving_report_item_id ?? 0) < 1
@@ -9992,23 +9988,29 @@ class MaintenanceController extends Controller
                         => (int) ($equipment->equipment_room_id ?? 0),
 
                     'equipment_asset_tag'
-                        => $request->equipment_asset_tag,
+                        => filled($equipment->equipment_asset_tag ?? null)
+                            ? $equipment->equipment_asset_tag
+                            : ($request->filled('equipment_asset_tag') ? trim((string) $request->equipment_asset_tag) : $equipment->equipment_asset_tag),
 
                     'equipment_name'
-                        => $request->equipment_name,
+                        => filled($equipment->equipment_name ?? null)
+                            ? $equipment->equipment_name
+                            : ($request->filled('equipment_name') ? trim((string) $request->equipment_name) : $equipment->equipment_name),
 
                     'equipment_brand_name'
-                        => $linkedRr
+                        => filled($equipment->equipment_brand_name ?? null)
                             ? $equipment->equipment_brand_name
-                            : $request->equipment_brand_name,
+                            : ($request->filled('equipment_brand_name') ? trim((string) $request->equipment_brand_name) : $equipment->equipment_brand_name),
 
                     'equipment_model'
-                        => $linkedRr
+                        => filled($equipment->equipment_model ?? null)
                             ? $equipment->equipment_model
-                            : $request->equipment_model,
+                            : ($request->filled('equipment_model') ? trim((string) $request->equipment_model) : $equipment->equipment_model),
 
                     'equipment_serial_number'
-                        => $request->equipment_serial_number,
+                        => filled($equipment->equipment_serial_number ?? null)
+                            ? $equipment->equipment_serial_number
+                            : ($request->filled('equipment_serial_number') ? trim((string) $request->equipment_serial_number) : $equipment->equipment_serial_number),
 
                     'equipment_quantity'
                         => EquipmentStockLedger::enabled()
@@ -10041,7 +10043,9 @@ class MaintenanceController extends Controller
                     'equipment_image'
                         => $imagePath,
 
-                ] + $acquisitionColumns);
+                ] + (Schema::hasColumn('equipment_table', 'equipment_is_borrowable') && $request->has('equipment_is_borrowable')
+                    ? ['equipment_is_borrowable' => $request->boolean('equipment_is_borrowable')]
+                    : []) + $acquisitionColumns);
 
             EquipmentConditionHistory::record(
                 (int) $id,
@@ -11477,6 +11481,642 @@ class MaintenanceController extends Controller
 
     /*
     |--------------------------------------------------------------------------
+    | INVENTORY ADDED SUMMARY REPORT (Today / Week / Month / Year / Range)
+    |--------------------------------------------------------------------------
+    */
+
+    public function equipmentSummary(Request $request)
+    {
+        $dateWindow = $this->resolveBorrowingSummaryWindow($request);
+        $period = $dateWindow['period'];
+        $dateFrom = $dateWindow['dateFrom'];
+        $dateTo = $dateWindow['dateTo'];
+        $dateRangeLabel = $dateWindow['label'];
+
+        $sourceFilter = trim((string) $request->query('source', 'all'));
+        if (! in_array($sourceFilter, ['all', 'procurement', 'other'], true)) {
+            $sourceFilter = 'all';
+        }
+        $search = trim((string) $request->query('search', ''));
+
+        $dateExpr = $this->equipmentAddedDateExpr('e');
+        $hasAcqCol = Schema::hasColumn('equipment_table', 'equipment_acquisition_source');
+        $hasRrCol = Schema::hasColumn('equipment_table', 'equipment_receiving_report_item_id');
+
+        $summaryReport = $this->buildEquipmentSummaryStats($dateWindow['start'], $dateWindow['end']);
+
+        $query = DB::table('equipment_table as e')
+            ->leftJoin('rooms_table as r', 'e.equipment_room_id', '=', 'r.room_id')
+            ->leftJoin('equipment_categories_table as c', 'e.equipment_category_id', '=', 'c.category_id')
+            ->when(
+                Schema::hasColumn('equipment_table', 'equipment_is_archived'),
+                fn ($q) => $q->where(fn ($inner) => $inner->where('e.equipment_is_archived', false)->orWhereNull('e.equipment_is_archived'))
+            );
+
+        if ($dateWindow['start'] && $dateWindow['end']) {
+            $query->whereBetween(DB::raw($dateExpr), [$dateWindow['start']->toDateTimeString(), $dateWindow['end']->toDateTimeString()]);
+        } elseif ($dateWindow['start']) {
+            $query->where(DB::raw($dateExpr), '>=', $dateWindow['start']->toDateTimeString());
+        } elseif ($dateWindow['end']) {
+            $query->where(DB::raw($dateExpr), '<=', $dateWindow['end']->toDateTimeString());
+        }
+
+        if ($sourceFilter === 'procurement') {
+            $query->where(function ($q) use ($hasAcqCol, $hasRrCol) {
+                if ($hasAcqCol) {
+                    $q->whereRaw('LOWER(TRIM(COALESCE(e.equipment_acquisition_source, ""))) = ?', ['procurement']);
+                }
+                if ($hasRrCol) {
+                    $q->orWhere('e.equipment_receiving_report_item_id', '>', 0);
+                }
+            });
+        } elseif ($sourceFilter === 'other') {
+            if ($hasAcqCol) {
+                $query->whereRaw('LOWER(TRIM(COALESCE(e.equipment_acquisition_source, ""))) != ?', ['procurement']);
+            }
+            if ($hasRrCol) {
+                $query->where(function ($q) {
+                    $q->whereNull('e.equipment_receiving_report_item_id')
+                        ->orWhere('e.equipment_receiving_report_item_id', '<=', 0);
+                });
+            }
+        }
+
+        if ($search !== '') {
+            $like = '%'.$search.'%';
+            $query->where(function ($q) use ($like) {
+                $q->where('e.equipment_name', 'like', $like)
+                    ->orWhere('e.equipment_asset_tag', 'like', $like)
+                    ->orWhere('e.equipment_brand_name', 'like', $like)
+                    ->orWhere('e.equipment_serial_number', 'like', $like)
+                    ->orWhere('r.room_name', 'like', $like)
+                    ->orWhere('c.category_name', 'like', $like);
+            });
+        }
+
+        $records = $query
+            ->select([
+                'e.*',
+                'r.room_name',
+                'c.category_name',
+                DB::raw($dateExpr.' as added_at_resolved'),
+            ])
+            ->orderByDesc(DB::raw($dateExpr))
+            ->orderByDesc('e.equipment_id')
+            ->paginate(12)
+            ->withQueryString();
+
+        return view('admin.equipment.summary', compact(
+            'summaryReport',
+            'records',
+            'period',
+            'dateFrom',
+            'dateTo',
+            'dateRangeLabel',
+            'sourceFilter',
+            'search'
+        ));
+    }
+
+    public function exportEquipmentSummaryPdf(Request $request)
+    {
+        $dateWindow = $this->resolveBorrowingSummaryWindow($request);
+        $sourceFilter = trim((string) $request->query('source', 'all'));
+        $search = trim((string) $request->query('search', ''));
+        $dateExpr = $this->equipmentAddedDateExpr('e');
+        $hasAcqCol = Schema::hasColumn('equipment_table', 'equipment_acquisition_source');
+        $hasRrCol = Schema::hasColumn('equipment_table', 'equipment_receiving_report_item_id');
+
+        $query = DB::table('equipment_table as e')
+            ->leftJoin('rooms_table as r', 'e.equipment_room_id', '=', 'r.room_id')
+            ->leftJoin('equipment_categories_table as c', 'e.equipment_category_id', '=', 'c.category_id')
+            ->when(
+                Schema::hasColumn('equipment_table', 'equipment_is_archived'),
+                fn ($q) => $q->where(fn ($inner) => $inner->where('e.equipment_is_archived', false)->orWhereNull('e.equipment_is_archived'))
+            );
+
+        if ($dateWindow['start'] && $dateWindow['end']) {
+            $query->whereBetween(DB::raw($dateExpr), [$dateWindow['start']->toDateTimeString(), $dateWindow['end']->toDateTimeString()]);
+        } elseif ($dateWindow['start']) {
+            $query->where(DB::raw($dateExpr), '>=', $dateWindow['start']->toDateTimeString());
+        } elseif ($dateWindow['end']) {
+            $query->where(DB::raw($dateExpr), '<=', $dateWindow['end']->toDateTimeString());
+        }
+
+        if ($sourceFilter === 'procurement') {
+            $query->where(function ($q) use ($hasAcqCol, $hasRrCol) {
+                if ($hasAcqCol) {
+                    $q->whereRaw('LOWER(TRIM(COALESCE(e.equipment_acquisition_source, ""))) = ?', ['procurement']);
+                }
+                if ($hasRrCol) {
+                    $q->orWhere('e.equipment_receiving_report_item_id', '>', 0);
+                }
+            });
+        } elseif ($sourceFilter === 'other') {
+            if ($hasAcqCol) {
+                $query->whereRaw('LOWER(TRIM(COALESCE(e.equipment_acquisition_source, ""))) != ?', ['procurement']);
+            }
+            if ($hasRrCol) {
+                $query->where(function ($q) {
+                    $q->whereNull('e.equipment_receiving_report_item_id')
+                        ->orWhere('e.equipment_receiving_report_item_id', '<=', 0);
+                });
+            }
+        }
+
+        if ($search !== '') {
+            $like = '%'.$search.'%';
+            $query->where(function ($q) use ($like) {
+                $q->where('e.equipment_name', 'like', $like)
+                    ->orWhere('e.equipment_asset_tag', 'like', $like)
+                    ->orWhere('r.room_name', 'like', $like)
+                    ->orWhere('c.category_name', 'like', $like);
+            });
+        }
+
+        $rows = $query
+            ->select([
+                'e.equipment_name',
+                'e.equipment_asset_tag',
+                'e.equipment_quantity',
+                'e.equipment_purchase_cost',
+                'e.equipment_acquisition_source',
+                'r.room_name',
+                'c.category_name',
+                DB::raw($dateExpr.' as added_at_resolved'),
+            ])
+            ->orderByDesc(DB::raw($dateExpr))
+            ->limit(1000)
+            ->get()
+            ->map(function ($row) {
+                $qty = max(1, (int) ($row->equipment_quantity ?? 1));
+                $cost = (float) ($row->equipment_purchase_cost ?? 0);
+
+                return [
+                    trim(($row->equipment_name ?: 'Equipment').($row->equipment_asset_tag ? ' ('.$row->equipment_asset_tag.')' : '')),
+                    (string) ($row->category_name ?: '—'),
+                    (string) ($row->equipment_acquisition_source ?: 'Direct / Existing'),
+                    (string) ($row->room_name ?: '—'),
+                    (string) $qty,
+                    $cost > 0 ? ('₱'.number_format($cost * $qty, 2)) : '—',
+                    $row->added_at_resolved ? \App\Support\TablePdfExport::date($row->added_at_resolved) : '—',
+                ];
+            })
+            ->all();
+
+        $subtitle = $dateWindow['label'] !== '' ? $dateWindow['label'] : 'All Time';
+
+        return \App\Support\TablePdfExport::download(
+            'Inventory Added Summary — '.$subtitle,
+            ['Equipment', 'Category', 'Source', 'Location', 'Qty', 'Total Cost', 'Date Added'],
+            $rows,
+            'inventory-added-summary-'.now()->format('Ymd-His').'.pdf'
+        );
+    }
+
+    private function equipmentAddedDateExpr(string $alias = 'equipment_table'): string
+    {
+        $hasAcqDate = Schema::hasColumn('equipment_table', 'equipment_acquired_date');
+        $hasCreatedAt = Schema::hasColumn('equipment_table', 'equipment_created_at');
+        if ($hasAcqDate && $hasCreatedAt) {
+            return "COALESCE({$alias}.equipment_acquired_date, {$alias}.equipment_created_at)";
+        }
+        if ($hasAcqDate) {
+            return "{$alias}.equipment_acquired_date";
+        }
+        if ($hasCreatedAt) {
+            return "{$alias}.equipment_created_at";
+        }
+
+        return "{$alias}.created_at";
+    }
+
+    /**
+     * @return array<string, array{label:string,sub:string,units:int,records:int,procurement:int,other:int,value:float}>
+     */
+    private function buildEquipmentSummaryStats(?Carbon $customStart, ?Carbon $customEnd): array
+    {
+        $now = now();
+        $windows = [
+            'today' => [
+                'label' => 'Today',
+                'sub' => $now->format('M j, Y'),
+                'start' => $now->copy()->startOfDay(),
+                'end' => $now->copy()->endOfDay(),
+            ],
+            'week' => [
+                'label' => 'This Week',
+                'sub' => $now->copy()->startOfWeek()->format('M j').' – '.$now->copy()->endOfWeek()->format('M j'),
+                'start' => $now->copy()->startOfWeek(),
+                'end' => $now->copy()->endOfWeek(),
+            ],
+            'month' => [
+                'label' => 'This Month',
+                'sub' => $now->format('F Y'),
+                'start' => $now->copy()->startOfMonth(),
+                'end' => $now->copy()->endOfMonth(),
+            ],
+            'year' => [
+                'label' => 'This Year',
+                'sub' => $now->format('Y'),
+                'start' => $now->copy()->startOfYear(),
+                'end' => $now->copy()->endOfYear(),
+            ],
+        ];
+
+        $dateExpr = $this->equipmentAddedDateExpr('e');
+        $hasArchived = Schema::hasColumn('equipment_table', 'equipment_is_archived');
+        $hasAcqCol = Schema::hasColumn('equipment_table', 'equipment_acquisition_source');
+        $hasRrCol = Schema::hasColumn('equipment_table', 'equipment_receiving_report_item_id');
+
+        $compute = function (Carbon $start, Carbon $end) use ($dateExpr, $hasArchived, $hasAcqCol, $hasRrCol): array {
+            $cols = ['e.equipment_quantity', 'e.equipment_purchase_cost'];
+            if ($hasAcqCol) {
+                $cols[] = 'e.equipment_acquisition_source';
+            }
+            if ($hasRrCol) {
+                $cols[] = 'e.equipment_receiving_report_item_id';
+            }
+
+            $rows = DB::table('equipment_table as e')
+                ->when($hasArchived, fn ($q) => $q->where(fn ($inner) => $inner->where('e.equipment_is_archived', false)->orWhereNull('e.equipment_is_archived')))
+                ->whereBetween(DB::raw($dateExpr), [$start->toDateTimeString(), $end->toDateTimeString()])
+                ->get($cols);
+
+            $units = 0;
+            $records = 0;
+            $procurement = 0;
+            $other = 0;
+            $value = 0.0;
+
+            foreach ($rows as $r) {
+                $qty = max(1, (int) ($r->equipment_quantity ?? 1));
+                $isProc = ($hasRrCol && (int) ($r->equipment_receiving_report_item_id ?? 0) > 0)
+                    || ($hasAcqCol && strtolower(trim((string) ($r->equipment_acquisition_source ?? ''))) === 'procurement');
+                $units += $qty;
+                $records++;
+                if ($isProc) {
+                    $procurement += $qty;
+                } else {
+                    $other += $qty;
+                }
+                $value += ((float) ($r->equipment_purchase_cost ?? 0)) * $qty;
+            }
+
+            return [
+                'units' => $units,
+                'records' => $records,
+                'procurement' => $procurement,
+                'other' => $other,
+                'value' => round($value, 2),
+            ];
+        };
+
+        $out = [];
+        foreach ($windows as $key => $meta) {
+            $out[$key] = array_merge([
+                'label' => $meta['label'],
+                'sub' => $meta['sub'],
+            ], $compute($meta['start'], $meta['end']));
+        }
+
+        if ($customStart && $customEnd) {
+            $out['custom'] = array_merge([
+                'label' => 'Selected Range',
+                'sub' => $customStart->isSameDay($customEnd)
+                    ? $customStart->format('M j, Y')
+                    : $customStart->format('M j').' – '.$customEnd->format('M j, Y'),
+            ], $compute($customStart, $customEnd));
+        }
+
+        return $out;
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | BORROWING RETURN SUMMARY REPORT (Good / Damaged / Missing)
+    |--------------------------------------------------------------------------
+    */
+
+    public function borrowingSummary(Request $request)
+    {
+        $dateWindow = $this->resolveBorrowingSummaryWindow($request);
+        $period = $dateWindow['period'];
+        $dateFrom = $dateWindow['dateFrom'];
+        $dateTo = $dateWindow['dateTo'];
+        $dateRangeLabel = $dateWindow['label'];
+
+        $conditionFilter = trim((string) $request->query('condition', 'all'));
+        if (! in_array($conditionFilter, ['all', 'Good', 'Damaged', 'Missing'], true)) {
+            $conditionFilter = 'all';
+        }
+        $search = trim((string) $request->query('search', ''));
+
+        $summaryReport = $this->buildBorrowingSummaryStats($dateWindow['start'], $dateWindow['end']);
+
+        $query = DB::table('borrowing_records_table as b')
+            ->leftJoin('equipment_table as e', 'b.borrowing_equipment_id', '=', 'e.equipment_id')
+            ->leftJoin('rooms_table as from_room', 'from_room.room_id', '=', 'b.borrowing_from_room_id')
+            ->leftJoin('rooms_table as to_room', 'to_room.room_id', '=', 'b.borrowing_returned_to_room_id')
+            ->leftJoin('users_table as returned_by', 'returned_by.user_id', '=', 'b.borrowing_returned_by')
+            ->where('b.borrowing_status', 'Returned');
+
+        if ($dateWindow['start'] && $dateWindow['end']) {
+            $query->whereBetween('b.borrowing_actual_return_date', [$dateWindow['start'], $dateWindow['end']]);
+        } elseif ($dateWindow['start']) {
+            $query->where('b.borrowing_actual_return_date', '>=', $dateWindow['start']);
+        } elseif ($dateWindow['end']) {
+            $query->where('b.borrowing_actual_return_date', '<=', $dateWindow['end']);
+        }
+
+        if ($conditionFilter === 'Good') {
+            $query->where(function ($q) {
+                $q->where('b.borrowing_return_condition', 'Good')
+                    ->orWhereNull('b.borrowing_return_condition')
+                    ->orWhere('b.borrowing_return_condition', '');
+            });
+        } elseif (in_array($conditionFilter, ['Damaged', 'Missing'], true)) {
+            $query->where('b.borrowing_return_condition', $conditionFilter);
+        }
+
+        if ($search !== '') {
+            $like = '%'.$search.'%';
+            $query->where(function ($q) use ($like) {
+                $q->where('e.equipment_name', 'like', $like)
+                    ->orWhere('e.equipment_asset_tag', 'like', $like)
+                    ->orWhere('b.borrowing_borrower_name', 'like', $like)
+                    ->orWhere('b.borrowing_borrower_department', 'like', $like)
+                    ->orWhere('b.borrowing_transaction_no', 'like', $like);
+            });
+        }
+
+        $records = $query
+            ->select([
+                'b.*',
+                'e.equipment_name',
+                'e.equipment_asset_tag',
+                'from_room.room_name as borrowed_from_room_name',
+                'to_room.room_name as returned_to_room_name',
+                'returned_by.user_full_name as returned_by_name',
+            ])
+            ->orderByDesc('b.borrowing_actual_return_date')
+            ->orderByDesc('b.borrowing_record_id')
+            ->paginate(12)
+            ->withQueryString();
+
+        return view('admin.borrowing.summary', compact(
+            'summaryReport',
+            'records',
+            'period',
+            'dateFrom',
+            'dateTo',
+            'dateRangeLabel',
+            'conditionFilter',
+            'search'
+        ));
+    }
+
+    public function exportBorrowingSummaryPdf(Request $request)
+    {
+        $dateWindow = $this->resolveBorrowingSummaryWindow($request);
+        $conditionFilter = trim((string) $request->query('condition', 'all'));
+        $search = trim((string) $request->query('search', ''));
+
+        $query = DB::table('borrowing_records_table as b')
+            ->leftJoin('equipment_table as e', 'b.borrowing_equipment_id', '=', 'e.equipment_id')
+            ->leftJoin('rooms_table as to_room', 'to_room.room_id', '=', 'b.borrowing_returned_to_room_id')
+            ->where('b.borrowing_status', 'Returned');
+
+        if ($dateWindow['start'] && $dateWindow['end']) {
+            $query->whereBetween('b.borrowing_actual_return_date', [$dateWindow['start'], $dateWindow['end']]);
+        } elseif ($dateWindow['start']) {
+            $query->where('b.borrowing_actual_return_date', '>=', $dateWindow['start']);
+        } elseif ($dateWindow['end']) {
+            $query->where('b.borrowing_actual_return_date', '<=', $dateWindow['end']);
+        }
+
+        if ($conditionFilter === 'Good') {
+            $query->where(function ($q) {
+                $q->where('b.borrowing_return_condition', 'Good')
+                    ->orWhereNull('b.borrowing_return_condition')
+                    ->orWhere('b.borrowing_return_condition', '');
+            });
+        } elseif (in_array($conditionFilter, ['Damaged', 'Missing'], true)) {
+            $query->where('b.borrowing_return_condition', $conditionFilter);
+        }
+
+        if ($search !== '') {
+            $like = '%'.$search.'%';
+            $query->where(function ($q) use ($like) {
+                $q->where('e.equipment_name', 'like', $like)
+                    ->orWhere('e.equipment_asset_tag', 'like', $like)
+                    ->orWhere('b.borrowing_borrower_name', 'like', $like)
+                    ->orWhere('b.borrowing_transaction_no', 'like', $like);
+            });
+        }
+
+        $rows = $query
+            ->select([
+                'b.borrowing_transaction_no',
+                'b.borrowing_borrower_name',
+                'b.borrowing_quantity',
+                'b.borrowing_return_condition',
+                'b.borrowing_actual_return_date',
+                'b.borrowing_late_fee',
+                'b.borrowing_damage_fee',
+                'e.equipment_name',
+                'e.equipment_asset_tag',
+                'to_room.room_name as returned_to_room_name',
+            ])
+            ->orderByDesc('b.borrowing_actual_return_date')
+            ->limit(1000)
+            ->get()
+            ->map(function ($row) {
+                $cond = trim((string) ($row->borrowing_return_condition ?? '')) ?: 'Good';
+                $fine = round((float) ($row->borrowing_late_fee ?? 0) + (float) ($row->borrowing_damage_fee ?? 0), 2);
+
+                return [
+                    (string) ($row->borrowing_transaction_no ?: '—'),
+                    trim(($row->equipment_name ?: 'Equipment').($row->equipment_asset_tag ? ' ('.$row->equipment_asset_tag.')' : '')),
+                    (string) ($row->borrowing_borrower_name ?: '—'),
+                    (string) max(1, (int) ($row->borrowing_quantity ?? 1)),
+                    $cond,
+                    $row->borrowing_actual_return_date ? \App\Support\TablePdfExport::date($row->borrowing_actual_return_date) : '—',
+                    $fine > 0 ? ('₱'.number_format($fine, 2)) : '—',
+                ];
+            })
+            ->all();
+
+        $subtitle = $dateWindow['label'] !== '' ? $dateWindow['label'] : 'All Time';
+
+        return \App\Support\TablePdfExport::download(
+            'Borrowing Return Summary — '.$subtitle,
+            ['Slip #', 'Equipment', 'Borrower', 'Qty', 'Condition', 'Returned On', 'Fine'],
+            $rows,
+            'borrowing-return-summary-'.now()->format('Ymd-His').'.pdf'
+        );
+    }
+
+    /**
+     * @return array{period:string,dateFrom:string,dateTo:string,start:?Carbon,end:?Carbon,label:string}
+     */
+    private function resolveBorrowingSummaryWindow(Request $request): array
+    {
+        $period = trim((string) $request->query('period', ''));
+        if (! in_array($period, ['today', 'week', 'month', 'year', 'custom'], true)) {
+            $period = '';
+        }
+
+        $dateFrom = trim((string) $request->query('date_from', ''));
+        $dateTo = trim((string) $request->query('date_to', ''));
+        if (! preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateFrom)) {
+            $dateFrom = '';
+        }
+        if (! preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateTo)) {
+            $dateTo = '';
+        }
+        if ($dateFrom !== '' || $dateTo !== '') {
+            $period = 'custom';
+        }
+        if ($dateFrom !== '' && $dateTo !== '' && $dateFrom > $dateTo) {
+            [$dateFrom, $dateTo] = [$dateTo, $dateFrom];
+        }
+
+        $now = now();
+        $start = null;
+        $end = null;
+        $label = '';
+
+        if ($period === 'today') {
+            $start = $now->copy()->startOfDay();
+            $end = $now->copy()->endOfDay();
+            $label = 'Today · '.$now->format('M j, Y');
+        } elseif ($period === 'week') {
+            $start = $now->copy()->startOfWeek();
+            $end = $now->copy()->endOfWeek();
+            $label = 'This Week · '.$start->format('M j').' – '.$end->format('M j, Y');
+        } elseif ($period === 'month') {
+            $start = $now->copy()->startOfMonth();
+            $end = $now->copy()->endOfMonth();
+            $label = 'This Month · '.$now->format('F Y');
+        } elseif ($period === 'year') {
+            $start = $now->copy()->startOfYear();
+            $end = $now->copy()->endOfYear();
+            $label = 'This Year · '.$now->format('Y');
+        } elseif ($period === 'custom') {
+            $start = $dateFrom !== '' ? Carbon::parse($dateFrom)->startOfDay() : null;
+            $end = $dateTo !== '' ? Carbon::parse($dateTo)->endOfDay() : ($start ? $start->copy()->endOfDay() : null);
+            if ($start && $end) {
+                $label = $start->isSameDay($end)
+                    ? $start->format('M j, Y')
+                    : ($start->year === $end->year
+                        ? $start->format('M j').' – '.$end->format('M j, Y')
+                        : $start->format('M j, Y').' – '.$end->format('M j, Y'));
+            } elseif ($start) {
+                $label = 'From '.$start->format('M j, Y');
+            } elseif ($end) {
+                $label = 'Up to '.$end->format('M j, Y');
+            }
+        }
+
+        return [
+            'period' => $period,
+            'dateFrom' => $dateFrom,
+            'dateTo' => $dateTo,
+            'start' => $start,
+            'end' => $end,
+            'label' => $label,
+        ];
+    }
+
+    /**
+     * @return array<string, array{label:string,sub:string,total:int,good:int,damaged:int,missing:int,fines:float}>
+     */
+    private function buildBorrowingSummaryStats(?Carbon $customStart, ?Carbon $customEnd): array
+    {
+        $now = now();
+        $windows = [
+            'today' => [
+                'label' => 'Today',
+                'sub' => $now->format('M j, Y'),
+                'start' => $now->copy()->startOfDay(),
+                'end' => $now->copy()->endOfDay(),
+            ],
+            'week' => [
+                'label' => 'This Week',
+                'sub' => $now->copy()->startOfWeek()->format('M j').' – '.$now->copy()->endOfWeek()->format('M j'),
+                'start' => $now->copy()->startOfWeek(),
+                'end' => $now->copy()->endOfWeek(),
+            ],
+            'month' => [
+                'label' => 'This Month',
+                'sub' => $now->format('F Y'),
+                'start' => $now->copy()->startOfMonth(),
+                'end' => $now->copy()->endOfMonth(),
+            ],
+            'year' => [
+                'label' => 'This Year',
+                'sub' => $now->format('Y'),
+                'start' => $now->copy()->startOfYear(),
+                'end' => $now->copy()->endOfYear(),
+            ],
+        ];
+
+        $compute = function (Carbon $start, Carbon $end): array {
+            $rows = DB::table('borrowing_records_table')
+                ->where('borrowing_status', 'Returned')
+                ->whereBetween('borrowing_actual_return_date', [$start, $end])
+                ->get(['borrowing_quantity', 'borrowing_return_condition', 'borrowing_late_fee', 'borrowing_damage_fee']);
+
+            $good = 0;
+            $damaged = 0;
+            $missing = 0;
+            $fines = 0.0;
+
+            foreach ($rows as $r) {
+                $qty = max(1, (int) ($r->borrowing_quantity ?? 1));
+                $cond = trim((string) ($r->borrowing_return_condition ?? ''));
+                if ($cond === 'Damaged') {
+                    $damaged += $qty;
+                } elseif ($cond === 'Missing') {
+                    $missing += $qty;
+                } else {
+                    $good += $qty;
+                }
+                $fines += (float) ($r->borrowing_late_fee ?? 0) + (float) ($r->borrowing_damage_fee ?? 0);
+            }
+
+            return [
+                'total' => $good + $damaged + $missing,
+                'good' => $good,
+                'damaged' => $damaged,
+                'missing' => $missing,
+                'fines' => round($fines, 2),
+            ];
+        };
+
+        $out = [];
+        foreach ($windows as $key => $meta) {
+            $out[$key] = array_merge([
+                'label' => $meta['label'],
+                'sub' => $meta['sub'],
+            ], $compute($meta['start'], $meta['end']));
+        }
+
+        if ($customStart && $customEnd) {
+            $out['custom'] = array_merge([
+                'label' => 'Selected Range',
+                'sub' => $customStart->isSameDay($customEnd)
+                    ? $customStart->format('M j, Y')
+                    : $customStart->format('M j').' – '.$customEnd->format('M j, Y'),
+            ], $compute($customStart, $customEnd));
+        }
+
+        return $out;
+    }
+
+    /*
+    |--------------------------------------------------------------------------
     | BORROWING LIST - BORROWING MODULE - E 2.4
     |--------------------------------------------------------------------------
     */
@@ -11522,6 +12162,12 @@ class MaintenanceController extends Controller
 
         $showArchived = $request->boolean('archived');
 
+        $hasRrUnitCostJoin = Schema::hasTable('receiving_report_items_table')
+            && Schema::hasColumn('equipment_table', 'equipment_receiving_report_item_id')
+            && Schema::hasColumn('receiving_report_items_table', 'unit_cost');
+        $hasAcqSourceCol = Schema::hasColumn('equipment_table', 'equipment_acquisition_source');
+        $hasRrItemCol = Schema::hasColumn('equipment_table', 'equipment_receiving_report_item_id');
+
         $query = DB::table('borrowing_records_table')
 
             ->leftJoin(
@@ -11534,7 +12180,15 @@ class MaintenanceController extends Controller
             ->leftJoin('rooms_table as borrow_from_room', 'borrow_from_room.room_id', '=', 'borrowing_records_table.borrowing_from_room_id')
             ->leftJoin('rooms_table as borrow_return_room', 'borrow_return_room.room_id', '=', 'borrowing_records_table.borrowing_returned_to_room_id')
             ->leftJoin('users_table as borrow_returned_by', 'borrow_returned_by.user_id', '=', 'borrowing_records_table.borrowing_returned_by')
-            ->select(
+            ->when($hasRrUnitCostJoin, function ($q) {
+                $q->leftJoin(
+                    'receiving_report_items_table as rr_item',
+                    'rr_item.receiving_report_item_id',
+                    '=',
+                    'equipment_table.equipment_receiving_report_item_id'
+                );
+            })
+            ->select(array_filter([
                 'borrowing_records_table.*',
                 'equipment_table.equipment_name',
                 'equipment_table.equipment_asset_tag',
@@ -11542,10 +12196,15 @@ class MaintenanceController extends Controller
                 'equipment_table.equipment_model',
                 'equipment_table.equipment_tracking_mode',
                 'equipment_table.equipment_purchase_cost',
+                $hasAcqSourceCol ? 'equipment_table.equipment_acquisition_source' : null,
+                $hasRrItemCol ? 'equipment_table.equipment_receiving_report_item_id' : null,
+                $hasRrUnitCostJoin
+                    ? DB::raw('COALESCE(NULLIF(equipment_table.equipment_purchase_cost, 0), NULLIF(rr_item.unit_cost, 0), 0) as resolved_unit_cost')
+                    : DB::raw('COALESCE(equipment_table.equipment_purchase_cost, 0) as resolved_unit_cost'),
                 'borrow_from_room.room_name as borrowed_from_room_name',
                 'borrow_return_room.room_name as returned_to_room_name',
-                'borrow_returned_by.user_full_name as returned_by_name'
-            );
+                'borrow_returned_by.user_full_name as returned_by_name',
+            ]));
 
         if (Schema::hasColumn('borrowing_records_table', 'borrowing_is_archived')) {
             if ($showArchived) {
@@ -11772,9 +12431,17 @@ class MaintenanceController extends Controller
                     ->leftJoin('rooms_table as borrow_from_room', 'borrow_from_room.room_id', '=', 'borrowing_records_table.borrowing_from_room_id')
                     ->leftJoin('rooms_table as borrow_return_room', 'borrow_return_room.room_id', '=', 'borrowing_records_table.borrowing_returned_to_room_id')
                     ->leftJoin('users_table as borrow_returned_by', 'borrow_returned_by.user_id', '=', 'borrowing_records_table.borrowing_returned_by')
+                    ->when($hasRrUnitCostJoin, function ($q) {
+                        $q->leftJoin(
+                            'receiving_report_items_table as rr_item',
+                            'rr_item.receiving_report_item_id',
+                            '=',
+                            'equipment_table.equipment_receiving_report_item_id'
+                        );
+                    })
                     ->whereIn('borrowing_records_table.borrowing_transaction_no', $pageSlipNos->all())
                     ->orderBy('borrowing_records_table.borrowing_record_id')
-                    ->get([
+                    ->get(array_values(array_filter([
                         'borrowing_records_table.*',
                         'equipment_table.equipment_name',
                         'equipment_table.equipment_asset_tag',
@@ -11784,10 +12451,16 @@ class MaintenanceController extends Controller
                         'equipment_table.equipment_brand_name',
                         'equipment_table.equipment_model',
                         'equipment_table.equipment_tracking_mode',
+                        'equipment_table.equipment_purchase_cost',
+                        $hasAcqSourceCol ? 'equipment_table.equipment_acquisition_source' : null,
+                        $hasRrItemCol ? 'equipment_table.equipment_receiving_report_item_id' : null,
+                        $hasRrUnitCostJoin
+                            ? DB::raw('COALESCE(NULLIF(equipment_table.equipment_purchase_cost, 0), NULLIF(rr_item.unit_cost, 0), 0) as resolved_unit_cost')
+                            : DB::raw('COALESCE(equipment_table.equipment_purchase_cost, 0) as resolved_unit_cost'),
                         'borrow_from_room.room_name as borrowed_from_room_name',
                         'borrow_return_room.room_name as returned_to_room_name',
                         'borrow_returned_by.user_full_name as returned_by_name',
-                    ])
+                    ])))
                     ->groupBy(fn ($row) => trim((string) ($row->borrowing_transaction_no ?? '')));
             }
 
@@ -12558,10 +13231,14 @@ class MaintenanceController extends Controller
             'return_quantity' => 'required|integer|min:1|max:5000',
             'damaged_quantity' => 'nullable|integer|min:0|max:5000',
             'missing_quantity' => 'nullable|integer|min:0|max:5000',
+            'selected_units' => 'nullable|array',
+            'selected_units.*' => 'string|max:80',
             'damaged_units' => 'nullable|array',
             'damaged_units.*' => 'string|max:80',
             'missing_units' => 'nullable|array',
             'missing_units.*' => 'string|max:80',
+            'unit_return_rooms' => 'nullable|array',
+            'unit_return_rooms.*' => 'nullable|integer',
             'remarks' => 'nullable|string|max:1000',
             'return_room_id' => 'nullable|integer',
         ]);
@@ -12575,21 +13252,47 @@ class MaintenanceController extends Controller
         }
 
         $slipNo = trim((string) ($record->borrowing_transaction_no ?? ''));
-        $targetRoom = $this->borrowReturnTargetRoom((int) $request->input('return_room_id', 0));
+        $fallbackRoomId = (int) $request->input('return_room_id', 0);
+        $defaultStorageRoom = $this->borrowReturnStorageRoom($fallbackRoomId);
+        $unitReturnRooms = collect($request->input('unit_return_rooms', []))
+            ->map(fn ($v) => (int) $v)
+            ->filter(fn ($v) => $v > 0)
+            ->all();
         $returnMessage = 'Equipment returned successfully.';
         $alreadyReturned = false;
         $quantityError = null;
         $returnQty = (int) $request->input('return_quantity');
 
-        // Parse explicitly checked unit keys ("recordId:unitIdx") when provided by the checkbox dropdowns.
+        // Parse explicitly selected unit keys ("recordId:unitIdx") when partial return checkboxes are used.
+        $selectedUnitKeys = collect($request->input('selected_units', []))
+            ->map(fn ($v) => trim((string) $v))
+            ->filter()
+            ->unique()
+            ->values();
+        $hasSelectedUnits = $selectedUnitKeys->isNotEmpty();
+        $selectedKeySet = $hasSelectedUnits ? array_flip($selectedUnitKeys->all()) : null;
+        $selectedByRecord = [];
+        foreach ($selectedUnitKeys as $key) {
+            $rid = (int) explode(':', $key)[0];
+            if ($rid > 0) {
+                $selectedByRecord[$rid] = ($selectedByRecord[$rid] ?? 0) + 1;
+            }
+        }
+        if ($hasSelectedUnits) {
+            $returnQty = $selectedUnitKeys->count();
+        }
+
+        // Parse explicitly checked unit keys ("recordId:unitIdx") when provided by the condition toggles.
         $damagedUnitKeys = collect($request->input('damaged_units', []))
             ->map(fn ($v) => trim((string) $v))
             ->filter()
+            ->when($hasSelectedUnits, fn ($c) => $c->filter(fn ($v) => isset($selectedKeySet[$v])))
             ->unique()
             ->values();
         $missingUnitKeys = collect($request->input('missing_units', []))
             ->map(fn ($v) => trim((string) $v))
             ->filter()
+            ->when($hasSelectedUnits, fn ($c) => $c->filter(fn ($v) => isset($selectedKeySet[$v])))
             ->reject(fn ($v) => $damagedUnitKeys->contains($v))
             ->unique()
             ->values();
@@ -12599,17 +13302,52 @@ class MaintenanceController extends Controller
         $missingQty = $hasExplicitUnits ? $missingUnitKeys->count() : (int) $request->input('missing_quantity', 0);
 
         $damagedByRecord = [];
+        $damagedUnitFinesRaw = $request->input('damaged_unit_fines', []);
+        $missingUnitFinesRaw = $request->input('missing_unit_fines', []);
+        $damagedFinesByRecord = [];
         foreach ($damagedUnitKeys as $key) {
             $rid = (int) explode(':', $key)[0];
             if ($rid > 0) {
                 $damagedByRecord[$rid] = ($damagedByRecord[$rid] ?? 0) + 1;
+                if (array_key_exists($key, $damagedUnitFinesRaw) && $damagedUnitFinesRaw[$key] !== '' && $damagedUnitFinesRaw[$key] !== null) {
+                    $clean = (float) str_replace(',', '', (string) $damagedUnitFinesRaw[$key]);
+                    $damagedFinesByRecord[$rid][] = round(max(0, min(9999999.99, $clean)), 2);
+                } else {
+                    $damagedFinesByRecord[$rid][] = null;
+                }
             }
         }
         $missingByRecord = [];
+        $missingFinesByRecord = [];
         foreach ($missingUnitKeys as $key) {
             $rid = (int) explode(':', $key)[0];
             if ($rid > 0) {
                 $missingByRecord[$rid] = ($missingByRecord[$rid] ?? 0) + 1;
+                if (array_key_exists($key, $missingUnitFinesRaw) && $missingUnitFinesRaw[$key] !== '' && $missingUnitFinesRaw[$key] !== null) {
+                    $clean = (float) str_replace(',', '', (string) $missingUnitFinesRaw[$key]);
+                    $missingFinesByRecord[$rid][] = round(max(0, min(9999999.99, $clean)), 2);
+                } else {
+                    $missingFinesByRecord[$rid][] = null;
+                }
+            }
+        }
+
+        $goodRoomByRecord = [];
+        $damagedRoomByRecord = [];
+        $damagedKeySet = array_flip($damagedUnitKeys->all());
+        $missingKeySet = array_flip($missingUnitKeys->all());
+        foreach ($unitReturnRooms as $key => $rId) {
+            if (isset($missingKeySet[$key])) {
+                continue;
+            }
+            $rid = (int) explode(':', (string) $key)[0];
+            if ($rid <= 0) {
+                continue;
+            }
+            if (isset($damagedKeySet[$key])) {
+                $damagedRoomByRecord[$rid] = $rId;
+            } else {
+                $goodRoomByRecord[$rid] = $rId;
             }
         }
 
@@ -12617,13 +13355,20 @@ class MaintenanceController extends Controller
             $request,
             $record,
             $slipNo,
-            $targetRoom,
+            $fallbackRoomId,
+            $defaultStorageRoom,
+            $goodRoomByRecord,
+            $damagedRoomByRecord,
             $returnQty,
             $damagedQty,
             $missingQty,
+            $hasSelectedUnits,
+            $selectedByRecord,
             $hasExplicitUnits,
             $damagedByRecord,
+            $damagedFinesByRecord,
             $missingByRecord,
+            $missingFinesByRecord,
             &$returnMessage,
             &$alreadyReturned,
             &$quantityError
@@ -12661,11 +13406,13 @@ class MaintenanceController extends Controller
             $lateDays = BorrowingFees::daysLate($record->borrowing_expected_return_date ?? null);
             $latePerUnit = round($lateDays * $rates['late_fee_per_day'], 2);
             $damagePerUnit = $rates['damage_fee'];
+            $missingPerUnit = $rates['missing_fee'];
             $remainingToReturn = $returnQty;
             $remainingDamaged = $damagedQty;
             $remainingMissing = $missingQty;
             $returnedUnits = 0;
             $damagedTotalCount = 0;
+            $damageFineTotal = 0.0;
             $missingTotalCount = 0;
             $missingFineTotal = 0.0;
             $primaryName = 'Equipment';
@@ -12693,9 +13440,16 @@ class MaintenanceController extends Controller
 
                 $lineId = (int) $line->borrowing_record_id;
                 $lineQty = max(1, (int) ($line->borrowing_quantity ?? 1));
-                $take = min($lineQty, $remainingToReturn);
+                if ($hasSelectedUnits) {
+                    $take = min($lineQty, (int) ($selectedByRecord[$lineId] ?? 0));
+                    if ($take <= 0) {
+                        continue;
+                    }
+                } else {
+                    $take = min($lineQty, $remainingToReturn);
+                }
 
-                if ($hasExplicitUnits) {
+                if ($hasExplicitUnits || $hasSelectedUnits) {
                     $damageTake = min($take, (int) ($damagedByRecord[$lineId] ?? 0));
                     $missingTake = min(max(0, $take - $damageTake), (int) ($missingByRecord[$lineId] ?? 0));
                 } else {
@@ -12705,26 +13459,55 @@ class MaintenanceController extends Controller
                 $goodTake = max(0, $take - $damageTake - $missingTake);
 
                 $unitCost = $this->resolveEquipmentUnitCost($equipment);
-                $lineMissingFine = round($unitCost * $missingTake, 2);
+                $defaultMissingPerUnit = $unitCost > 0 ? $unitCost : $missingPerUnit;
+                $lineMissingFine = 0.0;
+                if ($missingTake > 0) {
+                    $lineMissFines = $missingFinesByRecord[$lineId] ?? [];
+                    for ($mi = 0; $mi < $missingTake; $mi++) {
+                        $explicit = $lineMissFines[$mi] ?? null;
+                        $lineMissingFine = round($lineMissingFine + ($explicit !== null ? $explicit : $defaultMissingPerUnit), 2);
+                    }
+                }
+                $lineMissingPerUnit = $missingTake > 0 ? round($lineMissingFine / $missingTake, 2) : $defaultMissingPerUnit;
+
+                $lineDamageFine = 0.0;
+                if ($damageTake > 0) {
+                    $lineDmgFines = $damagedFinesByRecord[$lineId] ?? [];
+                    for ($di = 0; $di < $damageTake; $di++) {
+                        $explicit = $lineDmgFines[$di] ?? null;
+                        $lineDamageFine = round($lineDamageFine + ($explicit !== null ? $explicit : $damagePerUnit), 2);
+                    }
+                }
+                $lineDamagePerUnit = $damageTake > 0 ? round($lineDamageFine / $damageTake, 2) : $damagePerUnit;
+
+                $originRoomId = (int) ($line->borrowing_from_room_id ?? 0);
+                $pickedGoodRoomId = (int) ($goodRoomByRecord[$lineId] ?? $fallbackRoomId);
+                $pickedDamagedRoomId = (int) ($damagedRoomByRecord[$lineId] ?? $fallbackRoomId);
+                $goodTargetRoom = $this->borrowReturnTargetRoom($pickedGoodRoomId, $originRoomId);
+                $damagedTargetRoom = $this->borrowReturnStorageRoom($pickedDamagedRoomId) ?? $defaultStorageRoom;
 
                 $singleConditionCount = ($goodTake > 0 ? 1 : 0) + ($damageTake > 0 ? 1 : 0) + ($missingTake > 0 ? 1 : 0);
                 if ($take === $lineQty && $singleConditionCount === 1) {
                     $cond = $missingTake > 0 ? 'Missing' : ($damageTake > 0 ? 'Damaged' : 'Good');
+                    $lineTargetRoom = $cond === 'Missing'
+                        ? null
+                        : ($cond === 'Damaged' ? $damagedTargetRoom : $goodTargetRoom);
                     $lineFees = [
                         'days' => $lateDays,
                         'late_fee' => round($latePerUnit * $take, 2),
                         'damage_fee' => $missingTake > 0
                             ? $lineMissingFine
-                            : round($damagePerUnit * $damageTake, 2),
+                            : $lineDamageFine,
                     ];
                     $this->returnBorrowedLine(
                         $request,
                         $line,
                         $equipment,
-                        $targetRoom,
+                        $lineTargetRoom,
+                        $damagedTargetRoom,
                         $damageTake,
                         $missingTake,
-                        $unitCost,
+                        $lineMissingPerUnit,
                         $lineFees,
                         $cond
                     );
@@ -12733,18 +13516,19 @@ class MaintenanceController extends Controller
                         $request,
                         $line,
                         $equipment,
-                        $targetRoom,
+                        $goodTargetRoom,
+                        $damagedTargetRoom,
                         $goodTake,
                         $damageTake,
                         $missingTake,
-                        $unitCost,
+                        $lineMissingPerUnit,
                         $lateDays,
                         $latePerUnit,
-                        $damagePerUnit
+                        $lineDamagePerUnit
                     );
                 }
 
-                if ($index === 0) {
+                if ($returnedUnits === 0) {
                     $primaryName = $equipment?->equipment_name ?? 'Equipment';
                     $borrowerName = (string) ($line->borrowing_borrower_name ?? '');
                     $primaryId = $lineId;
@@ -12755,18 +13539,19 @@ class MaintenanceController extends Controller
                 $remainingMissing = max(0, $remainingMissing - $missingTake);
                 $returnedUnits += $take;
                 $damagedTotalCount += $damageTake;
+                $damageFineTotal = round($damageFineTotal + $lineDamageFine, 2);
                 $missingTotalCount += $missingTake;
                 $missingFineTotal = round($missingFineTotal + $lineMissingFine, 2);
             }
 
-            $feeTotal = round(($latePerUnit * $returnedUnits) + ($damagePerUnit * $damagedTotalCount) + $missingFineTotal, 2);
-            $roomName = $targetRoom->room_name ?? null;
+            $feeTotal = round(($latePerUnit * $returnedUnits) + $damageFineTotal + $missingFineTotal, 2);
             $returnMessage = 'Processed '.$returnedUnits.' of '.$outstanding.' '
                 .($outstanding === 1 ? 'item' : 'items')
-                .($roomName ? ' to '.$roomName : '')
                 .'.';
             if ($damagedTotalCount > 0) {
-                $returnMessage .= ' '.$damagedTotalCount.' marked damaged.';
+                $returnMessage .= ' '.$damagedTotalCount.' marked damaged'
+                    .($damageFineTotal > 0 ? ' (fine: '.BorrowingFees::money($damageFineTotal).')' : '')
+                    .'.';
             }
             if ($missingTotalCount > 0) {
                 $returnMessage .= ' '.$missingTotalCount.' marked missing (fine: '.BorrowingFees::money($missingFineTotal).').';
@@ -12777,7 +13562,7 @@ class MaintenanceController extends Controller
                 if ($latePerUnit > 0) {
                     $fineParts[] = 'late fee';
                 }
-                if ($damagedTotalCount > 0 && $damagePerUnit > 0) {
+                if ($damagedTotalCount > 0 && $damageFineTotal > 0) {
                     $fineParts[] = $damagedTotalCount.' damaged';
                 }
                 if ($missingTotalCount > 0 && $missingFineTotal > 0) {
@@ -12849,17 +13634,53 @@ class MaintenanceController extends Controller
         if (! $equipment) {
             return 0.0;
         }
+        $rrItemId = (int) ($equipment->equipment_receiving_report_item_id ?? 0);
+        $acqSource = strtolower(trim((string) ($equipment->equipment_acquisition_source ?? '')));
+        $isProcurement = $rrItemId > 0 || $acqSource === 'procurement';
+
+        if (! $isProcurement) {
+            $eqId = (int) ($equipment->equipment_id ?? 0);
+            if (
+                $eqId > 0
+                && Schema::hasTable('receiving_report_items_table')
+                && Schema::hasColumn('receiving_report_items_table', 'receiving_report_item_equipment_id')
+            ) {
+                $rrEqCost = DB::table('receiving_report_items_table')
+                    ->where('receiving_report_item_equipment_id', $eqId)
+                    ->orderByDesc('receiving_report_item_id')
+                    ->value('unit_cost');
+                if ($rrEqCost !== null && (float) $rrEqCost > 0) {
+                    return round((float) $rrEqCost, 2);
+                }
+            }
+
+            return 0.0;
+        }
+
         $cost = (float) ($equipment->equipment_purchase_cost ?? 0);
         if ($cost > 0) {
             return round($cost, 2);
         }
-        $rrItemId = (int) ($equipment->equipment_receiving_report_item_id ?? 0);
         if ($rrItemId > 0 && Schema::hasTable('receiving_report_items_table')) {
             $rrCost = DB::table('receiving_report_items_table')
                 ->where('receiving_report_item_id', $rrItemId)
                 ->value('unit_cost');
             if ($rrCost !== null && (float) $rrCost > 0) {
                 return round((float) $rrCost, 2);
+            }
+        }
+        $eqId = (int) ($equipment->equipment_id ?? 0);
+        if (
+            $eqId > 0
+            && Schema::hasTable('receiving_report_items_table')
+            && Schema::hasColumn('receiving_report_items_table', 'receiving_report_item_equipment_id')
+        ) {
+            $rrEqCost = DB::table('receiving_report_items_table')
+                ->where('receiving_report_item_equipment_id', $eqId)
+                ->orderByDesc('receiving_report_item_id')
+                ->value('unit_cost');
+            if ($rrEqCost !== null && (float) $rrEqCost > 0) {
+                return round((float) $rrEqCost, 2);
             }
         }
 
@@ -12876,6 +13697,7 @@ class MaintenanceController extends Controller
         object $record,
         ?object $equipment,
         ?object $targetRoom,
+        ?object $damagedTargetRoom,
         int $damageTake,
         int $missingTake,
         float $unitCost,
@@ -12889,6 +13711,7 @@ class MaintenanceController extends Controller
             $record,
             $equipment,
             $targetRoom,
+            $damagedTargetRoom,
             $goodTake,
             $damageTake,
             $missingTake,
@@ -12905,12 +13728,18 @@ class MaintenanceController extends Controller
             ? 'Missing '.$missingTake.' unit(s) · Borrower fine: '.BorrowingFees::money(round($unitCost * $missingTake, 2))
             : null;
 
+        $returnedRoomId = $returnCondition === 'Missing'
+            ? null
+            : ($returnCondition === 'Damaged'
+                ? ($sync['damaged_room_id'] ?? $sync['room_id'])
+                : $sync['room_id']);
+
         $this->markBorrowLineReturned(
             $request,
             (int) $record->borrowing_record_id,
             $returnCondition,
             $fees,
-            $sync['room_id'],
+            $returnedRoomId,
             $overrideId,
             $extraNote
         );
@@ -12923,7 +13752,8 @@ class MaintenanceController extends Controller
         Request $request,
         object $record,
         ?object $equipment,
-        ?object $targetRoom,
+        ?object $goodTargetRoom,
+        ?object $damagedTargetRoom,
         int $goodTake,
         int $damageTake,
         int $missingTake,
@@ -12947,7 +13777,8 @@ class MaintenanceController extends Controller
             $request,
             $record,
             $equipment,
-            $targetRoom,
+            $goodTargetRoom,
+            $damagedTargetRoom,
             $goodTake,
             $damageTake,
             $missingTake,
@@ -12956,17 +13787,17 @@ class MaintenanceController extends Controller
             $stillOut
         );
 
-        $returnedToRoomId = $sync['room_id'];
+        $goodReturnedRoomId = $sync['room_id'];
+        $damagedReturnedRoomId = $sync['damaged_room_id'] ?? ($damagedTargetRoom->room_id ?? $sync['room_id']);
         $damagedEquipmentId = $sync['damaged_equipment_id'];
         $missingEquipmentId = $sync['missing_equipment_id'];
 
         $usedExisting = $stillOut > 0;
-        $writeReturned = function (int $qty, string $condition, float $chargeFee, ?int $overrideEquipmentId = null, ?string $extraNote = null) use (
+        $writeReturned = function (int $qty, string $condition, float $chargeFee, mixed $destRoomId, ?int $overrideEquipmentId = null, ?string $extraNote = null) use (
             $request,
             $record,
             $lateDays,
             $latePerUnit,
-            &$returnedToRoomId,
             &$usedExisting
         ) {
             if ($qty <= 0) {
@@ -12987,22 +13818,22 @@ class MaintenanceController extends Controller
                     (int) $record->borrowing_record_id,
                     $condition,
                     $fees,
-                    $returnedToRoomId,
+                    $destRoomId,
                     $overrideEquipmentId,
                     $extraNote
                 );
 
                 return;
             }
-            $this->insertReturnedCopy($request, $record, $qty, $condition, $fees, $returnedToRoomId, $overrideEquipmentId, $extraNote);
+            $this->insertReturnedCopy($request, $record, $qty, $condition, $fees, $destRoomId, $overrideEquipmentId, $extraNote);
         };
 
         $missingNote = $missingTake > 0
             ? 'Missing '.$missingTake.' unit(s) · Borrower fine: '.BorrowingFees::money(round($unitCost * $missingTake, 2))
             : null;
-        $writeReturned($missingTake, 'Missing', round($unitCost * $missingTake, 2), $missingEquipmentId, $missingNote);
-        $writeReturned($damageTake, 'Damaged', round($damagePerUnit * $damageTake, 2), $damagedEquipmentId);
-        $writeReturned($goodTake, 'Good', 0);
+        $writeReturned($missingTake, 'Missing', round($unitCost * $missingTake, 2), null, $missingEquipmentId, $missingNote);
+        $writeReturned($damageTake, 'Damaged', round($damagePerUnit * $damageTake, 2), $damagedReturnedRoomId, $damagedEquipmentId);
+        $writeReturned($goodTake, 'Good', 0, $goodReturnedRoomId);
     }
 
     /**
@@ -13087,16 +13918,17 @@ class MaintenanceController extends Controller
 
     /**
      * Put returned equipment back in stock (Storage Room or borrowed room).
-     * Splits partial Damaged units (Damaged + Under Maintenance) and Missing units (For Replacement)
+     * Splits partial Damaged units (Damaged + Under Maintenance in Storage) and Missing units (For Replacement, no return room)
      * so good units remain accurately tracked.
      *
-     * @return array{room_id: mixed, damaged_equipment_id: ?int, missing_equipment_id: ?int}
+     * @return array{room_id: mixed, damaged_room_id: mixed, damaged_equipment_id: ?int, missing_equipment_id: ?int}
      */
     private function syncEquipmentAfterReturn(
         Request $request,
         object $record,
         ?object $equipment,
         ?object $targetRoom,
+        ?object $damagedTargetRoom,
         int $goodTake,
         int $damageTake,
         int $missingTake,
@@ -13105,8 +13937,19 @@ class MaintenanceController extends Controller
         int $stillOnThisLine
     ): array {
         $returnedToRoomId = $equipment->equipment_room_id ?? null;
+        $damagedDestRoomId = ($damagedTargetRoom && (int) $damagedTargetRoom->room_id > 0)
+            ? (int) $damagedTargetRoom->room_id
+            : (($targetRoom && (int) $targetRoom->room_id > 0)
+                ? (int) $targetRoom->room_id
+                : (int) ($equipment->equipment_room_id ?? 0));
+
         if (! $equipment) {
-            return ['room_id' => $returnedToRoomId, 'damaged_equipment_id' => null, 'missing_equipment_id' => null];
+            return [
+                'room_id' => $returnedToRoomId,
+                'damaged_room_id' => $damagedDestRoomId ?: $returnedToRoomId,
+                'damaged_equipment_id' => null,
+                'missing_equipment_id' => null,
+            ];
         }
 
         $stock = max(1, (int) ($equipment->equipment_quantity ?? 1));
@@ -13120,9 +13963,7 @@ class MaintenanceController extends Controller
         $currentRoom = DB::table('rooms_table')->where('room_id', $equipment->equipment_room_id)->first();
         $isSingle = ($equipment->equipment_tracking_mode ?? 'Individual') !== 'Bulk' || $stock <= 1;
         $wholeRowWasOut = ($equipment->equipment_inventory_status ?? '') === 'Borrowed';
-        $destRoomId = ($targetRoom && (int) $targetRoom->room_id > 0)
-            ? (int) $targetRoom->room_id
-            : (int) ($equipment->equipment_room_id ?? 0);
+        $destRoomId = $damagedDestRoomId;
         $damagedEquipmentId = null;
         $missingEquipmentId = null;
         $borrowerName = (string) ($record->borrowing_borrower_name ?? 'borrower');
@@ -13287,8 +14128,13 @@ class MaintenanceController extends Controller
                 $equipment->equipment_name.' marked missing on return from '.$borrowerName.' and set to For Replacement. Fine obligated: '.$fineStr.'.'
             );
 
-            // Missing items do not physically return to storage.
-            return ['room_id' => $returnedToRoomId, 'damaged_equipment_id' => null, 'missing_equipment_id' => (int) $record->borrowing_equipment_id];
+            // Missing items do not physically return to storage or any room.
+            return [
+                'room_id' => null,
+                'damaged_room_id' => null,
+                'damaged_equipment_id' => null,
+                'missing_equipment_id' => (int) $record->borrowing_equipment_id,
+            ];
         } else {
             $allDamaged = $damageTake > 0;
             $nextStatus = $remainingOnLoan >= $stock
@@ -13331,14 +14177,20 @@ class MaintenanceController extends Controller
             }
         }
 
-        // Move the returned item to the chosen Return To destination (Storage Room or borrowed room) if different.
-        $needsRoomMove = $targetRoom
-            && (int) $targetRoom->room_id !== (int) ($equipment->equipment_room_id ?? 0)
+        // Move the returned item to its physical destination:
+        // - Damaged items always route to Storage Room ($damagedTargetRoom)
+        // - Good items route to the chosen Return To destination ($targetRoom: borrowed-from room or Storage Room)
+        $moveDestination = ($damageTake > 0 && $goodTake === 0)
+            ? ($damagedTargetRoom ?? $targetRoom)
+            : $targetRoom;
+
+        $needsRoomMove = $moveDestination
+            && (int) $moveDestination->room_id !== (int) ($equipment->equipment_room_id ?? 0)
             && $remainingOnLoan === 0
             && ($isSingle || $wholeRowWasOut);
 
         if ($needsRoomMove) {
-            if (RoomCategories::isStorageType($targetRoom->room_type ?? null)) {
+            if (RoomCategories::isStorageType($moveDestination->room_type ?? null)) {
                 $assignment = PropertyAssignments::current((int) $record->borrowing_equipment_id);
                 if ($assignment) {
                     PropertyAssignments::returnAssignment(
@@ -13361,7 +14213,7 @@ class MaintenanceController extends Controller
                 $request,
                 DB::table('equipment_table')->where('equipment_id', $record->borrowing_equipment_id)->first(),
                 $currentRoom,
-                $targetRoom,
+                $moveDestination,
                 ['type' => null, 'department_id' => null, 'custodian_id' => null, 'label' => null, 'error' => null],
                 false,
                 'Returned from borrowing by '.$borrowerName.'.',
@@ -13370,14 +14222,16 @@ class MaintenanceController extends Controller
             );
 
             return [
-                'room_id' => $targetRoom->room_id,
+                'room_id' => $moveDestination->room_id,
+                'damaged_room_id' => $damagedDestRoomId ?: $moveDestination->room_id,
                 'damaged_equipment_id' => $damagedEquipmentId,
                 'missing_equipment_id' => $missingEquipmentId,
             ];
         }
 
         return [
-            'room_id' => $targetRoom ? $targetRoom->room_id : $returnedToRoomId,
+            'room_id' => $moveDestination ? $moveDestination->room_id : $returnedToRoomId,
+            'damaged_room_id' => $damagedDestRoomId ?: $returnedToRoomId,
             'damaged_equipment_id' => $damagedEquipmentId,
             'missing_equipment_id' => $missingEquipmentId,
         ];
@@ -14839,23 +15693,51 @@ class MaintenanceController extends Controller
 
     public function storeSchedule(Request $request)
     {
-        $legacySingle = $request->filled('equipment_id') && ! $request->filled('equipment_ids');
+        $hasPerEquipment = is_array($request->input('schedules')) && count($request->input('schedules')) > 0;
 
-        $validated = $request->validate([
-            'equipment_id' => $legacySingle
-                ? ['required', 'integer', 'exists:equipment_table,equipment_id']
-                : ['nullable', 'integer', 'exists:equipment_table,equipment_id'],
-            'equipment_ids' => $legacySingle ? ['nullable', 'array'] : ['required', 'array', 'min:1', 'max:100'],
-            'equipment_ids.*' => ['required', 'integer', 'exists:equipment_table,equipment_id'],
-            'title' => ['required', 'string', 'max:255'],
-            'description' => ['nullable', 'string'],
-            'frequency' => ['required', 'string', 'max:100'],
-            'next_date' => ['required', 'date'],
-        ]);
+        if ($hasPerEquipment) {
+            $validated = $request->validate([
+                'schedules' => ['required', 'array', 'min:1', 'max:100'],
+                'schedules.*.equipment_id' => ['required', 'integer', 'distinct', 'exists:equipment_table,equipment_id'],
+                'schedules.*.title' => ['required', 'string', 'max:255'],
+                'schedules.*.description' => ['nullable', 'string'],
+                'schedules.*.frequency' => ['required', 'string', 'max:100'],
+                'schedules.*.next_date' => ['required', 'date'],
+            ], [
+                'schedules.*.title.required' => 'Each selected equipment must have a schedule name.',
+                'schedules.*.frequency.required' => 'Each selected equipment must have a frequency.',
+                'schedules.*.next_date.required' => 'Each selected equipment must have a next maintenance date.',
+            ]);
 
-        $equipmentIds = $legacySingle
-            ? [(int) $validated['equipment_id']]
-            : array_values(array_unique(array_map('intval', $validated['equipment_ids'])));
+            $entries = array_values($validated['schedules']);
+            $equipmentIds = array_values(array_unique(array_map(fn ($e) => (int) $e['equipment_id'], $entries)));
+        } else {
+            $legacySingle = $request->filled('equipment_id') && ! $request->filled('equipment_ids');
+
+            $validated = $request->validate([
+                'equipment_id' => $legacySingle
+                    ? ['required', 'integer', 'exists:equipment_table,equipment_id']
+                    : ['nullable', 'integer', 'exists:equipment_table,equipment_id'],
+                'equipment_ids' => $legacySingle ? ['nullable', 'array'] : ['required', 'array', 'min:1', 'max:100'],
+                'equipment_ids.*' => ['required', 'integer', 'exists:equipment_table,equipment_id'],
+                'title' => ['required', 'string', 'max:255'],
+                'description' => ['nullable', 'string'],
+                'frequency' => ['required', 'string', 'max:100'],
+                'next_date' => ['required', 'date'],
+            ]);
+
+            $equipmentIds = $legacySingle
+                ? [(int) $validated['equipment_id']]
+                : array_values(array_unique(array_map('intval', $validated['equipment_ids'])));
+
+            $entries = array_map(fn (int $id) => [
+                'equipment_id' => $id,
+                'title' => $validated['title'],
+                'description' => $validated['description'] ?? null,
+                'frequency' => $validated['frequency'],
+                'next_date' => $validated['next_date'],
+            ], $equipmentIds);
+        }
 
         $equipmentRows = DB::table('equipment_table')
             ->whereIn('equipment_id', $equipmentIds)
@@ -14875,33 +15757,38 @@ class MaintenanceController extends Controller
 
         $createdIds = [];
         $names = [];
+        $titles = [];
 
         DB::transaction(function () use (
             $request,
-            $validated,
-            $equipmentIds,
+            $entries,
             $equipmentRows,
             &$createdIds,
-            &$names
+            &$names,
+            &$titles
         ) {
-            foreach ($equipmentIds as $equipmentId) {
+            foreach ($entries as $entry) {
+                $equipmentId = (int) $entry['equipment_id'];
                 $equipment = $equipmentRows->get($equipmentId);
+                $title = trim((string) $entry['title']);
 
                 $scheduleId = DB::table('maintenance_schedules_table')->insertGetId([
                     'maintenance_schedule_equipment_id' => $equipmentId,
-                    'maintenance_schedule_title' => $validated['title'],
-                    'maintenance_schedule_description' => $validated['description'] ?? null,
-                    'maintenance_schedule_frequency' => $validated['frequency'],
-                    'maintenance_schedule_next_date' => $validated['next_date'],
+                    'maintenance_schedule_title' => $title,
+                    'maintenance_schedule_description' => filled($entry['description'] ?? null) ? trim((string) $entry['description']) : null,
+                    'maintenance_schedule_frequency' => $entry['frequency'],
+                    'maintenance_schedule_next_date' => $entry['next_date'],
                     'maintenance_schedule_status' => 'Active',
                 ]);
 
                 $createdIds[] = $scheduleId;
                 $names[] = $equipment->equipment_name ?? 'equipment';
+                $titles[] = $title;
             }
 
             $count = count($createdIds);
             $lastId = (int) end($createdIds);
+            $uniqueTitles = array_values(array_unique($titles));
 
             DB::table('audit_logs_table')->insert([
                 'audit_log_user_id' => Auth::id(),
@@ -14910,8 +15797,10 @@ class MaintenanceController extends Controller
                 'audit_log_table_name' => 'maintenance_schedules_table',
                 'audit_log_reference_id' => $lastId,
                 'audit_log_description' => $count > 1
-                    ? ('Created "'.$validated['title'].'" schedule for '.$count.' equipment: '.implode(', ', $names).'.')
-                    : ('Created maintenance schedule "'.$validated['title'].'" for '.$names[0].'.'),
+                    ? (count($uniqueTitles) === 1
+                        ? ('Created "'.$uniqueTitles[0].'" schedule for '.$count.' equipment: '.implode(', ', $names).'.')
+                        : ('Created '.$count.' maintenance schedules for: '.implode(', ', $names).'.'))
+                    : ('Created maintenance schedule "'.$titles[0].'" for '.$names[0].'.'),
                 'audit_log_ip_address' => $request->ip(),
                 'audit_log_created_at' => now(),
             ]);

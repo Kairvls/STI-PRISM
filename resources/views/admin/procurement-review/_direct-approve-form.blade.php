@@ -270,7 +270,7 @@
                         </svg>
                     </span>
                     <span class="min-w-0 flex-1">
-                        <span class="block text-xs font-medium text-slate-700">Proof attachment</span>
+                        <span class="block text-xs font-medium text-slate-700">Basis for Approval (Attachment)</span>
                         <span class="mt-0.5 block text-[11px] text-slate-400">Optional · Image, PDF, or Word · max 10 MB</span>
                         <span id="direct_approval_proofName" class="mt-1 hidden block truncate text-[11px] font-medium text-slate-600"></span>
                     </span>

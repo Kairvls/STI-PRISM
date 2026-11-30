@@ -6,6 +6,7 @@ use App\Support\AdminPortal;
 use App\Support\CanvassWorkflow;
 use App\Support\UserSignatureLibrary;
 use App\Support\WorkflowNotifier;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -28,10 +29,12 @@ class CanvassReviewController extends Controller
         if (! in_array($urgency, ['Urgent', 'Non-Urgent'], true)) {
             $urgency = '';
         }
-        $submitted = trim((string) $request->query('submitted', ''));
-        if (! preg_match('/^\d{4}-\d{2}-\d{2}$/', $submitted)) {
-            $submitted = '';
-        }
+        $dateWindow = $this->resolveDateWindow($request);
+        $period = $dateWindow['period'];
+        $dateFrom = $dateWindow['dateFrom'];
+        $dateTo = $dateWindow['dateTo'];
+        $submitted = $dateWindow['submitted'];
+        $dateRangeLabel = $dateWindow['label'];
         $openCanvassId = (int) $request->query('open', 0);
 
         $query = DB::table('canvass_table as c')
@@ -55,8 +58,12 @@ class CanvassReviewController extends Controller
             $query->where('c.canvass_urgency', $urgency);
         }
 
-        if ($submitted !== '') {
-            $query->whereDate('c.canvass_submitted_at', $submitted);
+        if ($dateWindow['start'] && $dateWindow['end']) {
+            $query->whereBetween('c.canvass_submitted_at', [$dateWindow['start'], $dateWindow['end']]);
+        } elseif ($dateWindow['start']) {
+            $query->where('c.canvass_submitted_at', '>=', $dateWindow['start']);
+        } elseif ($dateWindow['end']) {
+            $query->where('c.canvass_submitted_at', '<=', $dateWindow['end']);
         }
 
         if ($search !== '') {
@@ -147,6 +154,8 @@ class CanvassReviewController extends Controller
                 ->count()
             : 0;
 
+        $summaryReport = $this->buildApprovalSummaryReport($dateWindow['start'], $dateWindow['end']);
+
         return view('admin.canvass-review.index', compact(
             'canvasses',
             'workspaces',
@@ -154,6 +163,11 @@ class CanvassReviewController extends Controller
             'search',
             'urgency',
             'submitted',
+            'period',
+            'dateFrom',
+            'dateTo',
+            'dateRangeLabel',
+            'summaryReport',
             'counts',
             'canAct',
             'savedSignatures',
@@ -164,9 +178,354 @@ class CanvassReviewController extends Controller
         ));
     }
 
+    /**
+     * @return array{period:string,dateFrom:string,dateTo:string,submitted:string,start:?Carbon,end:?Carbon,label:string}
+     */
+    private function resolveDateWindow(Request $request): array
+    {
+        $period = trim((string) $request->query('period', ''));
+        if (! in_array($period, ['today', 'week', 'month', 'year', 'custom'], true)) {
+            $period = '';
+        }
+
+        $dateFrom = trim((string) $request->query('date_from', ''));
+        $dateTo = trim((string) $request->query('date_to', ''));
+        $submitted = trim((string) $request->query('submitted', ''));
+
+        if (! preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateFrom)) {
+            $dateFrom = '';
+        }
+        if (! preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateTo)) {
+            $dateTo = '';
+        }
+        if (! preg_match('/^\d{4}-\d{2}-\d{2}$/', $submitted)) {
+            $submitted = '';
+        }
+
+        if ($submitted !== '' && $dateFrom === '' && $dateTo === '') {
+            $dateFrom = $submitted;
+            $dateTo = $submitted;
+            $period = 'custom';
+        } elseif ($dateFrom !== '' || $dateTo !== '') {
+            $period = 'custom';
+        }
+
+        if ($dateFrom !== '' && $dateTo !== '' && $dateFrom > $dateTo) {
+            [$dateFrom, $dateTo] = [$dateTo, $dateFrom];
+        }
+
+        $now = now();
+        $start = null;
+        $end = null;
+        $label = '';
+
+        if ($period === 'today') {
+            $start = $now->copy()->startOfDay();
+            $end = $now->copy()->endOfDay();
+            $label = 'Today · '.$now->format('M j, Y');
+        } elseif ($period === 'week') {
+            $start = $now->copy()->startOfWeek();
+            $end = $now->copy()->endOfWeek();
+            $label = 'This Week · '.$start->format('M j').' – '.$end->format('M j, Y');
+        } elseif ($period === 'month') {
+            $start = $now->copy()->startOfMonth();
+            $end = $now->copy()->endOfMonth();
+            $label = 'This Month · '.$now->format('F Y');
+        } elseif ($period === 'year') {
+            $start = $now->copy()->startOfYear();
+            $end = $now->copy()->endOfYear();
+            $label = 'This Year · '.$now->format('Y');
+        } elseif ($period === 'custom') {
+            $start = $dateFrom !== '' ? Carbon::parse($dateFrom)->startOfDay() : null;
+            $end = $dateTo !== '' ? Carbon::parse($dateTo)->endOfDay() : ($start ? $start->copy()->endOfDay() : null);
+            if ($start && $end) {
+                $label = $start->isSameDay($end)
+                    ? $start->format('M j, Y')
+                    : ($start->year === $end->year
+                        ? $start->format('M j').' – '.$end->format('M j, Y')
+                        : $start->format('M j, Y').' – '.$end->format('M j, Y'));
+            } elseif ($start) {
+                $label = 'From '.$start->format('M j, Y');
+            } elseif ($end) {
+                $label = 'Up to '.$end->format('M j, Y');
+            }
+        }
+
+        return [
+            'period' => $period,
+            'dateFrom' => $dateFrom,
+            'dateTo' => $dateTo,
+            'submitted' => $submitted,
+            'start' => $start,
+            'end' => $end,
+            'label' => $label,
+        ];
+    }
+
+    /**
+     * @return array<string, array{label:string,sub:string,submitted:int,approved:int,pending:int,returned_rejected:int}>
+     */
+    private function buildApprovalSummaryReport(?Carbon $customStart, ?Carbon $customEnd): array
+    {
+        $now = now();
+        $windows = [
+            'today' => [
+                'label' => 'Today',
+                'sub' => $now->format('M j, Y'),
+                'start' => $now->copy()->startOfDay(),
+                'end' => $now->copy()->endOfDay(),
+            ],
+            'week' => [
+                'label' => 'This Week',
+                'sub' => $now->copy()->startOfWeek()->format('M j').' – '.$now->copy()->endOfWeek()->format('M j'),
+                'start' => $now->copy()->startOfWeek(),
+                'end' => $now->copy()->endOfWeek(),
+            ],
+            'month' => [
+                'label' => 'This Month',
+                'sub' => $now->format('F Y'),
+                'start' => $now->copy()->startOfMonth(),
+                'end' => $now->copy()->endOfMonth(),
+            ],
+            'year' => [
+                'label' => 'This Year',
+                'sub' => $now->format('Y'),
+                'start' => $now->copy()->startOfYear(),
+                'end' => $now->copy()->endOfYear(),
+            ],
+        ];
+
+        $pendingStatuses = CanvassWorkflow::pendingReviewStatuses();
+        $approvedStatuses = CanvassWorkflow::completedReviewStatuses();
+        $rejectedOrReturned = [CanvassWorkflow::STATUS_RETURNED, CanvassWorkflow::STATUS_REJECTED];
+
+        $compute = function (Carbon $start, Carbon $end) use ($pendingStatuses, $approvedStatuses, $rejectedOrReturned): array {
+            $base = DB::table('canvass_table')
+                ->where('canvass_is_archived', 0)
+                ->where('canvass_status', '!=', CanvassWorkflow::STATUS_DRAFT);
+
+            $submittedCount = (int) (clone $base)
+                ->whereBetween('canvass_submitted_at', [$start, $end])
+                ->count();
+
+            $approvedCount = (int) (clone $base)
+                ->whereIn('canvass_status', $approvedStatuses)
+                ->where(function ($q) use ($start, $end) {
+                    $q->whereBetween('canvass_reviewed_at', [$start, $end])
+                        ->orWhere(function ($fallback) use ($start, $end) {
+                            $fallback->whereNull('canvass_reviewed_at')
+                                ->whereBetween('canvass_submitted_at', [$start, $end]);
+                        });
+                })
+                ->count();
+
+            $pendingCount = (int) (clone $base)
+                ->whereIn('canvass_status', $pendingStatuses)
+                ->whereBetween('canvass_submitted_at', [$start, $end])
+                ->count();
+
+            $retRejCount = (int) (clone $base)
+                ->whereIn('canvass_status', $rejectedOrReturned)
+                ->whereBetween('canvass_submitted_at', [$start, $end])
+                ->count();
+
+            return [
+                'submitted' => $submittedCount,
+                'approved' => $approvedCount,
+                'pending' => $pendingCount,
+                'returned_rejected' => $retRejCount,
+            ];
+        };
+
+        $out = [];
+        foreach ($windows as $key => $meta) {
+            $out[$key] = array_merge([
+                'label' => $meta['label'],
+                'sub' => $meta['sub'],
+            ], $compute($meta['start'], $meta['end']));
+        }
+
+        if ($customStart && $customEnd) {
+            $out['custom'] = array_merge([
+                'label' => 'Selected Range',
+                'sub' => $customStart->isSameDay($customEnd)
+                    ? $customStart->format('M j, Y')
+                    : $customStart->format('M j').' – '.$customEnd->format('M j, Y'),
+            ], $compute($customStart, $customEnd));
+        }
+
+        return $out;
+    }
+
     public function show(int $canvassId)
     {
         return redirect()->route(AdminPortal::prefix().'.canvass-review.index', ['open' => $canvassId]);
+    }
+
+    public function summaryReport(Request $request)
+    {
+        abort_unless(CanvassWorkflow::tablesExist(), 503, 'Canvass tables are not migrated yet. Please run php artisan migrate.');
+
+        $dateWindow = $this->resolveDateWindow($request);
+        $period = $dateWindow['period'];
+        $dateFrom = $dateWindow['dateFrom'];
+        $dateTo = $dateWindow['dateTo'];
+        $dateRangeLabel = $dateWindow['label'];
+
+        $statusFilter = trim((string) $request->query('status', 'all'));
+        if (! in_array($statusFilter, ['all', 'approved', 'pending', 'returned', 'rejected'], true)) {
+            $statusFilter = 'all';
+        }
+        $search = trim((string) $request->query('search', ''));
+
+        $summaryReport = $this->buildApprovalSummaryReport($dateWindow['start'], $dateWindow['end']);
+
+        $query = DB::table('canvass_table as c')
+            ->leftJoin('users_table as owner', 'owner.user_id', '=', 'c.canvass_owner_user_id')
+            ->leftJoin('users_table as reviewer', 'reviewer.user_id', '=', 'c.canvass_reviewed_by')
+            ->leftJoin('requisition_issue_slip_table as ris', 'ris.ris_id', '=', 'c.canvass_ris_id')
+            ->where('c.canvass_is_archived', 0)
+            ->where('c.canvass_status', '!=', CanvassWorkflow::STATUS_DRAFT);
+
+        if ($dateWindow['start'] && $dateWindow['end']) {
+            $query->whereBetween('c.canvass_submitted_at', [$dateWindow['start'], $dateWindow['end']]);
+        } elseif ($dateWindow['start']) {
+            $query->where('c.canvass_submitted_at', '>=', $dateWindow['start']);
+        } elseif ($dateWindow['end']) {
+            $query->where('c.canvass_submitted_at', '<=', $dateWindow['end']);
+        }
+
+        if ($statusFilter === 'approved') {
+            $query->whereIn('c.canvass_status', CanvassWorkflow::completedReviewStatuses());
+        } elseif ($statusFilter === 'pending') {
+            $query->whereIn('c.canvass_status', CanvassWorkflow::pendingReviewStatuses());
+        } elseif ($statusFilter === 'returned') {
+            $query->where('c.canvass_status', CanvassWorkflow::STATUS_RETURNED);
+        } elseif ($statusFilter === 'rejected') {
+            $query->where('c.canvass_status', CanvassWorkflow::STATUS_REJECTED);
+        }
+
+        if ($search !== '') {
+            $like = '%'.$search.'%';
+            $query->where(function ($q) use ($like) {
+                $q->where('c.canvass_number', 'like', $like)
+                    ->orWhere('c.canvass_request_no', 'like', $like)
+                    ->orWhere('c.canvass_purpose', 'like', $like)
+                    ->orWhere('owner.user_full_name', 'like', $like)
+                    ->orWhere('reviewer.user_full_name', 'like', $like);
+            });
+        }
+
+        $records = $query
+            ->select([
+                'c.*',
+                'owner.user_full_name as owner_name',
+                'reviewer.user_full_name as reviewer_name',
+                'ris.ris_form_number as linked_ris_number',
+                'ris.ris_status as linked_ris_status',
+            ])
+            ->orderByDesc('c.canvass_submitted_at')
+            ->orderByDesc('c.canvass_id')
+            ->paginate(12)
+            ->withQueryString();
+
+        $activeSummary = $period !== '' && isset($summaryReport[$period])
+            ? $summaryReport[$period]
+            : null;
+
+        return view('admin.canvass-review.summary', compact(
+            'summaryReport',
+            'activeSummary',
+            'records',
+            'period',
+            'dateFrom',
+            'dateTo',
+            'dateRangeLabel',
+            'statusFilter',
+            'search'
+        ));
+    }
+
+    public function exportSummaryPdf(Request $request)
+    {
+        abort_unless(CanvassWorkflow::tablesExist(), 503, 'Canvass tables are not migrated yet.');
+
+        $dateWindow = $this->resolveDateWindow($request);
+        $statusFilter = trim((string) $request->query('status', 'all'));
+        $search = trim((string) $request->query('search', ''));
+
+        $query = DB::table('canvass_table as c')
+            ->leftJoin('users_table as owner', 'owner.user_id', '=', 'c.canvass_owner_user_id')
+            ->leftJoin('users_table as reviewer', 'reviewer.user_id', '=', 'c.canvass_reviewed_by')
+            ->leftJoin('requisition_issue_slip_table as ris', 'ris.ris_id', '=', 'c.canvass_ris_id')
+            ->where('c.canvass_is_archived', 0)
+            ->where('c.canvass_status', '!=', CanvassWorkflow::STATUS_DRAFT);
+
+        if ($dateWindow['start'] && $dateWindow['end']) {
+            $query->whereBetween('c.canvass_submitted_at', [$dateWindow['start'], $dateWindow['end']]);
+        } elseif ($dateWindow['start']) {
+            $query->where('c.canvass_submitted_at', '>=', $dateWindow['start']);
+        } elseif ($dateWindow['end']) {
+            $query->where('c.canvass_submitted_at', '<=', $dateWindow['end']);
+        }
+
+        if ($statusFilter === 'approved') {
+            $query->whereIn('c.canvass_status', CanvassWorkflow::completedReviewStatuses());
+        } elseif ($statusFilter === 'pending') {
+            $query->whereIn('c.canvass_status', CanvassWorkflow::pendingReviewStatuses());
+        } elseif ($statusFilter === 'returned') {
+            $query->where('c.canvass_status', CanvassWorkflow::STATUS_RETURNED);
+        } elseif ($statusFilter === 'rejected') {
+            $query->where('c.canvass_status', CanvassWorkflow::STATUS_REJECTED);
+        }
+
+        if ($search !== '') {
+            $like = '%'.$search.'%';
+            $query->where(function ($q) use ($like) {
+                $q->where('c.canvass_number', 'like', $like)
+                    ->orWhere('c.canvass_request_no', 'like', $like)
+                    ->orWhere('c.canvass_purpose', 'like', $like)
+                    ->orWhere('owner.user_full_name', 'like', $like);
+            });
+        }
+
+        $rows = $query
+            ->select([
+                'c.canvass_id',
+                'c.canvass_number',
+                'c.canvass_request_no',
+                'c.canvass_purpose',
+                'c.canvass_status',
+                'c.canvass_submitted_at',
+                'c.canvass_reviewed_at',
+                'owner.user_full_name as owner_name',
+                'reviewer.user_full_name as reviewer_name',
+                'ris.ris_status as linked_ris_status',
+            ])
+            ->orderByDesc('c.canvass_submitted_at')
+            ->limit(1000)
+            ->get()
+            ->map(function ($row) {
+                return [
+                    CanvassWorkflow::displayNumber($row),
+                    (string) ($row->canvass_request_no ?: '—'),
+                    (string) ($row->canvass_purpose ?: '—'),
+                    (string) ($row->owner_name ?: '—'),
+                    \App\Support\TablePdfExport::date($row->canvass_submitted_at),
+                    $row->canvass_reviewed_at ? \App\Support\TablePdfExport::date($row->canvass_reviewed_at) : '—',
+                    CanvassWorkflow::resolveDisplayStatus((string) $row->canvass_status, $row->linked_ris_status ?? null),
+                ];
+            })
+            ->all();
+
+        $subtitle = $dateWindow['label'] !== '' ? $dateWindow['label'] : 'All Time';
+
+        return \App\Support\TablePdfExport::download(
+            'Approval Summary Report — '.$subtitle,
+            ['Canvass No.', 'Request No.', 'Purpose', 'Requested By', 'Submitted', 'Reviewed', 'Status'],
+            $rows,
+            'approval-summary-'.now()->format('Ymd-His').'.pdf'
+        );
     }
 
     public function exportPdf(Request $request)
@@ -203,11 +562,16 @@ class CanvassReviewController extends Controller
             $query->where('c.canvass_status', CanvassWorkflow::STATUS_REJECTED);
         }
 
+        $dateWindow = $this->resolveDateWindow($request);
         if ($urgency !== '') {
             $query->where('c.canvass_urgency', $urgency);
         }
-        if ($submitted !== '') {
-            $query->whereDate('c.canvass_submitted_at', $submitted);
+        if ($dateWindow['start'] && $dateWindow['end']) {
+            $query->whereBetween('c.canvass_submitted_at', [$dateWindow['start'], $dateWindow['end']]);
+        } elseif ($dateWindow['start']) {
+            $query->where('c.canvass_submitted_at', '>=', $dateWindow['start']);
+        } elseif ($dateWindow['end']) {
+            $query->where('c.canvass_submitted_at', '<=', $dateWindow['end']);
         }
         if ($search !== '') {
             $like = '%'.$search.'%';

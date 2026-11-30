@@ -21,9 +21,20 @@
         'rejected' => ['label' => 'Rejected', 'count' => $counts['rejected'] ?? 0],
     ];
     $activeTitle = $filterMeta[$filter]['label'] ?? 'All';
+    $period = $period ?? '';
+    $dateFrom = $dateFrom ?? '';
+    $dateTo = $dateTo ?? '';
+    $dateRangeLabel = $dateRangeLabel ?? '';
+    $summaryReport = $summaryReport ?? [];
+    $dateQueryParams = array_filter([
+        'period' => $period !== 'custom' ? $period : '',
+        'date_from' => $dateFrom,
+        'date_to' => $dateTo,
+    ]);
+    $hasDateFilter = $period !== '' || $dateFrom !== '' || $dateTo !== '';
 @endphp
 
-<div class="mx-auto max-w-6xl pb-12">
+<div class="mx-auto max-w-6xl space-y-4 pb-12">
     {{-- Shared 3-Phase Switcher: Pending review | Reviewed RIS | Awaiting Issued by --}}
     @include('admin.partials.ris-phase-tabs', [
         'phase' => 'accept',
@@ -33,7 +44,7 @@
     ])
 
     {{-- Main Unified Table Card (matches Reviewed RIS) --}}
-    <div class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+    <div class="rounded-2xl border border-slate-200 bg-white shadow-sm">
         {{-- Card Header --}}
         <div class="px-5 pt-4 pb-3">
             <div class="flex flex-wrap items-center justify-between gap-3">
@@ -47,7 +58,7 @@
                 </div>
 
                 <a
-                    href="{{ route($portalPrefix.'.canvass-review.export-pdf', array_filter(['filter' => $filter, 'urgency' => $urgency, 'submitted' => $submitted ?? '', 'search' => $search])) }}"
+                    href="{{ route($portalPrefix.'.canvass-review.export-pdf', array_filter(array_merge(['filter' => $filter, 'urgency' => $urgency, 'search' => $search], $dateQueryParams))) }}"
                     title="Export the current Canvass Requests table to PDF"
                     class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 text-xs font-semibold text-gray-700 transition hover:bg-gray-50"
                 >
@@ -63,7 +74,7 @@
                 <div class="inline-flex flex-wrap items-center gap-1 rounded-xl border border-slate-200 bg-slate-50/70 p-1">
                     @foreach ($filterMeta as $key => $meta)
                         <a
-                            href="{{ route($portalPrefix.'.canvass-review.index', array_filter(['filter' => $key, 'urgency' => $urgency, 'submitted' => $submitted ?? '', 'search' => $search])) }}"
+                            href="{{ route($portalPrefix.'.canvass-review.index', array_filter(array_merge(['filter' => $key, 'urgency' => $urgency, 'search' => $search], $dateQueryParams))) }}"
                             class="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition {{ $filter === $key ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900' }}"
                         >
                             <span>{{ $meta['label'] }}</span>
@@ -74,6 +85,15 @@
 
                 <form method="GET" action="{{ route($portalPrefix.'.canvass-review.index') }}" class="flex flex-wrap items-center gap-2">
                     <input type="hidden" name="filter" value="{{ $filter }}">
+                    @if ($period !== '' && $period !== 'custom')
+                        <input type="hidden" name="period" value="{{ $period }}">
+                    @endif
+                    @if ($dateFrom !== '')
+                        <input type="hidden" name="date_from" value="{{ $dateFrom }}">
+                    @endif
+                    @if ($dateTo !== '')
+                        <input type="hidden" name="date_to" value="{{ $dateTo }}">
+                    @endif
                     <select
                         name="urgency"
                         onchange="this.form.submit()"
@@ -83,32 +103,22 @@
                         <option value="Urgent" @selected($urgency === 'Urgent')>Urgent</option>
                         <option value="Non-Urgent" @selected($urgency === 'Non-Urgent')>Non-Urgent</option>
                     </select>
-                    <div class="relative inline-flex items-center">
-                        <input
-                            type="date"
-                            name="submitted"
-                            id="canvassReviewDateInput"
-                            value="{{ $submitted ?? '' }}"
-                            onchange="this.form.submit()"
-                            class="pointer-events-none absolute inset-0 h-0 w-0 opacity-0"
-                            tabindex="-1"
-                            aria-hidden="true"
-                        >
+                    <div x-data="{ calOpen: false }" class="relative inline-flex items-center" @click.outside="calOpen = false">
                         <button
                             type="button"
-                            onclick="var inp = document.getElementById('canvassReviewDateInput'); if (inp) { if (typeof inp.showPicker === 'function') { inp.showPicker(); } else { inp.focus(); inp.click(); } }"
-                            title="{{ !empty($submitted) ? 'Submitted: '.\Carbon\Carbon::parse($submitted)->format('M d, Y').' — click to change' : 'Filter by submitted date' }}"
-                            aria-label="Filter by submitted date"
-                            class="inline-flex h-9 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-medium transition {{ !empty($submitted) ? 'border-blue-300 bg-blue-50 text-blue-700 hover:bg-blue-100' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900' }}"
+                            @click="calOpen = !calOpen"
+                            title="{{ $hasDateFilter && $dateRangeLabel !== '' ? ('Filtered: '.$dateRangeLabel.' — click to change') : 'Filter by date or range' }}"
+                            aria-label="Filter by date or range"
+                            class="inline-flex h-9 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-medium transition {{ $hasDateFilter ? 'border-blue-300 bg-blue-50 text-blue-700 hover:bg-blue-100' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900' }}"
                         >
                             <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
                                 <path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/>
                             </svg>
-                            @if (!empty($submitted))
-                                <span class="tabular-nums">{{ \Carbon\Carbon::parse($submitted)->format('M j, Y') }}</span>
+                            @if ($hasDateFilter && $dateRangeLabel !== '')
+                                <span class="max-w-[140px] truncate tabular-nums">{{ $dateRangeLabel }}</span>
                             @endif
                         </button>
-                        @if (!empty($submitted))
+                        @if ($hasDateFilter)
                             <a
                                 href="{{ route($portalPrefix.'.canvass-review.index', array_filter(['filter' => $filter, 'urgency' => $urgency, 'search' => $search])) }}"
                                 title="Clear date filter"
@@ -116,6 +126,69 @@
                                 class="ml-1 inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-xs font-bold text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
                             >×</a>
                         @endif
+
+                        <div
+                            x-show="calOpen"
+                            x-cloak
+                            class="absolute right-0 top-[calc(100%+0.4rem)] z-40 w-72 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xl"
+                        >
+                            <p class="mb-2 text-xs font-semibold text-slate-900">Filter by date or range</p>
+                            <div class="mb-2.5 flex flex-wrap gap-1.5">
+                                @foreach (['today' => 'Today', 'week' => 'This week', 'month' => 'This month', 'year' => 'This year'] as $pKey => $pLabel)
+                                    <a
+                                        href="{{ route($portalPrefix.'.canvass-review.index', array_filter(['filter' => $filter, 'urgency' => $urgency, 'search' => $search, 'period' => $pKey])) }}"
+                                        class="rounded-lg border px-2 py-1 text-[11px] font-semibold transition {{ $period === $pKey ? 'border-blue-500 bg-blue-50 text-blue-700' : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100' }}"
+                                    >
+                                        {{ $pLabel }}
+                                    </a>
+                                @endforeach
+                            </div>
+                            <div class="grid grid-cols-2 gap-2 border-t border-slate-100 pt-2.5">
+                                <div>
+                                    <label class="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-slate-500">From</label>
+                                    <input
+                                        type="date"
+                                        x-ref="tbFrom"
+                                        value="{{ $dateFrom }}"
+                                        class="h-8 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-800 outline-none focus:border-blue-500"
+                                    >
+                                </div>
+                                <div>
+                                    <label class="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-slate-500">To</label>
+                                    <input
+                                        type="date"
+                                        x-ref="tbTo"
+                                        value="{{ $dateTo }}"
+                                        class="h-8 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-800 outline-none focus:border-blue-500"
+                                    >
+                                </div>
+                            </div>
+                            <div class="mt-2.5 flex items-center justify-end gap-1.5">
+                                <button
+                                    type="button"
+                                    @click="calOpen = false"
+                                    class="inline-flex h-7 items-center rounded-lg px-2.5 text-xs font-medium text-slate-500 hover:bg-slate-100"
+                                >
+                                    Cancel
+                                </button>
+                                <button
+                                    type="button"
+                                    @click="
+                                        const params = new URLSearchParams(window.location.search);
+                                        params.delete('period');
+                                        params.delete('submitted');
+                                        const f = ($refs.tbFrom?.value || '').trim();
+                                        const t = ($refs.tbTo?.value || '').trim();
+                                        if (f) params.set('date_from', f); else params.delete('date_from');
+                                        if (t) params.set('date_to', t); else params.delete('date_to');
+                                        window.location.search = params.toString();
+                                    "
+                                    class="inline-flex h-7 items-center rounded-lg bg-[#0025cc] px-3 text-xs font-semibold text-white hover:bg-blue-800"
+                                >
+                                    Apply
+                                </button>
+                            </div>
+                        </div>
                     </div>
                     <div class="relative">
                         <svg class="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
@@ -771,54 +844,30 @@
                                                                                 <span x-text="currentItem().status"></span>
                                                                             </span>
                                                                         </template>
-                                                                        <div
+                                                                        <button
                                                                             x-show="canAct && isReviewable() && currentItem().status !== 'Approved' && currentItem().status !== 'Rejected' && currentItem().status !== 'Returned'"
-                                                                            class="group relative inline-flex"
+                                                                            type="button"
+                                                                            @click="openReasonModal('return', 'single')"
+                                                                            :disabled="busy"
+                                                                            class="inline-flex h-8 items-center justify-center rounded-lg border px-3 text-xs font-semibold transition disabled:opacity-45"
+                                                                            style="background-color:#ffffff;border-color:#fed7aa;color:#c2410c;"
+                                                                            onmouseenter="this.style.backgroundColor='#fff7ed';this.style.borderColor='#fdba74';"
+                                                                            onmouseleave="this.style.backgroundColor='#ffffff';this.style.borderColor='#fed7aa';"
                                                                         >
-                                                                            <button
-                                                                                type="button"
-                                                                                @click="openReasonModal('return', 'single')"
-                                                                                :disabled="busy"
-                                                                                class="inline-flex h-8 w-8 items-center justify-center rounded-lg border transition disabled:opacity-45"
-                                                                                style="background-color:#ffffff;border-color:#fed7aa;color:#c2410c;"
-                                                                                onmouseenter="this.style.backgroundColor='#fff7ed';this.style.borderColor='#fdba74';"
-                                                                                onmouseleave="this.style.backgroundColor='#ffffff';this.style.borderColor='#fed7aa';"
-                                                                                aria-label="Return item for revision"
-                                                                            >
-                                                                                <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 15L3 9m0 0l6-6M3 9h12a6 6 0 010 12h-3"/></svg>
-                                                                            </button>
-                                                                            <span
-                                                                                class="pointer-events-none absolute bottom-full left-1/2 z-30 mb-2 -translate-x-1/2 translate-y-1 whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-medium opacity-0 shadow-lg transition-all duration-150 group-hover:translate-y-0 group-hover:opacity-100"
-                                                                                style="background:#0f172a;color:#ffffff;"
-                                                                            >
-                                                                                Return item for revision
-                                                                                <span class="absolute left-1/2 top-full -mt-1 h-2 w-2 -translate-x-1/2 rotate-45" style="background:#0f172a;"></span>
-                                                                            </span>
-                                                                        </div>
-                                                                        <div
+                                                                            Return for revision
+                                                                        </button>
+                                                                        <button
                                                                             x-show="canAct && isReviewable() && currentItem().status !== 'Approved' && currentItem().status !== 'Rejected'"
-                                                                            class="group relative inline-flex"
+                                                                            type="button"
+                                                                            @click="openReasonModal('reject', 'single')"
+                                                                            :disabled="busy"
+                                                                            class="inline-flex h-8 items-center justify-center rounded-lg border px-3 text-xs font-semibold transition disabled:opacity-45"
+                                                                            style="background-color:#ffffff;border-color:#fecdd3;color:#e11d48;"
+                                                                            onmouseenter="this.style.backgroundColor='#fff1f2';this.style.borderColor='#fda4af';"
+                                                                            onmouseleave="this.style.backgroundColor='#ffffff';this.style.borderColor='#fecdd3';"
                                                                         >
-                                                                            <button
-                                                                                type="button"
-                                                                                @click="openReasonModal('reject', 'single')"
-                                                                                :disabled="busy"
-                                                                                class="inline-flex h-8 w-8 items-center justify-center rounded-lg border transition disabled:opacity-45"
-                                                                                style="background-color:#ffffff;border-color:#ffe4e6;color:#e11d48;"
-                                                                                onmouseenter="this.style.backgroundColor='#fff1f2';this.style.borderColor='#fecdd3';"
-                                                                                onmouseleave="this.style.backgroundColor='#ffffff';this.style.borderColor='#ffe4e6';"
-                                                                                aria-label="Reject item"
-                                                                            >
-                                                                                <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
-                                                                            </button>
-                                                                            <span
-                                                                                class="pointer-events-none absolute bottom-full right-0 z-30 mb-2 translate-y-1 whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-medium opacity-0 shadow-lg transition-all duration-150 group-hover:translate-y-0 group-hover:opacity-100"
-                                                                                style="background:#0f172a;color:#ffffff;"
-                                                                            >
-                                                                                Reject item
-                                                                                <span class="absolute right-3 top-full -mt-1 h-2 w-2 rotate-45" style="background:#0f172a;"></span>
-                                                                            </span>
-                                                                        </div>
+                                                                            Reject item
+                                                                        </button>
                                                                     </div>
                                                                 </div>
 
@@ -831,7 +880,7 @@
                                                                 </template>
 
                                                                 {{-- Quotations Table --}}
-                                                                <div class="overflow-x-auto">
+                                                                <div class="w-full">
                                                                     <table class="w-full border-collapse text-left text-xs">
                                                                         <thead>
                                                                             <tr class="border-y border-slate-200/80 bg-[#f8fafc] text-[11px] font-bold uppercase tracking-wider text-slate-500">
@@ -1099,6 +1148,21 @@
                                                         </div>
                                                     </template>
 
+                                                    {{-- Purpose Strip (from Canvass creation) --}}
+                                                    <div class="flex items-start gap-2.5 rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs shadow-sm">
+                                                        <span class="inline-flex shrink-0 items-center gap-1.5 font-bold text-slate-700">
+                                                            <svg class="h-3.5 w-3.5 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                                                <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z"/>
+                                                            </svg>
+                                                            <span>Purpose:</span>
+                                                        </span>
+                                                        <p
+                                                            class="min-w-0 flex-1 whitespace-pre-line leading-relaxed"
+                                                            :class="purpose ? 'text-slate-700' : 'text-slate-400'"
+                                                            x-text="purpose || 'No purpose specified'"
+                                                        ></p>
+                                                    </div>
+
                                                     {{-- Inline Attachments Strip (with paperclip & file icons, matches Image 2) --}}
                                                     <div class="flex flex-wrap items-center gap-2.5 rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs shadow-sm">
                                                         <span class="inline-flex items-center gap-1.5 font-bold text-slate-700">
@@ -1330,7 +1394,10 @@
                                                                     <div class="w-full max-w-xs justify-self-end text-left">
                                                                         <div class="leading-6">Authorized by</div>
                                                                         <div class="relative mt-6 flex min-h-[1.75rem] w-full items-center justify-center border-b border-black pb-1 text-center">
-                                                                            <span class="signature-name-stack relative inline-flex max-w-full items-center justify-center">
+                                                                            <span
+                                                                                x-show="!isReviewable() && status !== 'Rejected' && status !== 'Returned'"
+                                                                                class="signature-name-stack relative inline-flex max-w-full items-center justify-center"
+                                                                            >
                                                                                 <img
                                                                                     x-show="adminSignature"
                                                                                     :src="adminSignature"
@@ -1339,6 +1406,7 @@
                                                                                 >
                                                                                 <span class="signature-name relative z-[1] text-xs font-normal text-slate-900" x-text="adminName"></span>
                                                                             </span>
+                                                                            <span x-show="isReviewable() || status === 'Rejected' || status === 'Returned'">&nbsp;</span>
                                                                         </div>
                                                                     </div>
                                                                 </div>
@@ -1520,7 +1588,7 @@
                                                     <p x-show="reasonModal.error" x-text="reasonModal.error" class="mt-1 text-xs font-semibold" style="color:#dc2626;"></p>
                                                 </div>
                                                 <p x-show="reasonModal.type === 'reject'" class="rounded-lg border px-3 py-2 text-xs" style="background:#fef2f2;border-color:#fecaca;color:#991b1b;">
-                                                    Rejected items will not be included in any generated RIS or Authority to Purchase.
+                                                    Rejected items will not be included in any generated Requisition Slip (RIS) or Authority to Purchase (ATPs).
                                                 </p>
                                             </div>
                                             <div class="flex items-center justify-end gap-2 border-t border-slate-100 bg-slate-50 px-6 py-3.5">

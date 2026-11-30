@@ -697,20 +697,32 @@
                 this.formError = '';
                 this.retagAll();
             },
-            generateTag(roomId, name) {
+            categoryNames: @json(($categories ?? collect())->pluck('equipment_category_name', 'equipment_category_id')),
+            categoryName(id) {
+                return this.categoryNames?.[String(id || '')] || '';
+            },
+            generateTag(categoryId, name) {
                 const gen = window.equipmentAssetTags;
-                if (!gen || typeof gen.generate !== 'function' || !String(name || '').trim()) return '';
-                return gen.generate(this.roomName(roomId), name, 1)[0] || '';
+                const cat = String(this.categoryName(categoryId) || '').trim();
+                const eq = String(name || '').trim();
+                if (!gen || (!cat && !eq)) return '';
+                if (typeof gen.generateByCategory === 'function') {
+                    return gen.generateByCategory(cat || eq, eq || cat, 1)[0] || '';
+                }
+                if (typeof gen.generate === 'function') {
+                    return gen.generate(cat || eq, eq || cat, 1)[0] || '';
+                }
+                return '';
             },
             retagAll() {
                 window.equipmentAssetTags?.resetReserved?.();
                 this.lines.forEach((line) => {
                     if (line.tracking === 'Bulk') {
-                        if (!line._tagManual) line.asset_tag = this.generateTag(line.destination_room_id, line.name);
+                        if (!line._tagManual) line.asset_tag = this.generateTag(line.category_id, line.name);
                         return;
                     }
                     line.units.forEach((unit) => {
-                        if (!unit._tagManual) unit.asset_tag = this.generateTag(unit.room_id, line.name);
+                        if (!unit._tagManual) unit.asset_tag = this.generateTag(line.category_id, line.name);
                     });
                 });
             },

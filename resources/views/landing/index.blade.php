@@ -1596,7 +1596,7 @@
                             class="btn-yellow nav-signin border-0 cursor-pointer hidden lg:inline-flex items-center"
                             aria-haspopup="dialog"
                             aria-controls="requestChooserModal">
-                        Request
+                        Report / Borrow
                     </button>
                     <button type="button" onclick="openLoginModal()"
                             class="btn-blue nav-signin border-0 cursor-pointer hidden lg:inline-flex items-center">
@@ -1996,7 +1996,7 @@
          role="dialog"
          aria-modal="true"
          aria-label="Choose a request">
-        <div class="modal-animation modal-panel relative w-[19rem] rounded-lg px-4 pb-5 pt-12">
+        <div class="modal-animation modal-panel relative w-full max-w-[400px] rounded-lg px-6 pb-6 pt-12 md:px-7 md:pb-7">
             <button type="button" onclick="closeRequestChooser()" class="modal-close" aria-label="Close">
                 <i data-lucide="x" class="w-4 h-4"></i>
             </button>
@@ -2009,7 +2009,7 @@
                 <button type="button"
                         onclick="closeRequestChooser(); openBorrowModal();"
                         class="btn-blue inline-flex w-full items-center justify-center border-0 cursor-pointer rounded-full px-6 py-3.5 text-sm font-semibold">
-                    Borrow equipment
+                    Borrow Equipment
                 </button>
             </div>
         </div>

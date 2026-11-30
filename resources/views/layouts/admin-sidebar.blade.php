@@ -220,13 +220,19 @@
                     'links' => [
                         [
                             'url' => route('admin.equipment-all.index'),
-                            'label' => 'All Equipment',
+                            'label' => 'Equipment Inventory',
                             'icon' => 'layers',
                             'active' => request()->is('admin/equipment/all*', 'admin/operations/equipment*'),
                         ],
                         [
+                            'url' => route('admin.qr-tools.index'),
+                            'label' => 'Property Tagging',
+                            'icon' => 'qr-code',
+                            'active' => request()->is('admin/qr-tools*'),
+                        ],
+                        [
                             'url' => route('admin.inventory.index'),
-                            'label' => 'Equipment Inventory',
+                            'label' => 'Equipment in Storage',
                             'icon' => 'package',
                             'active' => request()->is('admin/inventory')
                                 || (request()->is('admin/inventory/*') && ! request()->is('admin/inventory/transfer-requests*', 'admin/inventory/deployed*')),
@@ -238,16 +244,10 @@
                             'active' => request()->is('admin/inventory/deployed*'),
                         ],
                         [
-                            'url' => route('admin.equipment-categories.index'),
-                            'label' => 'Equipment Catalog',
-                            'icon' => 'tags',
-                            'active' => request()->is('admin/equipment/categories*'),
-                        ],
-                        [
-                            'url' => route('admin.qr-tools.index'),
-                            'label' => 'Property Tagging',
-                            'icon' => 'qr-code',
-                            'active' => request()->is('admin/qr-tools*'),
+                            'url' => route('admin.computer-sets.index'),
+                            'label' => 'Computer Sets',
+                            'icon' => 'monitor',
+                            'active' => request()->is('admin/computer-sets*'),
                         ],
                         [
                             'url' => route('admin.property-assignments.index'),
@@ -256,10 +256,17 @@
                             'active' => request()->is('admin/property-assignments*', 'maintenance/property-assignments*'),
                         ],
                         [
-                            'url' => route('admin.computer-sets.index'),
-                            'label' => 'Computer Sets',
-                            'icon' => 'monitor',
-                            'active' => request()->is('admin/computer-sets*'),
+                            'url' => route('admin.disposal.index'),
+                            'label' => 'Equipment Disposal',
+                            'icon' => 'trash-2',
+                            'active' => request()->is('admin/disposal*'),
+                            'badge' => $pendingDisposalApprovals,
+                        ],
+                        [
+                            'url' => route('admin.equipment-categories.index'),
+                            'label' => 'Equipment Catalog',
+                            'icon' => 'tags',
+                            'active' => request()->is('admin/equipment/categories*'),
                         ],
                     ],
                 ],
@@ -268,22 +275,10 @@
                     'icon' => 'wrench',
                     'links' => [
                         [
-                            'url' => route('admin.schedules.all'),
-                            'label' => 'Maintenance Schedule',
-                            'icon' => 'calendar-days',
-                            'active' => request()->is('admin/schedules*', 'admin/semester-inspections*', 'admin/operations/schedules*'),
-                        ],
-                        [
-                            'url' => route('admin.lifespan-broadcasts.index'),
-                            'label' => 'Lifespan broadcasts',
-                            'icon' => 'hourglass',
-                            'active' => request()->is('admin/lifespan-broadcasts*'),
-                        ],
-                        [
                             'url' => route('admin.borrowing.index'),
                             'label' => 'Borrowing',
                             'icon' => 'hand-helping',
-                            'active' => request()->is('admin/borrowing*', 'admin/operations/borrowing*'),
+                            'active' => (request()->is('admin/borrowing*') && ! request()->is('admin/borrowing/summary*')) || request()->is('admin/operations/borrowing*'),
                         ],
                         [
                             'url' => route('admin.inventory.transfer-requests'),
@@ -293,11 +288,16 @@
                             'badge' => $pendingTransferApprovals,
                         ],
                         [
-                            'url' => route('admin.disposal.index'),
-                            'label' => 'Equipment Disposal',
-                            'icon' => 'trash-2',
-                            'active' => request()->is('admin/disposal*'),
-                            'badge' => $pendingDisposalApprovals,
+                            'url' => route('admin.schedules.all'),
+                            'label' => 'Maintenance Schedule',
+                            'icon' => 'calendar-days',
+                            'active' => request()->is('admin/schedules*', 'admin/semester-inspections*', 'admin/operations/schedules*'),
+                        ],
+                        [
+                            'url' => route('admin.lifespan-broadcasts.index'),
+                            'label' => 'Lifespan Broadcasts',
+                            'icon' => 'hourglass',
+                            'active' => request()->is('admin/lifespan-broadcasts*'),
                         ],
                         [
                             'url' => route('admin.suggested-issues.index'),
@@ -333,8 +333,20 @@
                 ],
             ];
 
-            $reportsSectionActive = request()->is('admin/reports*');
+            $reportsSectionActive = request()->is('admin/reports*', 'admin/equipment/summary*', 'admin/borrowing/summary*');
             $reportLinks = [
+                [
+                    'url' => route('admin.equipment.summary'),
+                    'label' => 'Inventory Summary',
+                    'icon' => 'package-plus',
+                    'active' => request()->is('admin/equipment/summary*'),
+                ],
+                [
+                    'url' => route('admin.borrowing.summary'),
+                    'label' => 'Borrowing Summary',
+                    'icon' => 'bar-chart-3',
+                    'active' => request()->is('admin/borrowing/summary*'),
+                ],
                 [
                     'url' => url('/admin/reports/maintenance-history'),
                     'label' => 'Maintenance',

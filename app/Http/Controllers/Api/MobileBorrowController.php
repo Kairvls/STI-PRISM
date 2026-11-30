@@ -61,6 +61,36 @@ class MobileBorrowController extends Controller
         }
     }
 
+    public function equipmentByQr(
+        Request $request,
+        string $qr,
+        BorrowingSubmissionService $borrowing
+    ): JsonResponse {
+        $reporter = ReporterPins::apiReporter($request);
+        if (! $reporter) {
+            return response()->json([
+                'success' => false,
+                'pin_required' => true,
+                'message' => 'Your verification expired. Enter your employee ID and PIN again.',
+            ], 401);
+        }
+
+        $result = $borrowing->resolveBorrowableByQr($qr);
+        if (! ($result['success'] ?? false)) {
+            return response()->json([
+                'success' => false,
+                'code' => $result['code'] ?? 'error',
+                'message' => $result['message'] ?? 'Could not resolve this QR code.',
+            ], (int) ($result['status'] ?? 422));
+        }
+
+        return response()->json([
+            'success' => true,
+            'type' => 'equipment',
+            'equipment' => $result['equipment'],
+        ]);
+    }
+
     public function store(Request $request, BorrowingSubmissionService $borrowing): JsonResponse
     {
         $reporter = ReporterPins::apiReporter($request);

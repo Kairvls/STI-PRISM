@@ -9,8 +9,9 @@
         $obPendingReports = $obReportsSorted->filter(fn ($r) => (int) ($r['totals']['pending_stock'] ?? 0) > 0)->values();
         $obCompletedReports = $obReportsSorted->filter(fn ($r) => (int) ($r['totals']['pending_stock'] ?? 0) <= 0)->values();
         $obOpen = $obReportsSorted
-            ->mapWithKeys(fn ($r) => [(string) $r['receiving_report_id'] => $obFocusRrId > 0 || (int) ($r['totals']['pending_stock'] ?? 0) > 0])
+            ->mapWithKeys(fn ($r) => [(string) $r['receiving_report_id'] => $obFocusRrId > 0 || $obPendingReports->count() === 1])
             ->all();
+        $obPendingTotal = (int) $obPendingReports->sum(fn ($r) => (int) ($r['totals']['pending_stock'] ?? 0));
         $hasOpenBalance = ! empty($obReports);
     @endphp
     @if ($obFocusRrId > 0)
@@ -38,19 +39,24 @@
         >
             <div
                 class="ob-open-balance-panel flex w-full flex-col overflow-hidden bg-white shadow-2xl shadow-slate-950/15"
-                :class="fullscreen ? 'ob-open-balance-panel--fullscreen h-full max-h-none max-w-none rounded-none' : 'max-h-[90vh] max-w-3xl rounded-2xl'"
+                :class="fullscreen ? 'ob-open-balance-panel--fullscreen h-full max-h-none max-w-none rounded-none' : 'max-h-[88vh] max-w-4xl rounded-2xl'"
                 onclick="event.stopPropagation()"
             >
-                <div class="flex shrink-0 items-start justify-between gap-3 border-b border-slate-200 px-5 py-4">
+                <div class="flex shrink-0 items-center justify-between gap-3 border-b border-slate-100 px-6 py-4">
                     <div class="min-w-0">
-                        <p class="text-[13px] font-medium uppercase tracking-[0.14em] text-slate-700">Ready to stock</p>
-                        <p class="mt-1 text-sm text-slate-600">Received deliveries waiting to be added to inventory</p>
+                        <div class="flex items-center gap-2.5">
+                            <h2 class="text-base font-semibold tracking-tight text-slate-900">Ready to stock</h2>
+                            @if ($obPendingTotal > 0)
+                                <span class="inline-flex items-center rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-700 ring-1 ring-amber-200/80">{{ number_format($obPendingTotal) }} pending</span>
+                            @endif
+                        </div>
+                        <p class="mt-0.5 text-xs text-slate-500">Click a receiving report to inspect items and add them to inventory.</p>
                     </div>
                     <div class="flex shrink-0 items-center gap-1">
                         <button
                             type="button"
                             @click="toggleFullscreen()"
-                            class="flex h-9 w-9 items-center justify-center rounded-xl text-slate-400 transition hover:bg-slate-100 hover:text-slate-800"
+                            class="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
                             :aria-label="fullscreen ? 'Exit full screen' : 'Full screen'"
                             :title="fullscreen ? 'Exit full screen' : 'Full screen'"
                         >
@@ -60,7 +66,7 @@
                         <button
                             type="button"
                             onclick="closeInventoryOpenBalanceModal()"
-                            class="flex h-9 w-9 items-center justify-center rounded-xl text-slate-400 transition hover:bg-slate-100 hover:text-slate-800"
+                            class="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
                             aria-label="Close"
                         >
                             <i data-lucide="x" class="h-4 w-4"></i>
@@ -69,14 +75,14 @@
                 </div>
 
                 <div class="monitoring-scroll min-h-0 flex-1 overflow-y-auto">
-                <div class="sticky top-0 z-10 grid grid-cols-[minmax(0,1fr)_3.5rem_3.5rem_4.5rem] items-center gap-2 border-b border-slate-200 bg-slate-100 px-5 py-2.5 text-[11px] font-semibold uppercase tracking-wide text-slate-600">
+                <div class="sticky top-0 z-10 grid grid-cols-[minmax(0,1fr)_3.5rem_3.5rem_4.5rem] items-center gap-3 border-b border-slate-100 bg-slate-50/95 px-6 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                     <span>Receiving report</span>
                     <span class="text-right">Recv</span>
                     <span class="text-right" title="In inventory">Inv.</span>
                     <span class="text-right">Pending</span>
                 </div>
 
-                <div class="divide-y divide-slate-200 text-sm text-slate-700">
+                <div class="divide-y divide-slate-100 text-sm text-slate-700">
                     @foreach ($obPendingReports as $report)
                         @include('maintenance-personnel.equipment.partials.inventory-open-balance-rr', ['report' => $report])
                     @endforeach

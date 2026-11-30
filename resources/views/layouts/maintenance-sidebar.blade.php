@@ -142,7 +142,7 @@
             class="menu-item {{ request()->is('maintenance/equipment/all') || request()->is('maintenance/equipment/all/*') ? 'active' : '' }}"
         >
             <i class="h-5 w-5" data-lucide="layers"></i>
-            <span>All equipment</span>
+            <span>Equipment Inventory</span>
         </a>
         <a
             href="/maintenance/schedules/all"
@@ -192,7 +192,7 @@
                     class="menu-sub-item {{ request()->is('maintenance/equipment/inventory') || request()->is('maintenance/equipment/inventory/*') ? 'active' : '' }}"
                 >
                     <i data-lucide="package"></i>
-                    <span>Equipment Inventory</span>
+                    <span>Equipment in Storage</span>
                 </a>
                 <a
                     href="/maintenance/equipment/deployed"

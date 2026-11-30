@@ -390,13 +390,11 @@
                 <table class="w-full text-left">
                     <thead class="border-b border-slate-200 bg-slate-50/70">
                         <tr class="text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500">
-                            <th class="px-5 py-2.5">Equipment</th>
-                            <th class="px-4 py-2.5">Borrower</th>
-                            <th class="px-4 py-2.5">Status</th>
-                            <th class="px-4 py-2.5">Claim / Borrow</th>
-                            <th class="px-4 py-2.5">Expected Return</th>
-                            <th class="px-4 py-2.5">Return &amp; Condition</th>
-                            <th class="w-[140px] px-4 py-2.5 text-left">Actions</th>
+                            <th class="px-4 py-2.5">Equipment</th>
+                            <th class="px-3.5 py-2.5">Borrower</th>
+                            <th class="px-3.5 py-2.5">Schedule</th>
+                            <th class="px-3.5 py-2.5">Status</th>
+                            <th class="w-[108px] px-3.5 py-2.5 text-left">Actions</th>
                         </tr>
                     </thead>
 
@@ -487,7 +485,7 @@
                                 {{-- EQUIPMENT (slip under name) --}}
                                 {{-- ===================================== --}}
 
-                                <td class="px-5 py-4">
+                                <td class="px-4 py-3">
                                     @include('admin.borrowing.partials.slip-equipment-popover', [
                                         'items' => $slipItems,
                                     ])
@@ -499,7 +497,7 @@
                                 {{-- BORROWER --}}
                                 {{-- ===================================== --}}
 
-                                <td class="px-5 py-4">
+                                <td class="px-3.5 py-3">
                                     @php
                                         $borrowerName = trim((string) ($record->borrowing_borrower_name ?? ''));
                                         $borrowerCaution = ($borrowerCautions ?? [])[$borrowerName] ?? null;
@@ -510,64 +508,41 @@
                                             || $slipItems->contains(fn ($item) => ($item->borrowing_source ?? '') === 'online');
                                     @endphp
 
-                                    <div class="flex items-center gap-2">
-
-                                        <div
-                                            class="flex h-8 w-8 shrink-0
-                                                items-center justify-center
-                                                rounded-full bg-slate-100
-                                                text-xs font-semibold
-                                                text-slate-500"
-                                        >
-                                            {{
-                                                strtoupper(
-                                                    substr(
-                                                        $borrowerName !== '' ? $borrowerName : '?',
-                                                        0,
-                                                        1
-                                                    )
-                                                )
-                                            }}
-                                        </div>
-
-                                        <div class="min-w-0">
-                                            <div class="flex flex-wrap items-center gap-1.5">
+                                    <div class="min-w-0">
+                                        <div class="flex flex-wrap items-center gap-1.5">
+                                            <span
+                                                class="max-w-[155px] truncate text-[13px] font-medium text-slate-700"
+                                                title="{{ $borrowerName !== '' ? $borrowerName : '' }}"
+                                            >
+                                                {{ $borrowerName !== '' ? $borrowerName : '—' }}
+                                            </span>
+                                            @if ($isOnlineBorrow)
                                                 <span
-                                                    class="max-w-[160px] truncate
-                                                        text-[13px] font-medium
-                                                        text-slate-700"
+                                                    class="inline-flex shrink-0 items-center rounded-md bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 ring-1 ring-indigo-100"
+                                                    title="Submitted online from the landing page"
+                                                    data-pur-tip-title="Online borrow"
+                                                    data-pur-tip="Teacher submitted this borrow online. Confirm physical release with Property."
+                                                    data-pur-tip-accent="#4338ca"
                                                 >
-                                                    {{ $borrowerName !== '' ? $borrowerName : '—' }}
+                                                    Online
                                                 </span>
-                                                @if ($isOnlineBorrow)
-                                                    <span
-                                                        class="inline-flex shrink-0 items-center rounded-md bg-indigo-50 px-1.5 py-0.5 text-[11px] font-semibold text-indigo-700 ring-1 ring-indigo-100"
-                                                        title="Submitted online from the landing page"
-                                                        data-pur-tip-title="Online borrow"
-                                                        data-pur-tip="Teacher submitted this borrow online. Confirm physical release with Property."
-                                                        data-pur-tip-accent="#4338ca"
-                                                    >
-                                                        Online
-                                                    </span>
-                                                @endif
-                                                @if ($borrowerOverdue > 0)
-                                                    <span
-                                                        class="inline-flex shrink-0 items-center gap-0.5 rounded-md bg-rose-50 px-1.5 py-0.5 text-[11px] font-semibold text-rose-700 ring-1 ring-rose-100"
-                                                        title="{{ $borrowerOverdue }} overdue · {{ $borrowerOpen }} still out. Do not lend more until returns are cleared."
-                                                        data-pur-tip-title="Borrower caution"
-                                                        data-pur-tip="{{ $borrowerOverdue }} overdue {{ \Illuminate\Support\Str::plural('item', $borrowerOverdue) }} · {{ $borrowerOpen }} still out. Clear returns before lending more."
-                                                        data-pur-tip-accent="#be123c"
-                                                    >
-                                                        <i data-lucide="alert-triangle" class="h-3 w-3"></i>
-                                                        Caution
-                                                    </span>
-                                                @endif
-                                            </div>
-                                            @if ($borrowerDept !== '')
-                                                <p class="mt-0.5 max-w-[180px] truncate text-xs text-slate-400">{{ $borrowerDept }}</p>
+                                            @endif
+                                            @if ($borrowerOverdue > 0)
+                                                <span
+                                                    class="inline-flex shrink-0 items-center gap-0.5 rounded-md bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700 ring-1 ring-rose-100"
+                                                    title="{{ $borrowerOverdue }} overdue · {{ $borrowerOpen }} still out. Do not lend more until returns are cleared."
+                                                    data-pur-tip-title="Borrower caution"
+                                                    data-pur-tip="{{ $borrowerOverdue }} overdue {{ \Illuminate\Support\Str::plural('item', $borrowerOverdue) }} · {{ $borrowerOpen }} still out. Clear returns before lending more."
+                                                    data-pur-tip-accent="#be123c"
+                                                >
+                                                    <i data-lucide="alert-triangle" class="h-3 w-3"></i>
+                                                    Caution
+                                                </span>
                                             @endif
                                         </div>
-
+                                        @if ($borrowerDept !== '')
+                                            <p class="mt-0.5 max-w-[170px] truncate text-[11px] text-slate-400" title="{{ $borrowerDept }}">{{ $borrowerDept }}</p>
+                                        @endif
                                     </div>
 
                                 </td>
@@ -575,26 +550,35 @@
 
 
                                 {{-- ===================================== --}}
-                                {{-- STATUS --}}
+                                {{-- SCHEDULE (Borrow → Expected Return) --}}
                                 {{-- ===================================== --}}
 
-                                <td class="px-5 py-4">
-                                    <span class="inline-flex items-center rounded-md px-2.5 py-1 text-[12px] font-semibold {{ $statusClass }}">
-                                        {{ $borrowingStatus }}
-                                    </span>
-                                </td>
+                                <td class="px-3.5 py-3">
+                                    @php
+                                        $borrowDt = $record->borrowing_date ? Carbon::parse($record->borrowing_date) : null;
+                                        $expectedDt = $record->borrowing_expected_return_date ? Carbon::parse($record->borrowing_expected_return_date) : null;
+                                        $hasBorrowTime = $borrowDt && $borrowDt->format('H:i') !== '00:00';
+                                        $hasExpectedTime = $expectedDt && $expectedDt->format('H:i') !== '00:00';
+                                    @endphp
 
-
-
-                                {{-- ===================================== --}}
-                                {{-- BORROW DATE --}}
-                                {{-- ===================================== --}}
-
-                                <td class="px-4 py-3">
-                                    @if ($record->borrowing_date)
-                                        @php $borrowDt = Carbon::parse($record->borrowing_date); @endphp
-                                        <p class="whitespace-nowrap text-[13px] font-medium text-slate-700">{{ $borrowDt->format("M d, Y") }}</p>
-                                        <p class="mt-0.5 whitespace-nowrap text-[11px] text-slate-400">{{ $borrowDt->format("g:i A") }}</p>
+                                    @if ($borrowDt && $expectedDt)
+                                        @php
+                                            $sameYear = $borrowDt->year === $expectedDt->year;
+                                            $rangeLabel = $sameYear
+                                                ? $borrowDt->format('M d') . ' → ' . $expectedDt->format('M d, Y')
+                                                : $borrowDt->format('M d, Y') . ' → ' . $expectedDt->format('M d, Y');
+                                        @endphp
+                                        <p class="whitespace-nowrap text-[13px] font-medium text-slate-700">{{ $rangeLabel }}</p>
+                                        @if ($hasBorrowTime || $hasExpectedTime)
+                                            <p class="mt-0.5 whitespace-nowrap text-[11px] text-slate-400">
+                                                {{ $borrowDt->format('g:i A') }} → {{ $expectedDt->format('g:i A') }}
+                                            </p>
+                                        @endif
+                                    @elseif ($borrowDt)
+                                        <p class="whitespace-nowrap text-[13px] font-medium text-slate-700">{{ $borrowDt->format('M d, Y') }}</p>
+                                        <p class="mt-0.5 whitespace-nowrap text-[11px] text-slate-400">
+                                            {{ $hasBorrowTime ? $borrowDt->format('g:i A') : 'No due date' }}
+                                        </p>
                                     @else
                                         <span class="text-[13px] text-slate-400">—</span>
                                     @endif
@@ -603,26 +587,10 @@
 
 
                                 {{-- ===================================== --}}
-                                {{-- EXPECTED RETURN --}}
+                                {{-- STATUS & RETURN SUMMARY --}}
                                 {{-- ===================================== --}}
 
-                                <td class="px-4 py-3">
-                                    @if ($record->borrowing_expected_return_date)
-                                        @php $expectedDt = Carbon::parse($record->borrowing_expected_return_date); @endphp
-                                        <p class="whitespace-nowrap text-[13px] font-medium text-slate-700">{{ $expectedDt->format("M d, Y") }}</p>
-                                        <p class="mt-0.5 whitespace-nowrap text-[11px] text-slate-400">{{ $expectedDt->format("g:i A") }}</p>
-                                    @else
-                                        <span class="text-[13px] text-slate-400">—</span>
-                                    @endif
-                                </td>
-
-
-
-                                {{-- ===================================== --}}
-                                {{-- ACTUAL RETURN & CONDITION --}}
-                                {{-- ===================================== --}}
-
-                                <td class="px-4 py-3">
+                                <td class="px-3.5 py-3">
                                     @php
                                         $condCounts = [
                                             'Good' => 0,
@@ -646,19 +614,27 @@
                                                 }
                                             }
                                         }
+                                        $daysLate = ($borrowingStatus === 'Overdue' && $record->borrowing_expected_return_date)
+                                            ? (int) Carbon::parse($record->borrowing_expected_return_date)->startOfDay()->diffInDays(today())
+                                            : null;
                                     @endphp
 
-                                    @if ($allReturned && $anyReturnedDate)
-                                        @php $actualDt = Carbon::parse($anyReturnedDate); @endphp
-                                        <div class="space-y-1">
-                                            <div class="flex items-start gap-1.5">
-                                                <i data-lucide="check" class="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-500"></i>
-                                                <div>
-                                                    <p class="whitespace-nowrap text-[13px] text-slate-700">{{ $actualDt->format("M d, Y") }}</p>
-                                                    <p class="whitespace-nowrap text-[11px] text-slate-400">{{ $actualDt->format("g:i A") }}</p>
-                                                </div>
-                                            </div>
+                                    <div class="space-y-1">
+                                        <div class="flex flex-wrap items-center gap-1.5">
+                                            <span class="inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-semibold {{ $statusClass }}">
+                                                {{ $borrowingStatus }}
+                                            </span>
+                                            @if ($daysLate !== null && $daysLate > 0)
+                                                <span class="whitespace-nowrap text-[11px] font-semibold text-rose-600">
+                                                    {{ $daysLate }}d late
+                                                </span>
+                                            @endif
+                                        </div>
+
+                                        @if ($allReturned && $anyReturnedDate)
+                                            @php $actualDt = Carbon::parse($anyReturnedDate); @endphp
                                             <div class="flex flex-wrap items-center gap-1">
+                                                <span class="whitespace-nowrap text-[11px] text-slate-500">{{ $actualDt->format("M d, Y") }}</span>
                                                 @if ($condCounts['Good'] > 0)
                                                     <span class="inline-flex rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-emerald-200/70">
                                                         Good{{ $condCounts['Good'] > 1 ? ' ×'.$condCounts['Good'] : '' }}
@@ -681,14 +657,11 @@
                                                 @endif
                                             </div>
                                             @if ($returnedDestRoom)
-                                                <p class="text-[11px] text-slate-400">→ {{ $returnedDestRoom }}</p>
+                                                <p class="max-w-[175px] truncate text-[11px] text-slate-400" title="Returned to {{ $returnedDestRoom }}">→ {{ $returnedDestRoom }}</p>
                                             @endif
-                                        </div>
-
-                                    @elseif ($isMultiSlip && ! $allReturned && $anyReturnedDate)
-                                        <div class="space-y-1">
-                                            <span class="whitespace-nowrap text-[13px] font-medium text-amber-700">Partially returned</span>
+                                        @elseif ($isMultiSlip && ! $allReturned && $anyReturnedDate)
                                             <div class="flex flex-wrap items-center gap-1">
+                                                <span class="whitespace-nowrap text-[11px] font-medium text-amber-700">Partial return</span>
                                                 @if ($condCounts['Good'] > 0)
                                                     <span class="inline-flex rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-emerald-200/70">Good ×{{ $condCounts['Good'] }}</span>
                                                 @endif
@@ -702,24 +675,8 @@
                                                     <span class="inline-flex rounded-md bg-rose-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-rose-700 ring-1 ring-rose-200/70">Fine ₱{{ number_format($totalSlipFine, 2) }}</span>
                                                 @endif
                                             </div>
-                                        </div>
-
-                                    @elseif ($borrowingStatus === 'Overdue' && $record->borrowing_expected_return_date)
-
-                                        @php
-                                            $daysLate = (int) Carbon::parse($record->borrowing_expected_return_date)->startOfDay()->diffInDays(today());
-                                        @endphp
-                                        <span class="whitespace-nowrap text-[13px] font-semibold text-rose-600">
-                                            Not returned · {{ $daysLate }} day{{ $daysLate === 1 ? '' : 's' }} late
-                                        </span>
-
-                                    @else
-
-                                        <span class="text-[13px] text-slate-400">
-                                            Not returned yet
-                                        </span>
-
-                                    @endif
+                                        @endif
+                                    </div>
 
                                 </td>
 
@@ -768,10 +725,16 @@
                                                 $fallback = trim((string) ($item->equipment_asset_tag ?? ''));
                                                 $labels = array_fill(0, $qty, $fallback !== '' ? $fallback : 'Unit');
                                             }
-                                            $unitCost = (float) ($item->equipment_purchase_cost ?? 0);
+                                            $isProcurement = ((int) ($item->equipment_receiving_report_item_id ?? 0) > 0)
+                                                || strtolower(trim((string) ($item->equipment_acquisition_source ?? ''))) === 'procurement';
+                                            $unitCost = $isProcurement
+                                                ? (float) ($item->resolved_unit_cost ?? $item->equipment_purchase_cost ?? 0)
+                                                : 0.0;
                                             $eqName = trim((string) ($item->equipment_name ?? 'Equipment'));
                                             $recId = (int) $item->borrowing_record_id;
                                             $eqId = (int) $item->borrowing_equipment_id;
+                                            $fromRoomId = (int) ($item->borrowing_from_room_id ?? 0);
+                                            $fromRoomName = trim((string) ($item->borrowed_from_room_name ?? ''));
                                             $out = [];
                                             foreach (array_values($labels) as $uIdx => $lbl) {
                                                 $out[] = [
@@ -780,7 +743,10 @@
                                                     'equipment_id' => $eqId,
                                                     'name' => $eqName,
                                                     'label' => $lbl,
+                                                    'is_procurement' => $isProcurement,
                                                     'unit_cost' => $unitCost,
+                                                    'from_room_id' => $fromRoomId,
+                                                    'from_room' => $fromRoomName,
                                                 ];
                                             }
 
@@ -789,6 +755,17 @@
                                         ->values()
                                         ->all();
                                     $openReturnQuantity = (int) $openReturnItems->sum(fn ($item) => max(1, (int) ($item->borrowing_quantity ?? 1)));
+                                    $slipLateFeeTotal = round((float) $slipItems->sum(fn ($item) => (float) ($item->borrowing_late_fee ?? 0)), 2);
+                                    $slipDamageFineTotal = round((float) $slipItems->filter(fn ($item) => ($item->borrowing_return_condition ?? '') === 'Damaged')->sum(fn ($item) => (float) ($item->borrowing_damage_fee ?? 0)), 2);
+                                    $slipMissingFineTotal = round((float) $slipItems->filter(fn ($item) => ($item->borrowing_return_condition ?? '') === 'Missing')->sum(fn ($item) => (float) ($item->borrowing_damage_fee ?? 0)), 2);
+                                    $slipLateDays = (int) $slipItems->max(fn ($item) => (int) ($item->borrowing_late_days ?? 0));
+                                    $slipFineItems = $slipItems->map(fn ($item) => [
+                                        'name' => trim((string) ($item->equipment_name ?? 'Equipment')),
+                                        'tag' => trim((string) ($item->equipment_asset_tag ?? '')),
+                                        'qty' => max(1, (int) ($item->borrowing_quantity ?? 1)),
+                                        'condition' => (string) ($item->borrowing_return_condition ?? $item->borrowing_status ?? 'Good'),
+                                        'fine' => round((float) ($item->borrowing_damage_fee ?? 0), 2),
+                                    ])->values()->all();
                                     $viewPayload = [
                                         'id' => $actionRecord->borrowing_record_id,
                                         'slipNo' => $actionRecord->borrowing_transaction_no ?? null,
@@ -822,6 +799,11 @@
                                         'returnRemarks' => $actionRecord->borrowing_return_remarks,
                                         'returnedBy' => $actionRecord->returned_by_name,
                                         'slipItemCount' => $slipItems->count(),
+                                        'lateDays' => $slipLateDays,
+                                        'lateFee' => $slipLateFeeTotal,
+                                        'damageFee' => $slipDamageFineTotal,
+                                        'missingFine' => $slipMissingFineTotal,
+                                        'fineItems' => $slipFineItems,
                                     ];
                                 @endphp
 
@@ -830,15 +812,17 @@
                                     $rowHasExtraActions = $canDecidePending || $canReturn || $canArchive || $canUnarchive;
                                 @endphp
 
-                                <td class="px-4 py-3 text-left">
+                                <td class="px-3.5 py-3 text-left">
                                     <div class="inline-flex items-center gap-1.5">
                                         <button
                                             type="button"
                                             onclick="viewBorrowing(@js($viewPayload))"
-                                            class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 hover:text-slate-950"
+                                            class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 hover:text-slate-950"
+                                            data-tooltip="View details"
+                                            aria-label="View details"
+                                            title="View details"
                                         >
-                                            <i data-lucide="eye" class="h-3.5 w-3.5 text-slate-500"></i>
-                                            <span>View</span>
+                                            <i data-lucide="eye" class="h-4 w-4"></i>
                                         </button>
 
                                         @if ($canDecidePending)
@@ -888,11 +872,14 @@
                                                 type="button"
                                                 onclick="openReturnModal({
                                                     id: {{ (int) $actionRecord->borrowing_record_id }},
+                                                    slipNo: @js($actionRecord->borrowing_transaction_no ?? ''),
+                                                    borrower: @js($actionRecord->borrowing_borrower_name ?? ''),
+                                                    department: @js($actionRecord->borrowing_borrower_department ?? ''),
                                                     equipment: @js($slipEquipment),
                                                     assetTag: @js($slipAssetTag),
                                                     uniqueness: @js($slipUniqueness),
                                                     units: @js($openReturnUnits),
-                                                    tracking: @js($slipItems->count() > 1 ? 'Bulk' : $actionRecord->equipment_tracking_mode),
+                                                    tracking: @js($slipItems->count() > 1 ? 'Multi-item' : $actionRecord->equipment_tracking_mode),
                                                     quantity: {{ $openReturnQuantity > 0 ? $openReturnQuantity : ($slipQuantity > 0 ? $slipQuantity : (int) ($actionRecord->borrowing_quantity ?? 1)) }},
                                                     fromRoomId: {{ (int) ($actionRecord->borrowing_from_room_id ?? 0) }},
                                                     fromRoom: @js($actionRecord->borrowed_from_room_name),
@@ -965,7 +952,7 @@
                             <tr>
 
                                 <td
-                                    colspan="7"
+                                    colspan="5"
                                     class="px-6 py-16 text-center"
                                 >
 
@@ -1140,29 +1127,45 @@
 
                         <div class="relative" @click.outside="open = false">
                             <label for="adminBorrowSearch" class="mb-1 block text-sm font-medium text-slate-700">Add equipment</label>
-                            <p id="adminBorrowSearchHint" class="mb-2 text-xs text-slate-500">All available equipment (in storage and deployed) is shown. Identical units in the same room are grouped — select an item to add it.</p>
-                            <div class="relative">
-                                <i data-lucide="search" aria-hidden="true" class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"></i>
-                                <input
-                                    id="adminBorrowSearch"
-                                    type="text"
-                                    role="combobox"
-                                    aria-autocomplete="list"
-                                    :aria-expanded="open ? 'true' : 'false'"
-                                    aria-controls="adminBorrowSearchList"
-                                    aria-describedby="adminBorrowSearchHint"
-                                    :aria-activedescendant="(open && filtered.length) ? ('adminBorrowOpt-' + highlight) : null"
-                                    x-model="query"
-                                    @focus="openList()"
-                                    @input="openList()"
-                                    @keydown.arrow-down.prevent="move(1)"
-                                    @keydown.arrow-up.prevent="move(-1)"
-                                    @keydown.enter.prevent="selectHighlighted()"
-                                    @keydown.escape.stop="open = false"
-                                    placeholder="Search by name, room, or asset tag"
-                                    class="h-11 w-full rounded-xl border-0 bg-white pl-10 pr-3.5 text-sm text-slate-900 outline-none ring-1 ring-slate-200/90 placeholder:text-slate-400 transition focus-visible:ring-2 focus-visible:ring-[#0025cc]/40"
-                                    autocomplete="off"
-                                >
+                            <div class="grid grid-cols-1 gap-2 sm:grid-cols-[11.5rem_minmax(0,1fr)]">
+                                <div class="relative">
+                                    <select
+                                        id="adminBorrowRoomFilter"
+                                        x-model="roomFilter"
+                                        @change="openList()"
+                                        aria-label="Filter equipment by room"
+                                        class="h-11 w-full appearance-none rounded-xl border-0 bg-white pl-3 pr-8 text-sm font-medium text-slate-700 outline-none ring-1 ring-slate-200/90 transition focus-visible:ring-2 focus-visible:ring-[#0025cc]/40"
+                                    >
+                                        <option value="">All rooms</option>
+                                        <template x-for="r in rooms" :key="r">
+                                            <option :value="r" x-text="r"></option>
+                                        </template>
+                                    </select>
+                                    <i data-lucide="chevron-down" aria-hidden="true" class="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"></i>
+                                </div>
+                                <div class="relative">
+                                    <i data-lucide="search" aria-hidden="true" class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"></i>
+                                    <input
+                                        id="adminBorrowSearch"
+                                        type="text"
+                                        role="combobox"
+                                        aria-autocomplete="list"
+                                        :aria-expanded="open ? 'true' : 'false'"
+                                        aria-controls="adminBorrowSearchList"
+                                        aria-describedby="adminBorrowSearchHint"
+                                        :aria-activedescendant="(open && filtered.length) ? ('adminBorrowOpt-' + highlight) : null"
+                                        x-model="query"
+                                        @focus="openList()"
+                                        @input="openList()"
+                                        @keydown.arrow-down.prevent="move(1)"
+                                        @keydown.arrow-up.prevent="move(-1)"
+                                        @keydown.enter.prevent="selectHighlighted()"
+                                        @keydown.escape.stop="open = false"
+                                        placeholder="Search name, tag, or serial"
+                                        class="h-11 w-full rounded-xl border-0 bg-white pl-10 pr-3.5 text-sm text-slate-900 outline-none ring-1 ring-slate-200/90 placeholder:text-slate-400 transition focus-visible:ring-2 focus-visible:ring-[#0025cc]/40"
+                                        autocomplete="off"
+                                    >
+                                </div>
                             </div>
 
                             <div
@@ -1482,6 +1485,8 @@
 
     <div
     id="returnModal"
+    data-no-backdrop-close="1"
+    onclick="if (event.target === this) closeReturnModal()"
     class="fixed inset-0 z-50 hidden items-center justify-center bg-[#0b1220]/70 p-4"
 >
     <!-- ===================================== -->
@@ -1533,14 +1538,26 @@
             <!-- ===================================== -->
             <div class="min-h-0 flex-1 overflow-y-auto px-5 py-4">
 
-                <div class="mb-3 grid grid-cols-2 gap-x-4 gap-y-2 rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm">
+                <div class="mb-3 grid grid-cols-2 gap-x-4 gap-y-2.5 rounded-xl border border-slate-200 bg-slate-50/50 px-3.5 py-3 text-sm">
+                    <div class="min-w-0">
+                        <p class="text-[11px] text-slate-400">Borrower</p>
+                        <p id="returnBorrowerName" class="truncate font-semibold text-slate-950">—</p>
+                        <p id="returnBorrowerDept" class="hidden truncate text-[11px] text-slate-500"></p>
+                    </div>
+                    <div class="min-w-0">
+                        <p class="text-[11px] text-slate-400">Slip #</p>
+                        <p id="returnSlipNo" class="truncate font-mono text-xs font-semibold text-slate-800">—</p>
+                    </div>
                     <div class="min-w-0">
                         <p class="text-[11px] text-slate-400">Equipment</p>
                         <p id="returnEquipmentName" class="truncate font-medium text-slate-950"></p>
                     </div>
                     <div class="min-w-0">
-                        <p class="text-[11px] text-slate-400">Still out</p>
-                        <p id="returnEquipmentQty" class="truncate font-medium text-slate-950"></p>
+                        <p class="text-[11px] text-slate-400">Items to process</p>
+                        <p class="mt-0.5 inline-flex items-center gap-1.5 font-medium text-slate-950">
+                            <i data-lucide="lock" class="h-3.5 w-3.5 shrink-0 text-slate-400"></i>
+                            <span id="returnEquipmentQty" class="truncate"></span>
+                        </p>
                     </div>
                     <div class="min-w-0">
                         <p class="text-[11px] text-slate-400">Tracking</p>
@@ -1550,16 +1567,6 @@
                         <p class="text-[11px] text-slate-400">Borrowed from</p>
                         <p id="returnEquipmentFrom" class="truncate font-medium text-slate-950"></p>
                     </div>
-                    <div class="col-span-2 min-w-0">
-                        <p class="text-[11px] text-slate-400">Uniqueness</p>
-                        <details id="returnUniquenessDetails" class="group mt-1">
-                            <summary class="flex cursor-pointer list-none items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-900 [&::-webkit-details-marker]:hidden">
-                                <span id="returnUniquenessSummary" class="truncate">—</span>
-                                <i data-lucide="chevron-down" class="h-3.5 w-3.5 shrink-0 text-slate-400 transition group-open:rotate-180"></i>
-                            </summary>
-                            <ul id="returnEquipmentUniqueness" class="mt-1 max-h-28 space-y-1 overflow-y-auto overscroll-contain rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs leading-4 text-slate-700"></ul>
-                        </details>
-                    </div>
                 </div>
 
                 <div id="returnOverdueNotice" class="mb-3 hidden rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">
@@ -1567,102 +1574,73 @@
                 </div>
 
                 <div class="space-y-3">
-
-                    <div>
-                        <label for="returnQuantity" class="mb-1.5 block text-sm font-medium text-slate-700">
-                            Quantity to process <span class="text-rose-500">*</span>
-                        </label>
-                        <input
-                            type="number"
-                            id="returnQuantity"
-                            name="return_quantity"
-                            min="1"
-                            step="1"
-                            inputmode="numeric"
-                            required
-                            oninput="syncReturnQuantities()"
-                            onblur="syncReturnQuantities(true)"
-                            class="w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none transition hover:border-slate-300 focus:border-slate-400 focus:ring-4 focus:ring-slate-100"
-                        >
-                        <p id="returnQuantityHint" class="mt-1 text-xs text-slate-400"></p>
-                    </div>
-
+                    <input type="hidden" id="returnQuantity" name="return_quantity" value="1">
                     <input type="hidden" id="returnDamagedQuantity" name="damaged_quantity" value="0">
                     <input type="hidden" id="returnMissingQuantity" name="missing_quantity" value="0">
-
-                    <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                        {{-- Damaged items checkbox dropdown --}}
-                        <div>
-                            <div class="mb-1.5 flex items-center justify-between gap-2">
-                                <span class="text-sm font-medium text-slate-700">Damaged items</span>
-                                <span id="returnDamageFeeLabel" class="text-[11px] text-slate-400"></span>
-                            </div>
-                            <details id="returnDamagedDropdown" class="group">
-                                <summary class="flex h-10 cursor-pointer list-none items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-700 transition hover:border-slate-300 [&::-webkit-details-marker]:hidden">
-                                    <span id="returnDamagedSummary" class="truncate text-xs font-medium text-slate-500">None selected</span>
-                                    <i data-lucide="chevron-down" class="h-4 w-4 shrink-0 text-slate-400 transition group-open:rotate-180"></i>
-                                </summary>
-                                <div id="returnDamagedList" class="mt-1.5 max-h-40 space-y-1 overflow-y-auto overscroll-contain rounded-lg border border-slate-200 bg-slate-50/80 p-2"></div>
-                            </details>
-                        </div>
-
-                        {{-- Missing items checkbox dropdown --}}
-                        <div>
-                            <div class="mb-1.5 flex items-center justify-between gap-2">
-                                <span class="text-sm font-medium text-slate-700">Missing items</span>
-                                <span class="text-[11px] text-rose-500">Charged at item cost</span>
-                            </div>
-                            <details id="returnMissingDropdown" class="group">
-                                <summary class="flex h-10 cursor-pointer list-none items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-700 transition hover:border-slate-300 [&::-webkit-details-marker]:hidden">
-                                    <span id="returnMissingSummary" class="truncate text-xs font-medium text-slate-500">None selected</span>
-                                    <i data-lucide="chevron-down" class="h-4 w-4 shrink-0 text-slate-400 transition group-open:rotate-180"></i>
-                                </summary>
-                                <div id="returnMissingList" class="mt-1.5 max-h-40 space-y-1 overflow-y-auto overscroll-contain rounded-lg border border-slate-200 bg-slate-50/80 p-2"></div>
-                            </details>
-                        </div>
-                    </div>
+                    <input type="hidden" id="returnRoom" name="return_room_id" value="{{ ($returnStorageRooms ?? collect())->first()->room_id ?? '' }}">
+                    <div id="returnHiddenUnitInputs" class="hidden"></div>
 
                     <div>
-                        <label
-                            for="returnRoom"
-                            class="mb-1.5 block text-sm font-medium text-slate-700"
-                        >
-                            Return to
-                        </label>
-
-                        <select
-                            id="returnRoom"
-                            name="return_room_id"
-                            class="w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none transition hover:border-slate-300 focus:border-slate-400 focus:ring-4 focus:ring-slate-100"
-                        >
-                            @foreach (($returnStorageRooms ?? collect()) as $storageRoom)
-                                <option value="{{ $storageRoom->room_id }}" data-storage-room="1">{{ $storageRoom->room_name }} (Storage)</option>
-                            @endforeach
-                        </select>
+                        <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                                <div class="flex items-center gap-2">
+                                    <span class="text-sm font-medium text-slate-700">Items &amp; return destination</span>
+                                    <span id="returnUnitsTotalBadge" class="inline-flex items-center rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600"></span>
+                                </div>
+                                <!--<p class="text-[11px] text-slate-400">Good returns to room or storage · Damaged routes to storage · Missing has no return place.</p>-->
+                            </div>
+                            <span id="returnConditionCounts" class="text-[11px] font-medium text-slate-500"></span>
+                        </div>
+                        <div id="returnUnitCards" class="max-h-64 space-y-2 overflow-y-auto overscroll-contain pr-0.5"></div>
                     </div>
 
-                    <div class="rounded-xl border border-slate-200 px-3.5 py-2.5">
-                        <div class="grid grid-cols-2 gap-3 text-sm">
-                            <div>
-                                <p class="text-[11px] text-slate-400">Days overdue</p>
-                                <p id="returnLateDays" class="font-medium text-slate-950">0</p>
+                    <div class="rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3">
+                        <div class="flex items-center justify-between gap-2 border-b border-dashed border-slate-200 pb-2">
+                            <span class="text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500">Fee summary</span>
+                            <div class="flex items-center gap-2">
+                                <span id="returnLateDays" class="text-[11px] font-medium text-slate-500">On time</span>
+                                <button
+                                    type="button"
+                                    id="returnPrintSlipBtn"
+                                    onclick="printBorrowFineSlip()"
+                                    class="hidden inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-700 transition hover:bg-slate-50 hover:text-slate-950"
+                                    title="Print return & fine slip for borrower"
+                                >
+                                    <i data-lucide="printer" class="h-3 w-3 text-slate-500"></i>
+                                    <span>Print slip</span>
+                                </button>
                             </div>
-                            <div>
-                                <p class="text-[11px] text-slate-400">Late fee</p>
-                                <p id="returnLateFee" class="font-medium text-slate-950">₱0.00</p>
+                        </div>
+
+                        <div class="divide-y divide-slate-100 text-sm">
+                            <div class="flex items-start justify-between gap-4 py-2">
+                                <div class="min-w-0">
+                                    <p class="text-[13px] font-medium text-slate-700">Late fee</p>
+                                    <p id="returnLateDetail" class="mt-0.5 text-[11px] text-slate-400">Returned on time</p>
+                                </div>
+                                <span id="returnLateFee" class="shrink-0 text-[13px] font-semibold tabular-nums text-slate-900">₱0.00</span>
+                            </div>
+
+                            <div class="flex items-start justify-between gap-4 py-2">
+                                <div class="min-w-0">
+                                    <p class="text-[13px] font-medium text-slate-700">Damage fee</p>
+                                    <p id="returnDamageDetail" class="mt-0.5 text-[11px] text-slate-400">No damaged items</p>
+                                </div>
+                                <span id="returnDamageFee" class="shrink-0 text-[13px] font-semibold tabular-nums text-slate-900">₱0.00</span>
+                            </div>
+
+                            <div class="flex items-start justify-between gap-4 py-2">
+                                <div class="min-w-0">
+                                    <p class="text-[13px] font-medium text-slate-700">Missing item fine</p>
+                                    <p id="returnMissingDetail" class="mt-0.5 text-[11px] text-slate-400">No missing items</p>
+                                </div>
+                                <span id="returnMissingFine" class="shrink-0 text-[13px] font-semibold tabular-nums text-rose-700">₱0.00</span>
                             </div>
                         </div>
-                        <div class="mt-2 flex items-center justify-between gap-4 border-t border-slate-100 pt-2 text-sm">
-                            <span class="text-slate-500">Damage fee</span>
-                            <span id="returnDamageFee" class="font-medium text-slate-950">₱0.00</span>
-                        </div>
-                        <div class="mt-2 flex items-center justify-between gap-4 border-t border-slate-100 pt-2 text-sm">
-                            <span class="text-slate-500">Missing item fine</span>
-                            <span id="returnMissingFine" class="font-medium text-rose-700">₱0.00</span>
-                        </div>
-                        <div class="mt-2 flex items-center justify-between gap-4 border-t border-slate-100 pt-2 text-sm">
-                            <span class="font-medium text-slate-700">Amount due</span>
-                            <span id="returnFeeTotal" class="text-base font-semibold text-slate-950">₱0.00</span>
+
+                        <div class="mt-1 flex items-center justify-between gap-4 border-t border-dashed border-slate-300 pt-2.5">
+                            <span class="text-sm font-semibold text-slate-900">Total amount due</span>
+                            <span id="returnFeeTotal" class="text-base font-bold tabular-nums text-slate-950">₱0.00</span>
                         </div>
                     </div>
 
@@ -1712,7 +1690,8 @@
 
                 <button
                     type="submit"
-                    class="rounded-lg bg-[#0025cc] px-4 py-2.5 text-sm font-medium text-white transition hover:bg-[#001fad] focus:outline-none focus:ring-4 focus:ring-slate-200 active:bg-[#001a99]"
+                    id="returnConfirmBtn"
+                    class="rounded-lg bg-[#0025cc] px-4 py-2.5 text-sm font-medium text-white transition hover:bg-[#001fad] focus:outline-none focus:ring-4 focus:ring-slate-200 active:bg-[#001a99] disabled:cursor-not-allowed disabled:opacity-50"
                 >
                     Confirm return
                 </button>
@@ -1720,6 +1699,49 @@
         </form>
     </div>
 </div>
+
+    {{-- Minimalist Discard Return Changes Verification Modal --}}
+    <div
+        id="discardReturnModal"
+        data-no-backdrop-close="1"
+        onclick="if (event.target === this) closeDiscardReturnModal()"
+        class="fixed inset-0 z-[110] hidden items-center justify-center bg-black/50 p-4"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="discardReturnTitle"
+    >
+        <div class="w-full max-w-sm overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+            <div class="flex items-start gap-3 px-5 pt-5 pb-4">
+                <div class="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-600 ring-1 ring-amber-100">
+                    <i data-lucide="alert-triangle" class="h-4 w-4"></i>
+                </div>
+                <div class="min-w-0 flex-1">
+                    <h3 id="discardReturnTitle" class="text-[15px] font-semibold tracking-tight text-slate-900">
+                        Discard return changes?
+                    </h3>
+                    <p class="mt-1 text-xs leading-relaxed text-slate-500">
+                        You have unsaved condition selections, fines, or remarks. Closing now will discard them.
+                    </p>
+                </div>
+            </div>
+            <div class="flex items-center justify-end gap-2 border-t border-slate-100 bg-slate-50/50 px-5 py-3">
+                <button
+                    type="button"
+                    onclick="closeDiscardReturnModal()"
+                    class="inline-flex h-9 items-center justify-center rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+                >
+                    Keep editing
+                </button>
+                <button
+                    type="button"
+                    onclick="confirmDiscardReturnModal()"
+                    class="inline-flex h-9 items-center justify-center rounded-lg bg-rose-600 px-3.5 text-xs font-semibold text-white shadow-sm transition hover:bg-rose-700"
+                >
+                    Discard &amp; close
+                </button>
+            </div>
+        </div>
+    </div>
 
 @if ($canEditBorrowFees ?? false)
     <div id="borrowFeesModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/40 p-4">
@@ -1768,7 +1790,24 @@
                                 class="w-full border-0 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none"
                             >
                         </span>
-                        <span class="mt-1 block text-xs font-normal text-slate-400">Added when damage is found during inspection.</span>
+                        <span class="mt-1 block text-xs font-normal text-slate-400">Default fine when an item is returned damaged.</span>
+                    </label>
+                    <label class="block text-sm font-medium text-slate-700">
+                        Missing item fee
+                        <span class="mt-2 flex overflow-hidden rounded-lg border border-slate-200 focus-within:border-slate-400 focus-within:ring-4 focus-within:ring-slate-100">
+                            <span class="flex items-center bg-slate-50 px-3 text-sm font-semibold text-slate-600">₱</span>
+                            <input
+                                type="text"
+                                inputmode="decimal"
+                                name="missing_fee"
+                                required
+                                data-peso-fee
+                                autocomplete="off"
+                                value="{{ ($borrowFeeRates['missing_fee'] ?? 0) > 0 ? number_format($borrowFeeRates['missing_fee'], 2) : '' }}"
+                                class="w-full border-0 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none"
+                            >
+                        </span>
+                        <span class="mt-1 block text-xs font-normal text-slate-400">Default fine for missing non-procurement items (procurement items use their unit price).</span>
                     </label>
                 </div>
                 <div class="flex items-center justify-end gap-2 border-t border-slate-100 px-6 py-4">
@@ -1779,6 +1818,76 @@
         </div>
     </div>
 @endif
+
+    {{-- Minimalist Deny Online Borrow Modal --}}
+    <div
+        id="denyOnlineBorrowModal"
+        class="fixed inset-0 z-[100] hidden items-center justify-center bg-black/50 p-4"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="denyOnlineBorrowTitle"
+        onclick="if (event.target === this) closeDenyOnlineBorrowModal()"
+    >
+        <div class="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+            <div class="flex items-start justify-between gap-3 px-6 pt-6 pb-4">
+                <div class="flex items-start gap-3">
+                    <div class="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-rose-50 text-rose-600 ring-1 ring-rose-100">
+                        <i data-lucide="x-circle" class="h-4 w-4"></i>
+                    </div>
+                    <div>
+                        <h3 id="denyOnlineBorrowTitle" class="text-[15px] font-semibold tracking-tight text-slate-900">
+                            Deny online borrow?
+                        </h3>
+                        <p id="denyOnlineBorrowSlipLabel" class="mt-0.5 text-xs text-slate-500">
+                            This request will be marked as denied and the borrower will be notified.
+                        </p>
+                    </div>
+                </div>
+                <button
+                    type="button"
+                    onclick="closeDenyOnlineBorrowModal()"
+                    class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
+                    aria-label="Close"
+                >
+                    <i data-lucide="x" class="h-4 w-4"></i>
+                </button>
+            </div>
+
+            <div class="px-6 pb-5">
+                <div class="flex items-center justify-between mb-1.5">
+                    <label for="denyOnlineBorrowReason" class="text-xs font-medium text-slate-700">
+                        Reason <span class="font-normal text-slate-400">(optional)</span>
+                    </label>
+                    <span id="denyOnlineBorrowCounter" class="text-[11px] text-slate-400">0 / 500</span>
+                </div>
+                <textarea
+                    id="denyOnlineBorrowReason"
+                    rows="3"
+                    maxlength="500"
+                    placeholder="Why is this request denied?"
+                    oninput="const c = document.getElementById('denyOnlineBorrowCounter'); if (c) c.textContent = this.value.length + ' / 500';"
+                    class="w-full resize-none rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 text-sm text-slate-800 placeholder:text-slate-400 outline-none transition focus:border-slate-400 focus:bg-white focus:ring-2 focus:ring-slate-100"
+                ></textarea>
+            </div>
+
+            <div class="flex items-center justify-end gap-2 border-t border-slate-100 bg-slate-50/50 px-6 py-3.5">
+                <button
+                    type="button"
+                    onclick="closeDenyOnlineBorrowModal()"
+                    class="inline-flex h-9 items-center justify-center rounded-lg border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+                >
+                    Cancel
+                </button>
+                <button
+                    type="button"
+                    onclick="confirmDenyOnlineBorrow()"
+                    class="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-rose-600 px-4 text-xs font-semibold text-white shadow-sm transition hover:bg-rose-700"
+                >
+                    Deny request
+                </button>
+            </div>
+        </div>
+    </div>
 
     <script>
         function borrowerPicker(people) {
@@ -1810,17 +1919,30 @@
                 query: '',
                 open: false,
                 highlight: 0,
+                roomFilter: '',
                 cart: [],
                 pickerError: '',
                 cartError: '',
                 liveStatus: '',
+                get rooms() {
+                    return Array.from(new Set(
+                        this.catalog
+                            .filter((item) => item.available > 0)
+                            .map((item) => String(item.room || '').trim())
+                            .filter(Boolean)
+                    )).sort((a, b) => a.localeCompare(b));
+                },
                 get filtered() {
                     const q = String(this.query || '').trim().toLowerCase();
+                    const roomVal = String(this.roomFilter || '').trim();
                     return this.catalog
                         .filter((item) => item.available > 0)
+                        .filter((item) => !this.cart.some((line) => line.id === item.id))
+                        .filter((item) => !roomVal || String(item.room || '').trim() === roomVal)
                         .filter((item) => {
                             if (!q) return true;
-                            return [item.name, item.room, item.assetTag]
+                            return [item.name, item.room, item.assetTag, item.serial, item.brand, item.model]
+                                .filter(Boolean)
                                 .join(' ')
                                 .toLowerCase()
                                 .includes(q);
@@ -1846,9 +1968,14 @@
                 },
                 meta(item) {
                     const bits = [];
-                    if (item.room) bits.push(item.room);
+                    const isBulk = String(item.tracking || '') === 'Bulk' || Number(item.available || 0) > 1;
+                    if (isBulk) bits.push('Bulk lot');
                     if (item.assetTag) bits.push(item.assetTag);
-                    bits.push((item.tracking || 'Individual') + ' · ' + item.available + ' available');
+                    if (item.serial) bits.push('SN ' + item.serial);
+                    const brandModel = [item.brand, item.model].filter(Boolean).join(' ');
+                    if (brandModel) bits.push(brandModel);
+                    if (item.room) bits.push(item.room);
+                    if (isBulk) bits.push(item.available + ' available');
                     const pending = Number(item.pending || 0);
                     if (pending > 0) bits.push(pending + ' pending');
                     return bits.join(' · ');
@@ -1867,6 +1994,7 @@
                 },
                 reset() {
                     this.query = '';
+                    this.roomFilter = '';
                     this.open = false;
                     this.highlight = 0;
                     this.cart = [];
@@ -1912,6 +2040,9 @@
                             name: item.name,
                             room: item.room,
                             assetTag: item.assetTag,
+                            serial: item.serial || '',
+                            brand: item.brand || '',
+                            model: item.model || '',
                             tracking: item.tracking,
                             available: item.available,
                             pending: Number(item.pending || 0),
@@ -2268,33 +2399,65 @@
             updateBorrowerCaution('');
         }
 
-        window.submitDenyOnlineBorrow = async function (event, slipNo) {
-            event.preventDefault();
-            const form = event.target;
-            let reason = '';
-            if (window.Swal) {
-                const result = await Swal.fire({
-                    title: 'Deny online borrow?',
-                    input: 'textarea',
-                    inputLabel: 'Reason (optional)',
-                    inputPlaceholder: 'Why is this request denied?',
-                    showCancelButton: true,
-                    confirmButtonText: 'Deny request',
-                    confirmButtonColor: '#be123c',
-                    cancelButtonText: 'Cancel',
-                    inputAttributes: { maxlength: 500 },
-                });
-                if (!result.isConfirmed) return false;
-                reason = String(result.value || '').trim();
-            } else {
-                if (!window.confirm('Deny online borrow slip ' + slipNo + '?')) return false;
-                reason = String(window.prompt('Denial reason (optional)', '') || '').trim();
+        let pendingDenyBorrowForm = null;
+
+        window.closeDenyOnlineBorrowModal = function () {
+            const modal = document.getElementById('denyOnlineBorrowModal');
+            if (!modal) return;
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+            pendingDenyBorrowForm = null;
+            document.body.style.overflow = '';
+        };
+
+        window.confirmDenyOnlineBorrow = function () {
+            if (!pendingDenyBorrowForm) {
+                closeDenyOnlineBorrowModal();
+                return;
             }
+            const form = pendingDenyBorrowForm;
+            const textarea = document.getElementById('denyOnlineBorrowReason');
+            const reason = String(textarea?.value || '').trim();
             const reasonInput = form.querySelector('input[name="reason"]');
             if (reasonInput) reasonInput.value = reason;
+            closeDenyOnlineBorrowModal();
             form.submit();
+        };
+
+        window.submitDenyOnlineBorrow = function (event, slipNo) {
+            event.preventDefault();
+            const form = event.target;
+            const modal = document.getElementById('denyOnlineBorrowModal');
+            if (!modal) return false;
+
+            pendingDenyBorrowForm = form;
+            const textarea = document.getElementById('denyOnlineBorrowReason');
+            const counter = document.getElementById('denyOnlineBorrowCounter');
+            const subtitle = document.getElementById('denyOnlineBorrowSlipLabel');
+            if (textarea) textarea.value = '';
+            if (counter) counter.textContent = '0 / 500';
+            if (subtitle) {
+                subtitle.textContent = slipNo
+                    ? ('Slip ' + slipNo + ' will be marked as denied.')
+                    : 'This request will be marked as denied.';
+            }
+
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            document.body.style.overflow = 'hidden';
+            if (window.lucide) window.lucide.createIcons();
+            setTimeout(() => textarea?.focus(), 40);
             return false;
         };
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') {
+                const modal = document.getElementById('denyOnlineBorrowModal');
+                if (modal && !modal.classList.contains('hidden')) {
+                    closeDenyOnlineBorrowModal();
+                }
+            }
+        });
 
 
         const borrowFeeRates = @json(\App\Support\BorrowingFees::rates());
@@ -2330,79 +2493,499 @@
         }
 
         let returnUnitItems = [];
+        const returnStorageRooms = @json(($returnStorageRooms ?? collect())->map(fn ($r) => ['id' => (int) $r->room_id, 'name' => (string) $r->room_name])->values()->all());
+        let returnUnitState = {};
 
-        function getCheckedReturnKeys(name) {
-            return Array.from(document.querySelectorAll('#returnModal input[name="' + name + '"]:checked'))
-                .map((el) => el.value);
+        function defaultStorageRoomId() {
+            return returnStorageRooms.length ? String(returnStorageRooms[0].id) : '';
         }
 
-        function onReturnUnitToggle(kind, key, checked) {
-            if (checked) {
-                const otherName = kind === 'damaged' ? 'missing_units[]' : 'damaged_units[]';
-                const other = document.querySelector('#returnModal input[name="' + otherName + '"][value="' + CSS.escape(key) + '"]');
-                if (other) other.checked = false;
+        function defaultStorageRoomName() {
+            return returnStorageRooms.length ? returnStorageRooms[0].name : 'Storage Room';
+        }
+
+        function isStorageRoomId(roomId) {
+            return returnStorageRooms.some((r) => String(r.id) === String(roomId));
+        }
+
+        function effectiveReturnUnits() {
+            if (returnUnitItems.length) {
+                return returnUnitItems;
             }
-            const damagedKeys = getCheckedReturnKeys('damaged_units[]');
-            const missingKeys = getCheckedReturnKeys('missing_units[]');
-            const minNeeded = damagedKeys.length + missingKeys.length;
+            const modal = document.getElementById('returnModal');
+            const fallbackFromId = Number(modal?.dataset.fromRoomId || 0);
+            const fallbackFromName = String(modal?.dataset.fromRoom || '').trim();
+            return returnUniquenessLines.map((line, idx) => ({
+                key: '0:' + idx,
+                name: document.getElementById('returnEquipmentName')?.innerText || 'Equipment',
+                label: line,
+                unit_cost: 0,
+                from_room_id: fallbackFromId,
+                from_room: fallbackFromName,
+            }));
+        }
+
+        function isUnitSelectedForReturn(unitKey) {
+            const st = returnUnitState[unitKey];
+            return st ? (st.selected !== false) : true;
+        }
+
+        function getSelectedReturnUnits() {
+            return effectiveReturnUnits().filter((u) => isUnitSelectedForReturn(u.key));
+        }
+
+        function getReturnKeysByCondition(condition) {
+            return getSelectedReturnUnits()
+                .filter((u) => (returnUnitState[u.key]?.condition || 'Good') === condition)
+                .map((u) => u.key);
+        }
+
+        function toggleReturnUnitSelected(unit, checked) {
+            const state = returnUnitState[unit.key] || {
+                selected: true,
+                condition: 'Good',
+                roomId: Number(unit.from_room_id || 0) > 0 ? String(unit.from_room_id) : defaultStorageRoomId(),
+                damageFine: defaultUnitDamageFine(),
+                missingFine: defaultUnitMissingFine(unit),
+            };
+            state.selected = !!checked;
+            returnUnitState[unit.key] = state;
+            renderReturnUnitCards();
+            syncReturnQuantities(false);
+        }
+
+        function defaultUnitDamageFine() {
+            return Math.round(Math.max(0, Number(borrowFeeRates.damage_fee || 0)) * 100) / 100;
+        }
+
+        function defaultUnitMissingFine(unit) {
+            const unitCost = unit?.is_procurement ? Number(unit?.unit_cost || 0) : 0;
+            if (unitCost > 0) {
+                return Math.round(unitCost * 100) / 100;
+            }
+            return Math.round(Math.max(0, Number(borrowFeeRates.missing_fee || 0)) * 100) / 100;
+        }
+
+        function setReturnUnitCondition(unit, condition) {
+            const state = returnUnitState[unit.key] || {
+                condition: 'Good',
+                roomId: '',
+                damageFine: defaultUnitDamageFine(),
+                missingFine: defaultUnitMissingFine(unit),
+            };
+            state.condition = condition;
+            if (state.damageFine === undefined || state.damageFine === null || Number.isNaN(Number(state.damageFine))) {
+                state.damageFine = defaultUnitDamageFine();
+            }
+            if (state.missingFine === undefined || state.missingFine === null || Number.isNaN(Number(state.missingFine))) {
+                state.missingFine = defaultUnitMissingFine(unit);
+            }
+            if (condition === 'Good') {
+                const fromId = Number(unit.from_room_id || 0);
+                state.roomId = fromId > 0 ? String(fromId) : defaultStorageRoomId();
+            } else if (condition === 'Damaged') {
+                state.roomId = isStorageRoomId(state.roomId) ? state.roomId : defaultStorageRoomId();
+            } else {
+                state.roomId = '';
+            }
+            returnUnitState[unit.key] = state;
+
+            const damagedCount = getReturnKeysByCondition('Damaged').length;
+            const missingCount = getReturnKeysByCondition('Missing').length;
+            const minNeeded = damagedCount + missingCount;
             const qtyInput = document.getElementById('returnQuantity');
             const max = returnOutstanding();
             if (qtyInput && minNeeded > Number(qtyInput.value || 0)) {
                 qtyInput.value = String(Math.min(max, minNeeded));
             }
+
+            renderReturnUnitCards();
             syncReturnQuantities(false);
         }
 
-        function renderReturnUnitCheckboxes() {
-            const damagedList = document.getElementById('returnDamagedList');
-            const missingList = document.getElementById('returnMissingList');
-            if (!damagedList || !missingList) return;
+        function formatFineInputValue(amount) {
+            const num = Number(amount);
+            if (!Number.isFinite(num) || num < 0) return '0.00';
+            return num.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        }
 
-            damagedList.replaceChildren();
-            missingList.replaceChildren();
+        function setReturnUnitFine(unit, kind, rawVal) {
+            if (!returnUnitState[unit.key]) {
+                returnUnitState[unit.key] = {
+                    condition: kind === 'damage' ? 'Damaged' : 'Missing',
+                    roomId: kind === 'damage' ? defaultStorageRoomId() : '',
+                    damageFine: defaultUnitDamageFine(),
+                    missingFine: defaultUnitMissingFine(unit),
+                };
+            }
+            const cleaned = String(rawVal || '').replace(/[^0-9.]/g, '');
+            const parsed = Number(cleaned);
+            const safe = Number.isFinite(parsed) && parsed >= 0 ? Math.round(parsed * 100) / 100 : 0;
+            if (kind === 'damage') {
+                returnUnitState[unit.key].damageFine = safe;
+            } else {
+                returnUnitState[unit.key].missingFine = safe;
+            }
+            syncReturnHiddenInputs();
+            refreshReturnFees();
+        }
 
-            const units = returnUnitItems.length
-                ? returnUnitItems
-                : returnUniquenessLines.map((line, idx) => ({
-                    key: '0:' + idx,
-                    name: document.getElementById('returnEquipmentName')?.innerText || 'Equipment',
-                    label: line,
-                    unit_cost: 0,
-                }));
+        function computeUnitDamageFine(unit, state) {
+            if (state && state.damageFine !== undefined && state.damageFine !== null && !Number.isNaN(Number(state.damageFine))) {
+                return Math.max(0, Number(state.damageFine));
+            }
+            return defaultUnitDamageFine();
+        }
+
+        function computeUnitMissingFine(unit, state) {
+            if (state && state.missingFine !== undefined && state.missingFine !== null && !Number.isNaN(Number(state.missingFine))) {
+                return Math.max(0, Number(state.missingFine));
+            }
+            return defaultUnitMissingFine(unit);
+        }
+
+        function setReturnUnitRoom(unitKey, roomId) {
+            if (!returnUnitState[unitKey]) {
+                returnUnitState[unitKey] = { condition: 'Good', roomId: '' };
+            }
+            returnUnitState[unitKey].roomId = String(roomId || '');
+            syncReturnHiddenInputs();
+        }
+
+        function syncReturnHiddenInputs() {
+            const container = document.getElementById('returnHiddenUnitInputs');
+            if (!container) return;
+            container.replaceChildren();
+
+            const units = effectiveReturnUnits();
+            units.forEach((unit) => {
+                const state = returnUnitState[unit.key] || {
+                    selected: true,
+                    condition: 'Good',
+                    roomId: defaultStorageRoomId(),
+                    damageFine: defaultUnitDamageFine(),
+                    missingFine: defaultUnitMissingFine(unit),
+                };
+                if (state.selected === false) {
+                    return;
+                }
+                const selInput = document.createElement('input');
+                selInput.type = 'hidden';
+                selInput.name = 'selected_units[]';
+                selInput.value = unit.key;
+                container.appendChild(selInput);
+
+                if (state.condition === 'Damaged') {
+                    const input = document.createElement('input');
+                    input.type = 'hidden';
+                    input.name = 'damaged_units[]';
+                    input.value = unit.key;
+                    container.appendChild(input);
+
+                    const fineInput = document.createElement('input');
+                    fineInput.type = 'hidden';
+                    fineInput.name = 'damaged_unit_fines[' + unit.key + ']';
+                    fineInput.value = computeUnitDamageFine(unit, state).toFixed(2);
+                    container.appendChild(fineInput);
+                } else if (state.condition === 'Missing') {
+                    const input = document.createElement('input');
+                    input.type = 'hidden';
+                    input.name = 'missing_units[]';
+                    input.value = unit.key;
+                    container.appendChild(input);
+
+                    const fineInput = document.createElement('input');
+                    fineInput.type = 'hidden';
+                    fineInput.name = 'missing_unit_fines[' + unit.key + ']';
+                    fineInput.value = computeUnitMissingFine(unit, state).toFixed(2);
+                    container.appendChild(fineInput);
+                }
+                if (state.condition !== 'Missing' && state.roomId) {
+                    const roomInput = document.createElement('input');
+                    roomInput.type = 'hidden';
+                    roomInput.name = 'unit_return_rooms[' + unit.key + ']';
+                    roomInput.value = state.roomId;
+                    container.appendChild(roomInput);
+                }
+            });
+
+            const fallbackRoomInput = document.getElementById('returnRoom');
+            if (fallbackRoomInput) {
+                const firstPhysical = units.find((u) => (returnUnitState[u.key]?.condition || 'Good') !== 'Missing');
+                fallbackRoomInput.value = (firstPhysical && returnUnitState[firstPhysical.key]?.roomId) || defaultStorageRoomId();
+            }
+        }
+
+        function renderReturnUnitCards() {
+            const list = document.getElementById('returnUnitCards');
+            if (!list) return;
+            list.replaceChildren();
+
+            const units = effectiveReturnUnits();
+            const showCheckboxes = units.length > 1;
+            const damageRate = Number(borrowFeeRates.damage_fee || 0);
 
             units.forEach((unit) => {
-                const makeRow = (kind) => {
-                    const label = document.createElement('label');
-                    label.className = 'flex cursor-pointer items-center justify-between gap-2 rounded-md bg-white px-2.5 py-1.5 text-xs text-slate-700 ring-1 ring-slate-200/70 transition hover:bg-slate-50';
-                    const left = document.createElement('span');
-                    left.className = 'flex min-w-0 items-center gap-2';
+                const state = returnUnitState[unit.key] || {
+                    selected: true,
+                    condition: 'Good',
+                    roomId: Number(unit.from_room_id || 0) > 0 ? String(unit.from_room_id) : defaultStorageRoomId(),
+                    damageFine: defaultUnitDamageFine(),
+                    missingFine: defaultUnitMissingFine(unit),
+                };
+                if (state.selected === undefined) state.selected = true;
+                returnUnitState[unit.key] = state;
+                const isSelected = state.selected !== false;
+
+                const card = document.createElement('div');
+                card.className = 'rounded-xl border p-3.5 transition ' + (
+                    !isSelected
+                        ? 'border-dashed border-slate-200 bg-slate-50/70 opacity-65'
+                        : state.condition === 'Missing'
+                            ? 'border-rose-200 bg-rose-50/35'
+                            : state.condition === 'Damaged'
+                                ? 'border-amber-200 bg-amber-50/35'
+                                : 'border-slate-200 bg-white'
+                );
+
+                // Top row: optional checkbox + equipment name/tag + 3-way condition toggle (or Still out badge)
+                const top = document.createElement('div');
+                top.className = 'flex items-start justify-between gap-3';
+
+                const leftWrap = document.createElement('div');
+                leftWrap.className = 'flex min-w-0 flex-1 items-start gap-2.5';
+
+                if (showCheckboxes) {
                     const cb = document.createElement('input');
                     cb.type = 'checkbox';
-                    cb.name = kind === 'damaged' ? 'damaged_units[]' : 'missing_units[]';
-                    cb.value = unit.key;
-                    cb.className = kind === 'damaged'
-                        ? 'h-3.5 w-3.5 rounded border-slate-300 text-amber-600 focus:ring-amber-500/30'
-                        : 'h-3.5 w-3.5 rounded border-slate-300 text-rose-600 focus:ring-rose-500/30';
-                    cb.addEventListener('change', () => onReturnUnitToggle(kind, unit.key, cb.checked));
-                    const txt = document.createElement('span');
-                    txt.className = 'truncate font-medium text-slate-800';
-                    txt.textContent = (unit.name ? (unit.name + ' · ') : '') + (unit.label || 'Unit');
-                    txt.title = txt.textContent;
-                    left.appendChild(cb);
-                    left.appendChild(txt);
-                    label.appendChild(left);
+                    cb.checked = isSelected;
+                    cb.className = 'mt-0.5 h-4 w-4 shrink-0 cursor-pointer rounded border-slate-300 text-[#0025cc] focus:ring-[#0025cc]/30';
+                    cb.title = isSelected ? 'Uncheck if item is not being returned today' : 'Check to include this item in today\'s return';
+                    cb.addEventListener('change', (e) => toggleReturnUnitSelected(unit, e.target.checked));
+                    leftWrap.appendChild(cb);
+                }
 
-                    if (kind === 'missing') {
-                        const costBadge = document.createElement('span');
-                        costBadge.className = 'shrink-0 font-mono text-[11px] font-semibold text-rose-700';
-                        costBadge.textContent = peso(Number(unit.unit_cost || 0));
-                        label.appendChild(costBadge);
+                const info = document.createElement('div');
+                info.className = 'min-w-0 flex-1';
+
+                const title = document.createElement('p');
+                title.className = 'truncate text-[13px] font-semibold text-slate-900';
+                title.textContent = unit.name || unit.label || 'Equipment';
+                title.title = (unit.name ? (unit.name + ' · ') : '') + (unit.label || '');
+                info.appendChild(title);
+
+                // Concise metadata line (tag/serial + borrowed-from room)
+                const metaParts = [];
+                if (unit.label && unit.label !== unit.name) {
+                    const cleanLabel = String(unit.label)
+                        .replace(/^Tag\s+/i, '')
+                        .replace(/\s*·\s*QR\s+.*$/i, '')
+                        .trim();
+                    if (cleanLabel) metaParts.push(cleanLabel);
+                }
+                if (unit.from_room) metaParts.push(unit.from_room);
+                if (metaParts.length) {
+                    const sub = document.createElement('p');
+                    sub.className = 'mt-0.5 truncate text-[11px] text-slate-500';
+                    sub.textContent = metaParts.join(' · ');
+                    sub.title = metaParts.join(' · ');
+                    info.appendChild(sub);
+                }
+
+                // Highlighted procurement price badge (only when from procurement)
+                const unitCost = unit.is_procurement ? Number(unit.unit_cost || 0) : 0;
+                if (isSelected && unit.is_procurement && unitCost > 0) {
+                    const priceRow = document.createElement('div');
+                    priceRow.className = 'mt-2';
+                    const pricePill = document.createElement('span');
+                    pricePill.className = 'inline-flex items-center gap-1.5 rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-[#0025cc] ring-1 ring-blue-200/80 tabular-nums';
+                    pricePill.textContent = 'Procurement price: ' + peso(unitCost);
+                    priceRow.appendChild(pricePill);
+                    info.appendChild(priceRow);
+                }
+                leftWrap.appendChild(info);
+                top.appendChild(leftWrap);
+
+                if (!isSelected) {
+                    const stillOut = document.createElement('span');
+                    stillOut.className = 'inline-flex shrink-0 items-center rounded-md bg-slate-200/70 px-2 py-0.5 text-[11px] font-semibold text-slate-600';
+                    stillOut.textContent = 'Still out';
+                    top.appendChild(stillOut);
+                    card.appendChild(top);
+                    list.appendChild(card);
+                    return;
+                }
+
+                const toggleWrap = document.createElement('div');
+                toggleWrap.className = 'inline-flex shrink-0 items-center rounded-lg bg-slate-100 p-0.5 text-[11px] font-medium';
+                ['Good', 'Damaged', 'Missing'].forEach((cond) => {
+                    const btn = document.createElement('button');
+                    btn.type = 'button';
+                    const active = state.condition === cond;
+                    btn.className = 'rounded-md px-2.5 py-1 transition ' + (
+                        active
+                            ? (cond === 'Good'
+                                ? 'bg-white text-emerald-700 shadow-sm ring-1 ring-emerald-200'
+                                : cond === 'Damaged'
+                                    ? 'bg-white text-amber-700 shadow-sm ring-1 ring-amber-200'
+                                    : 'bg-white text-rose-700 shadow-sm ring-1 ring-rose-200')
+                            : 'text-slate-500 hover:text-slate-800'
+                    );
+                    btn.textContent = cond;
+                    btn.addEventListener('click', () => setReturnUnitCondition(unit, cond));
+                    toggleWrap.appendChild(btn);
+                });
+                top.appendChild(toggleWrap);
+                card.appendChild(top);
+
+                // Bottom row: clean 2-sided destination + fine input
+                const destRow = document.createElement('div');
+                destRow.className = 'mt-3 flex flex-wrap items-center justify-between gap-2.5 border-t border-slate-200/60 pt-2.5';
+
+                if (state.condition === 'Good') {
+                    const lbl = document.createElement('span');
+                    lbl.className = 'text-[11px] font-medium text-slate-500';
+                    lbl.textContent = 'Return to';
+                    destRow.appendChild(lbl);
+
+                    const sel = document.createElement('select');
+                    sel.className = 'min-w-[200px] flex-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-800 outline-none transition focus:border-slate-400 focus:bg-white';
+
+                    const fromId = Number(unit.from_room_id || 0);
+                    if (fromId > 0 && unit.from_room && !isStorageRoomId(fromId)) {
+                        const optFrom = document.createElement('option');
+                        optFrom.value = String(fromId);
+                        optFrom.textContent = unit.from_room + ' (Borrowed from)';
+                        sel.appendChild(optFrom);
                     }
-                    return label;
-                };
-                damagedList.appendChild(makeRow('damaged'));
-                missingList.appendChild(makeRow('missing'));
+                    returnStorageRooms.forEach((sr) => {
+                        const opt = document.createElement('option');
+                        opt.value = String(sr.id);
+                        opt.textContent = sr.name + ' (Storage)';
+                        sel.appendChild(opt);
+                    });
+
+                    if (state.roomId && Array.from(sel.options).some((o) => o.value === String(state.roomId))) {
+                        sel.value = String(state.roomId);
+                    } else if (sel.options.length > 0) {
+                        state.roomId = sel.options[0].value;
+                        sel.value = state.roomId;
+                    }
+                    sel.addEventListener('change', () => setReturnUnitRoom(unit.key, sel.value));
+                    destRow.appendChild(sel);
+                } else if (state.condition === 'Damaged') {
+                    const left = document.createElement('div');
+                    left.className = 'flex min-w-0 flex-1 items-center gap-2';
+
+                    if (returnStorageRooms.length > 1) {
+                        const dot = document.createElement('span');
+                        dot.className = 'h-2 w-2 shrink-0 rounded-full bg-amber-500';
+                        left.appendChild(dot);
+
+                        const sel = document.createElement('select');
+                        sel.className = 'min-w-0 flex-1 rounded-lg border border-amber-200 bg-white px-2 py-1 text-xs font-medium text-slate-800 outline-none';
+                        returnStorageRooms.forEach((sr) => {
+                            const opt = document.createElement('option');
+                            opt.value = String(sr.id);
+                            opt.textContent = 'Under Maintenance → ' + sr.name;
+                            sel.appendChild(opt);
+                        });
+                        sel.value = isStorageRoomId(state.roomId) ? String(state.roomId) : defaultStorageRoomId();
+                        state.roomId = sel.value;
+                        sel.addEventListener('change', () => setReturnUnitRoom(unit.key, sel.value));
+                        left.appendChild(sel);
+                    } else {
+                        const dot = document.createElement('span');
+                        dot.className = 'h-2 w-2 shrink-0 rounded-full bg-amber-500';
+                        left.appendChild(dot);
+
+                        const txt = document.createElement('span');
+                        txt.className = 'truncate text-xs font-medium text-amber-900';
+                        txt.textContent = 'Under Maintenance · ' + defaultStorageRoomName();
+                        left.appendChild(txt);
+                    }
+                    destRow.appendChild(left);
+
+                    const unitDamageFine = computeUnitDamageFine(unit, state);
+                    const right = document.createElement('div');
+                    right.className = 'flex shrink-0 items-center gap-1.5';
+                    const fineLbl = document.createElement('span');
+                    fineLbl.className = 'text-[11px] font-medium text-amber-800/80';
+                    fineLbl.textContent = 'Fine';
+                    right.appendChild(fineLbl);
+
+                    const fineWrap = document.createElement('label');
+                    fineWrap.className = 'inline-flex items-center overflow-hidden rounded-lg border border-amber-200 bg-white focus-within:border-amber-400 focus-within:ring-2 focus-within:ring-amber-100';
+                    const prefix = document.createElement('span');
+                    prefix.className = 'bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-800';
+                    prefix.textContent = '₱';
+                    const fineInput = document.createElement('input');
+                    fineInput.type = 'text';
+                    fineInput.inputMode = 'decimal';
+                    fineInput.autocomplete = 'off';
+                    fineInput.value = formatFineInputValue(unitDamageFine);
+                    fineInput.className = 'w-28 border-0 bg-white px-2.5 py-1 text-right text-xs font-semibold tabular-nums text-slate-900 outline-none';
+                    fineInput.title = unitCost > 0
+                        ? ('Damage fine (Procurement price: ' + peso(unitCost) + ')')
+                        : 'Damage fine';
+                    fineInput.addEventListener('input', (e) => setReturnUnitFine(unit, 'damage', e.target.value));
+                    fineInput.addEventListener('blur', (e) => {
+                        e.target.value = formatFineInputValue(computeUnitDamageFine(unit, returnUnitState[unit.key]));
+                    });
+                    fineWrap.appendChild(prefix);
+                    fineWrap.appendChild(fineInput);
+                    right.appendChild(fineWrap);
+                    destRow.appendChild(right);
+                } else {
+                    const left = document.createElement('div');
+                    left.className = 'flex min-w-0 flex-1 items-center gap-2';
+                    const dot = document.createElement('span');
+                    dot.className = 'h-2 w-2 shrink-0 rounded-full bg-rose-500';
+                    left.appendChild(dot);
+
+                    const txt = document.createElement('span');
+                    txt.className = 'truncate text-xs font-medium text-rose-800';
+                    txt.textContent = 'For Replacement · No return location';
+                    left.appendChild(txt);
+                    destRow.appendChild(left);
+
+                    const unitMissingFine = computeUnitMissingFine(unit, state);
+                    const right = document.createElement('div');
+                    right.className = 'flex shrink-0 items-center gap-1.5';
+                    const fineLbl = document.createElement('span');
+                    fineLbl.className = 'text-[11px] font-medium text-rose-700/80';
+                    fineLbl.textContent = 'Fine';
+                    right.appendChild(fineLbl);
+
+                    const fineWrap = document.createElement('label');
+                    fineWrap.className = 'inline-flex items-center overflow-hidden rounded-lg border border-rose-200 bg-white focus-within:border-rose-400 focus-within:ring-2 focus-within:ring-rose-100';
+                    const prefix = document.createElement('span');
+                    prefix.className = 'bg-rose-50 px-2 py-1 text-xs font-semibold text-rose-700';
+                    prefix.textContent = '₱';
+                    const fineInput = document.createElement('input');
+                    fineInput.type = 'text';
+                    fineInput.inputMode = 'decimal';
+                    fineInput.autocomplete = 'off';
+                    fineInput.value = formatFineInputValue(unitMissingFine);
+                    fineInput.className = 'w-28 border-0 bg-white px-2.5 py-1 text-right text-xs font-semibold tabular-nums text-slate-900 outline-none';
+                    fineInput.title = unitCost > 0
+                        ? ('Missing item fine (Procurement price: ' + peso(unitCost) + ')')
+                        : 'Missing item fine';
+                    fineInput.addEventListener('input', (e) => setReturnUnitFine(unit, 'missing', e.target.value));
+                    fineInput.addEventListener('blur', (e) => {
+                        e.target.value = formatFineInputValue(computeUnitMissingFine(unit, returnUnitState[unit.key]));
+                    });
+                    fineWrap.appendChild(prefix);
+                    fineWrap.appendChild(fineInput);
+                    right.appendChild(fineWrap);
+                    destRow.appendChild(right);
+                }
+
+                card.appendChild(destRow);
+                list.appendChild(card);
             });
+
+            syncReturnHiddenInputs();
         }
 
         function syncReturnQuantities(finalize) {
@@ -2411,45 +2994,45 @@
             const damagedInput = document.getElementById('returnDamagedQuantity');
             const missingInput = document.getElementById('returnMissingQuantity');
 
-            const damagedKeys = getCheckedReturnKeys('damaged_units[]');
-            const missingKeys = getCheckedReturnKeys('missing_units[]');
+            const selectedUnits = getSelectedReturnUnits();
+            const selectedCount = selectedUnits.length;
+            const stillOutCount = Math.max(0, max - selectedCount);
+            const damagedKeys = getReturnKeysByCondition('Damaged');
+            const missingKeys = getReturnKeysByCondition('Missing');
             const damaged = damagedKeys.length;
             const missing = missingKeys.length;
-            const minQty = Math.max(1, damaged + missing);
+            const good = Math.max(0, selectedCount - damaged - missing);
 
-            let qty = readReturnCount(qtyInput, finalize ? max : minQty, max);
-            if (qty < minQty) qty = finalize ? Math.min(max, minQty) : qty;
-            if (qtyInput && (finalize || String(qtyInput.value).trim() !== '')) {
-                if (finalize || Number(qtyInput.value) > max || Number(qtyInput.value) < 1) {
-                    qtyInput.value = String(Math.max(minQty, Math.min(max, qty)));
-                }
+            if (qtyInput) {
+                qtyInput.max = String(max);
+                qtyInput.value = String(selectedCount);
             }
-            if (qtyInput) qtyInput.max = String(max);
             if (damagedInput) damagedInput.value = String(damaged);
             if (missingInput) missingInput.value = String(missing);
 
-            const damagedSummary = document.getElementById('returnDamagedSummary');
-            if (damagedSummary) {
-                damagedSummary.textContent = damaged > 0 ? (damaged + ' damaged selected') : 'None selected';
-                damagedSummary.className = damaged > 0
-                    ? 'truncate text-xs font-semibold text-amber-700'
-                    : 'truncate text-xs font-medium text-slate-500';
+            const qtyDisplay = document.getElementById('returnEquipmentQty');
+            if (qtyDisplay) {
+                qtyDisplay.textContent = stillOutCount > 0
+                    ? (selectedCount + ' of ' + max + ' items')
+                    : (max + (max === 1 ? ' item' : ' items'));
             }
 
-            const missingFine = missingKeys.reduce((sum, key) => {
-                const found = returnUnitItems.find((u) => u.key === key);
-                return sum + Number(found?.unit_cost || 0);
-            }, 0);
-            const missingSummary = document.getElementById('returnMissingSummary');
-            if (missingSummary) {
-                missingSummary.textContent = missing > 0
-                    ? (missing + ' missing · ' + peso(missingFine))
-                    : 'None selected';
-                missingSummary.className = missing > 0
-                    ? 'truncate text-xs font-semibold text-rose-700'
-                    : 'truncate text-xs font-medium text-slate-500';
+            const confirmBtn = document.getElementById('returnConfirmBtn');
+            if (confirmBtn) {
+                confirmBtn.disabled = selectedCount < 1;
             }
 
+            const countsEl = document.getElementById('returnConditionCounts');
+            if (countsEl) {
+                const parts = [];
+                if (good > 0) parts.push(good + ' Good');
+                if (damaged > 0) parts.push(damaged + ' Damaged');
+                if (missing > 0) parts.push(missing + ' Missing');
+                if (stillOutCount > 0) parts.push(stillOutCount + ' Still out');
+                countsEl.textContent = parts.join(' · ');
+            }
+
+            syncReturnHiddenInputs();
             renderReturnUniqueness();
             refreshReturnFees();
         }
@@ -2459,11 +3042,9 @@
             const uniquenessSummary = document.getElementById('returnUniquenessSummary');
             if (!uniquenessList || !uniquenessSummary) return;
 
-            const damagedSet = new Set(getCheckedReturnKeys('damaged_units[]'));
-            const missingSet = new Set(getCheckedReturnKeys('missing_units[]'));
-            const units = returnUnitItems.length
-                ? returnUnitItems
-                : returnUniquenessLines.map((line, idx) => ({ key: '0:' + idx, label: line }));
+            const damagedSet = new Set(getReturnKeysByCondition('Damaged'));
+            const missingSet = new Set(getReturnKeysByCondition('Missing'));
+            const units = effectiveReturnUnits();
 
             uniquenessList.replaceChildren();
             units.forEach((unit) => {
@@ -2487,47 +3068,78 @@
         function refreshReturnFees() {
             const days = Number(document.getElementById('returnModal')?.dataset.lateDays || 0);
             const perDay = Number(borrowFeeRates.late_fee_per_day || 0);
-            const damageRate = Number(borrowFeeRates.damage_fee || 0);
             const max = returnOutstanding();
-            const damagedKeys = getCheckedReturnKeys('damaged_units[]');
-            const missingKeys = getCheckedReturnKeys('missing_units[]');
+            const units = getSelectedReturnUnits();
+            const damagedKeys = getReturnKeysByCondition('Damaged');
+            const missingKeys = getReturnKeysByCondition('Missing');
             const damaged = damagedKeys.length;
             const missing = missingKeys.length;
-            const qty = Math.max(1, Math.min(max, readReturnCount(document.getElementById('returnQuantity'), max, max) || max));
+            const qty = units.length;
             const lateFee = days * perDay * qty;
-            const damageFee = damaged * damageRate;
+            const damageFee = damagedKeys.reduce((sum, key) => {
+                const found = units.find((u) => u.key === key);
+                return sum + computeUnitDamageFine(found, returnUnitState[key]);
+            }, 0);
             const missingFine = missingKeys.reduce((sum, key) => {
-                const found = returnUnitItems.find((u) => u.key === key);
-                return sum + Number(found?.unit_cost || 0);
+                const found = units.find((u) => u.key === key);
+                return sum + computeUnitMissingFine(found, returnUnitState[key]);
             }, 0);
 
             const daysEl = document.getElementById('returnLateDays');
             const lateEl = document.getElementById('returnLateFee');
-            const damageLabel = document.getElementById('returnDamageFeeLabel');
+            const lateDetailEl = document.getElementById('returnLateDetail');
             const damageEl = document.getElementById('returnDamageFee');
+            const damageDetailEl = document.getElementById('returnDamageDetail');
             const missingEl = document.getElementById('returnMissingFine');
+            const missingDetailEl = document.getElementById('returnMissingDetail');
             const totalEl = document.getElementById('returnFeeTotal');
             const hint = document.getElementById('returnQuantityHint');
 
-            if (daysEl) daysEl.textContent = String(days);
-            if (lateEl) {
-                lateEl.textContent = peso(lateFee) + (days > 0 && perDay > 0
-                    ? ' (' + qty + ' × ' + days + ' × ' + peso(perDay) + ')'
-                    : '');
+            if (daysEl) {
+                daysEl.textContent = days > 0
+                    ? (days + (days === 1 ? ' day overdue' : ' days overdue'))
+                    : 'On time';
+                daysEl.className = days > 0
+                    ? 'text-[11px] font-semibold text-rose-600'
+                    : 'text-[11px] font-medium text-emerald-600';
             }
-            if (damageLabel) damageLabel.textContent = peso(damageRate) + ' each';
+            if (lateEl) {
+                lateEl.textContent = peso(lateFee);
+            }
+            if (lateDetailEl) {
+                if (days > 0 && perDay > 0) {
+                    lateDetailEl.textContent = qty + ' ' + (qty === 1 ? 'item' : 'items')
+                        + ' × ' + days + ' ' + (days === 1 ? 'day overdue' : 'days overdue')
+                        + ' × ' + peso(perDay) + '/day';
+                } else if (days > 0) {
+                    lateDetailEl.textContent = days + ' ' + (days === 1 ? 'day overdue' : 'days overdue') + ' · No daily late fee set';
+                } else {
+                    lateDetailEl.textContent = 'Returned on time';
+                }
+            }
             if (damageEl) {
-                damageEl.textContent = peso(damageFee) + (damaged > 0 && damageRate > 0
-                    ? ' (' + damaged + ' × ' + peso(damageRate) + ')'
-                    : '');
+                damageEl.textContent = peso(damageFee);
+            }
+            if (damageDetailEl) {
+                damageDetailEl.textContent = damaged > 0
+                    ? (damaged + ' ' + (damaged === 1 ? 'damaged item' : 'damaged items'))
+                    : 'No damaged items';
             }
             if (missingEl) {
-                missingEl.textContent = peso(missingFine) + (missing > 0
-                    ? ' (' + missing + ' ' + (missing === 1 ? 'item' : 'items') + ')'
-                    : '');
+                missingEl.textContent = peso(missingFine);
             }
+            if (missingDetailEl) {
+                missingDetailEl.textContent = missing > 0
+                    ? (missing + ' ' + (missing === 1 ? 'missing item' : 'missing items'))
+                    : 'No missing items';
+            }
+            const totalDue = lateFee + damageFee + missingFine;
             if (hint) hint.textContent = 'Up to ' + max + ' still out';
-            if (totalEl) totalEl.textContent = peso(lateFee + damageFee + missingFine);
+            if (totalEl) totalEl.textContent = peso(totalDue);
+            const printBtn = document.getElementById('returnPrintSlipBtn');
+            if (printBtn) {
+                printBtn.classList.toggle('hidden', totalDue <= 0);
+            }
         }
 
         function prepareReturnSubmit() {
@@ -2618,10 +3230,220 @@
             modal.classList.remove('flex');
         }
 
+        let returnModalMeta = { slipNo: '', borrower: '', department: '' };
+
+        window.printBorrowFineSlip = function (custom) {
+            const esc = (v) => String(v ?? '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
+
+            let slip;
+            if (custom && typeof custom === 'object') {
+                slip = custom;
+            } else {
+                const days = Number(document.getElementById('returnModal')?.dataset.lateDays || 0);
+                const perDay = Number(borrowFeeRates.late_fee_per_day || 0);
+                const units = getSelectedReturnUnits();
+                const qty = units.length;
+                const lateFee = days * perDay * qty;
+                let damageFee = 0;
+                let missingFine = 0;
+                const items = units.map((u) => {
+                    const st = returnUnitState[u.key] || { condition: 'Good' };
+                    const cond = st.condition || 'Good';
+                    let fine = 0;
+                    if (cond === 'Damaged') {
+                        fine = computeUnitDamageFine(u, st);
+                        damageFee += fine;
+                    } else if (cond === 'Missing') {
+                        fine = computeUnitMissingFine(u, st);
+                        missingFine += fine;
+                    }
+                    const cleanTag = String(u.label || '')
+                        .replace(/^Tag\s+/i, '')
+                        .replace(/\s*·\s*QR\s+.*$/i, '')
+                        .trim();
+                    return {
+                        name: u.name || 'Equipment',
+                        tag: cleanTag,
+                        qty: 1,
+                        condition: cond,
+                        fine,
+                    };
+                });
+                slip = {
+                    slipNo: returnModalMeta.slipNo || ('BRW-' + (document.getElementById('returnBorrowingId')?.value || '')),
+                    borrower: returnModalMeta.borrower || '—',
+                    department: returnModalMeta.department || '',
+                    date: new Date().toLocaleString('en-PH', { dateStyle: 'medium', timeStyle: 'short' }),
+                    processedBy: @json(auth()->user()->user_full_name ?? auth()->user()->name ?? 'Property Custodian'),
+                    lateDays: days,
+                    lateFee,
+                    lateDetail: days > 0 && perDay > 0
+                        ? (qty + ' ' + (qty === 1 ? 'item' : 'items') + ' × ' + days + ' ' + (days === 1 ? 'day' : 'days') + ' × ' + peso(perDay) + '/day')
+                        : (days > 0 ? (days + ' days overdue') : 'Returned on time'),
+                    damageFee,
+                    missingFine,
+                    total: lateFee + damageFee + missingFine,
+                    remarks: String(document.getElementById('returnRemarks')?.value || '').trim(),
+                    items,
+                };
+            }
+
+            const itemRows = (slip.items || []).map((it) => `
+                <tr>
+                    <td style="padding:6px 0; border-bottom:1px dotted #cbd5e1;">
+                        <div style="font-weight:600; color:#0f172a;">${esc(it.name)}${Number(it.qty || 1) > 1 ? ' ×' + esc(it.qty) : ''}</div>
+                        ${it.tag ? `<div style="font-size:11px; color:#64748b;">${esc(it.tag)}</div>` : ''}
+                    </td>
+                    <td style="padding:6px 8px; border-bottom:1px dotted #cbd5e1; text-align:center; font-size:11px; font-weight:600; color:${it.condition === 'Missing' ? '#be123c' : (it.condition === 'Damaged' ? '#b45309' : '#047857')};">
+                        ${esc(it.condition)}
+                    </td>
+                    <td style="padding:6px 0; border-bottom:1px dotted #cbd5e1; text-align:right; font-variant-numeric:tabular-nums; font-weight:600;">
+                        ${Number(it.fine || 0) > 0 ? esc(peso(it.fine)) : '—'}
+                    </td>
+                </tr>
+            `).join('');
+
+            const html = `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Return &amp; Fine Slip — ${esc(slip.slipNo)}</title>
+<style>
+    @page { margin: 12mm; }
+    * { box-sizing: border-box; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; margin: 0; padding: 16px; background: #fff; }
+    .receipt { max-width: 420px; margin: 0 auto; border: 1px solid #cbd5e1; border-radius: 12px; padding: 20px 22px; }
+    .center { text-align: center; }
+    .kicker { font-size: 10px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: #64748b; }
+    .title { font-size: 16px; font-weight: 700; margin: 4px 0 2px; }
+    .sub { font-size: 11px; color: #64748b; }
+    .dash { border: 0; border-top: 1px dashed #94a3b8; margin: 12px 0; }
+    .meta { width: 100%; font-size: 12px; border-collapse: collapse; }
+    .meta td { padding: 2.5px 0; vertical-align: top; }
+    .meta td:first-child { color: #64748b; width: 38%; }
+    .meta td:last-child { text-align: right; font-weight: 600; color: #0f172a; }
+    .items { width: 100%; font-size: 12px; border-collapse: collapse; margin-top: 4px; }
+    .items th { font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; color: #64748b; text-align: left; padding-bottom: 6px; border-bottom: 1px solid #cbd5e1; }
+    .sum { width: 100%; font-size: 12px; border-collapse: collapse; }
+    .sum td { padding: 3.5px 0; vertical-align: top; }
+    .sum td:last-child { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+    .sum .cap { display: block; font-size: 10.5px; font-weight: 400; color: #64748b; }
+    .total { font-size: 15px; font-weight: 700; border-top: 1px dashed #64748b; padding-top: 8px !important; }
+    .note { margin-top: 12px; padding: 8px 10px; border-radius: 8px; background: #f8fafc; border: 1px solid #e2e8f0; font-size: 11px; color: #334155; text-align: center; }
+    .sigs { display: flex; gap: 20px; margin-top: 28px; }
+    .sig { flex: 1; text-align: center; font-size: 11px; color: #475569; }
+    .sig-line { border-top: 1px solid #334155; margin-bottom: 4px; }
+    @media print { body { padding: 8px 0; } .receipt { max-width: 420px; margin: 0 auto; border: 1px solid #cbd5e1; border-radius: 12px; padding: 20px 22px; } }
+</style>
+</head>
+<body>
+<div class="receipt">
+    <div class="center">
+        <div class="kicker">PaAyo · Property &amp; Equipment Office</div>
+        <div class="title">Equipment Return &amp; Fine Slip</div>
+        <div class="sub">Order of Payment — For Accounting Settlement</div>
+    </div>
+
+    <hr class="dash">
+
+    <table class="meta">
+        <tr><td>Slip #</td><td>${esc(slip.slipNo || '—')}</td></tr>
+        <tr><td>Date</td><td>${esc(slip.date || '')}</td></tr>
+        <tr><td>Borrower</td><td>${esc(slip.borrower || '—')}</td></tr>
+        ${slip.department ? `<tr><td>Department</td><td>${esc(slip.department)}</td></tr>` : ''}
+        <tr><td>Processed by</td><td>${esc(slip.processedBy || 'Property Custodian')}</td></tr>
+    </table>
+
+    <hr class="dash">
+
+    <table class="items">
+        <thead>
+            <tr>
+                <th>Equipment</th>
+                <th style="text-align:center;">Status</th>
+                <th style="text-align:right;">Fine</th>
+            </tr>
+        </thead>
+        <tbody>${itemRows}</tbody>
+    </table>
+
+    <hr class="dash">
+
+    <table class="sum">
+        <tr>
+            <td>Late fee<span class="cap">${esc(slip.lateDetail || (Number(slip.lateDays || 0) > 0 ? (slip.lateDays + ' days overdue') : 'Returned on time'))}</span></td>
+            <td>${esc(peso(slip.lateFee || 0))}</td>
+        </tr>
+        <tr>
+            <td>Damage fee</td>
+            <td>${esc(peso(slip.damageFee || 0))}</td>
+        </tr>
+        <tr>
+            <td>Missing item fine</td>
+            <td>${esc(peso(slip.missingFine || 0))}</td>
+        </tr>
+        <tr>
+            <td class="total">Total Amount Due</td>
+            <td class="total">${esc(peso(slip.total || 0))}</td>
+        </tr>
+    </table>
+
+    ${slip.remarks ? `<div style="margin-top:10px; font-size:11px; color:#475569;"><strong>Remarks:</strong> ${esc(slip.remarks)}</div>` : ''}
+
+    <div class="note">
+        Please present this slip to the <strong>Accounting Office</strong> for payment and Official Receipt issuance.
+    </div>
+
+    <div class="sigs">
+        <div class="sig">
+            <div class="sig-line"></div>
+            <div>${esc(slip.borrower || 'Borrower')}</div>
+            <div style="font-size:10px; color:#94a3b8;">Borrower Signature</div>
+        </div>
+        <div class="sig">
+            <div class="sig-line"></div>
+            <div>${esc(slip.processedBy || 'Custodian')}</div>
+            <div style="font-size:10px; color:#94a3b8;">Property Custodian</div>
+        </div>
+    </div>
+</div>
+<script>window.onload = function () { setTimeout(function () { window.print(); }, 180); };<\/script>
+</body>
+</html>`;
+
+            const win = window.open('', '_blank');
+            if (!win) {
+                window.alert('Please allow pop-ups to print the fine slip.');
+                return;
+            }
+            win.document.open();
+            win.document.write(html);
+            win.document.close();
+        };
+
         function openReturnModal(payload) {
             const data = (payload && typeof payload === 'object')
                 ? payload
                 : { id: payload, equipment: arguments[1] || '' };
+
+            const slipNo = String(data.slipNo || '').trim();
+            const borrower = String(data.borrower || '').trim();
+            const department = String(data.department || '').trim();
+            returnModalMeta = { slipNo, borrower, department };
+
+            const borrowerEl = document.getElementById('returnBorrowerName');
+            const deptEl = document.getElementById('returnBorrowerDept');
+            const slipEl = document.getElementById('returnSlipNo');
+            if (borrowerEl) borrowerEl.textContent = borrower || '—';
+            if (deptEl) {
+                deptEl.textContent = department;
+                deptEl.classList.toggle('hidden', !department);
+            }
+            if (slipEl) slipEl.textContent = slipNo || ('#' + (data.id || '—'));
 
             const tracking = String(data.tracking || '').trim() || 'Individual';
             const qty = Math.max(1, Number(data.quantity || 1));
@@ -2641,33 +3463,18 @@
                 : [assetTag ? ('Tag ' + assetTag) : 'No asset tag / serial'];
             returnUnitItems = Array.isArray(data.units) ? data.units : [];
             document.getElementById("returnEquipmentTracking").innerText = tracking;
-            document.getElementById("returnEquipmentQty").innerText = String(qty);
+            document.getElementById("returnEquipmentQty").innerText = qty + (qty === 1 ? ' item' : ' items');
             document.getElementById("returnEquipmentFrom").innerText = fromRoom || '—';
-
-            // Populate "Return to" dropdown with Storage Room(s) + Borrowed From room.
-            const roomSelect = document.getElementById('returnRoom');
-            if (roomSelect) {
-                Array.from(roomSelect.querySelectorAll('option[data-borrowed-room="1"]')).forEach((opt) => opt.remove());
-                if (fromRoomId > 0 && fromRoom) {
-                    const exists = Array.from(roomSelect.options).some((opt) => Number(opt.value) === fromRoomId);
-                    if (!exists) {
-                        const opt = document.createElement('option');
-                        opt.value = String(fromRoomId);
-                        opt.dataset.borrowedRoom = '1';
-                        opt.textContent = fromRoom + ' (Borrowed from)';
-                        roomSelect.appendChild(opt);
-                    }
-                }
-                if (roomSelect.options.length > 0) {
-                    roomSelect.selectedIndex = 0;
-                }
-            }
+            const totalBadge = document.getElementById("returnUnitsTotalBadge");
+            if (totalBadge) totalBadge.textContent = qty + ' total';
 
             const notice = document.getElementById('returnOverdueNotice');
             const modal = document.getElementById('returnModal');
             if (modal) {
                 modal.dataset.lateDays = String(days);
                 modal.dataset.outstanding = String(qty);
+                modal.dataset.fromRoomId = String(fromRoomId);
+                modal.dataset.fromRoom = fromRoom;
             }
             if (notice) {
                 notice.classList.toggle('hidden', !overdue);
@@ -2686,11 +3493,19 @@
             }
             if (damagedInput) damagedInput.value = '0';
             if (missingInput) missingInput.value = '0';
-            const damagedDd = document.getElementById('returnDamagedDropdown');
-            const missingDd = document.getElementById('returnMissingDropdown');
-            if (damagedDd) damagedDd.open = false;
-            if (missingDd) missingDd.open = false;
-            renderReturnUnitCheckboxes();
+
+            returnUnitState = {};
+            effectiveReturnUnits().forEach((unit) => {
+                const uFromId = Number(unit.from_room_id || fromRoomId || 0);
+                returnUnitState[unit.key] = {
+                    selected: true,
+                    condition: 'Good',
+                    roomId: (uFromId > 0 && !isStorageRoomId(uFromId)) ? String(uFromId) : defaultStorageRoomId(),
+                    damageFine: defaultUnitDamageFine(),
+                    missingFine: defaultUnitMissingFine(unit),
+                };
+            });
+            renderReturnUnitCards();
 
             const remarks = document.getElementById('returnRemarks');
             if (remarks) remarks.value = '';
@@ -2698,15 +3513,84 @@
             if (uniquenessDetails) uniquenessDetails.open = false;
             syncReturnQuantities(true);
 
+            returnModalInitialSnapshot = captureReturnModalSnapshot();
+
             document.getElementById("returnModal").classList.remove("hidden");
             document.getElementById("returnModal").classList.add("flex");
             if (window.lucide) window.lucide.createIcons();
         }
 
-        function closeReturnModal() {
+        let returnModalInitialSnapshot = '';
+
+        function captureReturnModalSnapshot() {
+            const units = effectiveReturnUnits().map((u) => {
+                const st = returnUnitState[u.key] || {};
+                return {
+                    key: u.key,
+                    selected: st.selected !== false,
+                    condition: st.condition || 'Good',
+                    roomId: String(st.roomId || ''),
+                    damageFine: Number(st.damageFine ?? defaultUnitDamageFine()).toFixed(2),
+                    missingFine: Number(st.missingFine ?? defaultUnitMissingFine(u)).toFixed(2),
+                };
+            });
+            const remarks = String(document.getElementById('returnRemarks')?.value || '').trim();
+            return JSON.stringify({ units, remarks });
+        }
+
+        function hasReturnModalChanges() {
+            if (!returnModalInitialSnapshot) return false;
+            return captureReturnModalSnapshot() !== returnModalInitialSnapshot;
+        }
+
+        function openDiscardReturnModal() {
+            const confirmModal = document.getElementById('discardReturnModal');
+            if (!confirmModal) {
+                closeReturnModal(true);
+                return;
+            }
+            confirmModal.classList.remove('hidden');
+            confirmModal.classList.add('flex');
+            if (window.lucide) window.lucide.createIcons();
+        }
+
+        function closeDiscardReturnModal() {
+            const confirmModal = document.getElementById('discardReturnModal');
+            if (!confirmModal) return;
+            confirmModal.classList.add('hidden');
+            confirmModal.classList.remove('flex');
+        }
+
+        function confirmDiscardReturnModal() {
+            closeDiscardReturnModal();
+            closeReturnModal(true);
+        }
+
+        function closeReturnModal(force = false) {
+            if (!force && hasReturnModalChanges()) {
+                openDiscardReturnModal();
+                return;
+            }
+            closeDiscardReturnModal();
+            returnModalInitialSnapshot = '';
             document.getElementById("returnModal").classList.add("hidden");
             document.getElementById("returnModal").classList.remove("flex");
         }
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key !== 'Escape') return;
+            const discardModal = document.getElementById('discardReturnModal');
+            if (discardModal && !discardModal.classList.contains('hidden')) {
+                e.preventDefault();
+                closeDiscardReturnModal();
+                return;
+            }
+            const returnModal = document.getElementById('returnModal');
+            if (returnModal && !returnModal.classList.contains('hidden')) {
+                e.preventDefault();
+                closeReturnModal(false);
+            }
+        });
 
         function borrowingActionMenu() {
             return {
