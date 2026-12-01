@@ -277,6 +277,8 @@
             switch (status) {
                 case "Pending":
                     return "bg-amber-50 text-amber-800";
+                case "Ready for Pickup":
+                    return "bg-indigo-50 text-indigo-700";
                 case "Borrowed":
                     return "bg-sky-50 text-sky-700";
                 case "Returned":

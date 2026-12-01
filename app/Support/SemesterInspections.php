@@ -14,7 +14,16 @@ class SemesterInspections
 
     public const SCOPE_TYPES = ['campus', 'building', 'floor'];
 
-    public const CONDITIONS = ['OK', 'Malfunctioning', 'Defective', 'Destroyed'];
+    public const CONDITIONS = EquipmentConditions::ASSIGNABLE;
+
+    /** @var list<string> */
+    public const DEFECT_CONDITIONS = [
+        EquipmentConditions::UNDER_MAINTENANCE,
+        EquipmentConditions::DEFECTIVE,
+        EquipmentConditions::DAMAGED,
+        'Malfunctioning',
+        'Destroyed',
+    ];
 
     public static function tablesReady(): bool
     {
@@ -62,19 +71,19 @@ class SemesterInspections
     public static function statusMapping(string $condition): array
     {
         return match ($condition) {
-            'OK' => [
+            EquipmentConditions::GOOD, 'OK' => [
                 'condition' => EquipmentConditions::GOOD,
-                'inventory' => null,
+                'inventory' => EquipmentInventoryStatuses::ACTIVE,
             ],
-            'Malfunctioning' => [
-                'condition' => EquipmentConditions::DAMAGED,
+            EquipmentConditions::UNDER_MAINTENANCE, 'Malfunctioning' => [
+                'condition' => EquipmentConditions::UNDER_MAINTENANCE,
                 'inventory' => EquipmentInventoryStatuses::UNDER_MAINTENANCE,
             ],
-            'Defective' => [
+            EquipmentConditions::DEFECTIVE => [
                 'condition' => EquipmentConditions::DEFECTIVE,
                 'inventory' => EquipmentInventoryStatuses::FOR_REPLACEMENT,
             ],
-            'Destroyed' => [
+            EquipmentConditions::DAMAGED, 'Destroyed' => [
                 'condition' => EquipmentConditions::DAMAGED,
                 'inventory' => EquipmentInventoryStatuses::FOR_REPLACEMENT,
             ],
@@ -108,7 +117,7 @@ class SemesterInspections
 
         $defects = (int) DB::table('semester_inspection_items_table')
             ->where('item_campaign_id', $campaignId)
-            ->whereIn('item_condition', ['Malfunctioning', 'Defective', 'Destroyed'])
+            ->whereIn('item_condition', self::DEFECT_CONDITIONS)
             ->count();
 
         $pending = max(0, $total - $inspected);

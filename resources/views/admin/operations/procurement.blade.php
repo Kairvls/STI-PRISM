@@ -354,11 +354,11 @@
             @keydown.escape.window="if (pipelineOpen && !docOpen) closePipeline()"
             @click.self="closePipeline()"
         >
-            <div class="pm-drawer flex h-full w-full max-w-md flex-col overflow-y-auto" @click.stop>
-                <div class="sticky top-0 z-10 flex items-center justify-between border-b border-gray-100 bg-white px-5 py-4">
+            <div class="pm-drawer flex h-full w-full max-w-md flex-col overflow-y-auto rounded-l-2xl sm:max-w-lg" @click.stop>
+                <div class="sticky top-0 z-10 flex items-start justify-between border-b border-gray-100 bg-white px-6 py-5">
                     <div>
-                        <p class="text-sm font-semibold text-gray-950">Procurement pipeline</p>
-                        <p class="mt-0.5 text-xs text-gray-400" x-text="pipelineSubtitle"></p>
+                        <p class="text-lg font-semibold text-gray-950">Procurement pipeline</p>
+                        <p class="mt-1 text-sm text-gray-500" x-text="pipelineSubtitle"></p>
                     </div>
                     <button
                         type="button"

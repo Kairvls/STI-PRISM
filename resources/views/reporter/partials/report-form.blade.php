@@ -6498,57 +6498,76 @@ toggleRoomBtn.addEventListener('click', function () {
 |--------------------------------------------------------------------------
 */
 
-    function loadGenericSuggestions() {
-        issueCarousel.innerHTML = `
+    let cachedGlobalSuggestedIssues = null;
+    const FALLBACK_GENERIC_SUGGESTIONS = [
+        "Not Functioning",
+        "Physical Damage",
+        "Missing Parts",
+        "Needs Inspection",
+        "Needs Replacement",
+        "Cannot Operate",
+        "Electrical Issue",
+        "Connectivity Issue",
+        "Power Failure",
+        "Malfunctioning Component",
+    ];
 
-        <button type="button" class="issue-btn">
-            Not Functioning
-        </button>
-
-        <button type="button" class="issue-btn">
-            Physical Damage
-        </button>
-
-        <button type="button" class="issue-btn">
-            Missing Parts
-        </button>
-
-        <button type="button" class="issue-btn">
-            Needs Inspection
-        </button>
-
-        <button type="button" class="issue-btn">
-            Needs Replacement
-        </button>
-
-        <button type="button" class="issue-btn">
-            Cannot Operate
-        </button>
-
-        <button type="button" class="issue-btn">
-            Electrical Issue
-        </button>
-
-        <!-- Changed from "Issues" to "Issue" -->
-        <button type="button" class="issue-btn">
-            Connectivity Issue 
-        </button>
-
-        <button type="button" class="issue-btn">
-            Power Failure
-        </button>
-
-        <button type="button" class="issue-btn">
-            Malfunctioning Component
-        </button>
-
-    `;
-
+    function renderGenericSuggestionButtons(labels) {
+        if (!issueCarousel) return;
+        const list = Array.isArray(labels) && labels.length > 0
+            ? labels
+            : FALLBACK_GENERIC_SUGGESTIONS;
+        issueCarousel.innerHTML = "";
+        list.forEach(function (label) {
+            const text = String(label || "").trim();
+            if (!text) return;
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "issue-btn";
+            btn.textContent = text;
+            issueCarousel.appendChild(btn);
+        });
         updateIssueCount();
-
         toggleIssueControls();
-
         bindIssueButtons();
+    }
+
+    function loadGenericSuggestions() {
+        if (Array.isArray(cachedGlobalSuggestedIssues)) {
+            renderGenericSuggestionButtons(cachedGlobalSuggestedIssues);
+            return;
+        }
+
+        renderGenericSuggestionButtons(FALLBACK_GENERIC_SUGGESTIONS);
+
+        fetch("/api/global-suggested-issues", {
+            headers: { Accept: "application/json" },
+        })
+            .then(function (response) {
+                return response.ok ? response.json() : [];
+            })
+            .then(function (rows) {
+                const names = Array.isArray(rows)
+                    ? Array.from(
+                          new Set(
+                              rows
+                                  .map(function (row) {
+                                      return String(
+                                          (row && (row.issue_template_name || row.name)) || row || "",
+                                      ).trim();
+                                  })
+                                  .filter(Boolean),
+                          ),
+                      )
+                    : [];
+                cachedGlobalSuggestedIssues = names.length > 0 ? names : FALLBACK_GENERIC_SUGGESTIONS;
+                if (equipmentManualMode) {
+                    renderGenericSuggestionButtons(cachedGlobalSuggestedIssues);
+                }
+            })
+            .catch(function () {
+                cachedGlobalSuggestedIssues = FALLBACK_GENERIC_SUGGESTIONS;
+            });
     }
 
     // AUTO SUGGESTIOn

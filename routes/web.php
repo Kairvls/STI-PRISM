@@ -794,6 +794,8 @@ Route::middleware(['auth', 'admin'])
         Route::post('/borrowing/event-names/{id}/restore', [MaintenanceController::class, 'restoreEventName'])->whereNumber('id')->name('borrowing.event-names.restore');
         Route::post('/borrowing/store', [MaintenanceController::class, 'storeBorrowing'])->name('borrowing.store');
         Route::post('/borrowing/accept', [MaintenanceController::class, 'acceptOnlineBorrowing'])->name('borrowing.accept');
+        Route::post('/borrowing/release', [MaintenanceController::class, 'releaseReadyBorrowing'])->name('borrowing.release');
+        Route::post('/borrowing/cancel-pickup', [MaintenanceController::class, 'cancelReadyBorrowing'])->name('borrowing.cancel-pickup');
         Route::post('/borrowing/deny', [MaintenanceController::class, 'denyOnlineBorrowing'])->name('borrowing.deny');
         Route::post('/borrowing/external-borrowers', [MaintenanceController::class, 'storeExternalBorrower'])->name('borrowing.external-borrowers.store');
         Route::post('/borrowing/return', [MaintenanceController::class, 'returnEquipment'])->name('borrowing.return');

@@ -153,13 +153,15 @@
                         choices.push(entry);
                     }
                 });
-                choices.sort(function (a, b) {
-                    return String(a.option.text || '').localeCompare(
-                        String(b.option.text || ''),
-                        undefined,
-                        { sensitivity: 'base' }
-                    );
-                });
+                if (select.getAttribute('data-preserve-order') !== '1') {
+                    choices.sort(function (a, b) {
+                        return String(a.option.text || '').localeCompare(
+                            String(b.option.text || ''),
+                            undefined,
+                            { sensitivity: 'base' }
+                        );
+                    });
+                }
                 placeholders.concat(choices).forEach(function (entry) {
                     sortedEntries.push(entry);
                 });

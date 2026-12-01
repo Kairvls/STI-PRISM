@@ -263,6 +263,7 @@
                             >
                                 <option value="">All Status</option>
                                 <option value="Pending" @selected(request('status') === 'Pending')>Pending</option>
+                                <option value="Ready for Pickup" @selected(request('status') === 'Ready for Pickup')>Ready for Pickup</option>
                                 <option value="Borrowed" @selected(request('status') === 'Borrowed')>Borrowed</option>
                                 <option value="Returned" @selected(request('status') === 'Returned')>Returned</option>
                                 <option value="Overdue" @selected($isOverdueOnly)>Overdue</option>
@@ -443,6 +444,8 @@
                                     $borrowingStatus = 'Overdue';
                                 } elseif ($statuses->contains('Borrowed')) {
                                     $borrowingStatus = 'Borrowed';
+                                } elseif ($statuses->contains('Ready for Pickup')) {
+                                    $borrowingStatus = 'Ready for Pickup';
                                 } elseif ($statuses->contains('Denied')) {
                                     $borrowingStatus = 'Denied';
                                 } elseif ($statuses->contains('Returned')) {
@@ -453,6 +456,7 @@
 
                                 $statusClass = match ($borrowingStatus) {
                                     "Pending" => "bg-amber-50 text-amber-800",
+                                    "Ready for Pickup" => "bg-indigo-50 text-indigo-700",
                                     "Borrowed" => "bg-sky-50 text-sky-700",
                                     "Returned" => "bg-emerald-50 text-emerald-700",
                                     "Overdue" => "bg-rose-50 text-rose-700",
@@ -464,9 +468,12 @@
                                 $allReturned = $slipItems->every(fn ($item) => ($item->borrowing_status ?? '') === 'Returned');
                                 $allPending = $slipItems->isNotEmpty()
                                     && $slipItems->every(fn ($item) => ($item->borrowing_status ?? '') === 'Pending');
+                                $allReadyForPickup = $slipItems->isNotEmpty()
+                                    && $slipItems->every(fn ($item) => ($item->borrowing_status ?? '') === 'Ready for Pickup');
                                 $canDecidePending = $allPending
                                     && $slipNo !== ''
                                     && ($record->borrowing_source ?? $slipItems->first()->borrowing_source ?? '') === 'online';
+                                $canReleaseReady = $allReadyForPickup && $slipNo !== '';
                                 $anyReturnedDate = $slipItems
                                     ->map(fn ($item) => $item->borrowing_actual_return_date ?? null)
                                     ->filter()
@@ -830,18 +837,18 @@
                                                 method="POST"
                                                 action="{{ route('admin.borrowing.accept') }}"
                                                 class="inline"
-                                                data-pur-confirm="Accept this online borrow request? Stock will be marked borrowed and ready for release."
-                                                data-pur-confirm-title="Accept online borrow?"
-                                                data-pur-confirm-ok="Accept"
+                                                data-pur-confirm="Approve this online borrow request? Equipment will be reserved as Ready for Pickup until handed over."
+                                                data-pur-confirm-title="Approve online borrow?"
+                                                data-pur-confirm-ok="Approve"
                                             >
                                                 @csrf
                                                 <input type="hidden" name="slip" value="{{ $slipNo }}">
                                                 <button
                                                     type="submit"
                                                     class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 transition hover:bg-emerald-100"
-                                                    data-tooltip="Accept request"
-                                                    aria-label="Accept request"
-                                                    title="Accept request"
+                                                    data-tooltip="Approve (Ready for Pickup)"
+                                                    aria-label="Approve request"
+                                                    title="Approve (Ready for Pickup)"
                                                 >
                                                     <i data-lucide="check" class="h-4 w-4"></i>
                                                 </button>
@@ -861,6 +868,51 @@
                                                     data-tooltip="Deny request"
                                                     aria-label="Deny request"
                                                     title="Deny request"
+                                                >
+                                                    <i data-lucide="x" class="h-4 w-4"></i>
+                                                </button>
+                                            </form>
+                                        @endif
+
+                                        @if ($canReleaseReady && ! $isArchivedRecord)
+                                            <form
+                                                method="POST"
+                                                action="{{ route('admin.borrowing.release') }}"
+                                                class="inline"
+                                                data-pur-confirm="Confirm the borrower has picked up the equipment? Status will change from Ready for Pickup to Borrowed."
+                                                data-pur-confirm-title="Release equipment?"
+                                                data-pur-confirm-ok="Release"
+                                            >
+                                                @csrf
+                                                <input type="hidden" name="slip" value="{{ $slipNo }}">
+                                                <button
+                                                    type="submit"
+                                                    class="inline-flex h-8 items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100"
+                                                    data-tooltip="Release equipment (mark as Borrowed)"
+                                                    aria-label="Release equipment"
+                                                    title="Release equipment (mark as Borrowed)"
+                                                >
+                                                    <i data-lucide="package-check" class="h-3.5 w-3.5"></i>
+                                                    <span>Release</span>
+                                                </button>
+                                            </form>
+                                            <form
+                                                method="POST"
+                                                action="{{ route('admin.borrowing.cancel-pickup') }}"
+                                                class="inline"
+                                                data-pur-confirm="Cancel this Ready for Pickup reservation? The reserved equipment will immediately become available again."
+                                                data-pur-confirm-title="Cancel pickup reservation?"
+                                                data-pur-confirm-ok="Cancel pickup"
+                                                data-pur-confirm-danger="1"
+                                            >
+                                                @csrf
+                                                <input type="hidden" name="slip" value="{{ $slipNo }}">
+                                                <button
+                                                    type="submit"
+                                                    class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-rose-200 bg-rose-50 text-rose-700 transition hover:bg-rose-100"
+                                                    data-tooltip="Cancel pickup (no-show)"
+                                                    aria-label="Cancel pickup"
+                                                    title="Cancel pickup (no-show)"
                                                 >
                                                     <i data-lucide="x" class="h-4 w-4"></i>
                                                 </button>

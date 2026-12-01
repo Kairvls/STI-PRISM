@@ -469,3 +469,8 @@ Rejected → Invalid / no fault found / duplicate report
 Closed / Cancelled → Withdrawn or no longer needed
 
 (The only minor wording difference you sometimes see in other CMMS tools is calling Processing "In Progress", but Processing is completely clear and already wired cleanly across your database and reports — no change needed.)
+
+In real-world procurement
+Authority to Purchase (ATP) is an internal approval document — management (School Admin / President) signs it to authorize the purchaser to buy specific items from a chosen supplier at the canvassed price.
+Purchase Order (PO) is the external order document sent to the supplier (locking in items, quantities, prices, and delivery terms).
+In many schools (including STI's workflow), the ATP is the primary buying authority and is followed directly by payment (Request for Check / Cash Advance) and delivery (Receiving Report), without needing a separate PO.

@@ -77,7 +77,7 @@ class PersonController extends Controller
             'title' => 'Faculty & Staff',
             'headers' => ['Name', 'Employee ID', 'Type', 'Department', 'Email', 'Contact', 'Status'],
             'rows' => $rows,
-            'generatedAt' => now()->format('Y-m-d H:i'),
+            'generatedAt' => now()->format('M j, Y g:i A'),
             'filterNote' => $filterBits === [] ? 'All faculty & staff' : 'Filtered by '.implode(', ', $filterBits),
         ])->setPaper('a4', 'landscape');
 

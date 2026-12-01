@@ -139,7 +139,7 @@
                                 <td>
                                     @if(!empty($row->equipment_inventory_status))
                                         <span class="inline-flex rounded-full border border-gray-200 bg-gray-50 px-2.5 py-1 text-xs font-medium text-gray-600">
-                                            {{ $row->equipment_inventory_status }}
+                                            {{ \App\Support\EquipmentInventoryStatuses::display($row->equipment_inventory_status) }}
                                         </span>
                                     @else
                                         <span class="text-sm text-gray-400">—</span>

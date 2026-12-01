@@ -62,7 +62,7 @@
 
     @php
         $displayNo = \App\Support\CanvassWorkflow::displayNumber($canvass);
-        $submittedAt = $canvass->canvass_submitted_at ? \Carbon\Carbon::parse($canvass->canvass_submitted_at)->format('Y-m-d H:i:s') : '—';
+        $submittedAt = $canvass->canvass_submitted_at ? \Carbon\Carbon::parse($canvass->canvass_submitted_at)->format('M j, Y g:i A') : '—';
         $atpDateShort = $canvass->canvass_submitted_at ? \Carbon\Carbon::parse($canvass->canvass_submitted_at)->format('m/d/Y') : now()->format('m/d/Y');
         $ownerName = trim((string) ($canvass->owner_name ?? '')) ?: 'Purchaser';
         $adminName = trim((string) (auth()->user()->user_full_name ?? '')) ?: \App\Support\AccountingSigner::SIGNATURE_TITLE;

@@ -5806,7 +5806,7 @@ public function rejectRis(Request $request, $risId)
         $pdf = Pdf::loadView('admin.ris.table-export-pdf', [
             'title' => $title,
             'rows' => $rows,
-            'generatedAt' => now()->format('Y-m-d H:i'),
+            'generatedAt' => now()->format('M j, Y g:i A'),
         ])->setPaper('a4', 'landscape');
 
         return $pdf->download($filename);

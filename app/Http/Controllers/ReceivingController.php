@@ -1086,7 +1086,7 @@ class ReceivingController extends Controller
                 'Delivery History',
                 ['Date', 'RR / RIS', 'Supplier', 'Result', 'Officer'],
                 $this->acceptedRows()->merge($this->returnedRows())->sortByDesc(fn ($row) => $row->received_at ?? $row->authority_purchase_id)->values()->map(fn ($row) => [
-                    !empty($row->received_at) ? \Carbon\Carbon::parse($row->received_at)->format('Y-m-d') : '—',
+                    !empty($row->received_at) ? \Carbon\Carbon::parse($row->received_at)->format('M j, Y') : '—',
                     $this->receivingReference($row),
                     $row->supplier_name ?: '—',
                     match ($row->receiving_report_status) {
@@ -1105,7 +1105,7 @@ class ReceivingController extends Controller
                     $this->receivingReference($row),
                     $row->item_names ?: '—',
                     $row->supplier_name ?: '—',
-                    !empty($row->received_at) ? \Carbon\Carbon::parse($row->received_at)->format('Y-m-d') : '—',
+                    !empty($row->received_at) ? \Carbon\Carbon::parse($row->received_at)->format('M j, Y') : '—',
                     $row->officer_name ?: 'Receiving Officer',
                 ]),
                 'delivered-items.pdf'
@@ -1114,7 +1114,7 @@ class ReceivingController extends Controller
                 'Receiving Logs',
                 ['Timestamp', 'Action', 'Status', 'Reference', 'Officer', 'Remarks'],
                 $this->logRows(500)->map(fn ($log) => [
-                    !empty($log->receiving_log_created_at) ? \Carbon\Carbon::parse($log->receiving_log_created_at)->format('Y-m-d H:i') : '—',
+                    !empty($log->receiving_log_created_at) ? \Carbon\Carbon::parse($log->receiving_log_created_at)->format('M j, Y g:i A') : '—',
                     $log->receiving_log_action ?: '—',
                     $this->logStatusLabel($log),
                     $this->receivingReference($log),
@@ -1142,7 +1142,7 @@ class ReceivingController extends Controller
                     $row->official_receipt,
                     $this->receivingReference($row),
                     $row->supplier_name ?: '—',
-                    !empty($row->received_at) ? \Carbon\Carbon::parse($row->received_at)->format('Y-m-d') : '—',
+                    !empty($row->received_at) ? \Carbon\Carbon::parse($row->received_at)->format('M j, Y') : '—',
                 ]),
                 'official-receipts.pdf'
             ),
@@ -1152,7 +1152,7 @@ class ReceivingController extends Controller
                 $this->inventoryItems()->map(fn ($item) => [
                     $item->receiving_report_item_article ?? $item->receiving_item_description ?? '—',
                     (string) ($item->receiving_report_item_quantity ?? $item->receiving_item_quantity ?? '—'),
-                    \Carbon\Carbon::parse($item->receiving_report_date ?? $item->receiving_report_created_at)->format('Y-m-d'),
+                    \Carbon\Carbon::parse($item->receiving_report_date ?? $item->receiving_report_created_at)->format('M j, Y'),
                 ]),
                 'inventory-update.pdf'
             ),
@@ -1162,7 +1162,7 @@ class ReceivingController extends Controller
             'title' => $pack['title'],
             'headers' => $pack['headers'],
             'rows' => $pack['rows'],
-            'generatedAt' => now()->format('Y-m-d H:i'),
+            'generatedAt' => now()->format('M j, Y g:i A'),
         ])->setPaper('a4', 'landscape');
 
         return $pdf->download($pack['filename']);

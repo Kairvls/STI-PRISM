@@ -3366,7 +3366,7 @@
                                                 </div>
                                                 <div class="min-w-0">
                                                     <p class="text-[10px] font-medium uppercase tracking-wide text-slate-400">Inventory status</p>
-                                                    <p class="mt-1 truncate text-sm font-medium text-slate-800">{{ $detailNa($item->equipment_inventory_status) }}</p>
+                                                    <p class="mt-1 truncate text-sm font-medium text-slate-800">{{ $detailNa(\App\Support\EquipmentInventoryStatuses::display($item->equipment_inventory_status)) }}</p>
                                                 </div>
                                             </div>
                                         </div>

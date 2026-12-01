@@ -23,7 +23,7 @@ class EquipmentAuditPack
         ])->setPaper('a4', 'portrait');
 
         $safeName = preg_replace('/[^A-Za-z0-9\-_]+/', '-', (string) ($equipment['name'] ?? 'equipment'));
-        $filename = 'equipment-audit-'.$equipmentId.'-'.trim($safeName, '-').'.pdf';
+        $filename = 'equipment-report-'.$equipmentId.'-'.trim($safeName, '-').'.pdf';
 
         return $pdf->download($filename);
     }

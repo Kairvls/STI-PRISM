@@ -3006,7 +3006,7 @@ class AccountingController extends Controller
             'headers' => $headers,
             'rows' => $rows,
             'amountIndex' => $amountIndex,
-            'generatedAt' => now()->format('Y-m-d H:i'),
+            'generatedAt' => now()->format('M j, Y g:i A'),
         ])->setPaper('a4', 'landscape');
 
         return $pdf->download($filename);

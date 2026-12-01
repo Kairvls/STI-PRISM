@@ -10,15 +10,15 @@
 
             <aside
                 id="viewEquipmentModalPanel"
-                class="absolute right-0 top-0 flex h-full w-full max-w-[420px] translate-x-full flex-col overflow-hidden rounded-l-2xl border-l border-slate-200 bg-white shadow-2xl shadow-slate-950/10 transition-transform duration-300 ease-out"
+                class="absolute right-0 top-0 flex h-full w-full max-w-md translate-x-full flex-col overflow-hidden rounded-l-2xl border-l border-slate-200 bg-white shadow-2xl shadow-slate-950/10 transition-transform duration-300 ease-out sm:max-w-lg"
                 role="dialog"
                 aria-modal="true"
                 aria-labelledby="eqAssetModal_drawer_title"
             >
-                <div class="flex shrink-0 items-center justify-between gap-3 border-b border-slate-100 px-5 py-3">
+                <div class="flex shrink-0 items-start justify-between gap-4 border-b border-slate-200 px-6 py-5">
                     <div class="min-w-0">
-                        <h2 id="eqAssetModal_drawer_title" class="text-base font-semibold tracking-tight text-slate-900">Asset details</h2>
-                        <p id="eqAssetModal_drawer_subtitle" class="mt-0.5 truncate text-xs text-slate-500">Review equipment information and lifecycle.</p>
+                        <h2 id="eqAssetModal_drawer_title" class="text-lg font-semibold tracking-tight text-slate-950">Asset details</h2>
+                        <p id="eqAssetModal_drawer_subtitle" class="mt-1 truncate text-sm text-slate-500">Review equipment information and lifecycle.</p>
                     </div>
                     <button type="button" onclick="closeEquipmentModal()" class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-900" aria-label="Close">
                         <i data-lucide="x" class="h-4 w-4"></i>
@@ -72,8 +72,8 @@
 
         function equipmentInventoryStatusLabel(status) {
             const raw = status == null ? '' : String(status);
-            if (equipmentActiveMeansInStock && raw === 'Active') {
-                return 'In Stock';
+            if (raw === 'Active' || raw === 'In Stock') {
+                return 'Available';
             }
             return raw;
         }

@@ -254,7 +254,7 @@
                     </div>
                     <div class="rounded-2xl bg-slate-50 px-4 py-3">
                         <p class="text-[11px] font-medium uppercase tracking-wide text-slate-400">Status</p>
-                        <p class="mt-1 text-sm font-semibold text-slate-900">{{ $na($inventory) }}</p>
+                        <p class="mt-1 text-sm font-semibold text-slate-900">{{ $na(\App\Support\EquipmentInventoryStatuses::display($inventory)) }}</p>
                     </div>
                     <div class="rounded-2xl bg-slate-50 px-4 py-3">
                         <p class="text-[11px] font-medium uppercase tracking-wide text-slate-400">Quantity</p>

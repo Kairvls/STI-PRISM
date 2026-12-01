@@ -195,7 +195,7 @@
                             <td>
                                 @if (filled($row->equipment_inventory_status))
                                     <span class="inline-flex items-center rounded-md px-2.5 py-1 text-[11px] font-medium {{ $statusPill($row->equipment_inventory_status) }}">
-                                        {{ $row->equipment_inventory_status }}
+                                        {{ \App\Support\EquipmentInventoryStatuses::display($row->equipment_inventory_status) }}
                                     </span>
                                 @else
                                     <span class="text-sm text-gray-400">—</span>

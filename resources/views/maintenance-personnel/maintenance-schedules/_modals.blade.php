@@ -392,7 +392,7 @@
 
     <aside
         id="viewModalPanel"
-        class="absolute right-0 top-0 flex h-full w-full max-w-[420px] translate-x-full flex-col overflow-hidden rounded-l-2xl border-l border-slate-200 bg-white shadow-2xl shadow-slate-950/10 transition-transform duration-300 ease-out"
+        class="absolute right-0 top-0 flex h-full w-full max-w-md translate-x-full flex-col overflow-hidden rounded-l-2xl border-l border-slate-200 bg-white shadow-2xl shadow-slate-950/10 transition-transform duration-300 ease-out sm:max-w-lg"
         role="dialog"
         aria-modal="true"
         aria-labelledby="scheduleDrawer_title"

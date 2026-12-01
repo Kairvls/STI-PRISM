@@ -9,8 +9,11 @@ class EquipmentInventoryStatuses
 {
     public const ACTIVE = 'Active';
 
-    /** Inventory-list label for Active: still in stock, not deployed. */
-    public const IN_STOCK_LABEL = 'In Stock';
+    /** User-facing label for Active equipment (both in storage and deployed). */
+    public const AVAILABLE_LABEL = 'Available';
+
+    /** @deprecated Use AVAILABLE_LABEL; kept for backward compatibility. */
+    public const IN_STOCK_LABEL = 'Available';
 
     public const BORROWED = 'Borrowed';
 
@@ -65,15 +68,15 @@ class EquipmentInventoryStatuses
     }
 
     /**
-     * Label for the inventory list. Active stock is shown as in stock;
-     * deployed equipment keeps the stored Active label.
+     * User-facing label for an equipment inventory status.
+     * Stored 'Active' is displayed as 'Available' across the system.
      */
     public static function display(?string $status, bool $inInventory = false): string
     {
         $status = (string) $status;
 
-        if ($inInventory && $status === self::ACTIVE) {
-            return self::IN_STOCK_LABEL;
+        if ($status === self::ACTIVE || $status === 'In Stock') {
+            return self::AVAILABLE_LABEL;
         }
 
         return $status;

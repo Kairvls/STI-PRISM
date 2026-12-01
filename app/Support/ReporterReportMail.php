@@ -58,6 +58,20 @@ class ReporterReportMail
             return null;
         }
 
+        if (! ReporterPins::canEmail($reporter) && Schema::hasTable('custodians_table')) {
+            $custodianEmail = trim((string) DB::table('custodians_table')
+                ->where(function ($q) use ($reporter, $employeeId) {
+                    if (! empty($reporter->reporter_id)) {
+                        $q->where('custodian_reporter_id', (int) $reporter->reporter_id);
+                    }
+                    $q->orWhere('custodian_employee_id', $employeeId);
+                })
+                ->value('custodian_email_address'));
+            if ($custodianEmail !== '' && filter_var($custodianEmail, FILTER_VALIDATE_EMAIL)) {
+                $reporter->reporter_email_address = $custodianEmail;
+            }
+        }
+
         $items = self::itemLines($report);
 
         return [
@@ -78,18 +92,21 @@ class ReporterReportMail
             return false;
         }
 
+        $ticketCode = $payload['ticket_code'];
+
         try {
             Mail::send('emails.reporter-report-submitted', [
                 'name' => $payload['reporter']->reporter_full_name,
                 'employeeId' => $payload['reporter']->reporter_employee_id,
-                'ticketCode' => $payload['ticket_code'],
-                'status' => $payload['status'],
+                'ticketCode' => $ticketCode,
+                'status' => ReportStatuses::label($payload['status']),
                 'submittedAt' => $payload['submitted_at'],
                 'items' => $payload['items'],
                 'appUrl' => $payload['app_url'],
-            ], function ($message) use ($payload) {
+            ], function ($message) use ($payload, $ticketCode) {
                 $message->to($payload['reporter']->reporter_email_address)
-                    ->subject('PaAyo report '.$payload['ticket_code'].' was submitted');
+                    ->subject('PaAyo Report '.$ticketCode);
+                self::applyThreadHeaders($message, $ticketCode, true);
             });
 
             return true;
@@ -100,7 +117,7 @@ class ReporterReportMail
         }
     }
 
-    public static function sendStatusChanged(int $reportId, string $oldStatus, string $newStatus): bool
+    public static function sendStatusChanged(int $reportId, string $oldStatus, string $newStatus, ?string $note = null): bool
     {
         $oldStatus = trim($oldStatus);
         $newStatus = trim($newStatus);
@@ -113,20 +130,27 @@ class ReporterReportMail
             return false;
         }
 
+        $ticketCode = $payload['ticket_code'];
+        $oldLabel = ReportStatuses::label($oldStatus);
+        $newLabel = ReportStatuses::label($newStatus);
+        $cleanNote = trim((string) ($note ?? ''));
+
         try {
             Mail::send('emails.reporter-report-status', [
                 'name' => $payload['reporter']->reporter_full_name,
                 'employeeId' => $payload['reporter']->reporter_employee_id,
-                'ticketCode' => $payload['ticket_code'],
-                'oldStatus' => $oldStatus,
-                'newStatus' => $newStatus,
+                'ticketCode' => $ticketCode,
+                'oldStatus' => $oldLabel,
+                'newStatus' => $newLabel,
+                'note' => $cleanNote !== '' ? $cleanNote : null,
                 'changedAt' => self::formatDateTime(now()),
                 'submittedAt' => $payload['submitted_at'],
                 'items' => $payload['items'],
                 'appUrl' => $payload['app_url'],
-            ], function ($message) use ($payload, $newStatus) {
+            ], function ($message) use ($payload, $ticketCode) {
                 $message->to($payload['reporter']->reporter_email_address)
-                    ->subject('PaAyo report '.$payload['ticket_code'].' is now '.$newStatus);
+                    ->subject('Re: PaAyo Report '.$ticketCode);
+                self::applyThreadHeaders($message, $ticketCode, false);
             });
 
             return true;
@@ -134,6 +158,48 @@ class ReporterReportMail
             report($e);
 
             return false;
+        }
+    }
+
+    private static function threadDomain(): string
+    {
+        $from = trim((string) config('mail.from.address', ''));
+        if ($from !== '' && str_contains($from, '@')) {
+            $fromHost = strtolower(trim(substr($from, strrpos($from, '@') + 1)));
+            if ($fromHost !== '' && str_contains($fromHost, '.') && filter_var($fromHost, FILTER_VALIDATE_IP) === false) {
+                return $fromHost;
+            }
+        }
+
+        $appHost = strtolower(trim((string) (parse_url((string) config('app.url'), PHP_URL_HOST) ?: '')));
+        if ($appHost !== '' && str_contains($appHost, '.') && filter_var($appHost, FILTER_VALIDATE_IP) === false) {
+            return $appHost;
+        }
+
+        return 'paayo.local';
+    }
+
+    private static function threadMessageId(string $ticketCode): string
+    {
+        $safe = preg_replace('/[^A-Za-z0-9._-]+/', '-', $ticketCode) ?: 'ticket';
+
+        return 'report-'.strtolower($safe).'@'.self::threadDomain();
+    }
+
+    private static function applyThreadHeaders(object $message, string $ticketCode, bool $isInitial): void
+    {
+        try {
+            $headers = $message->getHeaders();
+            $rootId = self::threadMessageId($ticketCode);
+            if ($isInitial) {
+                $headers->remove('Message-ID');
+                $headers->addIdHeader('Message-ID', $rootId);
+            } else {
+                $headers->addIdHeader('In-Reply-To', $rootId);
+                $headers->addIdHeader('References', $rootId);
+            }
+        } catch (Throwable $e) {
+            // Best-effort email threading headers.
         }
     }
 

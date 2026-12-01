@@ -70,7 +70,7 @@
 
             <div>
                 <strong>Status:</strong>
-                {{ $equipment->equipment_inventory_status }}
+                {{ \App\Support\EquipmentInventoryStatuses::display($equipment->equipment_inventory_status) }}
             </div>
 
         </div>

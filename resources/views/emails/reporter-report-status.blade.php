@@ -33,6 +33,11 @@
                                     Updated <strong style="color:#1a1a2e;">{{ $changedAt }}</strong>
                                     · Originally submitted {{ $submittedAt }}
                                 </p>
+                                @if (!empty($note))
+                                    <p style="margin:10px 0 0;padding-top:10px;border-top:1px solid #e8ecf4;font-size:13px;line-height:1.5;color:#334155;">
+                                        <strong style="color:#1a1a2e;">Note:</strong> {{ $note }}
+                                    </p>
+                                @endif
                             </div>
 
                             <p style="margin:0 0 8px;font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#6b7280;">Report summary</p>

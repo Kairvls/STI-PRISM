@@ -26,10 +26,8 @@ class BorrowingDecisionMail
             return false;
         }
 
-        $statusLabel = $decision === 'accepted' ? 'Approved' : 'Denied';
-        $subject = $decision === 'accepted'
-            ? 'PaAyo borrow request '.$slipNo.' approved'
-            : 'PaAyo borrow request '.$slipNo.' denied';
+        $statusLabel = $decision === 'accepted' ? 'Approved — Ready for Pickup' : 'Denied';
+        $subject = 'Re: PaAyo Borrow '.$slipNo;
 
         try {
             Mail::send('emails.borrow-decision', [
@@ -44,8 +42,9 @@ class BorrowingDecisionMail
                 'items' => $payload['items'],
                 'nextStep' => $payload['next_step'],
                 'appUrl' => $payload['app_url'],
-            ], function ($message) use ($payload, $subject) {
+            ], function ($message) use ($payload, $subject, $slipNo) {
                 $message->to($payload['reporter']->reporter_email_address)->subject($subject);
+                self::applyThreadHeaders($message, $slipNo, false);
             });
 
             return true;
@@ -71,7 +70,7 @@ class BorrowingDecisionMail
             return false;
         }
 
-        $subject = 'PaAyo borrow request '.$slipNo.' received';
+        $subject = 'PaAyo Borrow '.$slipNo;
 
         try {
             Mail::send('emails.borrow-decision', [
@@ -84,10 +83,141 @@ class BorrowingDecisionMail
                 'borrowFrom' => $payload['borrow_from'],
                 'expectedReturn' => $payload['expected_return'],
                 'items' => $payload['items'],
-                'nextStep' => 'Wait for the property custodian to review your request. You’ll receive another email once it’s approved and ready for pickup.',
+                'nextStep' => 'Wait for the property custodian to review your request. You’ll receive an update in this email thread once it’s approved and ready for pickup.',
                 'appUrl' => $payload['app_url'],
-            ], function ($message) use ($payload, $subject) {
+            ], function ($message) use ($payload, $subject, $slipNo) {
                 $message->to($payload['reporter']->reporter_email_address)->subject($subject);
+                self::applyThreadHeaders($message, $slipNo, true);
+            });
+
+            return true;
+        } catch (Throwable $e) {
+            report($e);
+
+            return false;
+        }
+    }
+
+    /**
+     * Email the borrower when staff logs a walk-in / direct borrow.
+     */
+    public static function sendLogged(string $slipNo): bool
+    {
+        $slipNo = trim($slipNo);
+        if ($slipNo === '') {
+            return false;
+        }
+
+        $payload = self::payloadForSlip($slipNo, false);
+        if (! $payload || ! ReporterPins::canEmail($payload['reporter'])) {
+            return false;
+        }
+
+        $subject = 'PaAyo Borrow '.$slipNo;
+
+        try {
+            Mail::send('emails.borrow-decision', [
+                'name' => $payload['reporter']->reporter_full_name,
+                'employeeId' => $payload['reporter']->reporter_employee_id,
+                'slipNo' => $slipNo,
+                'decision' => 'logged',
+                'statusLabel' => 'Borrowed',
+                'reason' => null,
+                'borrowFrom' => $payload['borrow_from'],
+                'expectedReturn' => $payload['expected_return'],
+                'items' => $payload['items'],
+                'nextStep' => 'Please return the equipment to Property / Maintenance on or before the expected return date. Future status updates will appear in this email thread.',
+                'appUrl' => $payload['app_url'],
+            ], function ($message) use ($payload, $subject, $slipNo) {
+                $message->to($payload['reporter']->reporter_email_address)->subject($subject);
+                self::applyThreadHeaders($message, $slipNo, true);
+            });
+
+            return true;
+        } catch (Throwable $e) {
+            report($e);
+
+            return false;
+        }
+    }
+
+    /**
+     * Email the borrower when a Ready for Pickup slip is physically released / picked up.
+     */
+    public static function sendReleased(string $slipNo): bool
+    {
+        $slipNo = trim($slipNo);
+        if ($slipNo === '') {
+            return false;
+        }
+
+        $payload = self::payloadForSlip($slipNo, false);
+        if (! $payload || ! ReporterPins::canEmail($payload['reporter'])) {
+            return false;
+        }
+
+        $subject = 'Re: PaAyo Borrow '.$slipNo;
+
+        try {
+            Mail::send('emails.borrow-decision', [
+                'name' => $payload['reporter']->reporter_full_name,
+                'employeeId' => $payload['reporter']->reporter_employee_id,
+                'slipNo' => $slipNo,
+                'decision' => 'released',
+                'statusLabel' => 'Borrowed (Picked up)',
+                'reason' => null,
+                'borrowFrom' => $payload['borrow_from'],
+                'expectedReturn' => $payload['expected_return'],
+                'items' => $payload['items'],
+                'nextStep' => 'Your equipment has been released. Please return it to Property / Maintenance on or before the expected return date.',
+                'appUrl' => $payload['app_url'],
+            ], function ($message) use ($payload, $subject, $slipNo) {
+                $message->to($payload['reporter']->reporter_email_address)->subject($subject);
+                self::applyThreadHeaders($message, $slipNo, false);
+            });
+
+            return true;
+        } catch (Throwable $e) {
+            report($e);
+
+            return false;
+        }
+    }
+
+    /**
+     * Email the borrower when equipment on a borrow slip is returned (partially or in full).
+     */
+    public static function sendReturned(string $slipNo, ?string $summaryNote = null): bool
+    {
+        $slipNo = trim($slipNo);
+        if ($slipNo === '') {
+            return false;
+        }
+
+        $payload = self::payloadForSlip($slipNo, false);
+        if (! $payload || ! ReporterPins::canEmail($payload['reporter'])) {
+            return false;
+        }
+
+        $subject = 'Re: PaAyo Borrow '.$slipNo;
+        $cleanNote = trim((string) ($summaryNote ?? ''));
+
+        try {
+            Mail::send('emails.borrow-decision', [
+                'name' => $payload['reporter']->reporter_full_name,
+                'employeeId' => $payload['reporter']->reporter_employee_id,
+                'slipNo' => $slipNo,
+                'decision' => 'returned',
+                'statusLabel' => 'Returned',
+                'reason' => $cleanNote !== '' ? $cleanNote : null,
+                'borrowFrom' => $payload['borrow_from'],
+                'expectedReturn' => $payload['expected_return'],
+                'items' => $payload['items'],
+                'nextStep' => 'Thank you for returning the equipment. You can view your borrowing history anytime in PaAyo using your employee ID.',
+                'appUrl' => $payload['app_url'],
+            ], function ($message) use ($payload, $subject, $slipNo) {
+                $message->to($payload['reporter']->reporter_email_address)->subject($subject);
+                self::applyThreadHeaders($message, $slipNo, false);
             });
 
             return true;
@@ -113,7 +243,7 @@ class BorrowingDecisionMail
             return false;
         }
 
-        $subject = 'PaAyo borrow '.$slipNo.' is overdue — please return';
+        $subject = 'Re: PaAyo Borrow '.$slipNo;
 
         try {
             Mail::send('emails.borrow-overdue', [
@@ -125,8 +255,9 @@ class BorrowingDecisionMail
                 'items' => $payload['items'],
                 'nextStep' => 'Return the equipment to Property / Maintenance as soon as possible. You can check your borrow details anytime in PaAyo using your employee ID.',
                 'appUrl' => $payload['app_url'],
-            ], function ($message) use ($payload, $subject) {
+            ], function ($message) use ($payload, $subject, $slipNo) {
                 $message->to($payload['reporter']->reporter_email_address)->subject($subject);
+                self::applyThreadHeaders($message, $slipNo, false);
             });
 
             return true;
@@ -134,6 +265,48 @@ class BorrowingDecisionMail
             report($e);
 
             return false;
+        }
+    }
+
+    private static function threadDomain(): string
+    {
+        $from = trim((string) config('mail.from.address', ''));
+        if ($from !== '' && str_contains($from, '@')) {
+            $fromHost = strtolower(trim(substr($from, strrpos($from, '@') + 1)));
+            if ($fromHost !== '' && str_contains($fromHost, '.') && filter_var($fromHost, FILTER_VALIDATE_IP) === false) {
+                return $fromHost;
+            }
+        }
+
+        $appHost = strtolower(trim((string) (parse_url((string) config('app.url'), PHP_URL_HOST) ?: '')));
+        if ($appHost !== '' && str_contains($appHost, '.') && filter_var($appHost, FILTER_VALIDATE_IP) === false) {
+            return $appHost;
+        }
+
+        return 'paayo.local';
+    }
+
+    private static function threadMessageId(string $slipNo): string
+    {
+        $safe = preg_replace('/[^A-Za-z0-9._-]+/', '-', $slipNo) ?: 'borrow';
+
+        return 'borrow-'.strtolower($safe).'@'.self::threadDomain();
+    }
+
+    private static function applyThreadHeaders(object $message, string $slipNo, bool $isInitial): void
+    {
+        try {
+            $headers = $message->getHeaders();
+            $rootId = self::threadMessageId($slipNo);
+            if ($isInitial) {
+                $headers->remove('Message-ID');
+                $headers->addIdHeader('Message-ID', $rootId);
+            } else {
+                $headers->addIdHeader('In-Reply-To', $rootId);
+                $headers->addIdHeader('References', $rootId);
+            }
+        } catch (Throwable $e) {
+            // Best-effort email threading headers.
         }
     }
 
@@ -178,10 +351,11 @@ class BorrowingDecisionMail
 
         $status = (string) ($first->borrowing_status ?? '');
         $nextStep = match ($status) {
-            'Borrowed' => 'Your equipment is ready for pickup. Visit Property / Maintenance and give your name, employee ID, or reference '.$slipNo.', then return it by the expected date.',
+            'Ready for Pickup' => 'Your equipment is approved and ready for pickup. Visit Property / Maintenance and give your name, employee ID, or reference '.$slipNo.' to claim it.',
+            'Borrowed' => 'Your equipment has been released. Please return it to Property / Maintenance by the expected return date.',
             'Pending' => 'Wait for the property custodian to review your request. You’ll be notified by email once it’s approved for pickup.',
             'Overdue' => 'Return the equipment to Property / Maintenance as soon as possible.',
-            'Denied' => 'This request was not approved. Submit a new borrow request if you still need the equipment.',
+            'Denied' => 'This request was not approved or was cancelled. Submit a new borrow request if you still need the equipment.',
             default => 'You can check your request status anytime in PaAyo using your employee ID.',
         };
 
@@ -205,14 +379,20 @@ class BorrowingDecisionMail
         }
 
         $custodianId = (int) ($row->borrowing_borrower_custodian_id ?? 0);
+        $custodianEmail = '';
         if ($custodianId > 0 && Schema::hasTable('custodians_table')) {
             $custodian = DB::table('custodians_table')->where('custodian_id', $custodianId)->first();
             if ($custodian) {
+                $custodianEmail = trim((string) ($custodian->custodian_email_address ?? ''));
                 if (! empty($custodian->custodian_reporter_id)) {
                     $byLink = DB::table('reporters_table')
                         ->where('reporter_id', (int) $custodian->custodian_reporter_id)
                         ->first();
                     if ($byLink) {
+                        if (! ReporterPins::canEmail($byLink) && $custodianEmail !== '' && filter_var($custodianEmail, FILTER_VALIDATE_EMAIL)) {
+                            $byLink->reporter_email_address = $custodianEmail;
+                        }
+
                         return $byLink;
                     }
                 }
@@ -220,6 +400,10 @@ class BorrowingDecisionMail
                 if ($emp !== '') {
                     $byEmp = ReporterPins::findReporter($emp);
                     if ($byEmp) {
+                        if (! ReporterPins::canEmail($byEmp) && $custodianEmail !== '' && filter_var($custodianEmail, FILTER_VALIDATE_EMAIL)) {
+                            $byEmp->reporter_email_address = $custodianEmail;
+                        }
+
                         return $byEmp;
                     }
                 }

@@ -681,13 +681,29 @@ class MaintenanceReportService
 
         ReportGrouping::syncOpenSiblings($report, $updates);
 
+        $note = trim((string) (
+            $updates['report_resolution_notes']
+            ?? $updates['report_replacement_notes']
+            ?? $updates['report_rejection_notes']
+            ?? ''
+        ));
+
         if ($newStatus !== '' && strcasecmp($oldStatus, $newStatus) !== 0) {
-            $this->notifyReporterIfParentStatusChanged($id, $oldStatus, $newStatus);
+            $this->notifyReporterIfParentStatusChanged(
+                $id,
+                $oldStatus,
+                $newStatus,
+                $note !== '' ? $note : null
+            );
         }
     }
 
-    private function notifyReporterIfParentStatusChanged(int $reportId, string $oldStatus, ?string $newStatus = null): void
-    {
+    private function notifyReporterIfParentStatusChanged(
+        int $reportId,
+        string $oldStatus,
+        ?string $newStatus = null,
+        ?string $note = null
+    ): void {
         $newStatus = trim((string) ($newStatus ?? DB::table('reports_table')
             ->where('report_id', $reportId)
             ->value('report_current_status')));
@@ -697,11 +713,13 @@ class MaintenanceReportService
             return;
         }
 
-        try {
-            ReporterReportMail::sendStatusChanged($reportId, $oldStatus, $newStatus);
-        } catch (\Throwable $e) {
-            report($e);
-        }
+        DB::afterCommit(function () use ($reportId, $oldStatus, $newStatus, $note) {
+            try {
+                ReporterReportMail::sendStatusChanged($reportId, $oldStatus, $newStatus, $note);
+            } catch (\Throwable $e) {
+                report($e);
+            }
+        });
     }
 
     private function baseReportQuery()

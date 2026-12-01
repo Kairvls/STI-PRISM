@@ -31,15 +31,33 @@ class EquipmentAcquisition
             && Schema::hasColumn('equipment_table', 'equipment_acquisition_source');
     }
 
-    public static function sourceLabel(?string $source): ?string
+    public static function sourceLabel(?string $source, ?string $paymentPath = null, ?string $paymentMethodLabel = null): ?string
     {
         if (! filled($source)) {
             return null;
         }
 
         return $source === self::PROCUREMENT
-            ? 'Procurement (RIS → ATP → PO → RR)'
+            ? self::procurementPathLabel($paymentPath, $paymentMethodLabel)
             : (self::SOURCES[$source] ?? ucfirst(str_replace('_', ' ', $source)));
+    }
+
+    public static function procurementPathLabel(?string $paymentPath = null, ?string $paymentMethodLabel = null): string
+    {
+        $label = trim((string) ($paymentMethodLabel ?? ''));
+        if ($label === '' && filled($paymentPath)) {
+            $label = ProcurementPaymentPath::label($paymentPath);
+        }
+
+        if ($label === '') {
+            return 'Procurement (RIS → ATP → RR)';
+        }
+
+        $chain = ProcurementPaymentPath::requiresLiquidation($paymentPath)
+            ? "RIS → ATP → {$label} → RFC → RR → LR"
+            : "RIS → ATP → {$label} → RFC → RR";
+
+        return "Procurement ({$chain})";
     }
 
     /**

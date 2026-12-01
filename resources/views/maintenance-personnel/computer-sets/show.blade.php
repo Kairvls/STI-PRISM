@@ -385,7 +385,7 @@
                                     @if (! empty($member->needs_replacement))
                                         <span class="inline-flex rounded-full bg-rose-50 px-2.5 py-1 text-xs font-semibold text-rose-700">Needs replacement</span>
                                     @else
-                                        <span class="inline-flex rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">{{ $member->equipment_inventory_status ?: 'OK' }}</span>
+                                        <span class="inline-flex rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">{{ \App\Support\EquipmentInventoryStatuses::display($member->equipment_inventory_status) ?: 'Available' }}</span>
                                     @endif
                                 </td>
                                 <td class="px-5 py-3 font-mono text-xs text-slate-600 align-top">{{ $member->equipment_qr_code ?: '—' }}</td>

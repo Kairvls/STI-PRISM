@@ -56,7 +56,7 @@ class EquipmentViewReturn
 
         return [
             'url' => url('/maintenance/equipment/all'),
-            'label' => 'All Equipment',
+            'label' => 'Equipment Inventory',
         ];
     }
 
@@ -97,8 +97,8 @@ class EquipmentViewReturn
 
         return match (true) {
             str_contains($path, '/equipment/deployed'), str_contains($path, '/admin/inventory/deployed') => 'Deployed Equipment',
-            str_contains($path, '/equipment/inventory'), str_contains($path, '/admin/inventory') => 'Inventory',
-            str_contains($path, '/equipment/all') => 'All Equipment',
+            str_contains($path, '/equipment/inventory'), str_contains($path, '/admin/inventory') => 'Equipment in Storage',
+            str_contains($path, '/equipment/all') => 'Equipment Inventory',
             str_contains($path, '/equipment/categories') => 'Classifications',
             str_contains($path, '/equipment/suggested-issues') => 'Suggested Issues',
             str_contains($path, '/qr-tools') => 'QR Tools',

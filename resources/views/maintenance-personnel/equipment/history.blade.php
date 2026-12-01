@@ -172,7 +172,7 @@
 
                             <td class="px-6 py-4">
                                 <span class="inline-flex items-center rounded-lg bg-slate-100 px-2.5 py-1.5 text-xs font-semibold text-slate-700">
-                                    {{ $item->equipment_inventory_status }}
+                                    {{ \App\Support\EquipmentInventoryStatuses::display($item->equipment_inventory_status) }}
                                 </span>
                             </td>
 

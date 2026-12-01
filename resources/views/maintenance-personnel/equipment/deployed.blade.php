@@ -21,14 +21,17 @@
     $hasActiveRoom = filled($filters['room'] ?? null);
     $hasActiveCategory = filled($filters['category'] ?? null);
     $hasActiveDepartment = filled($filters['department'] ?? null);
+    $hasActiveCondition = filled($filters['condition'] ?? null);
     $secondaryFilterCount = ($hasActiveRoom ? 1 : 0)
         + ($hasActiveCategory ? 1 : 0)
-        + ($hasActiveDepartment ? 1 : 0);
+        + ($hasActiveDepartment ? 1 : 0)
+        + ($hasActiveCondition ? 1 : 0);
     $hasFilters = $hasActiveSearch
         || $hasActiveStatus
         || $hasActiveRoom
         || $hasActiveCategory
-        || $hasActiveDepartment;
+        || $hasActiveDepartment
+        || $hasActiveCondition;
 
     $selectedRoomName = $hasActiveRoom
         ? optional($rooms->firstWhere('room_id', (int) $filters['room']))->room_name
@@ -81,7 +84,7 @@
     $deployedExportPdfUrl = request()->is('admin/*')
         ? '/admin/inventory/deployed/export-pdf'
         : '/maintenance/equipment/deployed/export-pdf';
-    $exportQuery = http_build_query(request()->only(['search', 'room', 'category', 'department', 'status', 'on_floor', 'include_storage']));
+    $exportQuery = http_build_query(request()->only(['search', 'room', 'category', 'department', 'condition', 'status', 'on_floor', 'include_storage']));
     $pendingApprovalsBadge = (! $transferNeedsApproval ? (int) $pendingTransferCount : 0)
         + (! $disposalNeedsApproval ? (int) $pendingDisposalCount : 0);
 @endphp
@@ -309,8 +312,8 @@
                             class="h-9 w-full appearance-none rounded-lg border border-slate-200 bg-white pl-8 pr-8 text-xs font-medium text-slate-700 outline-none transition focus:border-slate-400 focus:ring-2 focus:ring-slate-100"
                         >
                             <option value="">All Status</option>
-                            @foreach (['Active', 'Borrowed', 'Under Maintenance', 'For Replacement', 'Replaced'] as $status)
-                                <option value="{{ $status }}" @selected($filters['status'] === $status)>{{ $status }}</option>
+                            @foreach (array_values(array_diff(\App\Support\EquipmentInventoryStatuses::ALL, [\App\Support\EquipmentInventoryStatuses::DISPOSED])) as $status)
+                                <option value="{{ $status }}" @selected($filters['status'] === $status)>{{ \App\Support\EquipmentInventoryStatuses::display($status) }}</option>
                             @endforeach
                         </select>
                         <i
@@ -340,7 +343,7 @@
                     id="deployedSecondaryFiltersPanel"
                     class="hidden rounded-lg border border-slate-200 bg-slate-50/80 p-3"
                 >
-                    <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2 {{ ($transferDepartments ?? collect())->isNotEmpty() ? 'lg:grid-cols-3' : 'lg:grid-cols-2' }}">
+                    <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2 {{ ($transferDepartments ?? collect())->isNotEmpty() ? 'lg:grid-cols-4' : 'lg:grid-cols-3' }}">
                         <div>
                             <label for="deployedFilterRoom" class="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-slate-500">
                                 Location / Room
@@ -411,6 +414,30 @@
                                 </div>
                             </div>
                         @endif
+
+                        <div>
+                            <label for="deployedFilterCondition" class="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                                Condition
+                            </label>
+                            <div class="relative">
+                                <select
+                                    id="deployedFilterCondition"
+                                    name="condition"
+                                    data-searchable="1"
+                                    data-preserve-order="1"
+                                    data-search-placeholder="Search condition…"
+                                    class="h-9 w-full appearance-none rounded-lg border border-slate-200 bg-white pl-2.5 pr-8 text-xs text-slate-700 outline-none transition focus:border-slate-400 focus:ring-2 focus:ring-slate-100"
+                                >
+                                    <option value="">All Conditions</option>
+                                    @foreach (\App\Support\EquipmentConditions::ASSIGNABLE as $conditionValue)
+                                        <option value="{{ $conditionValue }}" @selected(($filters['condition'] ?? '') === $conditionValue)>
+                                            {{ $conditionValue }}
+                                        </option>
+                                    @endforeach
+                                </select>
+                                <i data-lucide="chevron-down" class="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"></i>
+                            </div>
+                        </div>
                     </div>
 
                     <div class="mt-2.5 flex items-center justify-end gap-2 border-t border-slate-200/80 pt-2.5">
@@ -450,7 +477,7 @@
                                 href="{{ request()->fullUrlWithQuery(['status' => null, 'page' => null]) }}"
                                 class="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 font-medium text-slate-700 transition hover:border-slate-300 hover:bg-slate-100"
                             >
-                                <span>Status: {{ $filters['status'] }}</span>
+                                <span>Status: {{ \App\Support\EquipmentInventoryStatuses::display($filters['status']) }}</span>
                                 <i data-lucide="x" class="h-3 w-3 text-slate-400"></i>
                             </a>
                         @endif
@@ -478,6 +505,15 @@
                                 class="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 font-medium text-slate-700 transition hover:border-slate-300 hover:bg-slate-100"
                             >
                                 <span>Department: {{ $selectedDepartmentName }}</span>
+                                <i data-lucide="x" class="h-3 w-3 text-slate-400"></i>
+                            </a>
+                        @endif
+                        @if ($hasActiveCondition)
+                            <a
+                                href="{{ request()->fullUrlWithQuery(['condition' => null, 'page' => null]) }}"
+                                class="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 font-medium text-slate-700 transition hover:border-slate-300 hover:bg-slate-100"
+                            >
+                                <span>Condition: {{ $filters['condition'] }}</span>
                                 <i data-lucide="x" class="h-3 w-3 text-slate-400"></i>
                             </a>
                         @endif
@@ -683,7 +719,7 @@
                             <td class="px-3.5 py-3 text-center align-middle">
                                 <span class="inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ring-inset {{ $statusClass($item->equipment_inventory_status) }}">
                                     <span class="h-1.5 w-1.5 rounded-full {{ $statusDotClass($item->equipment_inventory_status) }}"></span>
-                                    {{ $item->equipment_inventory_status ?: '—' }}
+                                    {{ \App\Support\EquipmentInventoryStatuses::display($item->equipment_inventory_status) ?: '—' }}
                                 </span>
                                 @if ($item->open_loan)
                                     <p class="mt-0.5 text-[11px] text-slate-500">
@@ -714,12 +750,11 @@
                                     <button
                                         type="button"
                                         onclick='openEquipmentModal(@json(\App\Support\LayoutEquipmentPayload::fromRow($item, $eqImageUrl($item->equipment_image ?? null))))'
-                                        class="inline-flex h-7 items-center justify-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-xs font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50 hover:text-slate-950"
+                                        class="inline-flex h-8 w-8 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-600 transition hover:border-slate-300 hover:bg-slate-50 hover:text-slate-950"
                                         aria-label="View {{ $item->equipment_name }}"
                                         title="View details"
                                     >
-                                        <i data-lucide="eye" class="h-3.5 w-3.5 text-slate-500"></i>
-                                        <span>View</span>
+                                        <i data-lucide="eye" class="h-4 w-4"></i>
                                     </button>
 
                                     <button
@@ -1362,15 +1397,24 @@
                 return;
             }
 
+            const formatLogDate = (raw) => {
+                if (!raw) return '';
+                const d = new Date(String(raw).replace(' ', 'T'));
+                if (Number.isNaN(d.getTime())) return String(raw);
+                return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+                    + ' '
+                    + d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
+            };
+
             content.innerHTML = '<div class="space-y-3">' + logs.map((log) => `
                 <div class="rounded-xl border border-slate-200 bg-white p-4">
                     <p class="text-sm font-semibold text-slate-900">
                         ${deployedEscape(log.from_room_name ?? 'No previous room')}
-                        <span class="mx-2 text-slate-400">?</span>
+                        <span class="mx-1.5 text-slate-400">&rarr;</span>
                         ${deployedEscape(log.to_room_name ?? 'Unknown room')}
                     </p>
                     ${log.to_destination_label ? `<p class="mt-1 text-xs font-medium text-[#1d5d93]">Handed to ${deployedEscape(log.to_destination_label)}</p>` : ''}
-                    <p class="mt-1 text-xs text-slate-400">${deployedEscape(log.created_at ?? '')}</p>
+                    <p class="mt-1 text-xs text-slate-400">${deployedEscape(formatLogDate(log.created_at))}</p>
                     ${log.remarks ? `<p class="mt-3 border-t border-slate-100 pt-3 text-sm leading-6 text-slate-700">${deployedEscape(log.remarks)}</p>` : ''}
                 </div>`).join('') + '</div>';
         } catch (error) {

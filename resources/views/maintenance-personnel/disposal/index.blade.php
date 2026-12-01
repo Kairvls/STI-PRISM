@@ -209,11 +209,9 @@
                                 All Conditions
                             </option>
 
-                            <option value="Good" @selected(request('condition') === 'Good')>Good</option>
-                            <option value="Under Maintenance" @selected(request('condition') === 'Under Maintenance')>Under Maintenance</option>
-                            <option value="Defective" @selected(request('condition') === 'Defective')>Defective</option>
-                            <option value="Damaged" @selected(request('condition') === 'Damaged')>Damaged</option>
-                            <option value="Disposed" @selected(request('condition') === 'Disposed')>Disposed</option>
+                            @foreach (\App\Support\EquipmentConditions::ALL as $conditionValue)
+                                <option value="{{ $conditionValue }}" @selected(request('condition') === $conditionValue)>{{ $conditionValue }}</option>
+                            @endforeach
 
                         </select>
 

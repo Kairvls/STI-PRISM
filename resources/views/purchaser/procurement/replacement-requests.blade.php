@@ -1032,7 +1032,7 @@
 
     <aside
         id="rrEquipmentPanel"
-        class="absolute right-0 top-0 flex h-full w-full max-w-[460px] translate-x-full flex-col overflow-hidden rounded-l-2xl border-l border-gray-200 bg-white shadow-2xl transition-transform duration-300 ease-out"
+        class="absolute right-0 top-0 flex h-full w-full max-w-md translate-x-full flex-col overflow-hidden rounded-l-2xl border-l border-gray-200 bg-white shadow-2xl transition-transform duration-300 ease-out sm:max-w-lg"
         role="dialog"
         aria-modal="true"
         aria-labelledby="rrEquipmentTitle"
@@ -1040,7 +1040,7 @@
         <div class="flex shrink-0 items-start justify-between gap-4 border-b border-gray-100 px-6 py-5">
             <div class="min-w-0">
                 <h2 id="rrEquipmentTitle" class="truncate text-lg font-semibold text-gray-950">Equipment</h2>
-                <p id="rrEquipmentSubtitle" class="mt-1 text-xs text-gray-500"></p>
+                <p id="rrEquipmentSubtitle" class="mt-1 text-sm text-gray-500"></p>
             </div>
             <button type="button" onclick="closeReplacementEquipment()" aria-label="Close" class="rounded-lg border border-gray-200 p-2 text-gray-400 transition hover:bg-gray-50 hover:text-gray-700">
                 <i data-lucide="x" class="h-4 w-4"></i>

@@ -31,7 +31,7 @@
         ['label' => 'Asset tag', 'value' => $item->equipment_asset_tag ?? null],
         ['label' => 'Classification', 'value' => $item->equipment_category_name ?? null],
         ['label' => 'Condition', 'value' => $item->equipment_condition_status ?? null],
-        ['label' => 'Inventory', 'value' => $item->equipment_inventory_status ?? null],
+        ['label' => 'Inventory', 'value' => \App\Support\EquipmentInventoryStatuses::display($item->equipment_inventory_status ?? null)],
         ['label' => 'Warranty', 'value' => $formatDate($item->equipment_warranty_expiration ?? null)],
     ];
 
@@ -51,7 +51,7 @@
         ['label' => 'Classification', 'value' => $na($item->equipment_category_name ?? null)],
         ['label' => 'Qty / Mode', 'value' => $na($qtyMode)],
         ['label' => 'Condition', 'value' => $na($item->equipment_condition_status ?? null)],
-        ['label' => 'Inventory status', 'value' => $na($item->equipment_inventory_status ?? null)],
+        ['label' => 'Inventory status', 'value' => $na(\App\Support\EquipmentInventoryStatuses::display($item->equipment_inventory_status ?? null))],
         ['label' => 'Warranty expiration', 'value' => $na($formatDate($item->equipment_warranty_expiration ?? null))],
         ['label' => 'Room', 'value' => $na($item->room_name ?? null)],
         ['label' => 'Zone', 'value' => $na($zone)],

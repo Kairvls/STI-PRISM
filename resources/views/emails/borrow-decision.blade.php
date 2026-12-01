@@ -15,6 +15,12 @@
                             <h1 style="margin:12px 0 8px;font-size:22px;line-height:1.3;">
                                 @if ($decision === 'submitted')
                                     Borrow request received
+                                @elseif ($decision === 'logged')
+                                    Equipment borrow recorded
+                                @elseif ($decision === 'released')
+                                    Equipment released for borrowing
+                                @elseif ($decision === 'returned')
+                                    Equipment return recorded
                                 @else
                                     Borrow request {{ strtolower($statusLabel) }}
                                 @endif
@@ -24,6 +30,16 @@
                                     Hi {{ $name }}, we received your online borrow request under employee ID
                                     <strong style="color:#1a1a2e;">{{ $employeeId }}</strong>.
                                     It is currently <strong style="color:#1a1a2e;">pending approval</strong>.
+                                @elseif ($decision === 'logged')
+                                    Hi {{ $name }}, a borrowing record has been logged under employee ID
+                                    <strong style="color:#1a1a2e;">{{ $employeeId }}</strong>.
+                                @elseif ($decision === 'released')
+                                    Hi {{ $name }}, your approved borrow slip under employee ID
+                                    <strong style="color:#1a1a2e;">{{ $employeeId }}</strong>
+                                    has been <strong style="color:#1a1a2e;">released and marked as borrowed</strong>.
+                                @elseif ($decision === 'returned')
+                                    Hi {{ $name }}, a return update has been recorded for your borrow slip under employee ID
+                                    <strong style="color:#1a1a2e;">{{ $employeeId }}</strong>.
                                 @else
                                     Hi {{ $name }}, your online borrow request under employee ID
                                     <strong style="color:#1a1a2e;">{{ $employeeId }}</strong>
@@ -44,9 +60,9 @@
                                 <p style="margin:6px 0 0;font-size:13px;color:#6b7280;">
                                     <strong style="color:#1a1a2e;">Return by:</strong> {{ $expectedReturn }}
                                 </p>
-                                @if ($decision === 'denied' && !empty($reason))
+                                @if (!empty($reason) && in_array($decision, ['denied', 'returned'], true))
                                     <p style="margin:10px 0 0;font-size:13px;color:#6b7280;">
-                                        <strong style="color:#1a1a2e;">Reason:</strong> {{ $reason }}
+                                        <strong style="color:#1a1a2e;">{{ $decision === 'denied' ? 'Reason:' : 'Details:' }}</strong> {{ $reason }}
                                     </p>
                                 @endif
                             </div>

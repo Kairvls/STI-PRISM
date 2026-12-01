@@ -869,6 +869,7 @@
     function statusTone(status) {
         switch (status) {
             case 'Pending': return 'bg-amber-50 text-amber-800 ring-amber-100';
+            case 'Ready for Pickup': return 'bg-indigo-50 text-indigo-700 ring-indigo-100';
             case 'Borrowed': return 'bg-emerald-50 text-emerald-800 ring-emerald-100';
             case 'Overdue': return 'bg-orange-50 text-orange-800 ring-orange-100';
             case 'Denied': return 'bg-red-50 text-red-700 ring-red-100';
@@ -889,12 +890,24 @@
             const card = document.createElement('article');
             card.className = 'rounded-2xl bg-slate-50/80 p-4 ring-1 ring-slate-200/80';
             const items = Array.isArray(slip.items) ? slip.items : [];
-            const itemHtml = items.map((item) => `
+            const itemHtml = items.map((item) => {
+                const bits = [];
+                if (item.asset_tag) bits.push(String(item.asset_tag));
+                if (item.serial) bits.push('SN ' + String(item.serial));
+                if (item.room) bits.push(String(item.room));
+                const meta = bits.length
+                    ? `<p class="mt-0.5 text-xs text-slate-500">${escapeHtml(bits.join(' · '))}</p>`
+                    : '';
+                const qty = Number(item.qty) || 1;
+                return `
                 <li class="flex items-start justify-between gap-3 text-sm text-slate-700">
-                    <span class="min-w-0">${escapeHtml(item.name)}</span>
-                    <span class="shrink-0 text-slate-500">×${Number(item.qty) || 1}</span>
-                </li>
-            `).join('');
+                    <span class="min-w-0">
+                        <span class="font-medium text-slate-800">${escapeHtml(item.name)}</span>
+                        ${meta}
+                    </span>
+                    <span class="shrink-0 text-slate-500">×${qty}</span>
+                </li>`;
+            }).join('');
             const denial = slip.status === 'Denied' && slip.denial_reason
                 ? `<p class="mt-2 text-sm text-red-700"><span class="font-medium">Reason:</span> ${escapeHtml(slip.denial_reason)}</p>`
                 : '';

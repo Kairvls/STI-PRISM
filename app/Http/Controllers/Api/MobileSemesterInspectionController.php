@@ -308,24 +308,37 @@ class MobileSemesterInspectionController extends Controller
             &$appliedInventory,
             &$appliedCondition
         ) {
-            if ($applyStatus) {
+            $existingEquipment = DB::table('equipment_table')
+                ->where('equipment_id', $item->item_equipment_id)
+                ->first();
+
+            if ($applyStatus && $existingEquipment && ($existingEquipment->equipment_inventory_status ?? null) !== 'Disposed') {
                 $equipmentUpdate = [];
                 if (! empty($mapping['condition'])) {
                     $equipmentUpdate['equipment_condition_status'] = $mapping['condition'];
                     $appliedCondition = $mapping['condition'];
                 }
                 if (! empty($mapping['inventory'])) {
-                    $equipmentUpdate['equipment_inventory_status'] = $mapping['inventory'];
-                    $appliedInventory = $mapping['inventory'];
+                    $currentInv = (string) ($existingEquipment->equipment_inventory_status ?? '');
+                    if ($mapping['inventory'] !== \App\Support\EquipmentInventoryStatuses::ACTIVE || $currentInv !== \App\Support\EquipmentInventoryStatuses::BORROWED) {
+                        $equipmentUpdate['equipment_inventory_status'] = $mapping['inventory'];
+                        $appliedInventory = $mapping['inventory'];
+                    }
                 }
                 if ($equipmentUpdate !== []) {
                     DB::table('equipment_table')
                         ->where('equipment_id', $item->item_equipment_id)
-                        ->where(function ($q) {
-                            $q->whereNull('equipment_inventory_status')
-                                ->orWhere('equipment_inventory_status', '!=', 'Disposed');
-                        })
                         ->update($equipmentUpdate);
+
+                    if ($appliedCondition !== null) {
+                        \App\Support\EquipmentConditionHistory::record(
+                            (int) $item->item_equipment_id,
+                            $existingEquipment->equipment_condition_status ?? null,
+                            $appliedCondition,
+                            'Semester Inspection (Mobile)',
+                            'Campaign "'.$campaign->campaign_title.'": '.$validated['item_findings']
+                        );
+                    }
                 }
             }
 
@@ -380,7 +393,7 @@ class MobileSemesterInspectionController extends Controller
                     'equipment_maintenance_findings' => '[Semester inspection] '.$validated['item_findings'],
                     'equipment_maintenance_repair_action' => $validated['item_action_taken']
                         ?? ('Condition recorded: '.$validated['item_condition']),
-                    'equipment_maintenance_status' => $validated['item_condition'] === 'OK' ? 'Resolved' : 'Escalated',
+                    'equipment_maintenance_status' => in_array($validated['item_condition'], [\App\Support\EquipmentConditions::GOOD, 'OK'], true) ? 'Resolved' : 'Escalated',
                     'equipment_maintenance_completed_at' => now(),
                     'equipment_maintenance_created_at' => now(),
                     'equipment_maintenance_proof_image' => $proofPath,

@@ -306,6 +306,11 @@ class EquipmentTimeline
         $purchaseOrderNumber = null;
         $atpNumber = null;
         $risNumber = null;
+        $rfcNumber = null;
+        $rfcDate = null;
+        $lrNumber = null;
+        $paymentPath = null;
+        $paymentMethodLabel = null;
         $poDate = null;
         $receivedBy = null;
         $rrCondition = null;
@@ -359,16 +364,22 @@ class EquipmentTimeline
             if ($receivingReport) {
                 $rrCondition = $receivingReport->receiving_report_item_condition ?? null;
                 $receivedBy = $receivingReport->receiving_report_second_count_by ?? null;
+                $atp = null;
+                $rfc = null;
+                $rfcId = (int) ($receivingReport->receiving_report_request_check_id ?? 0);
+                if ($rfcId > 0 && Schema::hasTable('request_check_table')) {
+                    $rfc = DB::table('request_check_table')
+                        ->where('request_check_id', $rfcId)
+                        ->first();
+                }
+
                 $atpId = (int) ($receivingReport->receiving_report_atp_id ?? 0);
                 if (
                     $atpId < 1
-                    && ! empty($receivingReport->receiving_report_request_check_id)
-                    && Schema::hasTable('request_check_table')
-                    && Schema::hasColumn('request_check_table', 'request_check_authority_purchase_id')
+                    && $rfc
+                    && ! empty($rfc->request_check_authority_purchase_id)
                 ) {
-                    $atpId = (int) DB::table('request_check_table')
-                        ->where('request_check_id', $receivingReport->receiving_report_request_check_id)
-                        ->value('request_check_authority_purchase_id');
+                    $atpId = (int) $rfc->request_check_authority_purchase_id;
                 }
                 if ($atpId > 0 && Schema::hasTable('authority_to_purchase_table')) {
                     $atp = DB::table('authority_to_purchase_table')
@@ -386,6 +397,49 @@ class EquipmentTimeline
                                 ->where('ris_id', $atp->authority_purchase_ris_id)
                                 ->value('ris_form_number');
                         }
+                    }
+                }
+                if (! $rfc && $atpId > 0 && Schema::hasTable('request_check_table')) {
+                    if (Schema::hasTable('request_check_atps_table')) {
+                        $linkedRfcId = (int) DB::table('request_check_atps_table')
+                            ->where('authority_purchase_id', $atpId)
+                            ->orderByDesc('request_check_id')
+                            ->value('request_check_id');
+                        if ($linkedRfcId > 0) {
+                            $rfc = DB::table('request_check_table')
+                                ->where('request_check_id', $linkedRfcId)
+                                ->first();
+                        }
+                    }
+                    if (! $rfc && Schema::hasColumn('request_check_table', 'request_check_authority_purchase_id')) {
+                        $rfc = DB::table('request_check_table')
+                            ->where('request_check_authority_purchase_id', $atpId)
+                            ->orderByDesc('request_check_id')
+                            ->first();
+                    }
+                }
+                if ($rfc) {
+                    $rfcNumber = $rfc->request_check_form_number ?? null;
+                    $rfcDate = self::dateString($rfc->request_check_date ?? $rfc->request_check_created_at ?? null);
+                }
+                $paymentPath = ($atp->authority_purchase_payment_path ?? null)
+                    ?: ($rfc->request_check_funding_type ?? null);
+                $paymentMethodLabel = ProcurementPaymentPath::labelFromRfc($rfc, $atp);
+                if (! filled($paymentMethodLabel) && filled($paymentPath)) {
+                    $paymentMethodLabel = ProcurementPaymentPath::label($paymentPath);
+                }
+                if (Schema::hasTable('liquidation_reports_table') && Schema::hasColumn('liquidation_reports_table', 'liquidation_report_form_number')) {
+                    $lrQuery = DB::table('liquidation_reports_table');
+                    $hasLrLink = false;
+                    if (! empty($receivingReport->receiving_report_id) && Schema::hasColumn('liquidation_reports_table', 'liquidation_report_receiving_report_id')) {
+                        $lrQuery->where('liquidation_report_receiving_report_id', $receivingReport->receiving_report_id);
+                        $hasLrLink = true;
+                    } elseif ($rfc && Schema::hasColumn('liquidation_reports_table', 'liquidation_report_request_check_id')) {
+                        $lrQuery->where('liquidation_report_request_check_id', $rfc->request_check_id);
+                        $hasLrLink = true;
+                    }
+                    if ($hasLrLink) {
+                        $lrNumber = $lrQuery->orderByDesc('liquidation_report_id')->value('liquidation_report_form_number');
                     }
                 }
                 if (
@@ -479,10 +533,15 @@ class EquipmentTimeline
             'purchase_order_date' => $poDate,
             'atp_number' => $atpNumber ? (string) $atpNumber : null,
             'ris_number' => $risNumber ? (string) $risNumber : null,
+            'rfc_number' => $rfcNumber ? (string) $rfcNumber : null,
+            'rfc_date' => $rfcDate,
+            'lr_number' => $lrNumber ? (string) $lrNumber : null,
+            'payment_path' => $paymentPath ? (string) $paymentPath : null,
+            'payment_method_label' => $paymentMethodLabel ? (string) $paymentMethodLabel : null,
             'replaces_id' => ! empty($row->equipment_replaces_id) ? (int) $row->equipment_replaces_id : null,
             'replaced_by_id' => ! empty($row->equipment_replaced_by_id) ? (int) $row->equipment_replaced_by_id : null,
             'acquisition_source' => $acquisitionSource,
-            'acquisition_source_label' => EquipmentAcquisition::sourceLabel($acquisitionSource),
+            'acquisition_source_label' => EquipmentAcquisition::sourceLabel($acquisitionSource, $paymentPath, $paymentMethodLabel),
             'reference_number' => $row->equipment_reference_number ?? null,
             'acquisition_notes' => $row->equipment_acquisition_notes ?? null,
             'deployed_at' => $deployedAt,

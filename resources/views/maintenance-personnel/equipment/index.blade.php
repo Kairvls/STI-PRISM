@@ -402,72 +402,11 @@
                             class="w-full rounded-xl border border-slate-300 px-4 py-3 text-black"
                         >
                             <option value="">All Status</option>
-
-                            <option
-                                value="Active"
-                                {{
-                                    request("status") == "Active"
-                                        ? "selected"
-                                        : ""
-                                }}
-                            >
-                                Active
-                            </option>
-
-                            <option
-                                value="Under Maintenance"
-                                {{
-                                    request("status") == "Under Maintenance"
-                                        ? "selected"
-                                        : ""
-                                }}
-                            >
-                                Under Maintenance
-                            </option>
-
-                            <option
-                                value="Borrowed"
-                                {{
-                                    request("status") == "Borrowed"
-                                        ? "selected"
-                                        : ""
-                                }}
-                            >
-                                Borrowed
-                            </option>
-
-                            <option
-                                value="For Replacement"
-                                {{
-                                    request("status") == "For Replacement"
-                                        ? "selected"
-                                        : ""
-                                }}
-                            >
-                                For Replacement
-                            </option>
-
-                            <option
-                                value="Replaced"
-                                {{
-                                    request("status") == "Replaced"
-                                        ? "selected"
-                                        : ""
-                                }}
-                            >
-                                Replaced
-                            </option>
-
-                            <option
-                                value="Disposed"
-                                {{
-                                    request("status") == "Disposed"
-                                        ? "selected"
-                                        : ""
-                                }}
-                            >
-                                Disposed
-                            </option>
+                            @foreach (\App\Support\EquipmentInventoryStatuses::ALL as $statusValue)
+                                <option value="{{ $statusValue }}" @selected(request('status') === $statusValue)>
+                                    {{ \App\Support\EquipmentInventoryStatuses::display($statusValue) }}
+                                </option>
+                            @endforeach
                         </select>
                     </div>
                 </div>
@@ -543,19 +482,21 @@
                     $statusOptions = $isStockPage
                         ? [
                             '' => ['label' => 'All statuses', 'count' => null],
-                            'Active' => ['label' => \App\Support\EquipmentInventoryStatuses::IN_STOCK_LABEL, 'count' => null],
-                            'Under Maintenance' => ['label' => 'Under Maintenance', 'count' => null],
-                            'For Replacement' => ['label' => 'For Replacement', 'count' => null],
-                            'Replaced' => ['label' => 'Replaced', 'count' => null],
+                            \App\Support\EquipmentInventoryStatuses::ACTIVE => ['label' => \App\Support\EquipmentInventoryStatuses::IN_STOCK_LABEL, 'count' => null],
+                            \App\Support\EquipmentInventoryStatuses::UNDER_MAINTENANCE => ['label' => \App\Support\EquipmentInventoryStatuses::UNDER_MAINTENANCE, 'count' => null],
+                            \App\Support\EquipmentInventoryStatuses::FOR_REPLACEMENT => ['label' => \App\Support\EquipmentInventoryStatuses::FOR_REPLACEMENT, 'count' => null],
+                            \App\Support\EquipmentInventoryStatuses::REPLACED => ['label' => \App\Support\EquipmentInventoryStatuses::REPLACED, 'count' => null],
+                            \App\Support\EquipmentInventoryStatuses::PENDING_DISPOSAL => ['label' => \App\Support\EquipmentInventoryStatuses::PENDING_DISPOSAL, 'count' => null],
                         ]
                         : [
                             '' => ['label' => 'All Status', 'count' => (int) ($totalEquipment ?? 0)],
-                            'Active' => ['label' => 'Active', 'count' => (int) ($activeEquipment ?? 0)],
-                            'Under Maintenance' => ['label' => 'Maintenance', 'count' => (int) ($underMaintenanceEquipment ?? 0)],
-                            'Borrowed' => ['label' => 'Borrowed', 'count' => (int) ($borrowedEquipment ?? 0)],
-                            'For Replacement' => ['label' => 'For Replacement', 'count' => (int) ($forReplacementEquipment ?? 0)],
-                            'Replaced' => ['label' => 'Replaced', 'count' => (int) ($replacedEquipment ?? 0)],
-                            'Disposed' => ['label' => 'Disposed', 'count' => (int) ($disposedEquipment ?? 0)],
+                            \App\Support\EquipmentInventoryStatuses::ACTIVE => ['label' => \App\Support\EquipmentInventoryStatuses::AVAILABLE_LABEL, 'count' => (int) ($activeEquipment ?? 0)],
+                            \App\Support\EquipmentInventoryStatuses::BORROWED => ['label' => \App\Support\EquipmentInventoryStatuses::BORROWED, 'count' => (int) ($borrowedEquipment ?? 0)],
+                            \App\Support\EquipmentInventoryStatuses::UNDER_MAINTENANCE => ['label' => \App\Support\EquipmentInventoryStatuses::UNDER_MAINTENANCE, 'count' => (int) ($underMaintenanceEquipment ?? 0)],
+                            \App\Support\EquipmentInventoryStatuses::FOR_REPLACEMENT => ['label' => \App\Support\EquipmentInventoryStatuses::FOR_REPLACEMENT, 'count' => (int) ($forReplacementEquipment ?? 0)],
+                            \App\Support\EquipmentInventoryStatuses::REPLACED => ['label' => \App\Support\EquipmentInventoryStatuses::REPLACED, 'count' => (int) ($replacedEquipment ?? 0)],
+                            \App\Support\EquipmentInventoryStatuses::PENDING_DISPOSAL => ['label' => \App\Support\EquipmentInventoryStatuses::PENDING_DISPOSAL, 'count' => null],
+                            \App\Support\EquipmentInventoryStatuses::DISPOSED => ['label' => \App\Support\EquipmentInventoryStatuses::DISPOSED, 'count' => (int) ($disposedEquipment ?? 0)],
                         ];
 
                     $selectedCategoryName = $hasActiveCategory
@@ -600,6 +541,7 @@
                                     name="status"
                                     aria-label="Filter by status"
                                     data-searchable="1"
+                                    data-preserve-order="1"
                                     data-search-placeholder="Search status…"
                                     onchange="this.form.submit()"
                                     class="h-9 w-full appearance-none rounded-lg border border-slate-200 bg-white pl-8 pr-8 text-xs font-medium text-slate-700 outline-none transition focus:border-slate-400 focus:ring-2 focus:ring-slate-100"
@@ -709,6 +651,7 @@
                                             id="eqFilterCondition"
                                             name="condition"
                                             data-searchable="1"
+                                            data-preserve-order="1"
                                             data-search-placeholder="Search condition…"
                                             class="h-9 w-full appearance-none rounded-lg border border-slate-200 bg-white pl-2.5 pr-8 text-xs text-slate-700 outline-none transition focus:border-slate-400 focus:ring-2 focus:ring-slate-100"
                                         >
@@ -1078,13 +1021,13 @@
                                                 <span class="truncate text-[15px] font-semibold leading-snug text-slate-900">
                                                     {{ $item->equipment_name }}
                                                 </span>
-                                                <span class="inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none ring-1 ring-inset {{ $placementClass }}">
+                                                <span class="inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold leading-none ring-1 ring-inset {{ $placementClass }}">
                                                     {{ $placementLabel }}
                                                 </span>
                                             </div>
 
-                                            <div class="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[11px] leading-tight text-slate-500">
-                                                <span class="font-mono text-[11px] text-slate-500">{{ \App\Support\EquipmentIdentity::unitTagLabel($item) ?: "No Asset Tag" }}</span>
+                                            <div class="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs leading-tight text-slate-500">
+                                                <span class="font-mono text-xs text-slate-500">{{ \App\Support\EquipmentIdentity::unitTagLabel($item) ?: "No Asset Tag" }}</span>
                                                 <span class="text-slate-300">·</span>
                                                 <span>{{ $item->equipment_category_name ?: 'Uncategorized' }}</span>
                                                 <span class="text-slate-300">·</span>
@@ -1094,28 +1037,28 @@
                                     </div>
                                 </td>
 
-                                <td class="px-3.5 py-3 align-middle">
-                                    <p class="text-[13px] font-medium leading-tight {{ filled($item->room_name) ? 'text-slate-700' : 'text-slate-400' }}">{{ $item->room_name ?: 'Unassigned' }}</p>
+                                <td class="px-3 py-3 align-middle">
+                                    <p class="text-sm font-medium leading-tight {{ filled($item->room_name) ? 'text-slate-700' : 'text-slate-400' }}">{{ $item->room_name ?: 'Unassigned' }}</p>
                                     @if ($placementZone !== '' && strcasecmp($placementZone, 'Holding') !== 0)
-                                        <p class="mt-0.5 text-[11px] leading-tight text-slate-400">{{ $placementZone }}</p>
+                                        <p class="mt-0.5 text-xs leading-tight text-slate-400">{{ $placementZone }}</p>
                                     @endif
                                 </td>
 
-                                <td class="px-3.5 py-3 text-center align-middle">
-                                    <span class="inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ring-inset {{ $conditionClass }}">
+                                <td class="px-3 py-3 text-center align-middle">
+                                    <span class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset {{ $conditionClass }}">
                                         <span class="h-1.5 w-1.5 rounded-full {{ $conditionDotClass }}"></span>
                                         {{ $item->equipment_condition_status }}
                                     </span>
                                 </td>
 
-                                <td class="px-3.5 py-3 text-center align-middle">
-                                    <span class="inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ring-inset {{ $inventoryClass }}">
+                                <td class="px-3 py-3 text-center align-middle">
+                                    <span class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset {{ $inventoryClass }}">
                                         <span class="h-1.5 w-1.5 rounded-full {{ $inventoryDotClass }}"></span>
                                         {{ \App\Support\EquipmentInventoryStatuses::display($item->equipment_inventory_status, $isStockPage) }}
                                     </span>
                                 </td>
 
-                                <td class="whitespace-nowrap px-3.5 py-3 text-left align-middle">
+                                <td class="whitespace-nowrap px-3 py-3 text-left align-middle">
                                     @if ($isStockPage)
                                         @php
                                             $stockedAt = $item->equipment_acquired_date ?: $item->equipment_purchase_date;
@@ -1125,14 +1068,14 @@
                                             $returnedAt = $item->equipment_latest_returned_at ?? null;
                                         @endphp
                                         @if (filled($returnedAt))
-                                            <p class="text-[13px] font-medium leading-tight text-slate-700">{{ \Carbon\Carbon::parse($returnedAt)->format('M j, Y') }}</p>
-                                            <p class="mt-0.5 inline-flex items-center gap-1 text-[11px] font-semibold leading-tight text-sky-700">
+                                            <p class="text-sm font-medium leading-tight text-slate-700">{{ \Carbon\Carbon::parse($returnedAt)->format('M j, Y') }}</p>
+                                            <p class="mt-0.5 inline-flex items-center gap-1 text-xs font-semibold leading-tight text-sky-700">
                                                 <span class="h-1.5 w-1.5 rounded-full bg-sky-500"></span>
                                                 Returned from borrow
                                             </p>
                                         @elseif ($stockedDays !== null)
-                                            <p class="text-[13px] font-medium leading-tight text-slate-700">{{ \Carbon\Carbon::parse($stockedAt)->format('M j, Y') }}</p>
-                                            <p class="mt-0.5 text-[11px] leading-tight {{ $stockedDays > 90 ? 'font-medium text-amber-600' : 'text-slate-400' }}">
+                                            <p class="text-sm font-medium leading-tight text-slate-700">{{ \Carbon\Carbon::parse($stockedAt)->format('M j, Y') }}</p>
+                                            <p class="mt-0.5 text-xs leading-tight {{ $stockedDays > 90 ? 'font-medium text-amber-600' : 'text-slate-400' }}">
                                                 @if ($stockedDays <= 0)
                                                     Added today
                                                 @else
@@ -1140,7 +1083,7 @@
                                                 @endif
                                             </p>
                                         @else
-                                            <span class="text-xs text-slate-400">Not recorded</span>
+                                            <span class="text-[13px] text-slate-400">Not recorded</span>
                                         @endif
                                     @elseif (filled($item->next_maintenance_date ?? null))
                                         @php
@@ -1151,29 +1094,28 @@
                                                 href="{{ $inAdminPortal
                                                     ? url('/admin/operations/schedules').'?'.http_build_query(['q' => $item->equipment_name])
                                                     : url('/maintenance/schedules').'?'.http_build_query(['search' => $item->equipment_name]) }}"
-                                                class="text-[13px] font-medium transition hover:text-[#0025cc] {{ $maintenanceOverdue ? 'text-rose-700' : 'text-slate-700' }}"
+                                                class="text-sm font-medium transition hover:text-[#0025cc] {{ $maintenanceOverdue ? 'text-rose-700' : 'text-slate-700' }}"
                                             >{{ \Carbon\Carbon::parse($item->next_maintenance_date)->format('M j, Y') }}</a>
                                             @if ($maintenanceOverdue)
-                                                <span class="inline-flex items-center rounded-full bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-rose-700 ring-1 ring-inset ring-rose-200/80">Overdue</span>
+                                                <span class="inline-flex items-center rounded-full bg-rose-50 px-1.5 py-0.5 text-[11px] font-semibold leading-none text-rose-700 ring-1 ring-inset ring-rose-200/80">Overdue</span>
                                             @endif
                                         </div>
                                     @else
-                                        <span class="text-xs text-slate-400">Not scheduled</span>
+                                        <span class="text-[13px] text-slate-400">Not scheduled</span>
                                     @endif
                                 </td>
 
-                                <td class="px-4 py-3 text-left align-middle">
+                                <td class="px-3 py-3 text-left align-middle">
                                     <div class="flex items-center justify-start gap-1">
                                         {{-- PRIMARY ROW ACTION --}}
                                         <button
                                             type="button"
                                             onclick='openEquipmentModal(@json(\App\Support\LayoutEquipmentPayload::fromRow($item, $eqImageUrl($item->equipment_image))))'
-                                            class="inline-flex h-7 items-center justify-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-xs font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50 hover:text-slate-950"
+                                            class="inline-flex h-8 w-8 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-600 transition hover:border-slate-300 hover:bg-slate-50 hover:text-slate-950"
                                             aria-label="View {{ $item->equipment_name }}"
                                             title="View details"
                                         >
-                                            <i data-lucide="eye" class="h-3.5 w-3.5 text-slate-500"></i>
-                                            <span>View</span>
+                                            <i data-lucide="eye" class="h-4 w-4"></i>
                                         </button>
 
                                         @if ($rowOnlyDeploy)
@@ -1187,7 +1129,7 @@
                                                     {{ json_encode($item->equipment_tracking_mode ?? 'Individual') }},
                                                     {{ (int) ($item->equipment_quantity ?? 1) }}
                                                 )"
-                                                class="inline-flex h-7 items-center justify-center gap-1 rounded-md border border-sky-200 bg-sky-50/70 px-2.5 text-xs font-semibold text-sky-700 transition hover:border-sky-300 hover:bg-sky-100 hover:text-sky-900"
+                                                class="inline-flex h-8 items-center justify-center gap-1 rounded-md border border-sky-200 bg-sky-50/70 px-2.5 text-[13px] font-semibold text-sky-700 transition hover:border-sky-300 hover:bg-sky-100 hover:text-sky-900"
                                                 aria-label="Deploy {{ $item->equipment_name }}"
                                                 title="{{ $transferNeedsApproval ? 'Request deployment' : 'Deploy to a room' }}"
                                             >
@@ -1205,7 +1147,7 @@
                                                     {{ json_encode($item->equipment_category_name ?? '') }},
                                                     {{ json_encode($item->equipment_quantity ?? 1) }}
                                                 )"
-                                                class="inline-flex h-7 items-center justify-center gap-1 rounded-md border border-rose-200 bg-rose-50/70 px-2.5 text-xs font-semibold text-rose-700 transition hover:border-rose-300 hover:bg-rose-100 hover:text-rose-900"
+                                                class="inline-flex h-8 items-center justify-center gap-1 rounded-md border border-rose-200 bg-rose-50/70 px-2.5 text-[13px] font-semibold text-rose-700 transition hover:border-rose-300 hover:bg-rose-100 hover:text-rose-900"
                                                 aria-label="Dispose {{ $item->equipment_name }}"
                                                 title="Send to Equipment Disposal"
                                             >
@@ -1220,7 +1162,7 @@
                                                 aria-expanded="false"
                                                 aria-label="More actions for {{ $item->equipment_name }}"
                                                 title="More actions"
-                                                class="inline-flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-500 transition hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900"
+                                                class="inline-flex h-8 w-8 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-500 transition hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900"
                                             >
                                                 <i data-lucide="more-horizontal" class="h-3.5 w-3.5"></i>
                                             </button>
@@ -1729,7 +1671,9 @@
     @if ($canManage)
     <div
         id="editEquipmentModal"
-        class="fixed inset-0 z-50 hidden items-center justify-center bg-[#0b1220]/70 p-4"
+        data-no-backdrop-close="1"
+        onclick="if (event.target === this) closeEditEquipmentModal();"
+        class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4"
     >
         <form id="editEquipmentForm" method="POST" enctype="multipart/form-data" class="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl shadow-slate-950/10">
             @csrf
@@ -1852,7 +1796,7 @@
                         <div>
                             <label for="edit_status" class="{{ $eqLabel }}">Inventory status</label>
                             <select id="edit_status" class="{{ $eqField }} bg-slate-100 text-slate-600 cursor-not-allowed" disabled title="Inventory status is managed automatically by Borrowing, Maintenance, Replacement, and Disposal.">
-                                <option value="Active">{{ $isStockPage ? \App\Support\EquipmentInventoryStatuses::IN_STOCK_LABEL : 'Active' }}</option>
+                                <option value="Active">{{ \App\Support\EquipmentInventoryStatuses::AVAILABLE_LABEL }}</option>
                                 <option value="Under Maintenance">Under maintenance</option>
                             </select>
                             <input type="hidden" id="edit_status_locked" name="equipment_inventory_status" value="" />
@@ -1864,6 +1808,8 @@
                                 <option value="1">Borrowable</option>
                                 <option value="0">Not borrowable</option>
                             </select>
+                            <input type="hidden" id="edit_is_borrowable_locked" value="" disabled />
+                            <p id="edit_borrowable_lock_note" class="mt-1.5 hidden text-[11px] leading-4 text-slate-500">Cannot be changed while this item is currently borrowed.</p>
                         </div>
                     </div>
                 </div>
@@ -1924,7 +1870,7 @@
                         </div>
                         <div>
                             <label for="edit_purchase_cost" class="{{ $eqLabel }}">Purchase cost (₱)</label>
-                            <input id="edit_purchase_cost" type="number" name="equipment_purchase_cost" min="0" max="{{ \App\Support\InputLimits::COST }}" step="0.01" placeholder="0.00" class="{{ $eqField }} bg-slate-100 text-slate-600 cursor-not-allowed" readonly tabindex="-1" title="From intake or procurement; not editable here." />
+                            <input id="edit_purchase_cost" type="text" inputmode="decimal" name="equipment_purchase_cost" placeholder="0.00" class="{{ $eqField }} tabular-nums bg-slate-100 text-slate-600 cursor-not-allowed" readonly tabindex="-1" title="From intake or procurement; not editable here." />
                         </div>
                         <div>
                             <label
@@ -2014,7 +1960,7 @@
                     rows="2"
                     required
                     maxlength="500"
-                    placeholder="e.g. Corrected asset tag typo, updated warranty date"
+                    placeholder="e.g. Updated serial number, model, warranty date, or borrowing policy"
                     class="mt-1.5 w-full rounded-xl border-0 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 outline-none ring-1 ring-slate-200/80 placeholder:text-slate-400 transition focus:bg-white focus:ring-2 focus:ring-slate-900/10"
                 ></textarea>
                 <div class="mt-4 flex items-center justify-end gap-2">
@@ -2023,6 +1969,41 @@
                 </div>
             </div>
         </form>
+    </div>
+
+    <div
+        id="discardEditEquipmentModal"
+        data-no-backdrop-close="1"
+        onclick="if (event.target === this) cancelDiscardEditEquipment();"
+        class="fixed inset-0 z-[70] hidden items-center justify-center bg-black/50 p-4"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="discardEditEquipmentTitle"
+    >
+        <div class="w-full max-w-sm overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+            <div class="px-5 pt-5 pb-4">
+                <h3 id="discardEditEquipmentTitle" class="text-sm font-semibold text-slate-950">Discard equipment changes?</h3>
+                <p class="mt-1.5 text-xs leading-relaxed text-slate-500">
+                    You have unsaved changes to this equipment record. Closing now will discard them.
+                </p>
+            </div>
+            <div class="flex items-center justify-end gap-2 border-t border-slate-100 bg-slate-50/60 px-5 py-3">
+                <button
+                    type="button"
+                    onclick="cancelDiscardEditEquipment()"
+                    class="inline-flex h-8 items-center rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+                >
+                    Keep editing
+                </button>
+                <button
+                    type="button"
+                    onclick="confirmDiscardEditEquipment()"
+                    class="inline-flex h-8 items-center rounded-lg bg-rose-600 px-3.5 text-xs font-semibold text-white shadow-sm transition hover:bg-rose-700"
+                >
+                    Discard
+                </button>
+            </div>
+        </div>
     </div>
     @endif
 
@@ -2169,8 +2150,36 @@
                 @json($equipmentActionBase.'/update/') + id;
 
             const borrowableSelect = document.getElementById("edit_is_borrowable");
+            const borrowableLocked = document.getElementById("edit_is_borrowable_locked");
+            const borrowableNote = document.getElementById("edit_borrowable_lock_note");
+            const borrowableVal = isBorrowable === false ? "0" : "1";
+            const lockBorrowable = status === "Borrowed" || status === "Disposed";
             if (borrowableSelect) {
-                borrowableSelect.value = isBorrowable === false ? "0" : "1";
+                borrowableSelect.value = borrowableVal;
+                borrowableSelect.disabled = lockBorrowable;
+                borrowableSelect.classList.toggle("bg-slate-100", lockBorrowable);
+                borrowableSelect.classList.toggle("text-slate-600", lockBorrowable);
+                borrowableSelect.classList.toggle("cursor-not-allowed", lockBorrowable);
+                if (lockBorrowable) {
+                    borrowableSelect.removeAttribute("name");
+                } else {
+                    borrowableSelect.setAttribute("name", "equipment_is_borrowable");
+                }
+            }
+            if (borrowableLocked) {
+                borrowableLocked.disabled = !lockBorrowable;
+                borrowableLocked.value = borrowableVal;
+                if (lockBorrowable) {
+                    borrowableLocked.setAttribute("name", "equipment_is_borrowable");
+                } else {
+                    borrowableLocked.removeAttribute("name");
+                }
+            }
+            if (borrowableNote) {
+                borrowableNote.textContent = status === "Disposed"
+                    ? "Cannot be changed on a disposed item."
+                    : "Cannot be changed while this item is currently borrowed.";
+                borrowableNote.classList.toggle("hidden", !lockBorrowable);
             }
 
             document.getElementById("edit_equipment_name").value = name;
@@ -2202,7 +2211,11 @@
 
             document.getElementById("edit_acquired_date").value = acquiredDate || "";
 
-            document.getElementById("edit_purchase_cost").value = purchaseCost || "";
+            const rawCost = String(purchaseCost ?? "").replace(/,/g, "").trim();
+            const parsedCost = rawCost !== "" && !Number.isNaN(Number(rawCost)) ? Number(rawCost) : null;
+            document.getElementById("edit_purchase_cost").value = parsedCost !== null
+                ? parsedCost.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+                : "";
 
             document.getElementById("edit_warranty_expiration").value = warranty;
 
@@ -2338,8 +2351,13 @@
                 model: document.getElementById("edit_model")?.value || "",
                 condition: condition || "",
                 status: status || "",
+                borrowable: document.getElementById("edit_is_borrowable")?.value || "",
                 warranty: document.getElementById("edit_warranty_expiration")?.value || "",
                 usefulLife: document.getElementById("edit_useful_life_years")?.value || "",
+                source: document.getElementById("edit_acquisition_source")?.value || "",
+                supplier: document.getElementById("edit_acquisition_supplier")?.value || "",
+                supplierName: document.getElementById("edit_supplier_name")?.value || "",
+                reference: document.getElementById("edit_reference_number")?.value || "",
                 notes: document.getElementById("edit_acquisition_notes")?.value || "",
             };
         }
@@ -2541,7 +2559,38 @@
             });
         });
 
-        function closeEditEquipmentModal() {
+        function hasEditEquipmentUnsavedChanges() {
+            const snap = window.editEquipmentSnapshot;
+            if (!snap) return false;
+            const current = snapshotEditEquipmentForm(
+                document.getElementById("edit_condition")?.value || document.getElementById("edit_condition_locked")?.value,
+                document.getElementById("edit_status")?.value || document.getElementById("edit_status_locked")?.value
+            );
+            const changed = Object.keys(snap).some(function (k) {
+                return String(current[k] ?? "") !== String(snap[k] ?? "");
+            });
+            if (changed) return true;
+            const reasonVal = (document.getElementById("edit_edit_reason")?.value || "").trim();
+            if (reasonVal !== "") return true;
+            const fileInput = document.getElementById("edit_equipment_image");
+            if (fileInput && fileInput.files && fileInput.files.length > 0) return true;
+            return false;
+        }
+
+        function closeEditEquipmentModal(force = false) {
+            if (!force && hasEditEquipmentUnsavedChanges()) {
+                const confirmModal = document.getElementById("discardEditEquipmentModal");
+                if (confirmModal) {
+                    confirmModal.classList.remove("hidden");
+                    confirmModal.classList.add("flex");
+                    return;
+                }
+            }
+            const confirmModal = document.getElementById("discardEditEquipmentModal");
+            if (confirmModal) {
+                confirmModal.classList.add("hidden");
+                confirmModal.classList.remove("flex");
+            }
             if (window.closeEqSelectPanel) {
                 closeEqSelectPanel();
             }
@@ -2553,6 +2602,33 @@
                 .getElementById("editEquipmentModal")
                 .classList.remove("flex");
         }
+
+        function cancelDiscardEditEquipment() {
+            const confirmModal = document.getElementById("discardEditEquipmentModal");
+            if (confirmModal) {
+                confirmModal.classList.add("hidden");
+                confirmModal.classList.remove("flex");
+            }
+        }
+
+        function confirmDiscardEditEquipment() {
+            closeEditEquipmentModal(true);
+        }
+
+        document.addEventListener("keydown", function (e) {
+            if (e.key !== "Escape") return;
+            const discardModal = document.getElementById("discardEditEquipmentModal");
+            if (discardModal && !discardModal.classList.contains("hidden")) {
+                e.preventDefault();
+                cancelDiscardEditEquipment();
+                return;
+            }
+            const editModal = document.getElementById("editEquipmentModal");
+            if (editModal && !editModal.classList.contains("hidden")) {
+                e.preventDefault();
+                closeEditEquipmentModal(false);
+            }
+        });
 
         function lockDocumentStatus(selectId, hiddenId, status) {
             const select = document.getElementById(selectId);

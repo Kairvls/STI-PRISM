@@ -33,35 +33,40 @@
             </p>
         </div>
     @endif
-    <dl class="grid grid-cols-1 gap-x-6 gap-y-2.5 p-4 md:grid-cols-2">
-        <div class="border-b border-slate-100 pb-2">
-            <dt class="text-[11px] font-medium text-slate-500">Acquired via</dt>
-            <dd class="mt-0.5 text-xs font-semibold text-slate-900">
-                {{ $isProcured ? \App\Support\EquipmentAcquisition::sourceLabel(\App\Support\EquipmentAcquisition::PROCUREMENT) : $na($lp['acquisition_source_label'] ?? null) }}
+    <dl class="grid grid-cols-1 gap-x-6 gap-y-3 p-4 md:grid-cols-2">
+        <div class="border-b border-slate-100 pb-2.5">
+            <dt class="text-xs font-medium text-slate-500">Acquired via</dt>
+            <dd class="mt-0.5 text-sm font-semibold text-slate-900">
+                {{ $isProcured
+                    ? \App\Support\EquipmentAcquisition::procurementPathLabel($lp['payment_path'] ?? null, $lp['payment_method_label'] ?? null)
+                    : $na($lp['acquisition_source_label'] ?? null) }}
             </dd>
             @if (!empty($lp['acquisition_notes']))
-                <p class="mt-0.5 text-[11px] text-slate-500">{{ $lp['acquisition_notes'] }}</p>
+                <p class="mt-0.5 text-xs text-slate-500">{{ $lp['acquisition_notes'] }}</p>
             @endif
         </div>
-        <div class="border-b border-slate-100 pb-2">
-            <dt class="text-[11px] font-medium text-slate-500">{{ $acqSource === 'donation' ? 'Donor' : 'Supplier' }}</dt>
-            <dd class="mt-0.5 text-xs font-semibold text-slate-900">{{ $na($lp['supplier_name'] ?? null) }}</dd>
+        <div class="border-b border-slate-100 pb-2.5">
+            <dt class="text-xs font-medium text-slate-500">{{ $acqSource === 'donation' ? 'Donor' : 'Supplier' }}</dt>
+            <dd class="mt-0.5 text-sm font-semibold text-slate-900">{{ $na($lp['supplier_name'] ?? null) }}</dd>
+            @if ($acqSource !== 'donation' && ! empty($lp['supplier_store_type']))
+                <p class="mt-0.5 text-xs text-slate-500">{{ ucwords(str_replace('_', ' ', (string) $lp['supplier_store_type'])) }}</p>
+            @endif
         </div>
         @if ($isManualSource)
-            <div class="border-b border-slate-100 pb-2">
-                <dt class="text-[11px] font-medium text-slate-500">Reference no.</dt>
-                <dd class="mt-0.5 text-xs font-semibold text-slate-900">{{ $na($lp['reference_number'] ?? null) }}</dd>
+            <div class="border-b border-slate-100 pb-2.5">
+                <dt class="text-xs font-medium text-slate-500">Reference no.</dt>
+                <dd class="mt-0.5 text-sm font-semibold text-slate-900">{{ $na($lp['reference_number'] ?? null) }}</dd>
             </div>
-            <div class="border-b border-slate-100 pb-2">
-                <dt class="text-[11px] font-medium text-slate-500">Received</dt>
-                <dd class="mt-0.5 text-xs font-semibold text-slate-900">{{ $formatDate($lp['acquired_date'] ?? null) }}</dd>
-                <p class="mt-0.5 text-[11px] text-slate-500">No RR — not procured through PRISM</p>
+            <div class="border-b border-slate-100 pb-2.5">
+                <dt class="text-xs font-medium text-slate-500">Received</dt>
+                <dd class="mt-0.5 text-sm font-semibold text-slate-900">{{ $formatDate($lp['acquired_date'] ?? null) }}</dd>
+                <p class="mt-0.5 text-xs text-slate-500">No RR — not procured through PRISM</p>
             </div>
         @else
             @if (!empty($lp['purchase_order_number']))
-            <div class="border-b border-slate-100 pb-2">
-                <dt class="text-[11px] font-medium text-slate-500">Purchase order</dt>
-                <dd class="mt-0.5 text-xs font-semibold text-slate-900">
+            <div class="border-b border-slate-100 pb-2.5">
+                <dt class="text-xs font-medium text-slate-500">Purchase order</dt>
+                <dd class="mt-0.5 text-sm font-semibold text-slate-900">
                     {{ $lp['purchase_order_number'] }}
                     @if (!empty($lp['purchase_order_date']))
                         <span class="font-normal text-slate-500">· {{ $formatDate($lp['purchase_order_date']) }}</span>
@@ -69,54 +74,70 @@
                 </dd>
             </div>
             @endif
-            <div class="border-b border-slate-100 pb-2">
-                <dt class="text-[11px] font-medium text-slate-500">ATP / RIS</dt>
-                <dd class="mt-0.5 text-xs font-semibold text-slate-900">
+            <div class="border-b border-slate-100 pb-2.5">
+                <dt class="text-xs font-medium text-slate-500">ATP / RIS</dt>
+                <dd class="mt-0.5 text-sm font-semibold text-slate-900">
                     {{ $lp['atp_number'] ?? '—' }}
                     <span class="text-slate-300">/</span>
                     {{ $lp['ris_number'] ?? '—' }}
                 </dd>
             </div>
-            <div class="border-b border-slate-100 pb-2">
-                <dt class="text-[11px] font-medium text-slate-500">Received (RR)</dt>
-                <dd class="mt-0.5 text-xs font-semibold text-slate-900">
+            <div class="border-b border-slate-100 pb-2.5">
+                <dt class="text-xs font-medium text-slate-500">Payment method</dt>
+                <dd class="mt-0.5 text-sm font-semibold text-slate-900">{{ $na($lp['payment_method_label'] ?? null) }}</dd>
+            </div>
+            <div class="border-b border-slate-100 pb-2.5">
+                <dt class="text-xs font-medium text-slate-500">RFC{{ !empty($lp['lr_number']) ? ' / LR' : '' }}</dt>
+                <dd class="mt-0.5 text-sm font-semibold text-slate-900">
+                    {{ $na($lp['rfc_number'] ?? null) }}
+                    @if (!empty($lp['rfc_date']))
+                        <span class="font-normal text-slate-500">· {{ $formatDate($lp['rfc_date']) }}</span>
+                    @endif
+                </dd>
+                @if (!empty($lp['lr_number']))
+                    <p class="mt-0.5 text-xs text-slate-500">LR: {{ $lp['lr_number'] }}</p>
+                @endif
+            </div>
+            <div class="border-b border-slate-100 pb-2.5">
+                <dt class="text-xs font-medium text-slate-500">Received (RR)</dt>
+                <dd class="mt-0.5 text-sm font-semibold text-slate-900">
                     {{ $na($lp['receiving_report_number'] ?? null) }}
                     @if (!empty($lp['receiving_report_date']))
                         <span class="font-normal text-slate-500">· {{ $formatDate($lp['receiving_report_date']) }}</span>
                     @endif
                 </dd>
                 @if (!empty($lp['received_by']))
-                    <p class="mt-0.5 text-[11px] text-slate-500">By {{ $lp['received_by'] }}</p>
+                    <p class="mt-0.5 text-xs text-slate-500">By {{ $lp['received_by'] }}</p>
                 @endif
             </div>
         @endif
-        <div class="border-b border-slate-100 pb-2">
-            <dt class="text-[11px] font-medium text-slate-500">Added to inventory</dt>
-            <dd class="mt-0.5 text-xs font-semibold text-slate-900">{{ $formatDate($lp['acquired_date'] ?? $equipment->equipment_acquired_date ?? null) }}</dd>
+        <div class="border-b border-slate-100 pb-2.5">
+            <dt class="text-xs font-medium text-slate-500">Added to inventory</dt>
+            <dd class="mt-0.5 text-sm font-semibold text-slate-900">{{ $formatDate($lp['acquired_date'] ?? $equipment->equipment_acquired_date ?? null) }}</dd>
             @if ($stockedMeta)
-                <p class="mt-0.5 text-[11px] text-slate-500">{{ implode(' · ', $stockedMeta) }}</p>
+                <p class="mt-0.5 text-xs text-slate-500">{{ implode(' · ', $stockedMeta) }}</p>
             @endif
         </div>
-        <div class="border-b border-slate-100 pb-2">
-            <dt class="text-[11px] font-medium text-slate-500">Deployed</dt>
+        <div class="border-b border-slate-100 pb-2.5">
+            <dt class="text-xs font-medium text-slate-500">Deployed</dt>
             @if (!empty($lp['deployed_at']))
-                <dd class="mt-0.5 text-xs font-semibold text-slate-900">{{ $formatDate($lp['deployed_at']) }}</dd>
+                <dd class="mt-0.5 text-sm font-semibold text-slate-900">{{ $formatDate($lp['deployed_at']) }}</dd>
                 @if (!empty($lp['deployed_room']))
-                    <p class="mt-0.5 text-[11px] text-slate-500">First placed in {{ $lp['deployed_room'] }}</p>
+                    <p class="mt-0.5 text-xs text-slate-500">First placed in {{ $lp['deployed_room'] }}</p>
                 @endif
             @else
-                <dd class="mt-0.5 text-xs font-semibold text-slate-900">Not yet deployed</dd>
-                <p class="mt-0.5 text-[11px] text-slate-500">Still in storage</p>
+                <dd class="mt-0.5 text-sm font-semibold text-slate-900">Not yet deployed</dd>
+                <p class="mt-0.5 text-xs text-slate-500">Still in storage</p>
             @endif
         </div>
-        <div class="border-b border-slate-100 pb-2">
-            <dt class="text-[11px] font-medium text-slate-500">QR issued</dt>
-            <dd class="mt-0.5 text-xs font-semibold text-slate-900">{{ $formatDate($lp['qr_issued_at'] ?? null) }}</dd>
-            <p class="mt-0.5 break-all font-mono text-[11px] text-slate-500">{{ $na($lp['qr_code'] ?? $equipment->equipment_qr_code ?? null) }}</p>
+        <div class="border-b border-slate-100 pb-2.5">
+            <dt class="text-xs font-medium text-slate-500">QR issued</dt>
+            <dd class="mt-0.5 text-sm font-semibold text-slate-900">{{ $formatDate($lp['qr_issued_at'] ?? null) }}</dd>
+            <p class="mt-0.5 break-all font-mono text-xs text-slate-500">{{ $na($lp['qr_code'] ?? $equipment->equipment_qr_code ?? null) }}</p>
         </div>
-        <div class="border-b border-slate-100 pb-2 md:border-b-0 md:pb-0">
-            <dt class="text-[11px] font-medium text-slate-500">Replacement link</dt>
-            <dd class="mt-0.5 text-xs font-semibold text-slate-900">
+        <div class="border-b border-slate-100 pb-2.5 md:border-b-0 md:pb-0">
+            <dt class="text-xs font-medium text-slate-500">Replacement link</dt>
+            <dd class="mt-0.5 text-sm font-semibold text-slate-900">
                 @if (!empty($lp['replaces_id']))
                     Replaces <a class="text-[#0025cc] hover:underline" href="{{ $equipmentViewUrl($lp['replaces_id']) }}">#{{ $lp['replaces_id'] }}</a>
                 @elseif (!empty($lp['replaced_by_id']))
@@ -127,18 +148,18 @@
             </dd>
         </div>
         <div>
-            <dt class="text-[11px] font-medium text-slate-500">Repair cost (total)</dt>
-            <dd class="mt-0.5 text-xs font-semibold text-slate-900">₱{{ number_format((float) ($repairCostTotal ?? 0), 2) }}</dd>
+            <dt class="text-xs font-medium text-slate-500">Repair cost (total)</dt>
+            <dd class="mt-0.5 text-sm font-semibold text-slate-900">₱{{ number_format((float) ($repairCostTotal ?? 0), 2) }}</dd>
         </div>
     </dl>
     @if (($conditionHistory ?? collect())->isNotEmpty())
         <div class="border-t border-slate-100 px-4 py-3">
-            <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Condition history</p>
-            <ul class="mt-1.5 space-y-1 text-xs text-slate-700">
+            <p class="text-xs font-semibold uppercase tracking-wider text-slate-400">Condition history</p>
+            <ul class="mt-1.5 space-y-1 text-[13px] text-slate-700">
                 @foreach ($conditionHistory as $ch)
                     <li>
                         <span class="font-medium">{{ $ch->condition_from ?: '—' }} → {{ $ch->condition_to }}</span>
-                        <span class="text-slate-400">· {{ \Illuminate\Support\Carbon::parse($ch->created_at)->format('Y-m-d H:i') }}</span>
+                        <span class="text-slate-400">· {{ \Illuminate\Support\Carbon::parse($ch->created_at)->format('M j, Y g:i A') }}</span>
                         @if (!empty($ch->changed_by_name))
                             <span class="text-slate-400">· {{ $ch->changed_by_name }}</span>
                         @endif

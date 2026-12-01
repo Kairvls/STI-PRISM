@@ -75,7 +75,7 @@
                         </div>
                         <div class="flex shrink-0 items-center gap-2">
                             <span class="rounded-full bg-slate-50 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600 ring-1 ring-slate-200">
-                                {{ $member->equipment_inventory_status ?: 'Status not set' }}
+                                {{ \App\Support\EquipmentInventoryStatuses::display($member->equipment_inventory_status) ?: 'Status not set' }}
                             </span>
                             @if (filled($member->equipment_qr_code))
                                 <a

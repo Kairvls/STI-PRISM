@@ -276,7 +276,7 @@
                     'links' => [
                         [
                             'url' => route('admin.borrowing.index'),
-                            'label' => 'Borrowing',
+                            'label' => 'Borrowing & Returns',
                             'icon' => 'hand-helping',
                             'active' => (request()->is('admin/borrowing*') && ! request()->is('admin/borrowing/summary*')) || request()->is('admin/operations/borrowing*'),
                         ],

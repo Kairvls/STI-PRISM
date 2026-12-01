@@ -308,7 +308,7 @@
                                                 <p class="mt-0.5 text-xs text-gray-500">
                                                     Status: {{ $item->report_item_status }}
                                                     @if (!empty($item->equipment_inventory_status))
-                                                        · Inventory: {{ $item->equipment_inventory_status }}
+                                                        · Inventory: {{ \App\Support\EquipmentInventoryStatuses::display($item->equipment_inventory_status) }}
                                                     @endif
                                                 </p>
                                                 @include('components.tables.partials.report-item-repeat-badge', ['item' => $item])

@@ -21,7 +21,7 @@ use RuntimeException;
 class BorrowingSubmissionService
 {
     /** Statuses that actually hold stock (approved & out). Pending requests do not block stock until approved. */
-    public const RESERVED_STATUSES = ['Borrowed', 'Overdue'];
+    public const RESERVED_STATUSES = ['Ready for Pickup', 'Borrowed', 'Overdue'];
 
     /**
      * Active equipment still in inventory (storage), minus actually out qty.
@@ -1077,7 +1077,7 @@ class BorrowingSubmissionService
                 $targetId = (int) $targetEquipment->equipment_id;
 
                 $patch = [
-                    'borrowing_status' => 'Borrowed',
+                    'borrowing_status' => 'Ready for Pickup',
                     'borrowing_equipment_id' => $targetId,
                     'borrowing_from_room_id' => $targetEquipment->equipment_room_id,
                 ];
@@ -1094,13 +1094,6 @@ class BorrowingSubmissionService
                 DB::table('borrowing_records_table')
                     ->where('borrowing_record_id', $row->borrowing_record_id)
                     ->update($patch);
-
-                $remaining = $available - $qty;
-                if (! $isBulk || $remaining <= 0) {
-                    DB::table('equipment_table')
-                        ->where('equipment_id', $targetId)
-                        ->update(['equipment_inventory_status' => 'Borrowed']);
-                }
             }
 
             $result['line_count'] = $lines->count();
@@ -1113,9 +1106,9 @@ class BorrowingSubmissionService
                     'audit_log_module' => 'Borrowing',
                     'audit_log_table_name' => 'borrowing_records_table',
                     'audit_log_reference_id' => (int) $lines->first()->borrowing_record_id,
-                    'audit_log_description' => 'Accepted online borrow slip '.$slipNo
+                    'audit_log_description' => 'Approved online borrow slip '.$slipNo
                         .' for '.$result['borrower_name'].' ('.$result['line_count'].' line'
-                        .($result['line_count'] === 1 ? '' : 's').').',
+                        .($result['line_count'] === 1 ? '' : 's').') — Ready for Pickup.',
                     'audit_log_ip_address' => $ip,
                     'audit_log_created_at' => now(),
                 ]);
@@ -1123,6 +1116,178 @@ class BorrowingSubmissionService
         });
 
         BorrowingDecisionMail::sendDecision($slipNo, 'accepted');
+
+        return $result;
+    }
+
+    /**
+     * Release a Ready for Pickup slip when the borrower physically claims the equipment.
+     *
+     * @return array{slip_no:string,line_count:int,borrower_name:string}
+     */
+    public function releaseReadySlip(string $slipNo, ?int $actorUserId = null, ?string $ip = null): array
+    {
+        $slipNo = trim($slipNo);
+        if ($slipNo === '' || ! Schema::hasColumn('borrowing_records_table', 'borrowing_transaction_no')) {
+            throw new RuntimeException('Missing borrow slip number.');
+        }
+
+        $result = [
+            'slip_no' => $slipNo,
+            'line_count' => 0,
+            'borrower_name' => '',
+        ];
+
+        DB::transaction(function () use ($slipNo, $actorUserId, $ip, &$result) {
+            $lines = DB::table('borrowing_records_table')
+                ->where('borrowing_transaction_no', $slipNo)
+                ->where('borrowing_status', 'Ready for Pickup')
+                ->orderBy('borrowing_record_id')
+                ->lockForUpdate()
+                ->get();
+
+            if ($lines->isEmpty()) {
+                throw new RuntimeException('No Ready for Pickup borrow slip found for '.$slipNo.'.');
+            }
+
+            foreach ($lines as $row) {
+                $equipment = DB::table('equipment_table')
+                    ->where('equipment_id', $row->borrowing_equipment_id)
+                    ->lockForUpdate()
+                    ->first();
+
+                if (! $equipment) {
+                    throw new RuntimeException('One of the equipment items on this slip no longer exists.');
+                }
+
+                $qty = max(1, (int) ($row->borrowing_quantity ?? 1));
+                $isBulk = ($equipment->equipment_tracking_mode ?? 'Individual') === 'Bulk';
+
+                $patch = [
+                    'borrowing_status' => 'Borrowed',
+                ];
+                if (Schema::hasColumn('borrowing_records_table', 'borrowing_released_at')) {
+                    $patch['borrowing_released_at'] = now();
+                }
+                if (Schema::hasColumn('borrowing_records_table', 'borrowing_released_by')) {
+                    $patch['borrowing_released_by'] = $actorUserId;
+                }
+
+                DB::table('borrowing_records_table')
+                    ->where('borrowing_record_id', $row->borrowing_record_id)
+                    ->update($patch);
+
+                if (! $isBulk) {
+                    DB::table('equipment_table')
+                        ->where('equipment_id', $equipment->equipment_id)
+                        ->update(['equipment_inventory_status' => 'Borrowed']);
+                } else {
+                    $totalQty = max(1, (int) ($equipment->equipment_quantity ?? 1));
+                    $outQty = (int) DB::table('borrowing_records_table')
+                        ->where('borrowing_equipment_id', $equipment->equipment_id)
+                        ->whereIn('borrowing_status', ['Borrowed', 'Overdue'])
+                        ->sum('borrowing_quantity');
+                    if ($totalQty - $outQty <= 0) {
+                        DB::table('equipment_table')
+                            ->where('equipment_id', $equipment->equipment_id)
+                            ->update(['equipment_inventory_status' => 'Borrowed']);
+                    }
+                }
+            }
+
+            $result['line_count'] = $lines->count();
+            $result['borrower_name'] = (string) ($lines->first()->borrowing_borrower_name ?? '');
+
+            if (Schema::hasTable('audit_logs_table')) {
+                DB::table('audit_logs_table')->insert([
+                    'audit_log_user_id' => $actorUserId ?? Auth::id(),
+                    'audit_log_action' => 'Released borrowed equipment',
+                    'audit_log_module' => 'Borrowing',
+                    'audit_log_table_name' => 'borrowing_records_table',
+                    'audit_log_reference_id' => (int) $lines->first()->borrowing_record_id,
+                    'audit_log_description' => 'Released borrow slip '.$slipNo
+                        .' to '.$result['borrower_name'].' ('.$result['line_count'].' line'
+                        .($result['line_count'] === 1 ? '' : 's').').',
+                    'audit_log_ip_address' => $ip,
+                    'audit_log_created_at' => now(),
+                ]);
+            }
+        });
+
+        BorrowingDecisionMail::sendReleased($slipNo);
+
+        return $result;
+    }
+
+    /**
+     * Cancel a Ready for Pickup slip (e.g., borrower did not show up).
+     *
+     * @return array{slip_no:string,line_count:int,borrower_name:string}
+     */
+    public function cancelReadySlip(string $slipNo, ?string $reason = null, ?int $actorUserId = null, ?string $ip = null): array
+    {
+        $slipNo = trim($slipNo);
+        if ($slipNo === '' || ! Schema::hasColumn('borrowing_records_table', 'borrowing_transaction_no')) {
+            throw new RuntimeException('Missing borrow slip number.');
+        }
+
+        $reason = trim((string) $reason);
+        if ($reason === '') {
+            $reason = 'Cancelled — not picked up.';
+        }
+
+        $result = [
+            'slip_no' => $slipNo,
+            'line_count' => 0,
+            'borrower_name' => '',
+        ];
+
+        DB::transaction(function () use ($slipNo, $reason, $actorUserId, $ip, &$result) {
+            $lines = DB::table('borrowing_records_table')
+                ->where('borrowing_transaction_no', $slipNo)
+                ->where('borrowing_status', 'Ready for Pickup')
+                ->lockForUpdate()
+                ->get();
+
+            if ($lines->isEmpty()) {
+                throw new RuntimeException('No Ready for Pickup borrow slip found for '.$slipNo.'.');
+            }
+
+            $ids = $lines->pluck('borrowing_record_id')->all();
+            $patch = ['borrowing_status' => 'Denied'];
+            if (Schema::hasColumn('borrowing_records_table', 'borrowing_rejection_reason')) {
+                $patch['borrowing_rejection_reason'] = $reason;
+            }
+            if (Schema::hasColumn('borrowing_records_table', 'borrowing_decided_at')) {
+                $patch['borrowing_decided_at'] = now();
+            }
+            if (Schema::hasColumn('borrowing_records_table', 'borrowing_decided_by')) {
+                $patch['borrowing_decided_by'] = $actorUserId;
+            }
+
+            DB::table('borrowing_records_table')
+                ->whereIn('borrowing_record_id', $ids)
+                ->update($patch);
+
+            $result['line_count'] = count($ids);
+            $result['borrower_name'] = (string) ($lines->first()->borrowing_borrower_name ?? '');
+
+            if (Schema::hasTable('audit_logs_table')) {
+                DB::table('audit_logs_table')->insert([
+                    'audit_log_user_id' => $actorUserId ?? Auth::id(),
+                    'audit_log_action' => 'Cancelled pickup reservation',
+                    'audit_log_module' => 'Borrowing',
+                    'audit_log_table_name' => 'borrowing_records_table',
+                    'audit_log_reference_id' => (int) $lines->first()->borrowing_record_id,
+                    'audit_log_description' => 'Cancelled Ready for Pickup slip '.$slipNo
+                        .' for '.$result['borrower_name'].': '.$reason,
+                    'audit_log_ip_address' => $ip,
+                    'audit_log_created_at' => now(),
+                ]);
+            }
+        });
+
+        BorrowingDecisionMail::sendDecision($slipNo, 'denied', $reason);
 
         return $result;
     }
@@ -1355,7 +1520,7 @@ class BorrowingSubmissionService
      *     decided_at:?string,
      *     denial_reason:?string,
      *     item_count:int,
-     *     items:list<array{name:string,qty:int}>
+     *     items:list<array{name:string,qty:int,asset_tag:?string,serial:?string,room:?string}>
      * }>
      */
     public function onlineSlipsForReporter(object $reporter): array
@@ -1392,6 +1557,16 @@ class BorrowingSubmissionService
             })
             ->orderByDesc('borrowing_records_table.borrowing_record_id');
 
+        $hasRooms = Schema::hasTable('rooms_table');
+        if ($hasRooms) {
+            $query->leftJoin(
+                'rooms_table',
+                'equipment_table.equipment_room_id',
+                '=',
+                'rooms_table.room_id'
+            );
+        }
+
         $select = [
             'borrowing_records_table.borrowing_transaction_no',
             'borrowing_records_table.borrowing_status',
@@ -1400,6 +1575,15 @@ class BorrowingSubmissionService
             'borrowing_records_table.borrowing_quantity',
             'equipment_table.equipment_name',
         ];
+        if (Schema::hasColumn('equipment_table', 'equipment_asset_tag')) {
+            $select[] = 'equipment_table.equipment_asset_tag';
+        }
+        if (Schema::hasColumn('equipment_table', 'equipment_serial_number')) {
+            $select[] = 'equipment_table.equipment_serial_number';
+        }
+        if ($hasRooms && Schema::hasColumn('rooms_table', 'room_name')) {
+            $select[] = 'rooms_table.room_name';
+        }
         if (Schema::hasColumn('borrowing_records_table', 'borrowing_rejection_reason')) {
             $select[] = 'borrowing_records_table.borrowing_rejection_reason';
         }
@@ -1413,8 +1597,9 @@ class BorrowingSubmissionService
         }
 
         $statusPriority = [
-            'Overdue' => 5,
-            'Borrowed' => 4,
+            'Overdue' => 6,
+            'Borrowed' => 5,
+            'Ready for Pickup' => 4,
             'Pending' => 3,
             'Returned' => 2,
             'Denied' => 1,
@@ -1444,9 +1629,17 @@ class BorrowingSubmissionService
                 $grouped[$slip]['status'] = $rowStatus;
                 $grouped[$slip]['status_label'] = self::teacherStatusLabel($rowStatus);
             }
+
+            $assetTag = trim((string) ($row->equipment_asset_tag ?? ''));
+            $serial = trim((string) ($row->equipment_serial_number ?? ''));
+            $room = trim((string) ($row->room_name ?? ''));
+
             $grouped[$slip]['items'][] = [
                 'name' => (string) ($row->equipment_name ?: 'Equipment'),
                 'qty' => (int) ($row->borrowing_quantity ?? 1),
+                'asset_tag' => $assetTag !== '' ? $assetTag : null,
+                'serial' => $serial !== '' ? $serial : null,
+                'room' => $room !== '' ? $room : null,
             ];
             $grouped[$slip]['item_count'] = count($grouped[$slip]['items']);
         }
@@ -1458,7 +1651,8 @@ class BorrowingSubmissionService
     {
         return match ($status) {
             'Pending' => 'Waiting for approval',
-            'Borrowed' => 'Approved — ready to claim / out',
+            'Ready for Pickup' => 'Approved — ready for pickup',
+            'Borrowed' => 'Borrowed (out)',
             'Overdue' => 'Overdue — return ASAP',
             'Denied' => 'Denied',
             'Returned' => 'Returned',

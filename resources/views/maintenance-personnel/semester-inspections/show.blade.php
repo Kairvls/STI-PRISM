@@ -12,9 +12,13 @@
     $canManage = \App\Support\SchedulePortal::canManageSemester();
     $campaignUrl = \App\Support\SchedulePortal::semesterUrl('/'.$campaign->campaign_id);
     $conditionTone = [
+        'Good' => 'bg-emerald-50 text-emerald-700 ring-emerald-100',
+        'Under Maintenance' => 'bg-amber-50 text-amber-700 ring-amber-100',
+        'Defective' => 'bg-orange-50 text-orange-700 ring-orange-100',
+        'Damaged' => 'bg-rose-50 text-rose-700 ring-rose-100',
+        // Legacy inspection records
         'OK' => 'bg-emerald-50 text-emerald-700 ring-emerald-100',
         'Malfunctioning' => 'bg-amber-50 text-amber-700 ring-amber-100',
-        'Defective' => 'bg-orange-50 text-orange-700 ring-orange-100',
         'Destroyed' => 'bg-rose-50 text-rose-700 ring-rose-100',
     ];
     $semester = trim((string) ($campaign->campaign_semester ?? ''));
@@ -158,7 +162,7 @@
                         <option value="{{ $tag }}" @selected(($assetTag ?? '') === $tag)>{{ $tag }}</option>
                     @endforeach
                 </select>
-                <select name="filter" data-searchable="1" data-search-placeholder="Search status or condition…" class="h-10 min-w-0 rounded-xl border-0 bg-slate-50 px-3 text-sm ring-1 ring-slate-200/80 lg:flex-1 {{ filled($filter) && $filter !== 'all' ? $activeFilterClass : '' }}" onchange="this.form.submit()">
+                <select name="filter" data-searchable="1" data-preserve-order="1" data-search-placeholder="Search status or condition…" class="h-10 min-w-0 rounded-xl border-0 bg-slate-50 px-3 text-sm ring-1 ring-slate-200/80 lg:flex-1 {{ filled($filter) && $filter !== 'all' ? $activeFilterClass : '' }}" onchange="this.form.submit()">
                     <option value="all" @selected($filter === 'all')>All items</option>
                     <option value="pending" @selected($filter === 'pending')>Pending</option>
                     <option value="inspected" @selected($filter === 'inspected')>Inspected</option>
@@ -233,7 +237,7 @@
 
                     $statusParts = array_values(array_filter([
                         $location ?: null,
-                        $item->equipment_inventory_status ?: null,
+                        $item->equipment_inventory_status ? \App\Support\EquipmentInventoryStatuses::display($item->equipment_inventory_status) : null,
                         $item->equipment_condition_status ? 'Cond. '.$item->equipment_condition_status : null,
                     ]));
 
@@ -334,6 +338,7 @@
                                         'name' => $item->equipment_name,
                                         'meta' => $modalMeta,
                                         'condition' => $item->item_condition,
+                                        'currentCondition' => $item->equipment_condition_status,
                                         'findings' => $item->item_findings,
                                         'action' => $item->item_action_taken,
                                         'status' => $item->item_status,
@@ -442,7 +447,7 @@
                         <input type="checkbox" name="apply_status" value="1" checked class="mt-0.5 rounded border-slate-300 text-[#0025cc]">
                         <span class="text-sm text-slate-600">
                             Update equipment status from condition
-                            <span class="mt-0.5 block text-xs text-slate-400">OK→Good · Malfunctioning→Under Maintenance · Defective/Destroyed→For Replacement</span>
+                            <span class="mt-0.5 block text-xs text-slate-400">Good→Available · Under Maintenance→Under Maintenance · Defective/Damaged→For Replacement</span>
                         </span>
                     </label>
                     <div class="flex justify-end gap-2 border-t border-slate-100 pt-4">
@@ -489,15 +494,19 @@
 
 <script>
 function semesterInspectPage() {
+    const validConditions = @js($conditions);
     return {
         open: false,
-        current: { itemId: null, name: '', meta: '', condition: 'OK', findings: '', action: '', status: 'Pending', custodian: '', custodianVerified: '' },
+        current: { itemId: null, name: '', meta: '', condition: 'Good', findings: '', action: '', status: 'Pending', custodian: '', custodianVerified: '' },
         openInspect(payload) {
+            const picked = validConditions.includes(payload.condition)
+                ? payload.condition
+                : (validConditions.includes(payload.currentCondition) ? payload.currentCondition : 'Good');
             this.current = {
                 itemId: payload.itemId,
                 name: payload.name || '',
                 meta: payload.meta || '',
-                condition: payload.condition || 'OK',
+                condition: picked,
                 findings: payload.findings || '',
                 action: payload.action || '',
                 status: payload.status || 'Pending',

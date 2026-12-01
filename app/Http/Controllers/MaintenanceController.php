@@ -5752,7 +5752,7 @@ class MaintenanceController extends Controller
             $focusEquipmentId = (int) DB::table('equipment_transfer_history_table')
                 ->where('transfer_id', $transferRecordId)
                 ->value('equipment_id');
-            foreach (['search', 'category', 'room', 'department', 'status', 'on_floor'] as $filter) {
+            foreach (['search', 'category', 'room', 'department', 'condition', 'status', 'on_floor'] as $filter) {
                 $request->query->remove($filter);
             }
             // The item may have been moved back to storage since.
@@ -5830,6 +5830,10 @@ class MaintenanceController extends Controller
 
         if ($request->filled('category')) {
             $base->where('equipment_table.equipment_category_id', $request->category);
+        }
+
+        if ($request->filled('condition')) {
+            $base->where('equipment_table.equipment_condition_status', $request->condition);
         }
 
         if ($departmentFilter > 0) {
@@ -5985,6 +5989,7 @@ class MaintenanceController extends Controller
                 'room' => $request->get('room', ''),
                 'category' => $request->get('category', ''),
                 'department' => $departmentFilter ?: '',
+                'condition' => $request->get('condition', ''),
                 'status' => $request->get('status', ''),
                 'on_floor' => $request->boolean('on_floor'),
                 'include_storage' => $includeStorage,
@@ -6094,7 +6099,7 @@ class MaintenanceController extends Controller
                 (string) ($row->equipment_condition_status ?: '—'),
                 EquipmentInventoryStatuses::display($row->equipment_inventory_status, true) ?: '—',
                 ! empty($row->equipment_created_at)
-                    ? \Carbon\Carbon::parse($row->equipment_created_at)->format('Y-m-d')
+                    ? \Carbon\Carbon::parse($row->equipment_created_at)->format('M j, Y')
                     : '—',
             ])
             ->all();
@@ -6113,7 +6118,7 @@ class MaintenanceController extends Controller
             'title' => 'Equipment Inventory — In storage',
             'headers' => ['Equipment', 'Asset tag', 'Classification', 'Location', 'Qty', 'Condition', 'Status', 'Added'],
             'rows' => $rows,
-            'generatedAt' => now()->format('Y-m-d H:i'),
+            'generatedAt' => now()->format('M j, Y g:i A'),
             'filterNote' => $filterBits === [] ? 'All storage stock' : 'Filtered by '.implode(', ', $filterBits),
         ])->setPaper('a4', 'landscape');
 
@@ -6170,6 +6175,10 @@ class MaintenanceController extends Controller
 
         if ($request->filled('category')) {
             $base->where('equipment_table.equipment_category_id', $request->category);
+        }
+
+        if ($request->filled('condition')) {
+            $base->where('equipment_table.equipment_condition_status', $request->condition);
         }
 
         if ($departmentFilter > 0) {
@@ -6265,7 +6274,7 @@ class MaintenanceController extends Controller
             'title' => 'Deployed Equipment',
             'headers' => ['Equipment', 'Asset tag', 'Classification', 'Location', 'Department', 'Condition', 'Status', 'Qty'],
             'rows' => $rows,
-            'generatedAt' => now()->format('Y-m-d H:i'),
+            'generatedAt' => now()->format('M j, Y g:i A'),
             'filterNote' => $filterBits === [] ? 'All deployed units' : 'Filtered by '.implode(', ', $filterBits),
         ])->setPaper('a4', 'landscape');
 
@@ -9868,6 +9877,28 @@ class MaintenanceController extends Controller
         if ((int) ($request->equipment_category_id ?? 0) !== (int) ($equipment->equipment_category_id ?? 0)) {
             return back()
                 ->with('error', 'Classification cannot be changed after stock-in.')
+                ->withInput();
+        }
+
+        if (
+            Schema::hasColumn('equipment_table', 'equipment_is_borrowable')
+            && $request->has('equipment_is_borrowable')
+            && in_array((string) ($equipment->equipment_inventory_status ?? ''), [EquipmentInventoryStatuses::BORROWED, EquipmentInventoryStatuses::DISPOSED], true)
+            && $request->boolean('equipment_is_borrowable') !== (bool) ($equipment->equipment_is_borrowable ?? true)
+        ) {
+            return back()
+                ->with('error', 'Borrowing policy cannot be changed while this item is currently '.strtolower((string) $equipment->equipment_inventory_status).'.')
+                ->withInput();
+        }
+
+        if (
+            Schema::hasColumn('equipment_table', 'equipment_is_borrowable')
+            && $request->has('equipment_is_borrowable')
+            && in_array((string) ($equipment->equipment_inventory_status ?? ''), [EquipmentInventoryStatuses::BORROWED, EquipmentInventoryStatuses::DISPOSED], true)
+            && $request->boolean('equipment_is_borrowable') !== (bool) ($equipment->equipment_is_borrowable ?? true)
+        ) {
+            return back()
+                ->with('error', 'Borrowing policy cannot be changed while this item is currently '.strtolower((string) $equipment->equipment_inventory_status).'.')
                 ->withInput();
         }
 
@@ -13511,6 +13542,9 @@ class MaintenanceController extends Controller
         }
 
         $lineCount = (int) ($result['line_count'] ?? 0);
+        if (! empty($result['slip_no']) && class_exists(\App\Support\BorrowingDecisionMail::class)) {
+            \App\Support\BorrowingDecisionMail::sendLogged((string) $result['slip_no']);
+        }
 
         return back()->with(
             'success',
@@ -13538,8 +13572,56 @@ class MaintenanceController extends Controller
 
         return back()->with(
             'success',
-            'Accepted online borrow slip '.$result['slip_no']
-            .' for '.$result['borrower_name'].'. Ready for release.'
+            'Approved online borrow slip '.$result['slip_no']
+            .' for '.$result['borrower_name'].' — Ready for Pickup.'
+        );
+    }
+
+    public function releaseReadyBorrowing(Request $request, \App\Services\BorrowingSubmissionService $borrowing)
+    {
+        $validated = $request->validate([
+            'slip' => 'required|string|max:40',
+        ]);
+
+        try {
+            $result = $borrowing->releaseReadySlip(
+                $validated['slip'],
+                Auth::id(),
+                (string) $request->ip()
+            );
+        } catch (\RuntimeException $e) {
+            return back()->with('error', $e->getMessage());
+        }
+
+        return back()->with(
+            'success',
+            'Released borrow slip '.$result['slip_no']
+            .' to '.$result['borrower_name'].'. Status is now Borrowed.'
+        );
+    }
+
+    public function cancelReadyBorrowing(Request $request, \App\Services\BorrowingSubmissionService $borrowing)
+    {
+        $validated = $request->validate([
+            'slip' => 'required|string|max:40',
+            'reason' => 'nullable|string|max:500',
+        ]);
+
+        try {
+            $result = $borrowing->cancelReadySlip(
+                $validated['slip'],
+                $validated['reason'] ?? null,
+                Auth::id(),
+                (string) $request->ip()
+            );
+        } catch (\RuntimeException $e) {
+            return back()->with('error', $e->getMessage());
+        }
+
+        return back()->with(
+            'success',
+            'Cancelled Ready for Pickup slip '.$result['slip_no']
+            .' for '.$result['borrower_name'].'.'
         );
     }
 
@@ -13834,9 +13916,6 @@ class MaintenanceController extends Controller
                 $pickedGoodRoomId = (int) ($goodRoomByRecord[$lineId] ?? $fallbackRoomId);
                 $pickedDamagedRoomId = (int) ($damagedRoomByRecord[$lineId] ?? $fallbackRoomId);
                 $goodTargetRoom = $this->borrowReturnTargetRoom($pickedGoodRoomId, $originRoomId);
-                $damagedTargetRoom = $this->borrowReturnStorageRoom($pickedDamagedRoomId) ?? $defaultStorageRoom;
-
-                $singleConditionCount = ($goodTake > 0 ? 1 : 0) + ($damageTake > 0 ? 1 : 0) + ($missingTake > 0 ? 1 : 0);
                 if ($take === $lineQty && $singleConditionCount === 1) {
                     $cond = $missingTake > 0 ? 'Missing' : ($damageTake > 0 ? 'Damaged' : 'Good');
                     $lineTargetRoom = $cond === 'Missing'
@@ -13974,6 +14053,10 @@ class MaintenanceController extends Controller
 
         if ($quantityError) {
             return back()->with('error', $quantityError);
+        }
+
+        if ($slipNo !== '' && class_exists(\App\Support\BorrowingDecisionMail::class)) {
+            \App\Support\BorrowingDecisionMail::sendReturned((string) $slipNo, (string) $returnMessage);
         }
 
         return back()->with('success', $returnMessage);
@@ -18811,7 +18894,7 @@ class MaintenanceController extends Controller
             'title' => 'Reporters Directory',
             'headers' => ['Name', 'Employee ID', 'Type', 'Department', 'Email', 'Contact', 'Status'],
             'rows' => $rows,
-            'generatedAt' => now()->format('Y-m-d H:i'),
+            'generatedAt' => now()->format('M j, Y g:i A'),
             'filterNote' => $filterBits === [] ? 'All reporters' : 'Filtered by '.implode(', ', $filterBits),
         ])->setPaper('a4', 'landscape');
 
