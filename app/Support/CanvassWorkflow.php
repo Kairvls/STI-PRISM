@@ -478,6 +478,8 @@ class CanvassWorkflow
                     $offer->effective_unit_cost = self::effectiveUnitCost($unitPrice, $unitsPerPack);
                     $offer->supplier_id = (int) $sup->supplier_id;
                     $offer->supplier_display_name = (string) $sup->supplier_display_name;
+                    $offer->supplier_payment_method = ProcurementPaymentPath::normalize($sup->canvass_supplier_payment_method ?? null)
+                        ?? ProcurementPaymentPath::DIRECT_PAYMENT;
                     $offer->supplier_is_blacklisted = (bool) ($sup->supplier_is_blacklisted ?? false);
                     $offer->supplier_blacklist_reason = trim((string) ($sup->supplier_blacklist_reason ?? ''));
                     $offer->supplier_caution_risk = $sup->caution_risk;
@@ -625,6 +627,60 @@ class CanvassWorkflow
             ->where('canvass_is_archived', 0)
             ->whereIn('canvass_status', self::pendingReviewStatuses())
             ->count();
+    }
+
+    public static function presidentPendingReviewCount(): int
+    {
+        if (! self::tablesExist()) {
+            return 0;
+        }
+
+        return (int) DB::table('canvass_table')
+            ->where('canvass_is_archived', 0)
+            ->where('canvass_status', self::STATUS_FORWARDED_PRESIDENT)
+            ->whereNull('canvass_ris_id')
+            ->count();
+    }
+
+    public static function canReviewForPortal(object $canvass, bool $isPresidentPortal): bool
+    {
+        if (! empty($canvass->canvass_is_archived)) {
+            return false;
+        }
+        if ($isPresidentPortal) {
+            return (string) ($canvass->canvass_status ?? '') === self::STATUS_FORWARDED_PRESIDENT
+                && empty($canvass->canvass_ris_id);
+        }
+
+        return self::canReview($canvass);
+    }
+
+    /**
+     * Sum of the lowest-priced supplier offer total across all non-rejected items.
+     */
+    public static function estimatedLowestTotal(array $loaded): float
+    {
+        $total = 0.0;
+        foreach (($loaded['items'] ?? collect()) as $item) {
+            if ((string) ($item->canvass_item_status ?? '') === self::ITEM_REJECTED) {
+                continue;
+            }
+            $offers = $item->comparison_offers ?? collect();
+            $minOfferTotal = null;
+            foreach ($offers as $offer) {
+                $offerTotal = isset($offer->computed_total_cost)
+                    ? (float) $offer->computed_total_cost
+                    : ((float) ($offer->computed_offer_units ?? 1) * (float) ($offer->offer_unit_price ?? 0));
+                if ($minOfferTotal === null || $offerTotal < $minOfferTotal) {
+                    $minOfferTotal = $offerTotal;
+                }
+            }
+            if ($minOfferTotal !== null) {
+                $total += $minOfferTotal;
+            }
+        }
+
+        return round($total, 2);
     }
 
     public static function purchaserAttentionCount(?int $userId = null): int
@@ -1173,6 +1229,209 @@ class CanvassWorkflow
         }
 
         return $atpIds;
+    }
+
+    /**
+     * Auto-generate approved per-supplier RFC(s) from approved Canvass ATP(s),
+     * stamp the signer's approval signature, and immediately hand off to Accounting.
+     *
+     * @param  list<int>  $atpIds
+     * @return list<int>
+     */
+    public static function createAndApproveRfcsForCanvass(
+        int $canvassId,
+        int $risId,
+        array $atpIds,
+        ?string $signerSignature,
+        string $signerName,
+        int $signerUserId
+    ): array {
+        $atpIds = array_values(array_unique(array_filter(array_map('intval', $atpIds), fn ($id) => $id > 0)));
+        if ($atpIds === [] || ! Schema::hasTable('request_check_table')) {
+            return [];
+        }
+
+        $loaded = self::loadFull($canvassId);
+        if (! $loaded) {
+            return [];
+        }
+
+        $canvass = $loaded['canvass'];
+        $paymentMethodBySupplierId = [];
+        foreach ($loaded['items'] as $it) {
+            foreach ($it->comparison_offers ?? [] as $o) {
+                $sid = (int) ($o->supplier_id ?? 0);
+                if ($sid > 0 && ! empty($o->is_selected) && ! isset($paymentMethodBySupplierId[$sid])) {
+                    $paymentMethodBySupplierId[$sid] = ProcurementPaymentPath::normalize($o->supplier_payment_method ?? null)
+                        ?? ProcurementPaymentPath::DIRECT_PAYMENT;
+                }
+            }
+            foreach ($it->suppliers ?? [] as $sup) {
+                $sid = (int) ($sup->supplier_id ?? 0);
+                if ($sid > 0 && ! isset($paymentMethodBySupplierId[$sid])) {
+                    $paymentMethodBySupplierId[$sid] = ProcurementPaymentPath::normalize($sup->canvass_supplier_payment_method ?? null)
+                        ?? ProcurementPaymentPath::DIRECT_PAYMENT;
+                }
+            }
+        }
+
+        $atps = DB::table('authority_to_purchase_table as atp')
+            ->leftJoin('suppliers_table as s', 'atp.authority_purchase_supplier_id', '=', 's.supplier_id')
+            ->leftJoin('physical_suppliers_table as ps', 's.supplier_id', '=', 'ps.supplier_id')
+            ->leftJoin('online_suppliers_table as os', 's.supplier_id', '=', 'os.supplier_id')
+            ->whereIn('atp.authority_purchase_id', $atpIds)
+            ->select([
+                'atp.*',
+                DB::raw('COALESCE(ps.company_name, os.shop_name, CONCAT("Supplier #", atp.authority_purchase_supplier_id)) as supplier_display_name'),
+            ])
+            ->get();
+
+        if ($atps->isEmpty()) {
+            return [];
+        }
+
+        $totalsByAtp = DB::table('authority_to_purchase_items_table')
+            ->whereIn('authority_purchase_id', $atpIds)
+            ->select('authority_purchase_id', DB::raw('COALESCE(SUM(atp_amount), 0) as total_amount'))
+            ->groupBy('authority_purchase_id')
+            ->pluck('total_amount', 'authority_purchase_id');
+
+        $columns = array_flip(Schema::getColumnListing('request_check_table'));
+        $now = now();
+        $today = $now->toDateString();
+        $ownerUserId = (int) ($canvass->canvass_owner_user_id ?? $signerUserId);
+        $ownerName = trim((string) ($canvass->owner_name ?? '')) ?: 'Purchaser';
+        $purchaserSig = trim((string) ($canvass->canvass_purchaser_signature ?? '')) ?: null;
+        $purpose = trim((string) ($canvass->canvass_purpose ?? '')) ?: ('Procurement for '.self::displayNumber($canvass));
+        $requestNo = trim((string) ($canvass->canvass_request_no ?? '')) ?: null;
+        $cleanSignerName = trim($signerName) ?: 'School Administrator';
+        $cleanSignerSig = ($signerSignature !== null && trim($signerSignature) !== '') ? trim($signerSignature) : $cleanSignerName;
+
+        $createdRfcIds = [];
+
+        foreach ($atps as $atp) {
+            $atpId = (int) $atp->authority_purchase_id;
+
+            // Idempotency: skip if an active non-rejected RFC already exists for this ATP
+            $existingRfcId = (int) DB::table('request_check_table')
+                ->where('request_check_authority_purchase_id', $atpId)
+                ->where('request_check_is_archived', 0)
+                ->whereNotIn('request_check_status', ['Rejected'])
+                ->value('request_check_id');
+
+            if ($existingRfcId > 0) {
+                $createdRfcIds[] = $existingRfcId;
+                continue;
+            }
+
+            $supplierId = (int) ($atp->authority_purchase_supplier_id ?? 0);
+            $fundingType = $paymentMethodBySupplierId[$supplierId] ?? ProcurementPaymentPath::DIRECT_PAYMENT;
+            $supplierName = trim((string) ($atp->supplier_display_name ?? '')) ?: ('Supplier #'.$supplierId);
+            $payee = ProcurementPaymentPath::payeeIsPurchaser($fundingType) ? $ownerName : $supplierName;
+            $amountFigures = round((float) ($totalsByAtp[$atpId] ?? 0), 2);
+            $amountWords = self::amountToPesoWords($amountFigures);
+
+            $rawPayload = [
+                'request_check_authority_purchase_id' => $atpId,
+                'request_check_funding_type' => $fundingType,
+                'request_check_date' => $today,
+                'request_check_payee' => $payee,
+                'request_check_amount_figures' => $amountFigures,
+                'request_check_amount_words' => $amountWords,
+                'request_check_particulars_purpose' => $purpose,
+                'request_check_requested_by' => $ownerName,
+                'request_check_requested_by_signature' => $purchaserSig,
+                'request_check_requested_by_user_id' => $ownerUserId,
+                'request_check_status' => 'Approved',
+                'request_check_review_stage' => 'accounting',
+                'request_check_submitted_by' => $ownerUserId,
+                'request_check_submitted_at' => $now,
+                'request_check_approved_by_user_id' => $signerUserId,
+                'request_check_approved_by_admin' => $cleanSignerName,
+                'request_check_approved_by_signature' => $cleanSignerSig,
+                'request_check_approved_at' => $now,
+                'request_check_request_no' => $requestNo ?: ProcurementRequestNumber::resolveFromAtp($atpId),
+                'request_check_form_number' => RfcFormNumber::next(),
+                'request_check_is_archived' => 0,
+                'request_check_created_at' => $now,
+                'request_check_updated_at' => $now,
+            ];
+
+            $payload = array_intersect_key($rawPayload, $columns);
+            $rfcId = (int) DB::table('request_check_table')->insertGetId($payload);
+            RfcAtpLinks::sync($rfcId, [$atpId]);
+
+            $rfcRow = DB::table('request_check_table')->where('request_check_id', $rfcId)->first();
+            if ($rfcRow && AccountingHandoff::purchaserCanSendRfc($rfcRow)) {
+                try {
+                    AccountingHandoff::sendRfcToAccounting($rfcRow, $signerUserId);
+                } catch (\Throwable $e) {
+                    // Best-effort handoff if columns are not migrated yet
+                }
+            }
+
+            $createdRfcIds[] = $rfcId;
+        }
+
+        return $createdRfcIds;
+    }
+
+    private static function amountToPesoWords(float $amount): string
+    {
+        $amount = max(0.0, round($amount, 2));
+        $whole = (int) floor($amount);
+        $cents = (int) round(($amount - $whole) * 100);
+        if ($cents === 100) {
+            $whole++;
+            $cents = 0;
+        }
+
+        $words = self::numberToEnglishWords($whole);
+        $pesoLabel = $whole === 1 ? 'Peso' : 'Pesos';
+        if ($cents > 0) {
+            return trim($words.' '.$pesoLabel.' and '.str_pad((string) $cents, 2, '0', STR_PAD_LEFT).'/100 Only');
+        }
+
+        return trim($words.' '.$pesoLabel.' Only');
+    }
+
+    private static function numberToEnglishWords(int $num): string
+    {
+        if ($num === 0) {
+            return 'Zero';
+        }
+        $ones = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten',
+            'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
+        $tens = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
+        $scales = ['', 'Thousand', 'Million', 'Billion'];
+
+        $parts = [];
+        $scaleIdx = 0;
+        while ($num > 0) {
+            $chunk = $num % 1000;
+            if ($chunk > 0) {
+                $chunkWords = [];
+                if ($chunk >= 100) {
+                    $chunkWords[] = $ones[(int) floor($chunk / 100)].' Hundred';
+                    $chunk %= 100;
+                }
+                if ($chunk >= 20) {
+                    $t = $tens[(int) floor($chunk / 10)];
+                    $o = $chunk % 10;
+                    $chunkWords[] = $o > 0 ? ($t.' '.$ones[$o]) : $t;
+                } elseif ($chunk > 0) {
+                    $chunkWords[] = $ones[$chunk];
+                }
+                if ($scales[$scaleIdx] !== '') {
+                    $chunkWords[] = $scales[$scaleIdx];
+                }
+                array_unshift($parts, implode(' ', $chunkWords));
+            }
+            $num = (int) floor($num / 1000);
+            $scaleIdx++;
+        }
+
+        return implode(' ', $parts);
     }
 
     /**

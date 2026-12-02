@@ -69,14 +69,14 @@ class NotificationLinks
         if ($role === WorkflowNotifier::ROLE_PRESIDENT) {
             return str_contains($stored, 'direct-approvals')
                 ? '/president/direct-approvals?ris='.$id
-                : '/president/approvals?ris='.$id;
+                : '/president/canvass-review';
         }
 
         if (in_array($role, [WorkflowNotifier::ROLE_ADMIN, WorkflowNotifier::ROLE_SCHOOL_ADMIN], true)) {
             $prefix = $role === WorkflowNotifier::ROLE_SCHOOL_ADMIN ? '/school-admin' : '/admin';
 
             return str_contains($stored, 'sign-ris')
-                ? $prefix.'/digital-signatures/sign-ris?ris='.$id
+                ? $prefix.'/canvass-review'
                 : $prefix.'/procurement-review?ris='.$id;
         }
 

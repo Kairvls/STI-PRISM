@@ -21,10 +21,13 @@
             'type' => (string) ($s->supplier_store_type ?? ''),
             'blacklisted' => (bool) ($s->supplier_is_blacklisted ?? false),
         ])->values()->all(),
+        'paymentMethods' => $paymentMethods ?? [],
+        'defaultPaymentMethod' => \App\Support\ProcurementPaymentPath::DIRECT_PAYMENT,
         'supplierWarnings' => $supplierWarnings,
         'initial' => $initialState,
         'existingAttachmentCount' => $attachments->count(),
         'existingAttachmentBytes' => (int) $attachments->sum('canvass_attachment_size'),
+        'isReturnedRevision' => ($mode === 'edit' && $canvass && (string) ($canvass->canvass_status ?? '') === \App\Support\CanvassWorkflow::STATUS_RETURNED),
         'purchaserName' => (string) (Auth::user()->user_full_name ?? 'Purchaser'),
         'todayDisplay' => now()->format('m/d/Y'),
         'quickStoreUrls' => [
@@ -38,6 +41,7 @@
 <div
     x-data="canvassBuilder(@js($bootData))"
     x-init="init()"
+    @canvass-attachment-removed.window="existingAttachmentsModified = true; existingAttachmentCount = Math.max(0, existingAttachmentCount - 1)"
     class="mx-auto max-w-5xl space-y-5 pb-10"
 >
     {{-- Top back + mode pill --}}
@@ -222,6 +226,19 @@
                             class="rounded px-1.5 py-0.5 text-[9px] font-bold uppercase"
                             style="background:#fef3c7;color:#92400e;"
                         >Sole</span>
+                        <span
+                            x-show="isItemLocked(itTab)"
+                            class="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[9px] font-bold uppercase"
+                            style="background:#f1f5f9;color:#475569;"
+                        >
+                            <svg class="h-2.5 w-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z"/></svg>
+                            <span>Locked</span>
+                        </span>
+                        <span
+                            x-show="hasRevisionLocks() && !isItemLocked(itTab) && itTab.item_status === 'Returned'"
+                            class="rounded px-1.5 py-0.5 text-[9px] font-bold uppercase"
+                            style="background:#fef3c7;color:#b45309;"
+                        >Revise</span>
                     </button>
                 </template>
             </div>
@@ -310,6 +327,16 @@
                                             class="rounded px-1.5 py-0.5 text-[9px] font-bold uppercase"
                                             style="background:#fef3c7;color:#92400e;"
                                         >Sole</span>
+                                        <span
+                                            x-show="isItemLocked(itOpt)"
+                                            class="rounded px-1.5 py-0.5 text-[9px] font-bold uppercase"
+                                            style="background:#f1f5f9;color:#475569;"
+                                        >Locked</span>
+                                        <span
+                                            x-show="hasRevisionLocks() && !isItemLocked(itOpt) && itOpt.item_status === 'Returned'"
+                                            class="rounded px-1.5 py-0.5 text-[9px] font-bold uppercase"
+                                            style="background:#fef3c7;color:#b45309;"
+                                        >Revise</span>
                                         <span x-show="activeItemIdx === oIdx" class="text-xs text-blue-600">✓</span>
                                     </span>
                                 </button>
@@ -338,7 +365,7 @@
             <div class="flex shrink-0 items-center gap-2">
                 <button
                     type="button"
-                    x-show="items.length > 1"
+                    x-show="items.length > 1 && canRemoveItem(items[activeItemIdx])"
                     @click="removeItem(activeItemIdx)"
                     class="inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold shadow-xs transition hover:!border-[#dc2626] hover:!bg-[#dc2626] hover:!text-white"
                     style="background:#fef2f2;border-color:#fecaca;color:#dc2626;"
@@ -383,6 +410,14 @@
                             style="background:#fffbeb;border-color:#fde68a;color:#b45309;"
                         >Sole Source</span>
                         <span
+                            x-show="isItemLocked(item)"
+                            class="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold"
+                            style="background:#f1f5f9;border-color:#cbd5e1;color:#475569;"
+                        >
+                            <svg class="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z"/></svg>
+                            <span>Locked · View only</span>
+                        </span>
+                        <span
                             class="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold"
                             :style="isItemReady(item)
                                 ? 'background:#ecfdf5;border-color:#a7f3d0;color:#047857;'
@@ -421,6 +456,16 @@
                         </div>
                     </template>
 
+                    {{-- Locked view-only banner for items not returned for revision --}}
+                    <template x-if="isItemLocked(item)">
+                        <div class="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs text-slate-600">
+                            <svg class="h-4 w-4 shrink-0 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z"/>
+                            </svg>
+                            <span><strong class="font-semibold text-slate-800">Locked (view only):</strong> This item was not flagged for revision. You can still view its quotations, but only items returned for revision can be edited.</span>
+                        </div>
+                    </template>
+
                     {{-- STEP 1: REQUESTED ITEM --}}
                     <div>
                         <div class="mb-3 flex items-center gap-2.5">
@@ -441,9 +486,10 @@
                                 <input type="hidden" :name="`items[${iIdx}][item_name]`" :value="item.item_name">
                                 <button
                                     type="button"
-                                    @click="open = !open; if (open) $nextTick(() => $refs.itemSearch?.focus())"
-                                    class="flex w-full items-center justify-between rounded-xl border border-slate-300 bg-white px-3 py-2 text-left text-sm outline-none transition focus:border-blue-500"
-                                    :class="item.item_id ? 'text-slate-900' : 'text-slate-400'"
+                                    :disabled="isItemLocked(item)"
+                                    @click="if (!isItemLocked(item)) { open = !open; if (open) $nextTick(() => $refs.itemSearch?.focus()); }"
+                                    class="flex w-full items-center justify-between rounded-xl border border-slate-300 px-3 py-2 text-left text-sm outline-none transition focus:border-blue-500 disabled:cursor-not-allowed"
+                                    :class="isItemLocked(item) ? 'bg-slate-50 text-slate-600' : (item.item_id ? 'bg-white text-slate-900' : 'bg-white text-slate-400')"
                                 >
                                     <span class="truncate" x-text="itemDisplayName(item) || 'Select an item'"></span>
                                     <svg class="ml-2 h-4 w-4 shrink-0 text-slate-400" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd"/></svg>
@@ -517,9 +563,10 @@
                                 <input type="hidden" :name="`items[${iIdx}][uom_id]`" :value="item.uom_id">
                                 <button
                                     type="button"
-                                    @click="open = !open; if (open) $nextTick(() => $refs.uomSearch?.focus())"
-                                    class="flex w-full items-center justify-between rounded-xl border border-slate-300 bg-white px-3 py-2 text-left text-sm outline-none transition focus:border-blue-500"
-                                    :class="item.uom_id ? 'text-slate-900' : 'text-slate-400'"
+                                    :disabled="isItemLocked(item)"
+                                    @click="if (!isItemLocked(item)) { open = !open; if (open) $nextTick(() => $refs.uomSearch?.focus()); }"
+                                    class="flex w-full items-center justify-between rounded-xl border border-slate-300 px-3 py-2 text-left text-sm outline-none transition focus:border-blue-500 disabled:cursor-not-allowed"
+                                    :class="isItemLocked(item) ? 'bg-slate-50 text-slate-600' : (item.uom_id ? 'bg-white text-slate-900' : 'bg-white text-slate-400')"
                                 >
                                     <span class="truncate" x-text="item.uom_id ? uomName(item.uom_id) : 'Select unit'"></span>
                                     <svg class="ml-2 h-4 w-4 shrink-0 text-slate-400" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd"/></svg>
@@ -587,8 +634,10 @@
                                     step="1"
                                     :name="`items[${iIdx}][quantity]`"
                                     x-model="item.quantity"
+                                    :readonly="isItemLocked(item)"
                                     placeholder="e.g. 5"
-                                    class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-blue-500"
+                                    class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-500"
+                                    :class="isItemLocked(item) ? 'cursor-not-allowed bg-slate-50 text-slate-600' : 'bg-white text-slate-900'"
                                 >
                             </div>
                         </div>
@@ -631,6 +680,7 @@
 
                                 <button
                                     type="button"
+                                    x-show="!isItemLocked(item)"
                                     @click="if (!item.is_sole_source && item.suppliers.length < 3) addSupplier(item)"
                                     :disabled="item.is_sole_source || item.suppliers.length >= 3"
                                     :aria-disabled="item.is_sole_source || item.suppliers.length >= 3"
@@ -661,9 +711,11 @@
                                 rows="2"
                                 :name="`items[${iIdx}][sole_source_reason]`"
                                 x-model="item.sole_source_reason"
+                                :readonly="isItemLocked(item)"
                                 maxlength="1000"
                                 placeholder="Explain why only 1 supplier is available (e.g., exclusive distributor, proprietary brand/part, urgent local availability)..."
-                                class="w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-xs text-slate-900 outline-none focus:border-amber-500"
+                                class="w-full rounded-lg border border-amber-300 px-3 py-2 text-xs outline-none focus:border-amber-500"
+                                :class="isItemLocked(item) ? 'cursor-not-allowed bg-amber-50/70 text-slate-600' : 'bg-white text-slate-900'"
                             ></textarea>
                         </div>
 
@@ -699,7 +751,7 @@
                                         <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400" x-text="'Supplier ' + (sIdx + 1)"></span>
                                         <button
                                             type="button"
-                                            x-show="item.suppliers.length > (item.is_sole_source ? 1 : 2)"
+                                            x-show="!isItemLocked(item) && item.suppliers.length > (item.is_sole_source ? 1 : 2)"
                                             @click="removeSupplier(item, sIdx)"
                                             class="inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-xs font-semibold transition hover:!border-[#dc2626] hover:!bg-[#dc2626] hover:!text-white"
                                             style="background: #fef2f2; border-color: #fecaca; color: #dc2626;"
@@ -708,9 +760,9 @@
                                         </button>
                                     </div>
 
-                                    <div class="mb-4">
+                                    <div class="mb-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
                                         <div
-                                            class="relative w-full max-w-sm"
+                                            class="relative w-full"
                                             x-data="{ open: false, q: '' }"
                                             @click.outside="open = false"
                                             @keydown.escape.window="open = false"
@@ -721,9 +773,10 @@
                                             <input type="hidden" :name="`items[${iIdx}][suppliers][${sIdx}][supplier_id]`" :value="sup.supplier_id">
                                             <button
                                                 type="button"
-                                                @click="open = !open; if (open) $nextTick(() => $refs.supSearch?.focus())"
-                                                class="flex w-full items-center justify-between rounded-xl border border-slate-300 bg-white px-3 py-2 text-left text-sm outline-none transition focus:border-blue-500"
-                                                :class="sup.supplier_id ? 'text-slate-900' : 'text-slate-400'"
+                                                :disabled="isItemLocked(item)"
+                                                @click="if (!isItemLocked(item)) { open = !open; if (open) $nextTick(() => $refs.supSearch?.focus()); }"
+                                                class="flex w-full items-center justify-between rounded-xl border border-slate-300 px-3 py-2 text-left text-sm outline-none transition focus:border-blue-500 disabled:cursor-not-allowed"
+                                                :class="isItemLocked(item) ? 'bg-slate-50 text-slate-600' : (sup.supplier_id ? 'bg-white text-slate-900' : 'bg-white text-slate-400')"
                                             >
                                                 <span class="truncate" x-text="sup.supplier_id ? supplierName(sup.supplier_id) : 'Select supplier'"></span>
                                                 <svg class="ml-2 h-4 w-4 shrink-0 text-slate-400" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd"/></svg>
@@ -782,6 +835,24 @@
                                                 <p class="mt-1 text-[11px] font-medium text-amber-700" x-text="supplierWarning(sup.supplier_id)"></p>
                                             </template>
                                         </div>
+
+                                        <div>
+                                            <label class="mb-1.5 block text-xs font-medium text-slate-600">
+                                                Payment method <span style="color: #dc2626;">*</span>
+                                            </label>
+                                            <input type="hidden" :name="`items[${iIdx}][suppliers][${sIdx}][payment_method]`" :value="sup.payment_method">
+                                            <select
+                                                x-model="sup.payment_method"
+                                                :disabled="isItemLocked(item)"
+                                                class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none transition focus:border-blue-500 disabled:cursor-not-allowed"
+                                                :class="isItemLocked(item) ? 'bg-slate-50 text-slate-600' : 'bg-white text-slate-900'"
+                                            >
+                                                <template x-for="pm in paymentMethods" :key="pm.code">
+                                                    <option :value="pm.code" :selected="sup.payment_method === pm.code" x-text="pm.label"></option>
+                                                </template>
+                                            </select>
+                                            <p class="mt-1 text-[11px] text-slate-500" x-text="paymentMethodHint(sup.payment_method)"></p>
+                                        </div>
                                     </div>
 
                                     {{-- BRAND OFFERS --}}
@@ -792,7 +863,7 @@
                                                     <span class="text-xs font-bold text-slate-700" x-text="'Brand offer ' + (oIdx + 1)"></span>
                                                     <button
                                                         type="button"
-                                                        x-show="sup.offers.length > 1"
+                                                        x-show="!isItemLocked(item) && sup.offers.length > 1"
                                                         @click="removeOffer(sup, oIdx)"
                                                         class="text-xs font-semibold hover:underline"
                                                         style="color: #dc2626;"
@@ -813,9 +884,10 @@
                                                         <input type="hidden" :name="`items[${iIdx}][suppliers][${sIdx}][offers][${oIdx}][brand_id]`" :value="offer.brand_id">
                                                         <button
                                                             type="button"
-                                                            @click="open = !open; if (open) $nextTick(() => $refs.brandSearch?.focus())"
-                                                            class="flex w-full items-center justify-between rounded-xl border border-slate-300 bg-white px-3 py-2 text-left text-sm outline-none transition focus:border-blue-500"
-                                                            :class="offer.brand_id ? 'text-slate-900' : 'text-slate-400'"
+                                                            :disabled="isItemLocked(item)"
+                                                            @click="if (!isItemLocked(item)) { open = !open; if (open) $nextTick(() => $refs.brandSearch?.focus()); }"
+                                                            class="flex w-full items-center justify-between rounded-xl border border-slate-300 px-3 py-2 text-left text-sm outline-none transition focus:border-blue-500 disabled:cursor-not-allowed"
+                                                            :class="isItemLocked(item) ? 'bg-slate-50 text-slate-600' : (offer.brand_id ? 'bg-white text-slate-900' : 'bg-white text-slate-400')"
                                                         >
                                                             <span class="truncate" x-text="offer.brand_id ? brandName(offer.brand_id) : 'Select brand'"></span>
                                                             <svg class="ml-2 h-4 w-4 shrink-0 text-slate-400" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd"/></svg>
@@ -889,9 +961,10 @@
                                                         <input type="hidden" :name="`items[${iIdx}][suppliers][${sIdx}][offers][${oIdx}][offer_uom_id]`" :value="offer.offer_uom_id">
                                                         <button
                                                             type="button"
-                                                            @click="open = !open; if (open) $nextTick(() => $refs.soldAsSearch?.focus())"
-                                                            class="flex w-full items-center justify-between rounded-xl border border-slate-300 bg-white px-3 py-2 text-left text-sm outline-none transition focus:border-blue-500"
-                                                            :class="offer.offer_uom_id ? 'text-slate-900' : 'text-slate-400'"
+                                                            :disabled="isItemLocked(item)"
+                                                            @click="if (!isItemLocked(item)) { open = !open; if (open) $nextTick(() => $refs.soldAsSearch?.focus()); }"
+                                                            class="flex w-full items-center justify-between rounded-xl border border-slate-300 px-3 py-2 text-left text-sm outline-none transition focus:border-blue-500 disabled:cursor-not-allowed"
+                                                            :class="isItemLocked(item) ? 'bg-slate-50 text-slate-600' : (offer.offer_uom_id ? 'bg-white text-slate-900' : 'bg-white text-slate-400')"
                                                         >
                                                             <span class="truncate" x-text="offer.offer_uom_id ? uomName(offer.offer_uom_id) : 'Unit'"></span>
                                                             <svg class="ml-2 h-4 w-4 shrink-0 text-slate-400" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd"/></svg>
@@ -961,8 +1034,10 @@
                                                             step="0.01"
                                                             :name="`items[${iIdx}][suppliers][${sIdx}][offers][${oIdx}][unit_price]`"
                                                             x-model="offer.unit_price"
+                                                            :readonly="isItemLocked(item)"
                                                             placeholder="0.00"
-                                                            class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-blue-500"
+                                                            class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-500"
+                                                            :class="isItemLocked(item) ? 'cursor-not-allowed bg-slate-50 text-slate-600' : 'bg-white text-slate-900'"
                                                         >
                                                     </div>
                                                 </div>
@@ -982,7 +1057,9 @@
                                                             step="0.01"
                                                             :name="`items[${iIdx}][suppliers][${sIdx}][offers][${oIdx}][units_per_pack]`"
                                                             x-model="offer.units_per_pack"
-                                                            class="w-28 rounded-lg border border-blue-200 bg-white px-2.5 py-1 text-sm text-slate-900 outline-none focus:border-blue-500"
+                                                            :readonly="isItemLocked(item)"
+                                                            class="w-28 rounded-lg border border-blue-200 px-2.5 py-1 text-sm outline-none focus:border-blue-500"
+                                                            :class="isItemLocked(item) ? 'cursor-not-allowed bg-slate-50 text-slate-600' : 'bg-white text-slate-900'"
                                                         >
                                                     </div>
                                                 </div>
@@ -1012,6 +1089,7 @@
                                         <span class="text-xs font-medium text-slate-400" x-text="sup.offers.length + ' / 5 brand offers'"></span>
                                         <button
                                             type="button"
+                                            x-show="!isItemLocked(item)"
                                             @click="addOffer(item, sup)"
                                             :disabled="sup.offers.length >= 5"
                                             class="inline-flex items-center gap-1 rounded-xl border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:!border-[#0025cc] hover:!bg-[#0025cc] hover:!text-white disabled:cursor-not-allowed disabled:border-slate-200 disabled:text-slate-400 disabled:hover:!border-slate-200 disabled:hover:!bg-white disabled:hover:!text-slate-400"
@@ -1240,6 +1318,7 @@
                                 });
                                 if (!res.ok) throw new Error('Could not remove attachment.');
                                 document.querySelector('[data-existing-att-row="' + attId + '"]')?.remove();
+                                window.dispatchEvent(new CustomEvent('canvass-attachment-removed'));
                             } catch (e) {
                                 alert(e.message || 'Could not remove attachment.');
                                 if (btn) btn.disabled = false;
@@ -1349,8 +1428,15 @@
         </div>
 
         {{-- BOTTOM ACTION BAR --}}
+        <input type="hidden" name="attachments_modified" :value="existingAttachmentsModified ? '1' : '0'">
         <div class="flex flex-wrap items-center justify-end gap-3">
-            <!--<span class="text-xs text-slate-500">All item lines are submitted together as one request; each line keeps its own supplier quotes and approval.</span>-->
+            <span
+                x-cloak
+                x-show="isReturnedRevision && !hasRevisionChanges()"
+                class="text-xs font-medium text-amber-700"
+            >
+                Make at least one change before resubmitting for review.
+            </span>
 
             <div class="ml-auto flex items-center gap-2.5">
                 <button
@@ -1363,10 +1449,12 @@
                 <button
                     type="button"
                     @click="submitForm('submit')"
-                    class="rounded-xl bg-[#0025cc] px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#001db3]"
-                    style="background:#0025cc;color:#ffffff;"
-                    onmouseenter="this.style.background='#001db3'"
-                    onmouseleave="this.style.background='#0025cc'"
+                    :disabled="isReturnedRevision && !hasRevisionChanges()"
+                    :title="isReturnedRevision && !hasRevisionChanges() ? 'Make at least one modification before resubmitting' : 'Submit for Review'"
+                    class="rounded-xl px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition disabled:cursor-not-allowed disabled:opacity-50"
+                    :style="(isReturnedRevision && !hasRevisionChanges())
+                        ? 'background:#94a3b8;color:#ffffff;'
+                        : 'background:#0025cc;color:#ffffff;'"
                 >
                     Submit for Review
                 </button>
@@ -1707,9 +1795,11 @@ function canvassBuilder(boot) {
         unit_price: o?.unit_price !== undefined && o?.unit_price !== null ? String(o.unit_price) : '',
     });
 
+    const defaultPaymentMethod = String(boot.defaultPaymentMethod || 'direct_payment');
     const normalizeSupplier = (s, defaultUomId) => ({
         _uid: nextUid(),
         supplier_id: String(s?.supplier_id || ''),
+        payment_method: String(s?.payment_method || defaultPaymentMethod),
         offers: Array.isArray(s?.offers) && s.offers.length
             ? s.offers.map(o => normalizeOffer(o, defaultUomId))
             : [normalizeOffer({}, defaultUomId)],
@@ -1732,6 +1822,9 @@ function canvassBuilder(boot) {
             is_sole_source: isSoleSource,
             sole_source_reason: String(it?.sole_source_reason || ''),
             review_note: String(it?.review_note || ''),
+            item_status: String(it?.item_status || 'Pending'),
+            locked: Boolean(it?.locked || false),
+            _isNew: Boolean(it?._isNew || false),
             collapsed: Boolean(it?.collapsed || false),
             activeSupplierIdx: 0,
             suppliers: sups,
@@ -1743,8 +1836,17 @@ function canvassBuilder(boot) {
         uoms: boot.uoms || [],
         brands: boot.brands || [],
         suppliers: boot.suppliers || [],
+        paymentMethods: boot.paymentMethods || [],
         supplierWarnings: boot.supplierWarnings || {},
         quickStoreUrls: boot.quickStoreUrls || {},
+
+        paymentMethodHint(code) {
+            const pm = (this.paymentMethods || []).find(m => m.code === String(code || ''));
+            if (!pm) return 'Used when auto-generating the Request for Check.';
+            const payee = pm.payeeIsPurchaser ? 'Payee: Purchaser' : 'Payee: Supplier';
+            const liq = pm.requiresLiquidation ? 'Requires Liquidation' : 'Ends at Receiving Report';
+            return payee + ' · ' + liq;
+        },
 
         filterList(list, query) {
             const q = String(query || '').trim().toLowerCase();
@@ -1884,16 +1986,71 @@ function canvassBuilder(boot) {
             }
         },
         todayDisplay: boot.todayDisplay || '',
+        isReturnedRevision: Boolean(boot.isReturnedRevision || false),
+        existingAttachmentsModified: false,
+        initialSnapshot: '',
         items: (boot.initial?.items || [{}]).map(normalizeItem),
         activeItemIdx: 0,
         drawing: false,
 
         init() {
+            const firstUnlockedIdx = (this.items || []).findIndex(it => !it.locked);
+            if (firstUnlockedIdx > 0) {
+                this.activeItemIdx = firstUnlockedIdx;
+            }
+            this.initialSnapshot = this.revisionSnapshot();
             this.$nextTick(() => {
                 if (this.signatureData) {
                     this.drawImageOnCanvas(this.signatureData);
                 }
             });
+        },
+
+        revisionSnapshot() {
+            return JSON.stringify({
+                procurement_request_id: String(this.procurementRequestId || ''),
+                urgency: String(this.urgency || ''),
+                purpose: String(this.purpose || '').trim(),
+                items: (this.items || []).map(it => ({
+                    item_id: String(it.item_id || ''),
+                    item_name: String(it.item_name || '').trim(),
+                    uom_id: String(it.uom_id || ''),
+                    quantity: String(it.quantity ?? '').trim(),
+                    is_sole_source: Boolean(it.is_sole_source),
+                    sole_source_reason: String(it.sole_source_reason || '').trim(),
+                    suppliers: (it.suppliers || []).map(s => ({
+                        supplier_id: String(s.supplier_id || ''),
+                        payment_method: String(s.payment_method || defaultPaymentMethod),
+                        offers: (s.offers || []).map(o => ({
+                            brand_id: String(o.brand_id || ''),
+                            offer_uom_id: String(o.offer_uom_id || ''),
+                            units_per_pack: Number(o.units_per_pack || 1),
+                            unit_price: Number(o.unit_price || 0),
+                        })),
+                    })),
+                })),
+            });
+        },
+
+        hasRevisionChanges() {
+            if (!this.isReturnedRevision) return true;
+            if (this.existingAttachmentsModified || (this.selectedAttachments || []).length > 0) return true;
+            return this.revisionSnapshot() !== this.initialSnapshot;
+        },
+
+        isItemLocked(item) {
+            return Boolean(item?.locked);
+        },
+
+        canRemoveItem(item) {
+            if (!item) return false;
+            if (this.isItemLocked(item)) return false;
+            if (this.isReturnedRevision && !item._isNew) return false;
+            return true;
+        },
+
+        hasRevisionLocks() {
+            return (this.items || []).some(it => Boolean(it?.locked));
         },
 
         toggleSigPad() {
@@ -1941,7 +2098,7 @@ function canvassBuilder(boot) {
 
         addItem() {
             if (this.items.length >= 30) return;
-            this.items.push(normalizeItem({}));
+            this.items.push(normalizeItem({ _isNew: true }));
             this.activeItemIdx = this.items.length - 1;
         },
 
@@ -1984,6 +2141,7 @@ function canvassBuilder(boot) {
         removeItem(idx) {
             if (this.items.length <= 1) return;
             const item = this.items[idx];
+            if (!this.canRemoveItem(item)) return;
             if (this.itemHasData(item)) {
                 const name = this.itemDisplayName(item);
                 this.pendingRemoveItemIdx = idx;
@@ -2024,10 +2182,12 @@ function canvassBuilder(boot) {
         },
 
         canToggleSoleSource(item) {
+            if (this.isItemLocked(item)) return false;
             return Boolean(item?.is_sole_source) || this.filledSupplierCount(item) <= 1;
         },
 
         toggleSoleSource(item) {
+            if (this.isItemLocked(item)) return;
             if (item.is_sole_source) {
                 if (this.filledSupplierCount(item) > 1) {
                     item.is_sole_source = false;
@@ -2044,17 +2204,19 @@ function canvassBuilder(boot) {
         },
 
         addSupplier(item) {
+            if (this.isItemLocked(item)) return;
             if (item.is_sole_source || item.suppliers.length >= 3) return;
             item.suppliers.push(normalizeSupplier({}, item.uom_id));
             item.activeSupplierIdx = item.suppliers.length - 1;
         },
 
         removeSupplier(item, sIdx) {
+            if (this.isItemLocked(item)) return;
             const minSups = item.is_sole_source ? 1 : 2;
             if (item.suppliers.length <= minSups) return;
             item.suppliers.splice(sIdx, 1);
             if (item.activeSupplierIdx >= item.suppliers.length) {
-                item.activeSupplierIdx = Math.max(0, item.suppliers.length - 1);
+                this.activeSupplierIdx = Math.max(0, item.suppliers.length - 1);
             }
         },
 
@@ -2649,6 +2811,11 @@ function canvassBuilder(boot) {
                 return;
             }
             if (action === 'submit') {
+                if (this.isReturnedRevision && !this.hasRevisionChanges()) {
+                    this.clientErrors = ['No changes detected. Please make at least one modification before resubmitting for review.'];
+                    this.$nextTick(() => this.$refs.clientErrorBanner?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+                    return;
+                }
                 const errs = this.validateForSubmit();
                 if (errs.length > 0) {
                     this.clientErrors = errs;

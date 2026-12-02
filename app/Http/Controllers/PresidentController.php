@@ -248,6 +248,14 @@ class PresidentController extends Controller
 
     public function approvals(Request $request)
     {
+        return redirect()->route('president.canvass-review.index');
+    }
+
+    /**
+     * @deprecated Legacy RIS & ATP Approvals view, retired in favor of Canvass Approvals.
+     */
+    private function legacyApprovals(Request $request)
+    {
         // ================================
         // Dashboard summary counts (ALL forwarded RIS)
         // ================================
@@ -1184,7 +1192,7 @@ class PresidentController extends Controller
                 'ris_president_approved',
                 'RIS',
                 (int) $targetId,
-                '/school-admin/digital-signatures/sign-ris'
+                '/school-admin/canvass-review'
             );
             $passedTo[] = 'School Administrator';
             $adminNotified = true;
@@ -1215,7 +1223,7 @@ class PresidentController extends Controller
                 'ris_president_rejected',
                 'RIS',
                 (int) $targetId,
-                '/school-admin/digital-signatures/sign-ris'
+                '/school-admin/canvass-review'
             );
                 $passedTo[] = 'School Administrator';
                 $adminNotified = true;
@@ -2006,7 +2014,7 @@ class PresidentController extends Controller
             'ris_president_approved',
             'RIS',
             (int) $record->ris_id,
-            '/school-admin/digital-signatures/sign-ris'
+            '/school-admin/canvass-review'
         );
 
         return response()->json([

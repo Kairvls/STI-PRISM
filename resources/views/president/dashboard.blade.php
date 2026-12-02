@@ -16,7 +16,7 @@
                 <span id="presidentQueueCount" class="mt-1 inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-slate-500">{{ number_format((int) ($pendingApprovalsCount ?? 0)) }}</span>
             </div>
             <div class="flex shrink-0 items-center gap-2">
-                <a id="presidentQueueViewAll" href="/president/approvals" class="text-xs font-semibold text-blue-600 transition hover:text-blue-800">View all</a>
+                <a id="presidentQueueViewAll" href="{{ route('president.canvass-review.index') }}" class="text-xs font-semibold text-blue-600 transition hover:text-blue-800">View all</a>
             </div>
         </div>
         <div id="presidentQueueRis" class="mt-4 space-y-2.5">
@@ -30,7 +30,7 @@
                     class="cursor-pointer rounded-xl border border-blue-100 bg-white px-3 py-3 transition hover:border-blue-200 hover:bg-blue-50/40"
                     data-dashboard-preview
                     data-preview-url="{{ route('president.ris.view', $ris->ris_id) }}?preview=1"
-                    data-continue-url="/president/approvals?approve={{ $ris->ris_id }}"
+                    data-continue-url="{{ route('president.canvass-review.index') }}"
                     data-continue-label="Approve"
                     data-preview-title="{{ $label }}"
                 >
@@ -58,9 +58,9 @@
                                 <i data-lucide="printer" class="h-4 w-4"></i>
                             </button>
                             <a
-                                href="/president/approvals?approve={{ $ris->ris_id }}"
+                                href="{{ route('president.canvass-review.index') }}"
                                 class="inline-flex h-9 items-center rounded-xl bg-blue-600 px-3 text-[11px] font-medium text-white transition hover:bg-blue-700"
-                                data-tip="Open and approve this RIS"
+                                data-tip="Open and approve in Canvass Approvals"
                             >
                                 Approve
                             </a>
@@ -84,7 +84,7 @@
                 <h2 class="text-sm font-bold text-gray-900">Send back to School Administrator</h2>
                 <span class="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-slate-500">{{ number_format((int) ($awaitingNotifyCount ?? 0)) }}</span>
             </div>
-            <a href="/president/approvals?focus=awaiting-notify" class="shrink-0 text-xs font-semibold text-blue-600 transition hover:text-blue-800">View all</a>
+            <a href="{{ route('president.canvass-review.index') }}" class="shrink-0 text-xs font-semibold text-blue-600 transition hover:text-blue-800">View all</a>
         </div>
         <div class="mt-4 space-y-2">
             @forelse ($toNotify ?? [] as $ris)
@@ -94,7 +94,7 @@
                     class="block w-full rounded-xl px-3 py-2.5 text-left transition hover:bg-blue-50/60"
                     data-dashboard-preview
                     data-preview-url="{{ route('president.ris.view', $ris->ris_id) }}?preview=1"
-                    data-continue-url="/president/approvals?preview={{ $ris->ris_id }}"
+                    data-continue-url="{{ route('president.canvass-review.index') }}"
                     data-continue-label="Open"
                     data-preview-title="{{ $notifyLabel }}"
                 >
@@ -224,7 +224,7 @@
                     data-budget-row="{{ $loop->index }}"
                     data-dashboard-preview
                     data-preview-url="{{ route('president.ris.view', $row->ris_id) }}?preview=1"
-                    data-continue-url="/president/approvals?preview={{ $row->ris_id }}"
+                    data-continue-url="{{ route('president.canvass-review.index') }}"
                     data-continue-label="Open"
                     data-preview-title="{{ $budgetLabel }}"
                 >
@@ -265,7 +265,7 @@
                         class="flex min-w-0 flex-1 items-center gap-3 rounded-xl px-3 py-2.5 text-left transition hover:bg-blue-50/60"
                         data-dashboard-preview
                         data-preview-url="{{ route('president.ris.view', $ris->ris_id) }}?preview=1"
-                        data-continue-url="/president/approvals?preview={{ $ris->ris_id }}"
+                        data-continue-url="{{ route('president.canvass-review.index') }}"
                         data-continue-label="Open"
                         data-preview-title="{{ $label }}"
                     >
@@ -540,7 +540,7 @@
             ris: {
                 title: '3 latest RIS waiting for approval',
                 count: @json(number_format((int) ($pendingApprovalsCount ?? 0))),
-                href: '/president/approvals'
+                href: @json(route('president.canvass-review.index'))
             }
         };
         switcher.addEventListener('click', function (event) {

@@ -1,12 +1,16 @@
-@extends('layouts.admin-layout')
+@extends(!empty($isPresidentPortal) ? 'layouts.president-layout' : 'layouts.admin-layout')
 
-@section('page-title', 'Purchase Approvals')
-@section('page-subtitle', 'Compare supplier quotations, finalize offers, then Direct Approve or forward to the President.')
+@section('page-title', !empty($isPresidentPortal) ? 'Canvass Approvals' : 'Purchase Approvals')
+@section('page-subtitle', !empty($isPresidentPortal)
+    ? 'Review forwarded supplier quotations above the direct-approval budget limit and decide which offers to accept.'
+    : 'Compare supplier quotations, finalize offers, or forward above-budget canvasses to the President.')
 
 @section('content')
 @include('partials.ris-purchaser-sheet-styles')
 @php
-    $portalPrefix = \App\Support\AdminPortal::prefix();
+    $isPresidentPortal = !empty($isPresidentPortal);
+    $portalPrefix = $portalPrefix ?? ($isPresidentPortal ? 'president' : \App\Support\AdminPortal::prefix());
+    $risBudgetLimit = (float) ($risBudgetLimit ?? \App\Support\RisApprovalBudget::limit());
     $savedSigList = ($savedSignatures ?? collect())->map(fn ($s) => [
         'id' => (int) $s->user_signature_id,
         'label' => (string) ($s->user_signature_label ?: 'Saved signature'),
@@ -57,16 +61,29 @@
                     </div>
                 </div>
 
-                <a
-                    href="{{ route($portalPrefix.'.canvass-review.export-pdf', array_filter(array_merge(['filter' => $filter, 'urgency' => $urgency, 'search' => $search], $dateQueryParams))) }}"
-                    title="Export the current Canvass Requests table to PDF"
-                    class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 text-xs font-semibold text-gray-700 transition hover:bg-gray-50"
-                >
-                    <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path>
-                    </svg>
-                    Export PDF
-                </a>
+                <div class="flex flex-wrap items-center gap-2">
+                    @if (! $isPresidentPortal && $canAct)
+                        <button
+                            type="button"
+                            onclick="document.getElementById('canvassBudgetLimitModal')?.classList.remove('hidden'); document.getElementById('canvassBudgetLimitModal')?.classList.add('flex');"
+                            class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/70 px-3 text-xs font-semibold text-[#0025cc] transition hover:bg-blue-100/70"
+                            title="Set the maximum canvass total the School Administrator can directly approve"
+                        >
+                            <i data-lucide="sliders-horizontal" class="h-3.5 w-3.5"></i>
+                            <span>Budget Limit: ₱{{ number_format($risBudgetLimit, 2) }}</span>
+                        </button>
+                    @endif
+                    <a
+                        href="{{ route($portalPrefix.'.canvass-review.export-pdf', array_filter(array_merge(['filter' => $filter, 'urgency' => $urgency, 'search' => $search], $dateQueryParams))) }}"
+                        title="Export the current Canvass Requests table to PDF"
+                        class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 text-xs font-semibold text-gray-700 transition hover:bg-gray-50"
+                    >
+                        <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path>
+                        </svg>
+                        Export PDF
+                    </a>
+                </div>
             </div>
 
             {{-- Sub-filters + Search Toolbar --}}
@@ -233,27 +250,47 @@
                         $extraItemCount = $ws ? max(0, $ws['items']->count() - 1) : 0;
                         $rowAttachments = $ws ? $ws['attachments'] : collect();
 
+                        $isFinalApproved = in_array((string) $row->canvass_status, [
+                            \App\Support\CanvassWorkflow::STATUS_APPROVED,
+                            \App\Support\CanvassWorkflow::STATUS_APPROVED_SCHOOL_ADMIN,
+                            \App\Support\CanvassWorkflow::STATUS_APPROVED_PRESIDENT,
+                            \App\Support\CanvassWorkflow::STATUS_CONVERTED,
+                        ], true);
+
                         $wsBoot = [
                             'canvassId' => $cid,
                             'displayNo' => $displayNo,
                             'requestNo' => (string) ($row->canvass_request_no ?? ''),
                             'urgency' => $rowUrgency,
                             'ownerName' => (string) ($row->owner_name ?: 'Purchaser'),
-                            'adminName' => (string) (auth()->user()->user_full_name ?? \App\Support\AccountingSigner::SIGNATURE_TITLE),
+                            'adminName' => (string) (
+                                $isFinalApproved && ! empty($row->reviewer_name)
+                                    ? $row->reviewer_name
+                                    : (auth()->user()->user_full_name ?? ($isPresidentPortal ? 'President' : \App\Support\AccountingSigner::SIGNATURE_TITLE))
+                            ),
                             'status' => \App\Support\CanvassWorkflow::resolveDisplayStatus((string) $row->canvass_status, $row->linked_ris_status ?? null),
                             'submittedAt' => $row->canvass_submitted_at ? \Carbon\Carbon::parse($row->canvass_submitted_at)->format('M d, Y h:i A') : '—',
                             'atpDate' => $row->canvass_submitted_at ? \Carbon\Carbon::parse($row->canvass_submitted_at)->format('m/d/Y') : now()->format('m/d/Y'),
+                            'reviewedDate' => ($isFinalApproved && $row->canvass_reviewed_at) ? \Carbon\Carbon::parse($row->canvass_reviewed_at)->format('m/d/Y') : now()->format('m/d/Y'),
                             'purpose' => (string) ($row->canvass_purpose ?? ''),
                             'purchaserSignature' => (string) ($row->canvass_purchaser_signature ?? ''),
-                            'adminSignature' => (string) ($row->canvass_admin_signature ?? ($savedSigList[0]['url'] ?? '')),
+                            'adminSignature' => (string) (
+                                ($isPresidentPortal && ! $isFinalApproved)
+                                    ? ($savedSigList[0]['url'] ?? '')
+                                    : ($row->canvass_admin_signature ?: ($savedSigList[0]['url'] ?? ''))
+                            ),
                             'linkedRisNumber' => (string) ($row->linked_ris_number ?? ''),
                             'canAct' => (bool) $canAct,
+                            'isPresidentPortal' => (bool) $isPresidentPortal,
+                            'budgetLimit' => (float) $risBudgetLimit,
+                            'estimatedLowestTotal' => (float) ($row->estimated_lowest_total ?? 0),
                             'initiallyOpen' => (bool) $isInitiallyOpen,
                             'startReviewUrl' => $canAct ? route($portalPrefix.'.canvass-review.start-review', $cid) : '',
                             'approveItemBaseUrl' => $canAct ? url($portalPrefix.'/canvass-review/'.$cid.'/items') : '',
                             'bulkApproveUrl' => $canAct ? route($portalPrefix.'.canvass-review.bulk-approve', $cid) : '',
                             'bulkReturnUrl' => $canAct ? route($portalPrefix.'.canvass-review.bulk-return', $cid) : '',
                             'bulkRejectUrl' => $canAct ? route($portalPrefix.'.canvass-review.bulk-reject', $cid) : '',
+                            'forwardToPresidentUrl' => ($canAct && ! $isPresidentPortal) ? route($portalPrefix.'.canvass-review.forward-to-president', $cid) : '',
                             'printUrl' => route($portalPrefix.'.canvass-review.print', $cid),
                             'savedSignatures' => $savedSigList,
                             'attachments' => $rowAttachments->map(fn ($a) => [
@@ -276,6 +313,9 @@
                                     'unit' => (string) ($o->offer_uom_name ?: ($it->uom_name ?: 'Pc')),
                                     'supplierId' => (int) $o->supplier_id,
                                     'supplier' => (string) $o->supplier_display_name,
+                                    'paymentMethod' => (string) ($o->supplier_payment_method ?? \App\Support\ProcurementPaymentPath::DIRECT_PAYMENT),
+                                    'paymentMethodLabel' => \App\Support\ProcurementPaymentPath::label($o->supplier_payment_method ?? \App\Support\ProcurementPaymentPath::DIRECT_PAYMENT),
+                                    'payeeIsPurchaser' => \App\Support\ProcurementPaymentPath::payeeIsPurchaser($o->supplier_payment_method ?? \App\Support\ProcurementPaymentPath::DIRECT_PAYMENT),
                                     'blacklisted' => (bool) ($o->supplier_is_blacklisted ?? false),
                                     'blacklistReason' => trim((string) ($o->supplier_blacklist_reason ?? '')),
                                     'caution' => (string) ($o->supplier_caution_risk ?? ''),
@@ -379,14 +419,38 @@
 
                             {{-- 5. STATUS --}}
                             <td class="px-4 py-4 align-top">
-                                <span
-                                    class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-bold"
-                                    :style="statusBadgeStyle()"
-                                >
-                                    <span class="h-1.5 w-1.5 shrink-0 rounded-full" :style="'background:' + statusDotColor() + ';'"></span>
-                                    <span x-text="shortStatus()"></span>
-                                </span>
+                                <div class="flex flex-wrap items-center gap-1.5">
+                                    <span
+                                        class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-bold"
+                                        :style="statusBadgeStyle()"
+                                    >
+                                        <span class="h-1.5 w-1.5 shrink-0 rounded-full" :style="'background:' + statusDotColor() + ';'"></span>
+                                        <span x-text="shortStatus()"></span>
+                                    </span>
+                                    <span
+                                        x-cloak
+                                        x-show="isLockedForPresident()"
+                                        class="inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-bold"
+                                        style="background:#eef2ff;border-color:#c7d2fe;color:#4338ca;"
+                                    >
+                                        Needs President
+                                    </span>
+                                </div>
                                 <div x-show="statusSubtext()" class="mt-1 text-[11px] font-medium leading-tight text-slate-600" x-text="statusSubtext()"></div>
+                                <div
+                                    x-cloak
+                                    x-show="isLockedForPresident()"
+                                    class="mt-1 text-[11px] font-semibold"
+                                    style="color:#4338ca;"
+                                    x-text="'Est. ' + money(estimatedLowestTotal) + ' · Above budget'"
+                                ></div>
+                                <div
+                                    x-cloak
+                                    x-show="!isPresidentPortal && canAct && isReviewable() && !isLockedForPresident() && Number(estimatedLowestTotal || 0) > 0"
+                                    class="mt-1 text-[11px] font-medium"
+                                    style="color:#047857;"
+                                    x-text="'Est. ' + money(estimatedLowestTotal) + ' · Direct approval'"
+                                ></div>
                                 <div class="mt-1 text-[11px] text-slate-500">
                                     <span x-text="approvedCount() + ' of ' + items.length + ' approved'"></span>
                                     <span x-show="rejectedCount() > 0" style="color:#dc2626;" x-text="' · ' + rejectedCount() + ' rejected'"></span>
@@ -399,9 +463,9 @@
                                     <button
                                         type="button"
                                         @click="openWorkspace()"
-                                        :data-tip="canAct && isReviewable() ? 'Review Canvass' : 'View Canvass'"
+                                        :data-tip="isLockedForPresident() ? 'Review & Forward to President' : (canAct && isReviewable() ? 'Review Canvass' : 'View Canvass')"
                                         data-tip-place="above"
-                                        :aria-label="canAct && isReviewable() ? 'Review Canvass' : 'View Canvass'"
+                                        :aria-label="isLockedForPresident() ? 'Review & Forward to President' : (canAct && isReviewable() ? 'Review Canvass' : 'View Canvass')"
                                         class="inline-flex h-8 w-8 items-center justify-center rounded-xl transition hover:opacity-85"
                                         :style="canAct && isReviewable()
                                             ? 'background:#eff6ff;color:#0025cc;'
@@ -418,6 +482,23 @@
                                                 <path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/>
                                             </svg>
                                         </template>
+                                    </button>
+
+                                    <button
+                                        type="button"
+                                        x-cloak
+                                        x-show="isLockedForPresident() && forwardToPresidentUrl"
+                                        @click="openForwardPresidentModal()"
+                                        :disabled="busy"
+                                        data-tip="Forward to President"
+                                        data-tip-place="above"
+                                        aria-label="Forward to President"
+                                        class="inline-flex h-8 w-8 items-center justify-center rounded-lg border transition hover:opacity-85 disabled:opacity-45"
+                                        style="background:#eef2ff;border-color:#c7d2fe;color:#4338ca;"
+                                    >
+                                        <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                                            <path stroke-linecap="round" stroke-linejoin="round" d="M6 12L3.269 3.126A59.768 59.768 0 0121.485 12 59.77 59.77 0 013.27 20.876L5.999 12zm0 0h7.5"/>
+                                        </svg>
                                     </button>
 
                                     <button
@@ -507,7 +588,7 @@
                                                 </a>
                                                 <button
                                                     type="button"
-                                                    x-show="canAct && isReviewable()"
+                                                    x-show="canAct && isReviewable() && !isLockedForPresident()"
                                                     :disabled="busy"
                                                     @click="menuOpen = false; openReasonModal('reject', 'all')"
                                                     class="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs font-semibold transition hover:bg-red-50 disabled:opacity-45"
@@ -625,6 +706,21 @@
                                                         <span
                                                             class="rounded-full px-1.5 py-0.5 text-[10px] font-bold"
                                                             :style="activeTab === 'atp' ? 'background:#eff6ff;color:#2563eb;' : 'background:#f1f5f9;color:#64748b;'"
+                                                            x-text="supplierAtpPages().length"
+                                                        ></span>
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        @click="activeTab = 'rfc'"
+                                                        class="inline-flex items-center gap-2 px-1 pb-1 text-xs font-semibold transition"
+                                                        :style="activeTab === 'rfc'
+                                                            ? 'border-bottom:2px solid #2563eb;color:#2563eb;'
+                                                            : 'border-bottom:2px solid #cbd5e1;color:#64748b;'"
+                                                    >
+                                                        <span>Request for Check</span>
+                                                        <span
+                                                            class="rounded-full px-1.5 py-0.5 text-[10px] font-bold"
+                                                            :style="activeTab === 'rfc' ? 'background:#eff6ff;color:#2563eb;' : 'background:#f1f5f9;color:#64748b;'"
                                                             x-text="supplierAtpPages().length"
                                                         ></span>
                                                     </button>
@@ -854,10 +950,10 @@
                                                                             onmouseenter="this.style.backgroundColor='#fff7ed';this.style.borderColor='#fdba74';"
                                                                             onmouseleave="this.style.backgroundColor='#ffffff';this.style.borderColor='#fed7aa';"
                                                                         >
-                                                                            Return for revision
+                                                                            Return item for revision
                                                                         </button>
                                                                         <button
-                                                                            x-show="canAct && isReviewable() && currentItem().status !== 'Approved' && currentItem().status !== 'Rejected'"
+                                                                            x-show="canAct && isReviewable() && !isLockedForPresident() && currentItem().status !== 'Approved' && currentItem().status !== 'Rejected'"
                                                                             type="button"
                                                                             @click="openReasonModal('reject', 'single')"
                                                                             :disabled="busy"
@@ -887,10 +983,10 @@
                                                                                 <th class="border-r border-slate-200/60 py-3 pl-6 pr-3">Supplier</th>
                                                                                 <th class="border-r border-slate-200/60 px-3 py-3">Brand</th>
                                                                                 <th class="border-r border-slate-200/60 px-3 py-3">Unit</th>
-                                                                                <th class="border-r border-slate-200/60 px-3 py-3 text-center">Accepted Qty</th>
+                                                                                <th x-show="!isLockedForPresident()" class="border-r border-slate-200/60 px-3 py-3 text-center">Accepted Qty</th>
                                                                                 <th class="border-r border-slate-200/60 px-3 py-3 text-right">Unit Cost</th>
                                                                                 <th class="border-r border-slate-200/60 px-3 py-3 text-right">Total Amount</th>
-                                                                                <th class="py-3 pl-3 pr-6 text-center">Accept</th>
+                                                                                <th x-show="!isLockedForPresident()" class="py-3 pl-3 pr-6 text-center">Accept</th>
                                                                             </tr>
                                                                         </thead>
                                                                         <tbody>
@@ -983,7 +1079,7 @@
                                                                                             x-text="entry.offer.unit"
                                                                                         ></span>
                                                                                     </td>
-                                                                                    <td class="border-r border-slate-200/60 px-3 py-4 text-center align-middle">
+                                                                                    <td x-show="!isLockedForPresident()" class="border-r border-slate-200/60 px-3 py-4 text-center align-middle">
                                                                                         <div class="inline-flex items-center gap-1.5">
                                                                                             <button
                                                                                                 type="button"
@@ -1031,7 +1127,7 @@
                                                                                         :class="offerAmount(entry.offer) > 0 ? 'text-slate-900' : 'text-slate-400'"
                                                                                         x-text="formatPeso(offerAmount(entry.offer))"
                                                                                     ></td>
-                                                                                    <td class="py-4 pl-3 pr-6 text-center align-middle">
+                                                                                    <td x-show="!isLockedForPresident()" class="py-4 pl-3 pr-6 text-center align-middle">
                                                                                         <input
                                                                                             type="checkbox"
                                                                                             :checked="entry.offer.checked"
@@ -1048,7 +1144,7 @@
                                                                 </div>
 
                                                                 {{-- Allocation Pill + Estimated Total --}}
-                                                                <div class="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-[#f8fafc] px-6 py-3.5 text-xs">
+                                                                <div x-show="!isLockedForPresident()" class="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-[#f8fafc] px-6 py-3.5 text-xs">
                                                                     <span
                                                                         class="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium"
                                                                         :style="allocationBadgeStyle(currentItem())"
@@ -1122,25 +1218,43 @@
                                                                         </button>
                                                                     </div>
 
-                                                                    <div x-show="canAct && isReviewable()" class="flex flex-wrap items-center gap-3.5">
+                                                                    <div x-show="canAct && isReviewable()" class="flex flex-wrap items-center gap-2.5">
                                                                         <div class="text-right text-xs">
-                                                                            <span class="font-semibold text-slate-700" x-text="readyPendingItems().length + ' of ' + pendingItems().length + ' item' + (pendingItems().length === 1 ? '' : 's') + ' ready'"></span>
+                                                                            <span x-show="!isLockedForPresident()" class="font-semibold text-slate-700" x-text="readyPendingItems().length + ' of ' + pendingItems().length + ' item' + (pendingItems().length === 1 ? '' : 's') + ' ready'"></span>
                                                                             <span
-                                                                                x-show="readyPendingItems().length > 0 && readyPendingItems().length < pendingItems().length"
+                                                                                x-show="isLockedForPresident()"
+                                                                                class="inline-flex items-center rounded-full bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 ring-1 ring-indigo-200/70"
+                                                                                x-text="'Est. ' + formatPeso(estimatedLowestTotal) + ' · Above ₱' + Number(budgetLimit).toLocaleString(undefined, { maximumFractionDigits: 0 }) + ' limit'"
+                                                                            ></span>
+                                                                            <span
+                                                                                x-show="!isLockedForPresident() && readyPendingItems().length > 0 && readyPendingItems().length < pendingItems().length"
                                                                                 class="ml-1 font-medium"
                                                                                 style="color: #dc2626;"
                                                                                 x-text="'(' + (pendingItems().length - readyPendingItems().length) + ' unselected item' + ((pendingItems().length - readyPendingItems().length) === 1 ? '' : 's') + ' will be rejected)'"
                                                                             ></span>
                                                                         </div>
                                                                         <button
+                                                                            x-show="isLockedForPresident() && forwardToPresidentUrl"
+                                                                            type="button"
+                                                                            @click="openForwardPresidentModal()"
+                                                                            :disabled="busy"
+                                                                            class="inline-flex items-center gap-1.5 rounded-md px-4 py-2.5 text-xs font-bold text-white shadow-sm transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-65"
+                                                                            style="background-color: #4f46e5;"
+                                                                        >
+                                                                            <span>Forward to President</span>
+                                                                        </button>
+                                                                        <button
+                                                                            x-show="!isLockedForPresident()"
                                                                             type="button"
                                                                             @click="openFinalizeApproveModal()"
                                                                             :disabled="busy || readyPendingItems().length === 0"
                                                                             class="rounded-md px-5 py-2.5 text-xs font-bold text-white shadow-sm transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-65"
                                                                             style="background-color: #10b981;"
-                                                                            x-text="readyPendingItems().length === pendingItems().length && pendingItems().length > 0
-                                                                                ? ('Accept all (' + pendingItems().length + ' of ' + pendingItems().length + ')')
-                                                                                : ('Accept selected (' + readyPendingItems().length + ' of ' + pendingItems().length + ')')"
+                                                                            x-text="isPresidentPortal
+                                                                                ? (readyPendingItems().length === pendingItems().length && pendingItems().length > 0
+                                                                                    ? ('Approve all (' + pendingItems().length + ' of ' + pendingItems().length + ')')
+                                                                                    : ('Approve selected (' + readyPendingItems().length + ' of ' + pendingItems().length + ')'))
+                                                                                : ('Approve Directly (' + readyPendingItems().length + ' of ' + pendingItems().length + ')')"
                                                                         ></button>
                                                                     </div>
                                                                 </div>
@@ -1191,20 +1305,26 @@
                                                         </template>
                                                     </div>
 
-                                                    {{-- Compact 1-Row Admin Signature Bar --}}
-                                                    <div class="rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
+                                                    {{-- Compact 1-Row Signer Signature Bar (hidden when School Admin must forward to President) --}}
+                                                    <div x-show="!isLockedForPresident()" class="rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
                                                         <div class="flex flex-wrap items-center justify-between gap-3">
                                                             <div class="flex flex-wrap items-center gap-3">
-                                                                <span class="text-xs font-bold text-slate-800">Admin signature:</span>
+                                                                <span class="text-xs font-bold text-slate-800" x-text="isPresidentPortal ? 'President signature:' : 'School Admin signature:'"></span>
                                                                 <template x-if="adminSignature">
                                                                     <div class="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1">
-                                                                        <img :src="adminSignature" alt="Admin signature" class="h-6 max-w-[90px] object-contain">
+                                                                        <img :src="adminSignature" alt="Authorization signature" class="h-6 max-w-[90px] object-contain">
                                                                         <span class="rounded px-1.5 py-0.5 text-[11px] font-semibold" style="background:#ecfdf5;color:#059669;" x-text="isReviewable() ? '✓ Ready' : '✓ Signed'"></span>
                                                                     </div>
                                                                 </template>
                                                                 <template x-if="!adminSignature">
-                                                                    <span class="text-xs font-semibold" style="color: #dc2626;" x-text="isReviewable() ? 'Required to accept' : 'Not signed'"></span>
+                                                                    <span class="text-xs font-semibold" style="color: #dc2626;" x-text="isReviewable() ? 'Required to approve' : 'Not signed'"></span>
                                                                 </template>
+                                                                <span
+                                                                    x-show="isReviewable()"
+                                                                    class="text-[11px] text-slate-500"
+                                                                >
+                                                                    Applies to RIS, ATP &amp; RFC
+                                                                </span>
                                                             </div>
 
                                                             <div x-show="canAct && isReviewable()" class="flex items-center gap-2">
@@ -1395,7 +1515,7 @@
                                                                         <div class="leading-6">Authorized by</div>
                                                                         <div class="relative mt-6 flex min-h-[1.75rem] w-full items-center justify-center border-b border-black pb-1 text-center">
                                                                             <span
-                                                                                x-show="!isReviewable() && status !== 'Rejected' && status !== 'Returned'"
+                                                                                x-show="showSignerOnDocuments()"
                                                                                 class="signature-name-stack relative inline-flex max-w-full items-center justify-center"
                                                                             >
                                                                                 <img
@@ -1406,7 +1526,7 @@
                                                                                 >
                                                                                 <span class="signature-name relative z-[1] text-xs font-normal text-slate-900" x-text="adminName"></span>
                                                                             </span>
-                                                                            <span x-show="isReviewable() || status === 'Rejected' || status === 'Returned'">&nbsp;</span>
+                                                                            <span x-show="!showSignerOnDocuments()">&nbsp;</span>
                                                                         </div>
                                                                     </div>
                                                                 </div>
@@ -1508,15 +1628,27 @@
                                                                 </div>
                                                                 <div class="ris-signature-column">
                                                                     <div class="ris-signature-label">Approved by:</div>
-                                                                    <div class="ris-signature-line ris-value-line">&nbsp;</div>
+                                                                    <div class="ris-signature-line ris-value-line">
+                                                                        <span x-show="showSignerOnDocuments()" class="signature-name-stack">
+                                                                            <img x-show="adminSignature" :src="adminSignature" alt="Approved by signature" class="signature-image">
+                                                                            <span class="signature-name" x-text="adminName"></span>
+                                                                        </span>
+                                                                        <span x-show="!showSignerOnDocuments()">&nbsp;</span>
+                                                                    </div>
                                                                     <div class="ris-date-label">Date:</div>
-                                                                    <div class="ris-date-line ris-value-line">&nbsp;</div>
+                                                                    <div class="ris-date-line ris-value-line" x-text="showSignerOnDocuments() ? reviewedDate : '\u00A0'"></div>
                                                                 </div>
                                                                 <div class="ris-signature-column">
                                                                     <div class="ris-signature-label">Issued by:</div>
-                                                                    <div class="ris-signature-line ris-value-line">&nbsp;</div>
+                                                                    <div class="ris-signature-line ris-value-line">
+                                                                        <span x-show="showSignerOnDocuments()" class="signature-name-stack">
+                                                                            <img x-show="adminSignature" :src="adminSignature" alt="Issued by signature" class="signature-image">
+                                                                            <span class="signature-name" x-text="adminName"></span>
+                                                                        </span>
+                                                                        <span x-show="!showSignerOnDocuments()">&nbsp;</span>
+                                                                    </div>
                                                                     <div class="ris-date-label">Date:</div>
-                                                                    <div class="ris-date-line ris-value-line">&nbsp;</div>
+                                                                    <div class="ris-date-line ris-value-line" x-text="showSignerOnDocuments() ? reviewedDate : '\u00A0'"></div>
                                                                 </div>
                                                                 <div class="ris-signature-column">
                                                                     <div class="ris-signature-label">Received by:</div>
@@ -1527,6 +1659,131 @@
                                                             </div>
                                                         </div>
                                                     </div>
+                                                </div>
+
+                                                {{-- TAB 4: REQUEST FOR CHECK (Live Per-Supplier RFC Preview) --}}
+                                                <div x-show="activeTab === 'rfc'" class="rounded-xl border border-slate-200 bg-white p-5">
+                                                    <div class="border-l-4 border-blue-600 pl-3">
+                                                        <h4 class="text-sm font-bold text-slate-900">Request for Check</h4>
+                                                        <p class="text-xs text-slate-500">Each supplier has a separate RFC generated with its payment method and sent directly to Accounting upon approval.</p>
+                                                    </div>
+
+                                                    <template x-if="supplierAtpPages().length > 0">
+                                                        <div class="mt-4">
+                                                            <div class="mb-3 flex items-center justify-between">
+                                                                <button
+                                                                    type="button"
+                                                                    @click="if (activeSupplierIdx > 0) activeSupplierIdx--"
+                                                                    :disabled="activeSupplierIdx === 0"
+                                                                    title="Previous supplier"
+                                                                    aria-label="Previous supplier"
+                                                                    class="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 transition hover:border-blue-400 hover:bg-blue-50 hover:text-blue-600 disabled:cursor-not-allowed disabled:opacity-45"
+                                                                >
+                                                                    <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+                                                                        <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5"/>
+                                                                    </svg>
+                                                                </button>
+                                                                <span
+                                                                    class="text-xs font-semibold text-slate-700"
+                                                                    x-text="'Supplier ' + (activeSupplierIdx + 1) + ' of ' + supplierAtpPages().length + ' · ' + activeSupplierPage().supplierName"
+                                                                ></span>
+                                                                <button
+                                                                    type="button"
+                                                                    @click="if (activeSupplierIdx < supplierAtpPages().length - 1) activeSupplierIdx++"
+                                                                    :disabled="activeSupplierIdx >= supplierAtpPages().length - 1"
+                                                                    title="Next supplier"
+                                                                    aria-label="Next supplier"
+                                                                    class="inline-flex h-9 w-9 items-center justify-center rounded-xl text-white transition hover:opacity-90 disabled:cursor-not-allowed"
+                                                                    :style="activeSupplierIdx >= supplierAtpPages().length - 1 ? 'background:#e2e8f0;color:#94a3b8;' : 'background:#2563eb;color:#ffffff;'"
+                                                                >
+                                                                    <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+                                                                        <path stroke-linecap="round" stroke-linejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5"/>
+                                                                    </svg>
+                                                                </button>
+                                                            </div>
+
+                                                            <div class="mx-auto w-full rounded-xl border border-slate-200 bg-white px-10 py-8 text-slate-900">
+                                                                <div class="relative text-center">
+                                                                    <span
+                                                                        class="absolute left-0 top-0 inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-[11px] font-semibold text-blue-700"
+                                                                        x-text="activeSupplierPage().paymentMethodLabel || 'Direct Payment'"
+                                                                    ></span>
+                                                                    <div class="text-xl font-extrabold tracking-tight text-slate-950">STI COLLEGE- ORMOC, INC.</div>
+                                                                    <div class="mt-0.5 text-base font-bold italic tracking-wide text-slate-900">REQUEST FOR CHECK</div>
+                                                                </div>
+
+                                                                <div class="mt-6 flex items-center justify-end gap-2 text-xs">
+                                                                    <span class="font-bold text-slate-900">Date:</span>
+                                                                    <span
+                                                                        class="inline-block min-w-[170px] border-b border-slate-800 pb-0.5 text-left text-sm text-slate-900"
+                                                                        x-text="reviewedDate || atpDate"
+                                                                    ></span>
+                                                                </div>
+
+                                                                <div class="mt-6 space-y-5 text-sm">
+                                                                    <div class="flex items-baseline gap-4">
+                                                                        <span class="w-20 shrink-0 text-xs font-bold text-slate-900">Payee:</span>
+                                                                        <div
+                                                                            class="min-w-0 flex-1 border-b border-slate-400 pb-1 text-sm text-slate-900"
+                                                                            x-text="activeSupplierPage().payee || activeSupplierPage().supplierName || '—'"
+                                                                        ></div>
+                                                                    </div>
+
+                                                                    <div class="flex items-baseline gap-4">
+                                                                        <span class="w-20 shrink-0 text-xs font-bold text-slate-900">Amount:</span>
+                                                                        <div
+                                                                            class="min-w-0 flex-1 border-b border-slate-400 pb-1 text-sm tabular-nums text-slate-900"
+                                                                            x-text="formatPeso(activeSupplierPage().totalAmount || 0)"
+                                                                        ></div>
+                                                                    </div>
+
+                                                                    <div class="flex items-baseline gap-4">
+                                                                        <span class="w-20 shrink-0 text-xs font-bold text-slate-900">For:</span>
+                                                                        <div
+                                                                            class="min-w-0 flex-1 border-b border-slate-800 pb-1 text-sm text-slate-900"
+                                                                            x-text="purpose || ('Procurement for ' + displayNo)"
+                                                                        ></div>
+                                                                    </div>
+
+                                                                    <div class="border-b border-slate-800 pt-2"></div>
+                                                                </div>
+
+                                                                <div class="mt-9 grid grid-cols-2 gap-12 text-xs">
+                                                                    <div>
+                                                                        <div class="font-bold text-slate-900">Requested by:</div>
+                                                                        <div class="relative mt-7 flex min-h-[1.75rem] max-w-[230px] items-center justify-center border-b border-slate-400 pb-1 text-center">
+                                                                            <span class="signature-name-stack relative inline-flex max-w-full items-center justify-center">
+                                                                                <img
+                                                                                    x-show="purchaserSignature"
+                                                                                    :src="purchaserSignature"
+                                                                                    alt="Requested by"
+                                                                                    class="signature-image pointer-events-none absolute left-1/2 top-1/2 z-10 max-h-[38px] w-auto max-w-[92%] -translate-x-1/2 -translate-y-1/2 object-contain"
+                                                                                >
+                                                                                <span class="signature-name relative z-[1] text-xs text-slate-900" x-text="ownerName"></span>
+                                                                            </span>
+                                                                        </div>
+                                                                    </div>
+                                                                    <div class="flex flex-col items-end">
+                                                                        <div class="w-full max-w-[230px]">
+                                                                            <div class="font-bold text-slate-900">Approved by:</div>
+                                                                            <div class="relative mt-7 flex min-h-[1.75rem] w-full items-center justify-center border-b border-slate-400 pb-1 text-center">
+                                                                                <span x-show="showSignerOnDocuments()" class="signature-name-stack relative inline-flex max-w-full items-center justify-center">
+                                                                                    <img
+                                                                                        x-show="adminSignature"
+                                                                                        :src="adminSignature"
+                                                                                        alt="Approved by"
+                                                                                        class="signature-image pointer-events-none absolute left-1/2 top-1/2 z-10 max-h-[38px] w-auto max-w-[92%] -translate-x-1/2 -translate-y-1/2 object-contain"
+                                                                                    >
+                                                                                    <span class="signature-name relative z-[1] text-xs text-slate-900" x-text="adminName"></span>
+                                                                                </span>
+                                                                                <span x-show="!showSignerOnDocuments()">&nbsp;</span>
+                                                                            </div>
+                                                                        </div>
+                                                                    </div>
+                                                                </div>
+                                                            </div>
+                                                        </div>
+                                                    </template>
                                                 </div>
                                             </div>
                                         </div>
@@ -1687,7 +1944,12 @@
                                                 <div>
                                                     <div class="border-b border-slate-100 px-6 py-4">
                                                         <h3 class="text-base font-bold text-slate-900" x-text="approveModal.title"></h3>
-                                                        <p class="mt-0.5 text-xs text-slate-500">Review the selected items and supplier totals to accept this canvass and generate the RIS &amp; ATP(s) for approval.</p>
+                                                        <p
+                                                            class="mt-0.5 text-xs text-slate-500"
+                                                            x-text="isPresidentPortal
+                                                                ? 'Approves RIS, ATP & RFC as President and sends to Accounting.'
+                                                                : 'Approves RIS, ATP & RFC within budget and sends to Accounting.'"
+                                                        ></p>
                                                     </div>
                                                     <div class="max-h-80 space-y-3 overflow-y-auto px-6 py-4">
                                                         <div>
@@ -1708,6 +1970,19 @@
                                                         <div class="flex items-center justify-between border-t border-slate-200 pt-2.5 text-xs font-bold text-slate-900">
                                                             <span>Total estimated amount</span>
                                                             <span class="text-base font-extrabold tabular-nums text-slate-900" x-text="formatPeso(approveModal.grandTotal)"></span>
+                                                        </div>
+
+                                                        <div class="flex items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50/60 px-3.5 py-2.5 text-xs">
+                                                            <div class="min-w-0">
+                                                                <div class="font-bold text-emerald-900" x-text="'Signed by ' + adminName"></div>
+                                                                <div class="mt-0.5 text-[11px] text-emerald-800">RIS, ATP &amp; RFC</div>
+                                                            </div>
+                                                            <img
+                                                                x-show="adminSignature"
+                                                                :src="adminSignature"
+                                                                alt="Digital signature"
+                                                                class="h-8 max-w-[96px] shrink-0 rounded border border-emerald-200 bg-white px-2 py-0.5 object-contain"
+                                                            >
                                                         </div>
 
                                                         <template x-if="approveModal.unselected.length > 0">
@@ -1811,6 +2086,59 @@
                                         </div>
                                     </div>
                                 </template>
+
+                                {{-- FORWARD CANVASS TO PRESIDENT MODAL --}}
+                                <template x-teleport="body">
+                                    <div
+                                        x-show="forwardModal.open"
+                                        x-cloak
+                                        @keydown.escape.window="if (forwardModal.open && !busy) forwardModal.open = false"
+                                        @click.self="if (!busy) forwardModal.open = false"
+                                        class="fixed inset-0 z-[10050] flex items-center justify-center bg-black/50 p-4"
+                                        role="dialog"
+                                        aria-modal="true"
+                                    >
+                                        <div class="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+                                            <div class="border-b border-slate-100 px-6 py-4">
+                                                <h3 class="text-base font-bold text-slate-900">Forward Canvass to President</h3>
+                                                <p class="mt-1 text-xs leading-relaxed text-slate-500">
+                                                    This canvass exceeds the direct-approval budget limit (₱<span x-text="Number(budgetLimit).toLocaleString(undefined, { maximumFractionDigits: 2 })"></span>). The President will review the supplier quotations and decide which offers to accept.
+                                                </p>
+                                            </div>
+                                            <div class="space-y-3 px-6 py-4">
+                                                <div>
+                                                    <label class="mb-1 block text-xs font-semibold text-slate-700">Remarks for the President <span class="font-normal text-slate-400">(optional)</span></label>
+                                                    <textarea
+                                                        x-model="forwardModal.remarks"
+                                                        rows="3"
+                                                        maxlength="1000"
+                                                        placeholder="Add any context or recommendation for the President…"
+                                                        class="w-full resize-none rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 outline-none focus:border-indigo-500 focus:bg-white"
+                                                    ></textarea>
+                                                </div>
+                                                <p x-show="forwardModal.error" x-text="forwardModal.error" class="text-xs font-medium text-rose-600"></p>
+                                            </div>
+                                            <div class="flex items-center justify-end gap-2 border-t border-slate-100 bg-slate-50 px-6 py-3.5">
+                                                <button
+                                                    type="button"
+                                                    @click="forwardModal.open = false"
+                                                    :disabled="busy"
+                                                    class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100"
+                                                >
+                                                    Cancel
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    @click="confirmForwardToPresident()"
+                                                    :disabled="busy"
+                                                    class="rounded-lg px-4 py-2 text-xs font-semibold text-white transition hover:opacity-90 disabled:opacity-60"
+                                                    style="background:#4f46e5;"
+                                                    x-text="busy ? 'Forwarding…' : 'Forward to President'"
+                                                ></button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </template>
                             </td>
                         </tr>
                     </tbody>
@@ -1842,6 +2170,71 @@
     </div>
 </div>
 
+@if (! $isPresidentPortal && $canAct)
+    {{-- DIRECT APPROVAL BUDGET LIMIT MODAL --}}
+    <div
+        id="canvassBudgetLimitModal"
+        onclick="if (event.target === this) { this.classList.add('hidden'); this.classList.remove('flex'); }"
+        class="fixed inset-0 z-[10050] hidden items-center justify-center bg-black/50 p-4"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="canvassBudgetLimitTitle"
+    >
+        <div class="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+            <div class="flex items-start justify-between gap-3 border-b border-slate-100 px-6 py-4">
+                <div>
+                    <h3 id="canvassBudgetLimitTitle" class="text-base font-bold text-slate-900">Direct Approval Budget Limit</h3>
+                    <p class="mt-1 text-xs leading-relaxed text-slate-500">
+                        Canvasses at or below this amount can be directly approved by the School Administrator. Canvasses above this amount must be forwarded to the President.
+                    </p>
+                </div>
+                <button
+                    type="button"
+                    onclick="document.getElementById('canvassBudgetLimitModal')?.classList.add('hidden'); document.getElementById('canvassBudgetLimitModal')?.classList.remove('flex');"
+                    class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                    aria-label="Close"
+                >
+                    <i data-lucide="x" class="h-4 w-4"></i>
+                </button>
+            </div>
+            <form method="POST" action="{{ route($portalPrefix.'.digital-signatures.sign-ris.budget-limit') }}">
+                @csrf
+                <div class="px-6 py-4">
+                    <label for="canvassDirectApproveLimitInput" class="mb-1.5 block text-xs font-semibold text-slate-700">
+                        Maximum direct-approval amount (₱)
+                    </label>
+                    <input
+                        id="canvassDirectApproveLimitInput"
+                        type="number"
+                        name="direct_approve_limit"
+                        step="0.01"
+                        min="0"
+                        max="999999999.99"
+                        required
+                        value="{{ number_format($risBudgetLimit, 2, '.', '') }}"
+                        class="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-sm font-semibold tabular-nums text-slate-900 outline-none focus:border-blue-500 focus:bg-white"
+                    >
+                </div>
+                <div class="flex items-center justify-end gap-2 border-t border-slate-100 bg-slate-50 px-6 py-3.5">
+                    <button
+                        type="button"
+                        onclick="document.getElementById('canvassBudgetLimitModal')?.classList.add('hidden'); document.getElementById('canvassBudgetLimitModal')?.classList.remove('flex');"
+                        class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100"
+                    >
+                        Cancel
+                    </button>
+                    <button
+                        type="submit"
+                        class="rounded-lg bg-[#0025cc] px-4 py-2 text-xs font-semibold text-white transition hover:bg-blue-800"
+                    >
+                        Save limit
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+@endif
+
 @push('scripts')
 <script>
 function canvassReviewCard(boot) {
@@ -1853,11 +2246,15 @@ function canvassReviewCard(boot) {
         status: boot.status,
         submittedAt: boot.submittedAt,
         atpDate: boot.atpDate || '',
+        reviewedDate: boot.reviewedDate || boot.atpDate || '',
         purpose: boot.purpose || '',
         purchaserSignature: boot.purchaserSignature || '',
         adminSignature: boot.adminSignature || '',
         linkedRisNumber: boot.linkedRisNumber || '',
         canAct: Boolean(boot.canAct),
+        isPresidentPortal: Boolean(boot.isPresidentPortal),
+        budgetLimit: Number(boot.budgetLimit || 0),
+        estimatedLowestTotal: Number(boot.estimatedLowestTotal || 0),
         open: Boolean(boot.initiallyOpen),
         activeTab: 'review',
         sigPanelOpen: !boot.adminSignature,
@@ -1866,6 +2263,7 @@ function canvassReviewCard(boot) {
         bulkApproveUrl: boot.bulkApproveUrl || '',
         bulkReturnUrl: boot.bulkReturnUrl || '',
         bulkRejectUrl: boot.bulkRejectUrl || '',
+        forwardToPresidentUrl: boot.forwardToPresidentUrl || '',
         printUrl: boot.printUrl || '#',
         savedSignatures: boot.savedSignatures || [],
         attachments: boot.attachments || [],
@@ -1879,6 +2277,7 @@ function canvassReviewCard(boot) {
         drawing: false,
         reasonModal: { open: false, type: 'return', scope: 'all', title: '', subtitle: '', itemLabel: '', itemQtyLabel: '', warning: '', confirmLabel: '', note: '', error: '' },
         approveModal: { open: false, step: 'confirm', all: false, title: '', confirmLabel: '', summary: [], unselected: [], unselectedNote: '', grandTotal: 0, payloadItems: [] },
+        forwardModal: { open: false, remarks: '', error: '' },
         closeConfirmOpen: false,
         initialSnapshot: '',
 
@@ -2024,7 +2423,80 @@ function canvassReviewCard(boot) {
         },
 
         isReviewable() {
+            if (this.isPresidentPortal) {
+                return this.status === 'Forwarded to President' && !this.linkedRisNumber;
+            }
             return this.status === 'Awaiting for review' || this.status === 'Reviewing - Awaiting for approval';
+        },
+
+        selectedOffersTotal() {
+            let sum = 0;
+            (this.items || []).forEach(it => {
+                (it.offers || []).forEach(o => {
+                    if (o.checked && (parseInt(o.approvedQty, 10) || 0) > 0) {
+                        const price = Number(o.unitCost ?? o.unit_price ?? 0);
+                        sum += (parseInt(o.approvedQty, 10) || 0) * price;
+                    }
+                });
+            });
+            return Math.round(sum * 100) / 100;
+        },
+
+        exceedsBudget() {
+            const limit = Number(this.budgetLimit || 0);
+            const effective = Math.max(Number(this.estimatedLowestTotal || 0), this.selectedOffersTotal());
+            return effective > (limit + 0.0001);
+        },
+
+        isLockedForPresident() {
+            return !this.isPresidentPortal && this.canAct && this.isReviewable() && this.exceedsBudget();
+        },
+
+        showSignerOnDocuments() {
+            const st = String(this.status || '');
+            if (!this.isReviewable() && st !== 'Rejected' && st !== 'Returned' && st !== 'Returned for Revision' && st !== 'Forwarded to President') {
+                return Boolean(this.adminSignature || this.adminName);
+            }
+            return this.canAct && this.isReviewable() && !this.isLockedForPresident() && Boolean(this.adminSignature);
+        },
+
+        openForwardPresidentModal() {
+            this.forwardModal = { open: true, remarks: '', error: '' };
+        },
+
+        async confirmForwardToPresident() {
+            if (this.busy || !this.forwardToPresidentUrl) return;
+            this.busy = true;
+            this.forwardModal.error = '';
+            try {
+                const res = await fetch(this.forwardToPresidentUrl, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Accept': 'application/json',
+                        'X-CSRF-TOKEN': '{{ csrf_token() }}',
+                    },
+                    body: JSON.stringify({
+                        remarks: (this.forwardModal.remarks || '').trim(),
+                        selected_total: this.selectedOffersTotal(),
+                    }),
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok || !data.ok) {
+                    this.forwardModal.error = data.message || 'Could not forward canvass to the President.';
+                    return;
+                }
+                this.forwardModal.open = false;
+                if (data.redirect_url) {
+                    window.location.href = data.redirect_url;
+                } else {
+                    window.location.reload();
+                }
+            } catch (e) {
+                this.forwardModal.error = 'Network error while forwarding to the President.';
+            } finally {
+                this.busy = false;
+            }
         },
 
         pendingItems() {
@@ -2226,6 +2698,8 @@ function canvassReviewCard(boot) {
             offer.checked = Boolean(isChecked);
             if (!offer.checked) {
                 offer.approvedQty = '';
+            } else if ((parseInt(offer.approvedQty, 10) || 0) < 1 && !this.itemAllocationFull(item)) {
+                offer.approvedQty = '1';
             }
         },
 
@@ -2260,6 +2734,10 @@ function canvassReviewCard(boot) {
                             supplierKey: key,
                             supplierId: o.supplierId,
                             supplierName: supName || 'Supplier',
+                            paymentMethod: o.paymentMethod || 'direct_payment',
+                            paymentMethodLabel: o.paymentMethodLabel || 'Direct Payment',
+                            payeeIsPurchaser: Boolean(o.payeeIsPurchaser),
+                            payee: Boolean(o.payeeIsPurchaser) ? this.ownerName : (supName || 'Supplier'),
                             lines: [],
                             totalAmount: 0,
                         });
@@ -2482,7 +2960,9 @@ function canvassReviewCard(boot) {
             if (!this.adminSignature) {
                 this.sigPanelOpen = true;
                 this.feedbackOk = false;
-                this.feedbackMsg = 'Please draw or attach your Admin authorization signature first.';
+                this.feedbackMsg = this.isPresidentPortal
+                    ? 'Please draw or attach your President signature first.'
+                    : 'Please draw or attach your School Admin signature first.';
                 return;
             }
 
@@ -2543,10 +3023,10 @@ function canvassReviewCard(boot) {
                 open: true,
                 step: allSelected ? 'confirm' : 'warn',
                 all: allSelected,
-                title: allSelected
-                    ? `Accept all ${summary.length} item(s)?`
-                    : `Accept ${summary.length} of ${pending.length} item(s)?`,
-                confirmLabel: 'Confirm & Accept Canvass',
+                title: this.isPresidentPortal
+                    ? (allSelected ? `Approve all ${summary.length} item(s)?` : `Approve ${summary.length} of ${pending.length} item(s)?`)
+                    : (allSelected ? `Approve Directly (${summary.length} item(s))?` : `Approve Directly (${summary.length} of ${pending.length} item(s))?`),
+                confirmLabel: this.isPresidentPortal ? 'Confirm & Approve' : 'Confirm & Approve Directly',
                 summary,
                 unselected,
                 unselectedNote: '',

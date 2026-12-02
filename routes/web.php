@@ -343,6 +343,11 @@ $schoolAdminRisActionRoutes = function () {
     )->whereNumber('canvassId')->name('canvass-review.bulk-reject');
 
     Route::post(
+        '/canvass-review/{canvassId}/forward-to-president',
+        [\App\Http\Controllers\CanvassReviewController::class, 'forwardToPresident']
+    )->whereNumber('canvassId')->name('canvass-review.forward-to-president');
+
+    Route::post(
         '/digital-signatures/sign-ris/budget-limit',
         [AdminController::class, 'updateRisBudgetLimit']
     )->name('digital-signatures.sign-ris.budget-limit');
@@ -2613,6 +2618,75 @@ Route::middleware([
             '/approvals',
             [PresidentController::class, 'approvals']
         )->name('approvals');
+
+        // =====================================================
+        // CANVASS APPROVALS (Forwarded above budget limit)
+        // =====================================================
+
+        Route::get(
+            '/canvass-review',
+            [\App\Http\Controllers\CanvassReviewController::class, 'index']
+        )->name('canvass-review.index');
+
+        Route::get(
+            '/canvass-review/export-pdf',
+            [\App\Http\Controllers\CanvassReviewController::class, 'exportPdf']
+        )->name('canvass-review.export-pdf');
+
+        Route::get(
+            '/canvass-review/{canvassId}',
+            [\App\Http\Controllers\CanvassReviewController::class, 'show']
+        )->whereNumber('canvassId')->name('canvass-review.show');
+
+        Route::get(
+            '/canvass-review/{canvassId}/print',
+            [\App\Http\Controllers\CanvassReviewController::class, 'print']
+        )->whereNumber('canvassId')->name('canvass-review.print');
+
+        Route::get(
+            '/canvass-review/attachments/{attachmentId}/preview',
+            [\App\Http\Controllers\CanvassController::class, 'previewAttachment']
+        )->whereNumber('attachmentId')->name('canvass-review.attachments.preview');
+
+        Route::get(
+            '/canvass-review/attachments/{attachmentId}/download',
+            [\App\Http\Controllers\CanvassController::class, 'downloadAttachment']
+        )->whereNumber('attachmentId')->name('canvass-review.attachments.download');
+
+        Route::post(
+            '/canvass-review/{canvassId}/start-review',
+            [\App\Http\Controllers\CanvassReviewController::class, 'startReview']
+        )->whereNumber('canvassId')->name('canvass-review.start-review');
+
+        Route::post(
+            '/canvass-review/{canvassId}/items/{itemId}/approve',
+            [\App\Http\Controllers\CanvassReviewController::class, 'approveItem']
+        )->whereNumber(['canvassId', 'itemId'])->name('canvass-review.items.approve');
+
+        Route::post(
+            '/canvass-review/{canvassId}/items/{itemId}/return',
+            [\App\Http\Controllers\CanvassReviewController::class, 'returnItem']
+        )->whereNumber(['canvassId', 'itemId'])->name('canvass-review.items.return');
+
+        Route::post(
+            '/canvass-review/{canvassId}/items/{itemId}/reject',
+            [\App\Http\Controllers\CanvassReviewController::class, 'rejectItem']
+        )->whereNumber(['canvassId', 'itemId'])->name('canvass-review.items.reject');
+
+        Route::post(
+            '/canvass-review/{canvassId}/bulk-approve',
+            [\App\Http\Controllers\CanvassReviewController::class, 'bulkApprove']
+        )->whereNumber('canvassId')->name('canvass-review.bulk-approve');
+
+        Route::post(
+            '/canvass-review/{canvassId}/bulk-return',
+            [\App\Http\Controllers\CanvassReviewController::class, 'bulkReturn']
+        )->whereNumber('canvassId')->name('canvass-review.bulk-return');
+
+        Route::post(
+            '/canvass-review/{canvassId}/bulk-reject',
+            [\App\Http\Controllers\CanvassReviewController::class, 'bulkReject']
+        )->whereNumber('canvassId')->name('canvass-review.bulk-reject');
 
         Route::get(
             '/approvals/history',

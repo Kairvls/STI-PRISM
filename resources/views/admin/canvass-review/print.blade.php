@@ -64,8 +64,12 @@
         $displayNo = \App\Support\CanvassWorkflow::displayNumber($canvass);
         $submittedAt = $canvass->canvass_submitted_at ? \Carbon\Carbon::parse($canvass->canvass_submitted_at)->format('M j, Y g:i A') : '—';
         $atpDateShort = $canvass->canvass_submitted_at ? \Carbon\Carbon::parse($canvass->canvass_submitted_at)->format('m/d/Y') : now()->format('m/d/Y');
+        $reviewedDateShort = ! empty($canvass->canvass_reviewed_at) ? \Carbon\Carbon::parse($canvass->canvass_reviewed_at)->format('m/d/Y') : $atpDateShort;
         $ownerName = trim((string) ($canvass->owner_name ?? '')) ?: 'Purchaser';
-        $adminName = trim((string) (auth()->user()->user_full_name ?? '')) ?: \App\Support\AccountingSigner::SIGNATURE_TITLE;
+        $adminName = trim((string) ($canvass->reviewer_name ?? ''))
+            ?: (trim((string) (auth()->user()->user_full_name ?? '')) ?: \App\Support\AccountingSigner::SIGNATURE_TITLE);
+        $isSignedApproval = ! empty($canvass->canvass_admin_signature)
+            && in_array((string) ($canvass->canvass_status ?? ''), \App\Support\CanvassWorkflow::completedReviewStatuses(), true);
         $bySupplier = [];
         foreach ($items as $it) {
             if ((string) ($it->canvass_item_status ?? '') === \App\Support\CanvassWorkflow::ITEM_REJECTED) {
@@ -339,15 +343,29 @@
                 </div>
                 <div class="ris-signature-column">
                     <div class="ris-signature-label">Approved by:</div>
-                    <div class="ris-signature-line ris-value-line">&nbsp;</div>
+                    <div class="ris-signature-line ris-value-line" style="position:relative;display:flex;align-items:center;justify-content:center;">
+                        @if ($isSignedApproval)
+                            <img src="{{ $canvass->canvass_admin_signature }}" alt="Approved by" style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);max-height:34px;max-width:90%;object-fit:contain;pointer-events:none;">
+                            <span style="position:relative;z-index:1;">{{ $adminName }}</span>
+                        @else
+                            &nbsp;
+                        @endif
+                    </div>
                     <div class="ris-date-label">Date:</div>
-                    <div class="ris-date-line ris-value-line">&nbsp;</div>
+                    <div class="ris-date-line ris-value-line">{{ $isSignedApproval ? $reviewedDateShort : "\u{00A0}" }}</div>
                 </div>
                 <div class="ris-signature-column">
                     <div class="ris-signature-label">Issued by:</div>
-                    <div class="ris-signature-line ris-value-line">&nbsp;</div>
+                    <div class="ris-signature-line ris-value-line" style="position:relative;display:flex;align-items:center;justify-content:center;">
+                        @if ($isSignedApproval)
+                            <img src="{{ $canvass->canvass_admin_signature }}" alt="Issued by" style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);max-height:34px;max-width:90%;object-fit:contain;pointer-events:none;">
+                            <span style="position:relative;z-index:1;">{{ $adminName }}</span>
+                        @else
+                            &nbsp;
+                        @endif
+                    </div>
                     <div class="ris-date-label">Date:</div>
-                    <div class="ris-date-line ris-value-line">&nbsp;</div>
+                    <div class="ris-date-line ris-value-line">{{ $isSignedApproval ? $reviewedDateShort : "\u{00A0}" }}</div>
                 </div>
                 <div class="ris-signature-column">
                     <div class="ris-signature-label">Received by:</div>

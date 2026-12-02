@@ -22,22 +22,23 @@
         <div class="menu-title" id="procurement-section">PROCUREMENT</div>
         @php
             $presCounts = \App\Support\PresidentSidebarCounts::counts();
+            $presCanvassPending = \App\Support\CanvassWorkflow::presidentPendingReviewCount();
             $navCount = 'menu-count';
         @endphp
         <a
-            href="/president/approvals"
-            class="menu-item {{ request()->is('president/approvals') && !request()->is('president/approvals/history*') ? 'active' : '' }}"
+            href="{{ route('president.canvass-review.index') }}"
+            class="menu-item {{ request()->is('president/canvass-review*') ? 'active' : '' }}"
         >
-            <i class="h-5 w-5" data-lucide="clipboard-check"></i>
-            <span>RIS &amp; ATP Approvals</span>
-            @if($presCounts['ris'] > 0)
-                <span class="{{ $navCount }}" title="{{ $presCounts['ris'] }} not viewed yet">{{ $presCounts['ris'] }}</span>
+            <i class="h-5 w-5" data-lucide="scale"></i>
+            <span>Canvass Approvals</span>
+            @if($presCanvassPending > 0)
+                <span class="{{ $navCount }}" title="{{ $presCanvassPending }} forwarded canvass(es) awaiting your selection">{{ $presCanvassPending }}</span>
             @endif
         </a>
 
         <a
             href="/president/direct-approvals"
-            class="menu-item {{ request()->is('president/direct-approvals*') ? 'active' : '' }}"
+            class="menu-item {{ request()->is('president/direct-approvals*') ? 'active' : '' }} mt-1"
             id="direct-approvals-section"
         >
             <i class="h-5 w-5" data-lucide="shield-check"></i>

@@ -200,7 +200,7 @@ class AdminOperationsController extends Controller
             [
                 'label' => 'Pending Administrator Review — cosign / decision',
                 'count' => $stats['awaiting_cosign'],
-                'url' => url('/admin/digital-signatures/sign-ris'),
+                'url' => url('/admin/canvass-review'),
                 'tone' => 'indigo',
             ],
             [

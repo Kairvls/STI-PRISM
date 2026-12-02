@@ -19,6 +19,11 @@
     );
     $signKey = $signKey ?? ($rfc?->request_check_id ? 'rfc-'.$rfc->request_check_id : 'rfc-create');
     $approvedBy = $rfc?->request_check_approved_by_signature ?? $rfc?->request_check_approved_by_admin ?? '';
+    $paymentMethodCode = \App\Support\ProcurementPaymentPath::normalize(
+        $fundingType ?? old('request_check_funding_type', $rfc?->request_check_funding_type ?? null)
+    );
+    $paymentMethodLabel = $paymentMethodCode ? \App\Support\ProcurementPaymentPath::label($paymentMethodCode) : '';
+    $paymentMethodBadge = $paymentMethodCode ? \App\Support\ProcurementPaymentPath::badgeStyle($paymentMethodCode) : null;
     $printClass = $printClass ?? '';
     $printId = $printId ?? null;
 @endphp
@@ -27,7 +32,15 @@
     @if($printId) id="{{ $printId }}" @endif
     class="rfc-print-sheet mx-auto w-full max-w-[1095px] bg-white px-16 pb-5 pt-10 text-[15px] text-black shadow {{ $printClass }}"
 >
-    <div class="text-center">
+    <div class="relative text-center">
+        @if($paymentMethodLabel !== '')
+            <span
+                class="absolute left-0 top-0 inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold"
+                style="background:{{ $paymentMethodBadge['bg'] ?? '#eff6ff' }};border-color:{{ $paymentMethodBadge['border'] ?? '#bfdbfe' }};color:{{ $paymentMethodBadge['fg'] ?? '#1d4ed8' }};"
+            >
+                {{ $paymentMethodLabel }}
+            </span>
+        @endif
         <div class="text-2xl font-bold tracking-wide">STI COLLEGE- ORMOC, INC.</div>
         <div class="mt-1 text-xl font-bold italic tracking-wide">REQUEST FOR CHECK</div>
     </div>

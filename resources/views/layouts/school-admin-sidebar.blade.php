@@ -94,13 +94,13 @@
             </a>
 
             <a
-                href="{{ route('school-admin.digital-signatures.sign-ris') }}"
-                class="quick-card {{ request()->is('school-admin/digital-signatures/sign-ris*') ? 'active' : '' }}"
+                href="{{ route('school-admin.canvass-review.index') }}"
+                class="quick-card {{ request()->is('school-admin/canvass-review*') ? 'active' : '' }}"
             >
 
-                <i data-lucide="pen-tool"></i>
+                <i data-lucide="scale"></i>
 
-                <span>Sign RIS</span>
+                <span>Purchase Approvals</span>
 
             </a>
 
@@ -179,21 +179,7 @@
             @endif
         </a>
 
-        @php
-            $rfcNavCount = (int) ($saCounts['rfc'] ?? 0);
-            $rfcNavActive = request()->is('school-admin/request-check*')
-                || request()->is('school-admin/authority-to-purchase*');
-        @endphp
-        <a
-            href="{{ route('school-admin.rfc.index') }}"
-            class="menu-item {{ $rfcNavActive ? 'active' : '' }}"
-        >
-            <i data-lucide="file-check"></i>
-            <span>Request for Check Approvals</span>
-            @if($rfcNavCount > 0)
-                <span class="{{ $navCount }}" title="{{ $rfcNavCount }} RFC(s) awaiting review">{{ $rfcNavCount }}</span>
-            @endif
-        </a>
+        {{-- Request for Check Approvals retired from sidebar: RFCs are now auto-generated, signed, and sent to Accounting during Canvass Approval --}}
 
         <a
             href="{{ route('school-admin.digital-signatures.history') }}"

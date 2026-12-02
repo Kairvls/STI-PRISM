@@ -68,6 +68,7 @@ class CanvassController extends Controller
                 'ris.ris_form_number as linked_ris_number',
                 'ris.ris_status as linked_ris_status',
             ])
+            ->orderByRaw('CASE WHEN c.canvass_status = ? THEN 0 ELSE 1 END', [CanvassWorkflow::STATUS_RETURNED])
             ->orderByDesc('c.canvass_submitted_at')
             ->orderByDesc('c.canvass_updated_at')
             ->orderByDesc('c.canvass_id')
@@ -435,7 +436,11 @@ class CanvassController extends Controller
 
         $catalogs = $this->loadFormCatalogs();
 
-        $initialItems = $loaded['items']->map(function ($item) {
+        $hasReturnedItems = $loaded['items']->contains(
+            fn ($it) => (string) ($it->canvass_item_status ?? '') === CanvassWorkflow::ITEM_RETURNED
+        );
+
+        $initialItems = $loaded['items']->map(function ($item) use ($hasReturnedItems) {
             $suppliers = $item->suppliers->map(function ($sup) {
                 $offers = $sup->offers->map(fn ($o) => [
                     'brand_id' => (string) $o->brand_id,
@@ -446,6 +451,8 @@ class CanvassController extends Controller
 
                 return [
                     'supplier_id' => (string) $sup->supplier_id,
+                    'payment_method' => \App\Support\ProcurementPaymentPath::normalize($sup->canvass_supplier_payment_method ?? null)
+                        ?? \App\Support\ProcurementPaymentPath::DIRECT_PAYMENT,
                     'offers' => $offers !== [] ? $offers : [['brand_id' => '', 'offer_uom_id' => '', 'units_per_pack' => '1', 'unit_price' => '']],
                 ];
             })->values()->all();
@@ -455,9 +462,12 @@ class CanvassController extends Controller
             while (count($suppliers) < $minSups) {
                 $suppliers[] = [
                     'supplier_id' => '',
+                    'payment_method' => \App\Support\ProcurementPaymentPath::DIRECT_PAYMENT,
                     'offers' => [['brand_id' => '', 'offer_uom_id' => '', 'units_per_pack' => '1', 'unit_price' => '']],
                 ];
             }
+
+            $itemStatus = (string) ($item->canvass_item_status ?? CanvassWorkflow::ITEM_PENDING);
 
             return [
                 'item_id' => $item->item_id ? (string) $item->item_id : '',
@@ -467,7 +477,8 @@ class CanvassController extends Controller
                 'is_sole_source' => $isSoleSource,
                 'sole_source_reason' => (string) ($item->canvass_item_sole_source_reason ?? ''),
                 'review_note' => (string) ($item->canvass_item_review_note ?? ''),
-                'item_status' => (string) ($item->canvass_item_status ?? CanvassWorkflow::ITEM_PENDING),
+                'item_status' => $itemStatus,
+                'locked' => $hasReturnedItems && $itemStatus !== CanvassWorkflow::ITEM_RETURNED,
                 'collapsed' => false,
                 'suppliers' => $suppliers,
             ];
@@ -479,6 +490,27 @@ class CanvassController extends Controller
 
         $savedSignatures = UserSignatureLibrary::forUser((int) Auth::id());
         $oldItems = $this->hydrateOldItems(old('items'));
+        if ($oldItems !== null && $hasReturnedItems) {
+            $metaByName = [];
+            foreach ($initialItems as $seed) {
+                $k = mb_strtolower(trim((string) ($seed['item_name'] ?? '')));
+                if ($k !== '' && ! isset($metaByName[$k])) {
+                    $metaByName[$k] = $seed;
+                }
+            }
+            foreach ($oldItems as $idx => &$oldItem) {
+                $k = mb_strtolower(trim((string) ($oldItem['item_name'] ?? '')));
+                $matched = ($k !== '' && isset($metaByName[$k]))
+                    ? $metaByName[$k]
+                    : ($initialItems[$idx] ?? null);
+                if ($matched) {
+                    $oldItem['item_status'] = $matched['item_status'];
+                    $oldItem['review_note'] = $matched['review_note'];
+                    $oldItem['locked'] = $matched['locked'];
+                }
+            }
+            unset($oldItem);
+        }
 
         return view('purchaser.canvass.form', array_merge($catalogs, [
             'mode' => 'edit',
@@ -521,6 +553,19 @@ class CanvassController extends Controller
 
         $action = $request->input('save_action') === 'draft' ? 'draft' : 'submit';
         $payload = $this->validateAndNormalize($request, $action === 'submit', $existingAttCount, $existingAttBytes);
+
+        if ($action === 'submit'
+            && (string) $canvass->canvass_status === CanvassWorkflow::STATUS_RETURNED
+            && ! $request->hasFile('canvass_attachments')
+            && $request->input('attachments_modified') !== '1'
+        ) {
+            $existingFull = CanvassWorkflow::loadFull($canvassId);
+            if ($existingFull && $this->revisionFingerprintFromLoaded($existingFull) === $this->revisionFingerprintFromPayload($payload)) {
+                return back()
+                    ->withInput()
+                    ->withErrors(['revision' => 'No changes detected. Please make at least one modification before resubmitting for review.']);
+            }
+        }
 
         DB::transaction(function () use ($canvass, $canvassId, $payload, $action, $request) {
             $now = now();
@@ -677,7 +722,7 @@ class CanvassController extends Controller
         $canvass = DB::table('canvass_table')->where('canvass_id', $att->canvass_id)->first();
         abort_if(! $canvass, 404);
 
-        if (RoleAccess::hasAny(['admin', 'school_admin', 'president', 'accounting'])) {
+        if (RoleAccess::hasAnyRole([RoleAccess::ADMIN, RoleAccess::SCHOOL_ADMIN, RoleAccess::PRESIDENT, RoleAccess::ACCOUNTING])) {
             return;
         }
 
@@ -772,8 +817,8 @@ class CanvassController extends Controller
             'quantity' => '',
             'collapsed' => false,
             'suppliers' => [
-                ['supplier_id' => '', 'offers' => [['brand_id' => '', 'offer_uom_id' => '', 'units_per_pack' => '1', 'unit_price' => '']]],
-                ['supplier_id' => '', 'offers' => [['brand_id' => '', 'offer_uom_id' => '', 'units_per_pack' => '1', 'unit_price' => '']]],
+                ['supplier_id' => '', 'payment_method' => \App\Support\ProcurementPaymentPath::DIRECT_PAYMENT, 'offers' => [['brand_id' => '', 'offer_uom_id' => '', 'units_per_pack' => '1', 'unit_price' => '']]],
+                ['supplier_id' => '', 'payment_method' => \App\Support\ProcurementPaymentPath::DIRECT_PAYMENT, 'offers' => [['brand_id' => '', 'offer_uom_id' => '', 'units_per_pack' => '1', 'unit_price' => '']]],
             ],
         ];
     }
@@ -878,6 +923,16 @@ class CanvassController extends Controller
             ReplacementRequestBasket::attachToRequests($replacementRequests->all());
         }
 
+        $paymentMethods = [];
+        foreach (\App\Support\ProcurementPaymentPath::records(true) as $code => $rec) {
+            $paymentMethods[] = [
+                'code' => (string) $code,
+                'label' => (string) ($rec->payment_method_name ?? ucwords(str_replace('_', ' ', (string) $code))),
+                'payeeIsPurchaser' => ! empty($rec->payment_method_payee_is_purchaser),
+                'requiresLiquidation' => ! empty($rec->payment_method_requires_liquidation),
+            ];
+        }
+
         return [
             'items' => $items,
             'uoms' => $uoms,
@@ -885,6 +940,7 @@ class CanvassController extends Controller
             'suppliers' => $suppliers,
             'supplierWarnings' => $supplierWarnings,
             'replacementRequests' => $replacementRequests,
+            'paymentMethods' => $paymentMethods,
         ];
     }
 
@@ -1073,8 +1129,14 @@ class CanvassController extends Controller
                     $errors["items.{$iIdx}.suppliers.{$sIdx}.offers"] = "{$label}, Supplier ".($sIdx + 1).': Maximum '.CanvassWorkflow::MAX_OFFERS_PER_SUPPLIER.' brand offers per supplier.';
                 }
 
+                $rawPaymentMethod = \App\Support\ProcurementPaymentPath::normalize($rawSup['payment_method'] ?? null);
+                $paymentMethod = ($rawPaymentMethod && in_array($rawPaymentMethod, \App\Support\ProcurementPaymentPath::choices(), true))
+                    ? $rawPaymentMethod
+                    : \App\Support\ProcurementPaymentPath::DIRECT_PAYMENT;
+
                 $normalizedSuppliers[] = [
                     'supplier_id' => $supplierId,
+                    'payment_method' => $paymentMethod,
                     'offers' => $normalizedOffers,
                 ];
             }
@@ -1134,6 +1196,7 @@ class CanvassController extends Controller
     {
         $hasSoleSource = Schema::hasColumn('canvass_items_table', 'canvass_item_is_sole_source');
         $hasSoleReason = Schema::hasColumn('canvass_items_table', 'canvass_item_sole_source_reason');
+        $hasSupPaymentMethod = Schema::hasColumn('canvass_suppliers_table', 'canvass_supplier_payment_method');
 
         foreach ($items as $iIdx => $item) {
             $metaKey = mb_strtolower(trim((string) ($item['item_name'] ?? '')));
@@ -1160,13 +1223,17 @@ class CanvassController extends Controller
             $itemRowId = DB::table('canvass_items_table')->insertGetId($itemPayload);
 
             foreach ($item['suppliers'] as $sIdx => $sup) {
-                $supRowId = DB::table('canvass_suppliers_table')->insertGetId([
+                $supPayload = [
                     'canvass_item_id' => $itemRowId,
                     'supplier_id' => $sup['supplier_id'],
                     'canvass_supplier_sort_order' => $sIdx,
                     'canvass_supplier_created_at' => $now,
                     'canvass_supplier_updated_at' => $now,
-                ]);
+                ];
+                if ($hasSupPaymentMethod) {
+                    $supPayload['canvass_supplier_payment_method'] = $sup['payment_method'] ?? \App\Support\ProcurementPaymentPath::DIRECT_PAYMENT;
+                }
+                $supRowId = DB::table('canvass_suppliers_table')->insertGetId($supPayload);
 
                 foreach ($sup['offers'] as $oIdx => $offer) {
                     DB::table('canvass_offers_table')->insert([
@@ -1249,6 +1316,8 @@ class CanvassController extends Controller
                 }
                 $suppliers[] = [
                     'supplier_id' => (string) ($rawSup['supplier_id'] ?? ''),
+                    'payment_method' => \App\Support\ProcurementPaymentPath::normalize($rawSup['payment_method'] ?? null)
+                        ?? \App\Support\ProcurementPaymentPath::DIRECT_PAYMENT,
                     'offers' => $offers,
                 ];
             }
@@ -1258,6 +1327,7 @@ class CanvassController extends Controller
             while (count($suppliers) < $minSups) {
                 $suppliers[] = [
                     'supplier_id' => '',
+                    'payment_method' => \App\Support\ProcurementPaymentPath::DIRECT_PAYMENT,
                     'offers' => [['brand_id' => '', 'offer_uom_id' => $uomId, 'units_per_pack' => '1', 'unit_price' => '']],
                 ];
             }
@@ -1275,5 +1345,71 @@ class CanvassController extends Controller
         }
 
         return $hydrated !== [] ? $hydrated : null;
+    }
+
+    private function revisionFingerprintFromLoaded(array $loaded): string
+    {
+        $canvass = $loaded['canvass'];
+
+        return json_encode([
+            'procurement_request_id' => (int) ($canvass->canvass_procurement_request_id ?? 0),
+            'purpose' => trim((string) ($canvass->canvass_purpose ?? '')),
+            'urgency' => RisWorkflow::normalizeUrgency($canvass->canvass_urgency ?? null),
+            'items' => $loaded['items']->map(function ($it) {
+                return [
+                    'item_id' => (int) ($it->item_id ?? 0),
+                    'item_name' => trim((string) ($it->canvass_item_name ?: $it->catalog_item_name)),
+                    'uom_id' => (int) ($it->uom_id ?? 0),
+                    'quantity' => max(1, (int) ($it->canvass_item_quantity ?? 1)),
+                    'is_sole_source' => ! empty($it->canvass_item_is_sole_source),
+                    'sole_source_reason' => trim((string) ($it->canvass_item_sole_source_reason ?? '')),
+                    'suppliers' => $it->suppliers->map(function ($sup) {
+                        return [
+                            'supplier_id' => (int) ($sup->supplier_id ?? 0),
+                            'payment_method' => \App\Support\ProcurementPaymentPath::normalize($sup->canvass_supplier_payment_method ?? null)
+                                ?? \App\Support\ProcurementPaymentPath::DIRECT_PAYMENT,
+                            'offers' => $sup->offers->map(fn ($o) => [
+                                'brand_id' => (int) ($o->brand_id ?? 0),
+                                'offer_uom_id' => (int) ($o->offer_uom_id ?? 0),
+                                'units_per_pack' => round((float) ($o->offer_units_per_pack ?? 1), 4),
+                                'unit_price' => round((float) ($o->offer_unit_price ?? 0), 2),
+                            ])->values()->all(),
+                        ];
+                    })->values()->all(),
+                ];
+            })->values()->all(),
+        ]) ?: '';
+    }
+
+    private function revisionFingerprintFromPayload(array $payload): string
+    {
+        return json_encode([
+            'procurement_request_id' => (int) ($payload['procurement_request_id'] ?? 0),
+            'purpose' => trim((string) ($payload['purpose'] ?? '')),
+            'urgency' => RisWorkflow::normalizeUrgency($payload['urgency'] ?? null),
+            'items' => array_values(array_map(function (array $it) {
+                return [
+                    'item_id' => (int) ($it['item_id'] ?? 0),
+                    'item_name' => trim((string) ($it['item_name'] ?? '')),
+                    'uom_id' => (int) ($it['uom_id'] ?? 0),
+                    'quantity' => max(1, (int) ($it['quantity'] ?? 1)),
+                    'is_sole_source' => ! empty($it['is_sole_source']),
+                    'sole_source_reason' => trim((string) ($it['sole_source_reason'] ?? '')),
+                    'suppliers' => array_values(array_map(function (array $sup) {
+                        return [
+                            'supplier_id' => (int) ($sup['supplier_id'] ?? 0),
+                            'payment_method' => \App\Support\ProcurementPaymentPath::normalize($sup['payment_method'] ?? null)
+                                ?? \App\Support\ProcurementPaymentPath::DIRECT_PAYMENT,
+                            'offers' => array_values(array_map(fn (array $o) => [
+                                'brand_id' => (int) ($o['brand_id'] ?? 0),
+                                'offer_uom_id' => (int) ($o['offer_uom_id'] ?? 0),
+                                'units_per_pack' => round((float) ($o['units_per_pack'] ?? 1), 4),
+                                'unit_price' => round((float) ($o['unit_price'] ?? 0), 2),
+                            ], $sup['offers'] ?? [])),
+                        ];
+                    }, $it['suppliers'] ?? [])),
+                ];
+            }, $payload['items'] ?? [])),
+        ]) ?: '';
     }
 }

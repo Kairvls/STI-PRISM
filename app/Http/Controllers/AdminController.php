@@ -840,6 +840,10 @@ class AdminController extends Controller
 
     public function signRis(Request $request)
 {
+    // Retired: Canvass Review now handles both one-step Direct Approval (within budget)
+    // and Forward to President (above budget). Redirect cleanly so old links/bookmarks never 404.
+    return redirect()->to(AdminPortal::route('canvass-review.index'));
+
     // Accepted RIS (Forward / Direct Approve / Return) plus
     // President-approved (Issued by) and President-rejected (return for revision).
 
@@ -4029,7 +4033,7 @@ class AdminController extends Controller
                 'ris_forwarded',
                 'RIS',
                 (int) $risId,
-                '/president/approvals'
+                '/president/canvass-review'
             );
 
             return redirect()

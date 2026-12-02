@@ -14137,6 +14137,8 @@ class MaintenanceController extends Controller
                 $pickedGoodRoomId = (int) ($goodRoomByRecord[$lineId] ?? $fallbackRoomId);
                 $pickedDamagedRoomId = (int) ($damagedRoomByRecord[$lineId] ?? $fallbackRoomId);
                 $goodTargetRoom = $this->borrowReturnTargetRoom($pickedGoodRoomId, $originRoomId);
+                $damagedTargetRoom = $this->borrowReturnTargetRoom($pickedDamagedRoomId, $originRoomId);
+                $singleConditionCount = ($goodTake > 0 ? 1 : 0) + ($damageTake > 0 ? 1 : 0) + ($missingTake > 0 ? 1 : 0);
                 if ($take === $lineQty && $singleConditionCount === 1) {
                     $cond = $missingTake > 0 ? 'Missing' : ($damageTake > 0 ? 'Damaged' : 'Good');
                     $lineTargetRoom = $cond === 'Missing'
@@ -14292,17 +14294,23 @@ class MaintenanceController extends Controller
         $acqSource = strtolower(trim((string) ($equipment->equipment_acquisition_source ?? '')));
         $isProcurement = $rrItemId > 0 || $acqSource === 'procurement';
 
+        $rrPriceCol = Schema::hasTable('receiving_report_items_table')
+            ? (Schema::hasColumn('receiving_report_items_table', 'receiving_report_item_unit_price')
+                ? 'receiving_report_item_unit_price'
+                : (Schema::hasColumn('receiving_report_items_table', 'unit_cost') ? 'unit_cost' : null))
+            : null;
+
         if (! $isProcurement) {
             $eqId = (int) ($equipment->equipment_id ?? 0);
             if (
                 $eqId > 0
-                && Schema::hasTable('receiving_report_items_table')
+                && $rrPriceCol !== null
                 && Schema::hasColumn('receiving_report_items_table', 'receiving_report_item_equipment_id')
             ) {
                 $rrEqCost = DB::table('receiving_report_items_table')
                     ->where('receiving_report_item_equipment_id', $eqId)
                     ->orderByDesc('receiving_report_item_id')
-                    ->value('unit_cost');
+                    ->value($rrPriceCol);
                 if ($rrEqCost !== null && (float) $rrEqCost > 0) {
                     return round((float) $rrEqCost, 2);
                 }
@@ -14315,10 +14323,10 @@ class MaintenanceController extends Controller
         if ($cost > 0) {
             return round($cost, 2);
         }
-        if ($rrItemId > 0 && Schema::hasTable('receiving_report_items_table')) {
+        if ($rrItemId > 0 && $rrPriceCol !== null) {
             $rrCost = DB::table('receiving_report_items_table')
                 ->where('receiving_report_item_id', $rrItemId)
-                ->value('unit_cost');
+                ->value($rrPriceCol);
             if ($rrCost !== null && (float) $rrCost > 0) {
                 return round((float) $rrCost, 2);
             }

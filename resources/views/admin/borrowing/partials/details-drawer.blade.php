@@ -502,7 +502,7 @@
                         window.printBorrowFineSlip({
                             slipNo: record.slipNo || ("#" + recordId),
                             borrower: safeBorrower,
-                            department: safeDept,
+                            department: safeDepartment,
                             date: formatViewDate(record.actualReturn) || new Date().toLocaleDateString("en-PH"),
                             processedBy: record.returnedBy || "Property Custodian",
                             lateDays: Number(record.lateDays || 0),
