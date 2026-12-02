@@ -378,7 +378,7 @@ class MobileReportController extends Controller
     private function reporterForQrScan(Request $request): ?object
     {
         return ReporterPins::apiReporter($request)
-            ?? ReporterPins::sessionReporter($request);
+            ?? ($request->hasSession() ? ReporterPins::sessionReporter($request) : null);
     }
 
     /**

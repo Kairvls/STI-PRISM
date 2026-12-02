@@ -9085,7 +9085,7 @@ class MaintenanceController extends Controller
 
         ] + EquipmentAcquisition::validationRules());
 
-        $trackingMode = $validated['equipment_tracking_mode'] ?? EquipmentTrackingModes::INDIVIDUAL;
+        $trackingMode = EquipmentTrackingModes::INDIVIDUAL;
         $items = array_values($validated['items'] ?? []);
         $quantity = (int) $validated['equipment_quantity'];
         $intakeBasis = $validated['intake_basis'] ?? null;
@@ -9094,16 +9094,9 @@ class MaintenanceController extends Controller
         $supplierId = null;
 
         $categoryIdForTracking = (int) ($validated['equipment_category_id'] ?? 0);
-        if (
-            $trackingMode === EquipmentTrackingModes::BULK
-            && EquipmentTrackingModes::requiresIndividualForCategory($categoryIdForTracking)
-        ) {
-            return back()
-                ->withErrors([
-                    'equipment_tracking_mode' => 'Computer Equipment must be stocked as Individual units (one identity per piece). Use quantity to add many.',
-                ])
-                ->withInput();
-        }
+        $categoryNameForTag = DB::table('equipment_categories_table')
+            ->where('equipment_category_id', $categoryIdForTracking)
+            ->value('equipment_category_name');
 
         // Inventory stocking should come from a completed RR line (what was delivered).
         // Non-procurement intake remains available with a required reason (donation/legacy).
@@ -9329,6 +9322,7 @@ class MaintenanceController extends Controller
             $request,
             $validated,
             $trackingMode,
+            $categoryNameForTag,
             $items,
             $quantity,
             $imagePath,
@@ -9349,6 +9343,18 @@ class MaintenanceController extends Controller
             &$createdReplaces,
             &$deployedRoomNames
         ) {
+            if ($rrLine && Schema::hasTable('receiving_report_items_table')) {
+                $lockedRrItem = DB::table('receiving_report_items_table')
+                    ->where('receiving_report_item_id', (int) $rrLine->receiving_report_item_id)
+                    ->lockForUpdate()
+                    ->first();
+                $stillPending = $lockedRrItem
+                    ? ReceivableStockLines::findPendingItem((int) $rrLine->receiving_report_item_id)
+                    : null;
+                if (! $stillPending) {
+                    throw new \RuntimeException('That RR line has already been added to inventory.');
+                }
+            }
 
             $hasSupplierColumn = Schema::hasColumn('equipment_table', 'equipment_supplier_id');
             $hasStockedBy = Schema::hasColumn('equipment_table', 'equipment_stocked_by');
@@ -9441,11 +9447,21 @@ class MaintenanceController extends Controller
                             $request->file("items.{$index}.equipment_image")
                         );
 
+                    $unitAssetTag = trim((string) (
+                        $item['equipment_asset_tag']
+                        ?? (($quantity === 1) ? ($validated['equipment_asset_tag'] ?? '') : '')
+                    ));
+                    if ($unitAssetTag === '') {
+                        $unitAssetTag = \App\Support\EquipmentIdentity::nextAssetTag(
+                            (string) $validated['equipment_name'],
+                            $categoryNameForTag ? (string) $categoryNameForTag : null
+                        );
+                    }
+
                     $payload = $applyLifecycleMeta([
                         'equipment_category_id' => $validated['equipment_category_id'],
                         'equipment_room_id' => $validated['equipment_room_id'],
-                        'equipment_asset_tag' => $item['equipment_asset_tag']
-                            ?? (($quantity === 1) ? ($validated['equipment_asset_tag'] ?? null) : null),
+                        'equipment_asset_tag' => $unitAssetTag,
                         'equipment_name' => $validated['equipment_name'],
                         'equipment_brand_name' => $item['equipment_brand_name']
                             ?? ($validated['equipment_brand_name'] ?? null),
@@ -13153,7 +13169,10 @@ class MaintenanceController extends Controller
         $eventTypes = \App\Support\EventTypes::options();
         $eventNames = \App\Support\EventNames::options();
 
-        $activeView = $request->query('view') === 'borrowers' && ! $showArchived ? 'borrowers' : 'records';
+        $requestedView = (string) $request->query('view', 'records');
+        $activeView = in_array($requestedView, ['borrowers', 'available', 'urgent'], true) && ! $showArchived
+            ? $requestedView
+            : 'records';
         $borrowerDirectoryStats = \App\Support\Borrowers::stats();
         $borrowerDirFilter = (string) $request->query('borrower_filter', 'all');
         if (! in_array($borrowerDirFilter, ['all', 'registered', 'history'], true)) {
@@ -13179,6 +13198,61 @@ class MaintenanceController extends Controller
             $borrowerDirectory = collect();
         }
 
+        $availableEquipmentCount = $borrowableEquipmentJson->count();
+        $availQuery = trim((string) $request->query('avail_q', ''));
+        $availRoom = trim((string) $request->query('avail_room', ''));
+        $availableRooms = $borrowableEquipmentJson
+            ->pluck('room')
+            ->filter()
+            ->unique()
+            ->sort()
+            ->values();
+
+        if ($activeView === 'available') {
+            $filteredAvailable = $borrowableEquipmentJson
+                ->when($availRoom !== '', fn ($col) => $col->filter(fn ($row) => ($row['room'] ?? '') === $availRoom))
+                ->when($availQuery !== '', function ($col) use ($availQuery) {
+                    $needle = mb_strtolower($availQuery);
+
+                    return $col->filter(function ($row) use ($needle) {
+                        $haystack = mb_strtolower(implode(' ', array_filter([
+                            $row['name'] ?? '',
+                            $row['assetTag'] ?? '',
+                            $row['serial'] ?? '',
+                            $row['brand'] ?? '',
+                            $row['model'] ?? '',
+                            $row['room'] ?? '',
+                            $row['category'] ?? '',
+                        ])));
+
+                        return str_contains($haystack, $needle);
+                    });
+                })
+                ->values();
+
+            $availPage = max(1, (int) $request->query('available_page', 1));
+            $availPerPage = 15;
+            $availableEquipment = new \Illuminate\Pagination\LengthAwarePaginator(
+                $filteredAvailable->forPage($availPage, $availPerPage)->values(),
+                $filteredAvailable->count(),
+                $availPerPage,
+                $availPage,
+                [
+                    'path' => $request->url(),
+                    'pageName' => 'available_page',
+                    'query' => $request->query(),
+                ]
+            );
+        } else {
+            $availableEquipment = collect();
+        }
+
+        $activeBlockLookup = \App\Support\BorrowerBlocklist::activeBlockLookup();
+        $pendingOverrides = \App\Support\BorrowerBlocklist::pendingOverrides();
+        $activePasses = \App\Support\BorrowerBlocklist::activeApprovedPasses();
+        $watchedBorrows = \App\Support\BorrowerBlocklist::watchedBorrows();
+        $urgentWatchedCount = $pendingOverrides->count() + $activePasses->count() + $watchedBorrows->count();
+
         return view(
             'admin.borrowing.index',
 
@@ -13186,9 +13260,19 @@ class MaintenanceController extends Controller
                 'borrowings',
                 'equipment',
                 'borrowableEquipmentJson',
+                'availableEquipmentCount',
+                'availableEquipment',
+                'availableRooms',
+                'availQuery',
+                'availRoom',
                 'borrowers',
                 'borrowerFilter',
                 'borrowerCautions',
+                'activeBlockLookup',
+                'pendingOverrides',
+                'activePasses',
+                'watchedBorrows',
+                'urgentWatchedCount',
                 'registeredBorrowers',
                 'eventTypes',
                 'eventNames',
@@ -13648,6 +13732,143 @@ class MaintenanceController extends Controller
             'Denied online borrow slip '.$result['slip_no']
             .' for '.$result['borrower_name'].'.'
         );
+    }
+
+    public function blockBorrower(Request $request)
+    {
+        if (! RoleAccess::isAdmin(Auth::user())) {
+            abort(403, 'Only System Administrators can restrict borrowers.');
+        }
+
+        $validated = $request->validate([
+            'borrower_name' => 'required|string|max:190',
+            'borrower_employee_id' => 'nullable|string|max:64',
+            'borrower_custodian_id' => 'nullable|integer|min:1',
+            'block_reason' => 'required|string|min:5|max:500',
+        ], [
+            'block_reason.required' => 'Enter a clear reason for restricting this borrower.',
+            'block_reason.min' => 'Reason must be at least 5 characters.',
+        ]);
+
+        $custodianId = ! empty($validated['borrower_custodian_id']) ? (int) $validated['borrower_custodian_id'] : null;
+        if (\App\Support\BorrowerBlocklist::violationCountFor($validated['borrower_name'], $custodianId) < 1) {
+            return back()->with('error', $validated['borrower_name'].' has no borrowing violations on record and cannot be restricted.');
+        }
+
+        \App\Support\BorrowerBlocklist::blockBorrower(
+            $validated['borrower_name'],
+            $validated['block_reason'],
+            $validated['borrower_employee_id'] ?? null,
+            $custodianId,
+            Auth::id()
+        );
+
+        DB::table('audit_logs_table')->insert([
+            'audit_log_user_id' => Auth::id(),
+            'audit_log_action' => 'Blocked borrower',
+            'audit_log_module' => 'Borrowing',
+            'audit_log_table_name' => 'borrower_blocklist_table',
+            'audit_log_reference_id' => null,
+            'audit_log_description' => 'Restricted '.$validated['borrower_name'].' from borrowing. Reason: '.$validated['block_reason'],
+            'audit_log_ip_address' => $request->ip(),
+            'audit_log_created_at' => now(),
+        ]);
+
+        return back()->with('success', $validated['borrower_name'].' has been restricted from borrowing.');
+    }
+
+    public function unblockBorrower(Request $request, int $id)
+    {
+        if (! RoleAccess::isAdmin(Auth::user())) {
+            abort(403, 'Only System Administrators can restore borrower access.');
+        }
+
+        $block = DB::table('borrower_blocklist_table')->where('block_id', $id)->first();
+        if (! $block) {
+            return back()->with('error', 'Restriction record not found.');
+        }
+
+        \App\Support\BorrowerBlocklist::unblockBorrower($id, Auth::id(), $request->input('unblock_remarks'));
+
+        DB::table('audit_logs_table')->insert([
+            'audit_log_user_id' => Auth::id(),
+            'audit_log_action' => 'Unblocked borrower',
+            'audit_log_module' => 'Borrowing',
+            'audit_log_table_name' => 'borrower_blocklist_table',
+            'audit_log_reference_id' => $id,
+            'audit_log_description' => 'Restored borrowing access for '.$block->borrower_name.'.',
+            'audit_log_ip_address' => $request->ip(),
+            'audit_log_created_at' => now(),
+        ]);
+
+        return back()->with('success', 'Restored borrowing access for '.$block->borrower_name.'.');
+    }
+
+    public function approveBorrowerOverride(Request $request, int $id)
+    {
+        if (! RoleAccess::isAdmin(Auth::user())) {
+            abort(403, 'Only System Administrators can approve urgent borrow passes.');
+        }
+
+        $validated = $request->validate([
+            'duration_minutes' => 'nullable|integer|min:15|max:480',
+            'review_remarks' => 'nullable|string|max:500',
+        ]);
+
+        $duration = (int) ($validated['duration_minutes'] ?? 60);
+        $approved = \App\Support\BorrowerBlocklist::approveOverride(
+            $id,
+            $duration,
+            $validated['review_remarks'] ?? null,
+            Auth::id()
+        );
+
+        if (! $approved) {
+            return back()->with('error', 'This urgent request was already processed or not found.');
+        }
+
+        $expiresLabel = $approved->pass_expires_at
+            ? \Carbon\Carbon::parse($approved->pass_expires_at)->format('g:i A')
+            : '';
+
+        DB::table('audit_logs_table')->insert([
+            'audit_log_user_id' => Auth::id(),
+            'audit_log_action' => 'Approved urgent borrow pass',
+            'audit_log_module' => 'Borrowing',
+            'audit_log_table_name' => 'borrower_override_requests_table',
+            'audit_log_reference_id' => $id,
+            'audit_log_description' => 'Granted '.$duration.'-min temporary borrow pass to '.$approved->borrower_name.' (until '.$expiresLabel.').',
+            'audit_log_ip_address' => $request->ip(),
+            'audit_log_created_at' => now(),
+        ]);
+
+        return back()->with(
+            'success',
+            'Approved temporary borrow pass for '.$approved->borrower_name.' (valid for '.$duration.' mins until '.$expiresLabel.'). Email sent.'
+        );
+    }
+
+    public function rejectBorrowerOverride(Request $request, int $id)
+    {
+        if (! RoleAccess::isAdmin(Auth::user())) {
+            abort(403, 'Only System Administrators can review urgent borrow requests.');
+        }
+
+        $validated = $request->validate([
+            'review_remarks' => 'nullable|string|max:500',
+        ]);
+
+        $rejected = \App\Support\BorrowerBlocklist::rejectOverride(
+            $id,
+            $validated['review_remarks'] ?? null,
+            Auth::id()
+        );
+
+        if (! $rejected) {
+            return back()->with('error', 'This urgent request was already processed or not found.');
+        }
+
+        return back()->with('success', 'Rejected urgent borrow request from '.$rejected->borrower_name.'.');
     }
 
     /*

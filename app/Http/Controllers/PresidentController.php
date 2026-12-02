@@ -1257,6 +1257,8 @@ class PresidentController extends Controller
                     // ignore revision-note failures
                 }
             }
+
+            \App\Support\CanvassWorkflow::cleanupPendingAtpsForRis((int) $targetId);
         }
 
         if ($request->ajax() || $request->wantsJson()) {

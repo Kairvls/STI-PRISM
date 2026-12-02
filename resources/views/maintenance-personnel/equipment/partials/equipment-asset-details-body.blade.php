@@ -32,6 +32,7 @@
                     <span id="eqAssetModal_category_badge" class="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-600"></span>
                     <span id="eqAssetModal_placement_badge" class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium"></span>
                     <span id="eqAssetModal_condition_badge" class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium"></span>
+                    <span id="eqAssetModal_borrowable_badge" class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium"></span>
                 </div>
             </div>
         </div>
@@ -82,6 +83,24 @@
                     <i data-lucide="map-pin" class="h-3.5 w-3.5"></i>
                 </span>
                 <span id="eqAssetModal_meta_room" class="min-w-0 truncate font-medium text-slate-800">—</span>
+            </div>
+            <div id="eqAssetModal_qr_row" class="hidden pt-1">
+                <button
+                    type="button"
+                    id="eqAssetModal_qr_trigger"
+                    onclick="openEquipmentQrLightbox()"
+                    class="group flex w-full items-center gap-3 rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-left transition hover:border-slate-300 hover:bg-white"
+                    title="Click to enlarge QR code"
+                >
+                    <span class="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-slate-200 bg-white p-1">
+                        <img id="eqAssetModal_qr_thumb" src="" alt="Equipment QR code" class="h-full w-full object-contain">
+                    </span>
+                    <span class="min-w-0 flex-1">
+                        <span class="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">QR code</span>
+                        <span id="eqAssetModal_meta_qr" class="mt-0.5 block truncate font-mono text-sm font-semibold text-slate-900">—</span>
+                    </span>
+                    <span class="shrink-0 text-xs font-medium text-[#0025cc] group-hover:underline">View</span>
+                </button>
             </div>
         </div>
     </div>
@@ -159,6 +178,10 @@
                     <div class="flex items-center justify-between gap-3 px-4 py-3 text-sm">
                         <span class="shrink-0 text-slate-500">Status</span>
                         <span id="eqAssetModal_status" class="text-right font-medium text-slate-900">—</span>
+                    </div>
+                    <div class="flex items-center justify-between gap-3 px-4 py-3 text-sm">
+                        <span class="shrink-0 text-slate-500">Borrowing policy</span>
+                        <span id="eqAssetModal_borrowable" class="text-right font-medium text-slate-900">—</span>
                     </div>
                     <div class="flex items-center justify-between gap-3 px-4 py-3 text-sm">
                         <span class="shrink-0 text-slate-500">Purchased</span>

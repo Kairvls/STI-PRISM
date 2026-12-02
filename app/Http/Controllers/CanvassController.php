@@ -551,8 +551,25 @@ class CanvassController extends Controller
                     'canvass_updated_at' => $now,
                 ]);
 
+            $preservedReviewMeta = [];
+            if ($wasReturned && ! $isSubmit) {
+                $oldItemRows = DB::table('canvass_items_table')
+                    ->where('canvass_id', $canvassId)
+                    ->orderBy('canvass_item_sort_order')
+                    ->get(['canvass_item_name', 'canvass_item_status', 'canvass_item_review_note']);
+                foreach ($oldItemRows as $oldRow) {
+                    $k = mb_strtolower(trim((string) $oldRow->canvass_item_name));
+                    if ($k !== '' && ! isset($preservedReviewMeta[$k])) {
+                        $preservedReviewMeta[$k] = [
+                            'status' => (string) ($oldRow->canvass_item_status ?: CanvassWorkflow::ITEM_PENDING),
+                            'review_note' => $oldRow->canvass_item_review_note,
+                        ];
+                    }
+                }
+            }
+
             DB::table('canvass_items_table')->where('canvass_id', $canvassId)->delete();
-            $this->persistItems($canvassId, $payload['items'], $now);
+            $this->persistItems($canvassId, $payload['items'], $now, $preservedReviewMeta);
             $this->storeAttachments($canvassId, $request->file('canvass_attachments', []));
 
             if ($isSubmit) {
@@ -583,6 +600,17 @@ class CanvassController extends Controller
         $canvass = DB::table('canvass_table')->where('canvass_id', $canvassId)->first();
         abort_if(! $canvass, 404);
         $this->authorizeOwner($canvass);
+
+        $lockedStatuses = [
+            CanvassWorkflow::STATUS_AWAITING,
+            CanvassWorkflow::STATUS_REVIEWING,
+            CanvassWorkflow::STATUS_REVIEWED_AWAITING,
+        ];
+        if (in_array((string) $canvass->canvass_status, $lockedStatuses, true) || ! empty($canvass->canvass_ris_id)) {
+            return redirect()
+                ->route(ProcurementPortal::routeName('canvass.index'))
+                ->with('error', 'Canvasses currently under review or linked to an RIS cannot be archived.');
+        }
 
         DB::table('canvass_table')
             ->where('canvass_id', $canvassId)
@@ -628,11 +656,32 @@ class CanvassController extends Controller
                 ->with('error', 'Only Draft canvasses can be permanently deleted.');
         }
 
+        $attPaths = DB::table('canvass_attachments_table')
+            ->where('canvass_id', $canvassId)
+            ->pluck('canvass_attachment_stored_path');
+        foreach ($attPaths as $attPath) {
+            if (filled($attPath)) {
+                Storage::disk('local')->delete((string) $attPath);
+            }
+        }
+
         DB::table('canvass_table')->where('canvass_id', $canvassId)->delete();
 
         return redirect()
             ->route(ProcurementPortal::routeName('canvass.index'))
             ->with('success', 'Draft canvass deleted.');
+    }
+
+    private function authorizeAttachmentView(object $att): void
+    {
+        $canvass = DB::table('canvass_table')->where('canvass_id', $att->canvass_id)->first();
+        abort_if(! $canvass, 404);
+
+        if (RoleAccess::hasAny(['admin', 'school_admin', 'president', 'accounting'])) {
+            return;
+        }
+
+        $this->authorizeOwner($canvass);
     }
 
     public function previewAttachment(int $attachmentId)
@@ -641,6 +690,7 @@ class CanvassController extends Controller
             ->where('canvass_attachment_id', $attachmentId)
             ->first();
         abort_if(! $att, 404);
+        $this->authorizeAttachmentView($att);
 
         $path = (string) $att->canvass_attachment_stored_path;
         $name = (string) $att->canvass_attachment_original_name;
@@ -660,18 +710,22 @@ class CanvassController extends Controller
             ->where('canvass_attachment_id', $attachmentId)
             ->first();
         abort_if(! $att, 404);
+        $this->authorizeAttachmentView($att);
 
-        if (! Storage::disk('local')->exists($att->canvass_attachment_stored_path)) {
-            abort(404, 'File not found.');
-        }
+        $path = (string) $att->canvass_attachment_stored_path;
+        $disk = Storage::disk('local')->exists($path)
+            ? 'local'
+            : (Storage::disk('public')->exists($path) ? 'public' : null);
 
-        return Storage::disk('local')->download(
-            $att->canvass_attachment_stored_path,
+        abort_if(! $disk, 404, 'File not found.');
+
+        return Storage::disk($disk)->download(
+            $path,
             $att->canvass_attachment_original_name
         );
     }
 
-    public function destroyAttachment(int $attachmentId)
+    public function destroyAttachment(Request $request, int $attachmentId)
     {
         $att = DB::table('canvass_attachments_table')
             ->where('canvass_attachment_id', $attachmentId)
@@ -690,6 +744,10 @@ class CanvassController extends Controller
         DB::table('canvass_attachments_table')
             ->where('canvass_attachment_id', $attachmentId)
             ->delete();
+
+        if ($request->expectsJson()) {
+            return response()->json(['ok' => true, 'message' => 'Attachment removed.']);
+        }
 
         return back()->with('success', 'Attachment removed.');
     }
@@ -1072,20 +1130,22 @@ class CanvassController extends Controller
         ];
     }
 
-    private function persistItems(int $canvassId, array $items, $now): void
+    private function persistItems(int $canvassId, array $items, $now, array $preservedReviewMeta = []): void
     {
         $hasSoleSource = Schema::hasColumn('canvass_items_table', 'canvass_item_is_sole_source');
         $hasSoleReason = Schema::hasColumn('canvass_items_table', 'canvass_item_sole_source_reason');
 
         foreach ($items as $iIdx => $item) {
+            $metaKey = mb_strtolower(trim((string) ($item['item_name'] ?? '')));
+            $prevMeta = $preservedReviewMeta[$metaKey] ?? null;
             $itemPayload = [
                 'canvass_id' => $canvassId,
                 'item_id' => $item['item_id'],
                 'canvass_item_name' => $item['item_name'],
                 'uom_id' => $item['uom_id'],
                 'canvass_item_quantity' => $item['quantity'],
-                'canvass_item_status' => CanvassWorkflow::ITEM_PENDING,
-                'canvass_item_review_note' => null,
+                'canvass_item_status' => $prevMeta['status'] ?? CanvassWorkflow::ITEM_PENDING,
+                'canvass_item_review_note' => $prevMeta['review_note'] ?? null,
                 'canvass_item_selected_offer_id' => null,
                 'canvass_item_sort_order' => $iIdx,
                 'canvass_item_created_at' => $now,

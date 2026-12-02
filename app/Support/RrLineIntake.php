@@ -164,21 +164,9 @@ class RrLineIntake
             }
             $quantity = $rrAvailableQty;
 
-            $categoryId = (int) $line['category_id'];
-            if (
-                ($line['tracking'] ?? '') === EquipmentTrackingModes::BULK
-                && EquipmentTrackingModes::requiresIndividualForCategory($categoryId)
-            ) {
-                throw ValidationException::withMessages([
-                    "lines.$i.tracking" => $rrLine->article.' is Computer Equipment and must be stocked as Individual units (one identity per piece). Use quantity to add many.',
-                ]);
-            }
-
-            $count = $line['tracking'] === 'Bulk' ? 1 : $quantity;
+            $line['tracking'] = EquipmentTrackingModes::INDIVIDUAL;
+            $count = $quantity;
             $units = array_slice(array_values($line['units'] ?? []), 0, $count);
-            if ($line['tracking'] === 'Bulk' && ! $units) {
-                $units = [['asset_tag' => $line['asset_tag'] ?? null]];
-            }
             $units = array_pad($units, $count, []);
             foreach ($units as $u => $unit) {
                 $roomId = (int) ($unit['deploy_room_id'] ?? 0) ?: $defaultDeployId;

@@ -656,6 +656,23 @@ class AccountingController extends Controller
             return back()->with('error', 'Only submitted ATP records can be approved.');
         }
 
+        if (! empty($atp->authority_purchase_ris_id) && Schema::hasTable('requisition_issue_slip_table')) {
+            $parentRisStatus = (string) (DB::table('requisition_issue_slip_table')
+                ->where('ris_id', (int) $atp->authority_purchase_ris_id)
+                ->value('ris_status') ?? '');
+            $allowedRisStatuses = [
+                'Approved',
+                'Approved by President',
+                'Approved by the President',
+                'Directly Approved',
+                'Forwarded to Supply',
+                'Completed',
+            ];
+            if ($parentRisStatus !== '' && ! in_array($parentRisStatus, $allowedRisStatuses, true)) {
+                return back()->with('error', "This ATP cannot be approved while its parent RIS is \"{$parentRisStatus}\".");
+            }
+        }
+
         $routeTo = 'purchaser';
         $linkedPendingRfcs = collect();
         if (ProcurementPortal::PURCHASER_OWNS_ATP) {
@@ -1897,47 +1914,49 @@ class AccountingController extends Controller
         if ($imageError = RisRevisionImages::validationError($request)) {
             return $this->revisionImageError($request, $imageError);
         }
-        $liq = $this->lockLiq($id);
-        abort_if(!$liq, 404);
-        ReviewerAssignment::assertCanAct(
-            isset($liq->liquidation_report_assigned_reviewer_id)
-                ? (int) $liq->liquidation_report_assigned_reviewer_id
-                : null,
-            'Liquidation Report'
-        );
-
-        if (!in_array($liq->liquidation_report_status, self::LIQ_INCOMING, true)) {
-            return back()->with('error', 'This liquidation report cannot be sent for revision.');
-        }
-
         try {
-            return DocumentRevisionNotes::record($request, 'LIQ', (int) $id, $validated['remarks'], DocumentRevisionNotes::KIND_REVISION, function (array $images) use ($request, $id, $liq, $validated) {
-                $revisionStatus = Schema::hasColumn('liquidation_reports_table', 'liquidation_report_revision_notes') ? 'Minor Revision' : 'Rejected';
-                $this->liqUpdate($id, [
-                    'liquidation_report_status' => $revisionStatus,
-                    'liquidation_report_review_stage' => 'purchaser',
-                    'liquidation_report_revision_notes' => $validated['remarks'],
-                    'liquidation_report_updated_at' => now(),
-                ]);
-
-                $suffix = DocumentRevisionNotes::imagesSuffix($images);
-                $this->log('LIQ', (int) $id, 'Rejected', $validated['remarks']);
-                $this->notifyPurchaser(
-                    $liq->liquidation_report_submitted_by,
-                    'Liquidation revision required',
-                    ($liq->liquidation_report_form_number ?: ('LIQ #' . $id)) . ': ' . $validated['remarks'] . $suffix,
-                    'liq_revision',
-                    'LIQ',
-                    (int) $id,
-                    '/purchaser/liquidation-reports'
+            return DB::transaction(function () use ($request, $id, $validated) {
+                $liq = $this->lockLiq($id);
+                abort_if(!$liq, 404);
+                ReviewerAssignment::assertCanAct(
+                    isset($liq->liquidation_report_assigned_reviewer_id)
+                        ? (int) $liq->liquidation_report_assigned_reviewer_id
+                        : null,
+                    'Liquidation Report'
                 );
 
-                $message = 'Revision requested. ' . WorkflowNotifier::recipientName($liq->liquidation_report_submitted_by, 'The Purchaser') . ' has been notified' . $suffix . '.';
-                if ($request->ajax()) {
-                    return response()->json(['ok' => true, 'message' => $message]);
+                if (!in_array($liq->liquidation_report_status, self::LIQ_INCOMING, true)) {
+                    return back()->with('error', 'This liquidation report cannot be sent for revision.');
                 }
-                return redirect('/accounting/liquidation-reports?status=' . urlencode(session('accounting.liq_status', 'incoming')))
-                    ->with('success', $message);
+
+                return DocumentRevisionNotes::record($request, 'LIQ', (int) $id, $validated['remarks'], DocumentRevisionNotes::KIND_REVISION, function (array $images) use ($request, $id, $liq, $validated) {
+                    $revisionStatus = Schema::hasColumn('liquidation_reports_table', 'liquidation_report_revision_notes') ? 'Minor Revision' : 'Rejected';
+                    $this->liqUpdate($id, [
+                        'liquidation_report_status' => $revisionStatus,
+                        'liquidation_report_review_stage' => 'purchaser',
+                        'liquidation_report_revision_notes' => $validated['remarks'],
+                        'liquidation_report_updated_at' => now(),
+                    ]);
+
+                    $suffix = DocumentRevisionNotes::imagesSuffix($images);
+                    $this->log('LIQ', (int) $id, 'Rejected', $validated['remarks']);
+                    $this->notifyPurchaser(
+                        $liq->liquidation_report_submitted_by,
+                        'Liquidation revision required',
+                        ($liq->liquidation_report_form_number ?: ('LIQ #' . $id)) . ': ' . $validated['remarks'] . $suffix,
+                        'liq_revision',
+                        'LIQ',
+                        (int) $id,
+                        '/purchaser/liquidation-reports'
+                    );
+
+                    $message = 'Revision requested. ' . WorkflowNotifier::recipientName($liq->liquidation_report_submitted_by, 'The Purchaser') . ' has been notified' . $suffix . '.';
+                    if ($request->ajax()) {
+                        return response()->json(['ok' => true, 'message' => $message]);
+                    }
+                    return redirect('/accounting/liquidation-reports?status=' . urlencode(session('accounting.liq_status', 'incoming')))
+                        ->with('success', $message);
+                });
             });
         } catch (RevisionImageUploadException $e) {
             return $this->revisionImageError($request, $e->getMessage());

@@ -72,11 +72,29 @@
                     @php
                         $isRegistered = !empty($person->is_registered);
                         $org = trim((string) ($person->organization ?? ''));
+                        $blockEntry = ($activeBlockLookup['by_name'][mb_strtolower(trim((string) ($person->name ?? '')))] ?? null)
+                            ?? (!empty($person->custodian_id) ? ($activeBlockLookup['by_custodian'][(int) $person->custodian_id] ?? null) : null);
+                        $isBlocked = $blockEntry !== null;
                     @endphp
-                    <tr class="transition-colors hover:bg-slate-50/70">
+                    <tr class="transition-colors hover:bg-slate-50/70 {{ $isBlocked ? 'bg-rose-50/25' : '' }}">
                         <td class="px-5 py-3">
-                            <p class="text-[15px] font-semibold text-slate-900">{{ $person->name }}</p>
-                            @if (!empty($person->position))
+                            <div class="flex flex-wrap items-center gap-1.5">
+                                <p class="text-[15px] font-semibold text-slate-900">{{ $person->name }}</p>
+                                @if ($isBlocked)
+                                    <span
+                                        class="inline-flex items-center gap-1 rounded-full bg-rose-600 px-2 py-0.5 text-[10px] font-semibold text-white"
+                                        title="Restricted: {{ $blockEntry->block_reason }}"
+                                    >
+                                        <i data-lucide="ban" class="h-2.5 w-2.5"></i>
+                                        Restricted
+                                    </span>
+                                @endif
+                            </div>
+                            @if ($isBlocked && !empty($blockEntry->block_reason))
+                                <p class="mt-0.5 max-w-xs truncate text-[11px] font-medium text-rose-600" title="{{ $blockEntry->block_reason }}">
+                                    {{ $blockEntry->block_reason }}
+                                </p>
+                            @elseif (!empty($person->position))
                                 <p class="mt-0.5 text-xs text-slate-500">{{ $person->position }}</p>
                             @endif
                         </td>
@@ -127,6 +145,34 @@
                                     <i data-lucide="eye" class="h-3.5 w-3.5 text-slate-500"></i>
                                     <span>Records</span>
                                 </button>
+                                @if ($isBlocked)
+                                    <form method="POST" action="{{ route('admin.borrowing.unblock', $blockEntry->block_id) }}" class="inline">
+                                        @csrf
+                                        <button
+                                            type="submit"
+                                            class="inline-flex h-8 items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100"
+                                            title="Restore borrowing access"
+                                        >
+                                            <i data-lucide="shield-check" class="h-3.5 w-3.5"></i>
+                                            <span>Unrestrict</span>
+                                        </button>
+                                    </form>
+                                @elseif (((int) ($person->violation_borrows ?? 0) > 0) || ((int) ($person->overdue_borrows ?? 0) > 0))
+                                    <button
+                                        type="button"
+                                        onclick="openBlockBorrowerModal(@js([
+                                            'name' => $person->name,
+                                            'custodian_id' => $person->custodian_id ?? null,
+                                            'overdue' => (int) ($person->overdue_borrows ?? 0),
+                                            'open' => (int) ($person->open_borrows ?? 0),
+                                        ]))"
+                                        class="inline-flex h-8 items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-50"
+                                        title="Restrict this borrower from borrowing"
+                                    >
+                                        <i data-lucide="ban" class="h-3.5 w-3.5"></i>
+                                        <span>Restrict</span>
+                                    </button>
+                                @endif
                                 @unless ($isRegistered)
                                     @php $bRowMenuId = 'brwDirMenu_' . $loop->index; @endphp
                                     <button

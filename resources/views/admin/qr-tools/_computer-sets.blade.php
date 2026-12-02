@@ -110,10 +110,20 @@
                     </td>
                     <td class="px-5 py-4">
                         @if ($hasQr)
-                            <a
-                                href="{{ url('/equipment/'.$set->computer_set_qr_code) }}"
-                                target="_blank"
-                                rel="noopener noreferrer"
+                            @php
+                                $setQrModalPayload = [
+                                    'equipment' => $setTitle,
+                                    'assetTag' => $set->computer_set_tag,
+                                    'serial' => ((int) ($set->member_count ?? 0)).' '.Str::plural('unit', (int) ($set->member_count ?? 0)),
+                                    'room' => $location !== '' ? $location : 'No room',
+                                    'category' => 'Computer Set',
+                                    'qrImage' => url('/maintenance/equipment/qr-image/'.$set->computer_set_qr_code),
+                                    'qrCode' => $set->computer_set_qr_code,
+                                ];
+                            @endphp
+                            <button
+                                type="button"
+                                onclick='openQrModal(@json($setQrModalPayload))'
                                 class="group flex w-full max-w-sm items-center gap-3 rounded-xl text-left transition hover:bg-slate-50"
                             >
                                 <div class="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-emerald-100 bg-white p-1.5 shadow-sm transition group-hover:border-emerald-200">
@@ -131,9 +141,9 @@
                                     <p class="mt-1 truncate font-mono text-sm font-semibold text-slate-800 group-hover:text-[#0025cc]">
                                         {{ $set->computer_set_qr_code }}
                                     </p>
-                                    <p class="mt-0.5 text-xs text-slate-500">Equipments keep their own QRs · Click to preview</p>
+                                    <p class="mt-0.5 text-xs text-slate-500">Equipments keep their own QRs · Click to view QR</p>
                                 </div>
-                            </a>
+                            </button>
                         @else
                             <span class="text-xs text-slate-400">Generate a set QR to continue</span>
                         @endif

@@ -37,7 +37,9 @@ class ReporterReportMail
             ->select(
                 'reports_table.*',
                 'rooms_table.room_name',
-                'equipment_table.equipment_name'
+                'equipment_table.equipment_name',
+                'equipment_table.equipment_asset_tag',
+                'equipment_table.equipment_serial_number'
             )
             ->first();
 
@@ -369,9 +371,17 @@ class ReporterReportMail
 
         if ($items->isNotEmpty()) {
             return $items->map(function ($item) {
+                $tag = trim((string) ($item->equipment_asset_tag ?? ''));
+                $serial = trim((string) ($item->equipment_serial_number ?? ''));
+                $identity = implode(' · ', array_filter([
+                    $tag !== '' ? $tag : null,
+                    $serial !== '' ? 'SN '.$serial : null,
+                ]));
+
                 return [
                     'name' => ReportItems::displayName($item),
                     'room' => trim((string) ($item->room_name ?? '')),
+                    'identity' => $identity,
                     'issue' => trim((string) ($item->report_item_suggested_issue ?? '')),
                     'details' => trim((string) ($item->report_item_problem_description ?? '')),
                 ];
@@ -386,9 +396,17 @@ class ReporterReportMail
             $name = 'Equipment';
         }
 
+        $tag = trim((string) ($report->equipment_asset_tag ?? ''));
+        $serial = trim((string) ($report->equipment_serial_number ?? ''));
+        $identity = implode(' · ', array_filter([
+            $tag !== '' ? $tag : null,
+            $serial !== '' ? 'SN '.$serial : null,
+        ]));
+
         return [[
             'name' => $name,
             'room' => trim((string) ($report->room_name ?? '')),
+            'identity' => $identity,
             'issue' => trim((string) ($report->report_suggested_issue ?? '')),
             'details' => trim((string) ($report->report_problem_description ?? '')),
         ]];

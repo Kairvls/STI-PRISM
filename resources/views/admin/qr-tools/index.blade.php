@@ -602,56 +602,44 @@
                                 <td class="px-5 py-4">
 
                                     @if ($hasQrCode)
-
-                                        <div class="flex items-center gap-3">
-
-                                            {{-- STATUS ICON --}}
-                                            <div
-                                                class="flex h-8 w-8 shrink-0
-                                                    items-center justify-center
-                                                    rounded-lg bg-emerald-50
-                                                    text-emerald-600"
-                                            >
-                                                <i
-                                                    data-lucide="qr-code"
-                                                    class="h-3.5 w-3.5"
-                                                ></i>
-                                            </div>
-
-
-                                            {{-- QR INFORMATION --}}
-                                            <div class="min-w-0">
-
-                                                <div
-                                                    class="flex items-center gap-1.5
-                                                        text-[12px] font-medium
-                                                        text-emerald-700"
+                                        @php
+                                            $eqQrModalPayload = [
+                                                'equipment' => $item->equipment_name,
+                                                'assetTag' => $item->equipment_asset_tag,
+                                                'serial' => $item->equipment_serial_number,
+                                                'room' => $item->room_name,
+                                                'category' => $item->equipment_category_name,
+                                                'qrImage' => url('/maintenance/equipment/qr-image/'.$item->equipment_qr_code),
+                                                'qrCode' => $item->equipment_qr_code,
+                                            ];
+                                        @endphp
+                                        <button
+                                            type="button"
+                                            onclick='openQrModal(@json($eqQrModalPayload))'
+                                            class="group flex w-full max-w-sm items-center gap-3 rounded-xl text-left transition hover:bg-slate-50"
+                                        >
+                                            <div class="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-emerald-100 bg-white p-1.5 shadow-sm transition group-hover:border-emerald-200">
+                                                <img
+                                                    src="{{ url('/maintenance/equipment/qr-image/'.$item->equipment_qr_code) }}"
+                                                    alt="QR {{ $item->equipment_qr_code }}"
+                                                    loading="lazy"
+                                                    class="h-full w-full object-contain"
                                                 >
-                                                    <span
-                                                        class="h-1.5 w-1.5
-                                                            rounded-full
-                                                            bg-emerald-500"
-                                                    ></span>
-
+                                            </div>
+                                            <div class="min-w-0">
+                                                <div class="flex items-center gap-1.5 text-[12px] font-medium text-emerald-700">
+                                                    <span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
                                                     Generated
                                                 </div>
-
-
                                                 <p
-                                                    class="mt-1 max-w-[260px]
-                                                        truncate font-mono
-                                                        text-[11px]
-                                                        text-slate-400"
+                                                    class="mt-1 max-w-[260px] truncate font-mono text-sm font-semibold text-slate-800 group-hover:text-[#0025cc]"
                                                     data-tooltip="{{ $item->equipment_qr_code }}"
                                                 >
                                                     {{ $item->equipment_qr_code }}
                                                 </p>
-
+                                                <p class="mt-0.5 text-xs text-slate-500">Click to view QR</p>
                                             </div>
-
-                                        </div>
-
-
+                                        </button>
                                     @else
 
                                         <div class="flex items-center gap-3">

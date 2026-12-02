@@ -2092,8 +2092,16 @@ function canvassReviewCard(boot) {
             if (!item) return false;
             const alloc = this.itemAllocatedUnits(item);
             const req = Number(item.qty || 1);
-            if (alloc <= 0 || alloc > req + 0.0001) return false;
+            if (alloc <= 0) return false;
             if (this.itemHasEmptyCheckedOffer(item)) return false;
+            const checkedPacks = (item.offers || [])
+                .filter(o => o.checked && (parseInt(o.approvedQty, 10) || 0) > 0)
+                .map(o => Math.max(0.01, Number(o.units_per_pack || 1)));
+            const minPack = checkedPacks.length ? Math.min(...checkedPacks) : 1;
+            const exceeds = minPack > 1
+                ? (alloc - minPack) >= (req - 0.0001)
+                : alloc > (req + 0.0001);
+            if (exceeds) return false;
             return true;
         },
 

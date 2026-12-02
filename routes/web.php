@@ -799,6 +799,10 @@ Route::middleware(['auth', 'admin'])
         Route::post('/borrowing/deny', [MaintenanceController::class, 'denyOnlineBorrowing'])->name('borrowing.deny');
         Route::post('/borrowing/external-borrowers', [MaintenanceController::class, 'storeExternalBorrower'])->name('borrowing.external-borrowers.store');
         Route::post('/borrowing/return', [MaintenanceController::class, 'returnEquipment'])->name('borrowing.return');
+        Route::post('/borrowing/block', [MaintenanceController::class, 'blockBorrower'])->name('borrowing.block');
+        Route::post('/borrowing/unblock/{id}', [MaintenanceController::class, 'unblockBorrower'])->whereNumber('id')->name('borrowing.unblock');
+        Route::post('/borrowing/overrides/{id}/approve', [MaintenanceController::class, 'approveBorrowerOverride'])->whereNumber('id')->name('borrowing.overrides.approve');
+        Route::post('/borrowing/overrides/{id}/reject', [MaintenanceController::class, 'rejectBorrowerOverride'])->whereNumber('id')->name('borrowing.overrides.reject');
         Route::post('/borrowing/{id}/archive', [MaintenanceController::class, 'archiveBorrowing'])->name('borrowing.archive');
         Route::post('/borrowing/{id}/unarchive', [MaintenanceController::class, 'unarchiveBorrowing'])->name('borrowing.unarchive');
 
@@ -1633,6 +1637,11 @@ Route::get(
 )->middleware('throttle:30,1')->name('reporter.borrow.status');
 
 Route::get(
+    '/reporter/report-equipment/qr/{qr}',
+    [\App\Http\Controllers\Api\MobileReportController::class, 'equipmentByQr']
+)->where('qr', '.*')->middleware('throttle:60,1')->name('reporter.report.qr');
+
+Route::get(
     '/reporter/borrow/qr/{qr}',
     [ReporterController::class, 'borrowEquipmentByQr']
 )->where('qr', '.*')->middleware('throttle:60,1')->name('reporter.borrow.qr');
@@ -1641,6 +1650,11 @@ Route::post(
     '/reporter/borrow',
     [ReporterController::class, 'storeTeacherBorrowing']
 )->middleware('throttle:10,1')->name('reporter.borrow.store');
+
+Route::post(
+    '/reporter/borrow/urgent-request',
+    [ReporterController::class, 'storeUrgentBorrowRequest']
+)->middleware('throttle:10,1')->name('reporter.borrow.urgent-request');
 
 
 /*

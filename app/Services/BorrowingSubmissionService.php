@@ -77,12 +77,24 @@ class BorrowingSubmissionService
             $pendingByPool[$key] = ($pendingByPool[$key] ?? 0) + $qty;
         }
 
+        $hasCategoriesTable = Schema::hasTable('equipment_categories_table')
+            && Schema::hasColumn('equipment_table', 'equipment_category_id');
+
         $query = DB::table('equipment_table')
             ->join(
                 'rooms_table',
                 'equipment_table.equipment_room_id',
                 '=',
                 'rooms_table.room_id'
+            )
+            ->when(
+                $hasCategoriesTable,
+                fn ($q) => $q->leftJoin(
+                    'equipment_categories_table',
+                    'equipment_table.equipment_category_id',
+                    '=',
+                    'equipment_categories_table.equipment_category_id'
+                )
             )
             ->where('equipment_inventory_status', EquipmentInventoryStatuses::ACTIVE)
             ->when(
@@ -116,17 +128,13 @@ class BorrowingSubmissionService
             );
 
         $select = [
-            'equipment_table.equipment_id',
-            'equipment_table.equipment_name',
-            'equipment_table.equipment_quantity',
-            'equipment_table.equipment_tracking_mode',
-            'equipment_table.equipment_asset_tag',
-            'equipment_table.equipment_serial_number',
-            'equipment_table.equipment_brand_name',
-            'equipment_table.equipment_model',
-            'equipment_table.equipment_room_id',
+            'equipment_table.*',
             'rooms_table.room_name',
+            'rooms_table.room_type',
         ];
+        if ($hasCategoriesTable) {
+            $select[] = 'equipment_categories_table.equipment_category_name';
+        }
 
         $rows = $query
             ->select($select)
@@ -148,11 +156,27 @@ class BorrowingSubmissionService
                     'id' => (int) $item->equipment_id,
                     'name' => (string) $item->equipment_name,
                     'room' => (string) ($item->room_name ?? ''),
+                    'roomType' => trim((string) ($item->room_type ?? '')),
                     'roomId' => $roomId,
+                    'category' => trim((string) ($item->equipment_category_name ?? '')),
+                    'condition' => trim((string) ($item->equipment_condition_status ?? 'Good')) ?: 'Good',
+                    'inventoryStatus' => trim((string) ($item->equipment_inventory_status ?? 'Active')) ?: 'Active',
                     'assetTag' => trim((string) ($item->equipment_asset_tag ?? '')),
+                    'qrCode' => trim((string) ($item->equipment_qr_code ?? '')),
                     'serial' => trim((string) ($item->equipment_serial_number ?? '')),
                     'brand' => trim((string) ($item->equipment_brand_name ?? '')),
                     'model' => trim((string) ($item->equipment_model ?? '')),
+                    'location' => trim((string) ($item->equipment_current_location ?? '')),
+                    'placementZone' => trim((string) ($item->equipment_placement_zone ?? '')),
+                    'purchaseDate' => $item->equipment_purchase_date ?? null,
+                    'acquiredDate' => $item->equipment_acquired_date ?? null,
+                    'warrantyExpiration' => $item->equipment_warranty_expiration ?? null,
+                    'purchaseCost' => isset($item->equipment_purchase_cost) && $item->equipment_purchase_cost !== ''
+                        ? (float) $item->equipment_purchase_cost
+                        : null,
+                    'usefulLifeYears' => isset($item->equipment_useful_life_years) && $item->equipment_useful_life_years !== ''
+                        ? (int) $item->equipment_useful_life_years
+                        : null,
                     'tracking' => $tracking,
                     'stock' => $stock,
                     'available' => $available,
@@ -1425,6 +1449,7 @@ class BorrowingSubmissionService
                 'borrowing_records_table.borrowing_date',
                 'borrowing_records_table.borrowing_expected_return_date',
                 'equipment_table.equipment_name',
+                'equipment_table.equipment_asset_tag',
             ]);
 
         $overdueItems = [];
@@ -1433,6 +1458,7 @@ class BorrowingSubmissionService
         foreach ($rows as $row) {
             $itemName = trim((string) ($row->equipment_name ?? ''));
             $label = $itemName !== '' ? $itemName : 'Equipment';
+            $assetTag = trim((string) ($row->equipment_asset_tag ?? ''));
             $qty = max(1, (int) ($row->borrowing_quantity ?? 1));
             $isOverdue = (string) ($row->borrowing_status ?? '') === 'Overdue';
 
@@ -1440,6 +1466,7 @@ class BorrowingSubmissionService
                 $days = $this->daysPast($row->borrowing_expected_return_date ?? null);
                 $overdueItems[] = [
                     'name' => $label,
+                    'asset_tag' => $assetTag,
                     'qty' => $qty,
                     'days' => $days,
                     'days_label' => $days === null
@@ -1452,6 +1479,7 @@ class BorrowingSubmissionService
             $daysOut = $this->daysSince($row->borrowing_date ?? null);
             $borrowedItems[] = [
                 'name' => $label,
+                'asset_tag' => $assetTag,
                 'qty' => $qty,
                 'days' => $daysOut,
                 'days_label' => $daysOut === null

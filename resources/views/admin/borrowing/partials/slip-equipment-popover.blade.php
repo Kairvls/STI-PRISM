@@ -23,6 +23,7 @@
 @once
 <style>
     .borrow-more-panel {
+        display: none;
         position: absolute;
         top: calc(100% + 6px);
         left: 0;
@@ -34,10 +35,6 @@
         border-radius: 12px;
         background: #ffffff;
         box-shadow: 0 12px 28px rgba(15, 23, 42, 0.16);
-        opacity: 0;
-        visibility: hidden;
-        transform: translateY(-3px);
-        transition: opacity 0.15s ease, transform 0.15s ease, visibility 0.15s;
     }
 
     .borrow-more-panel::before {
@@ -51,9 +48,7 @@
 
     .borrow-more-pop:not(.is-dismissed):hover .borrow-more-panel,
     .borrow-more-pop.is-open .borrow-more-panel {
-        opacity: 1;
-        visibility: visible;
-        transform: translateY(0);
+        display: block;
     }
 </style>
 <script>

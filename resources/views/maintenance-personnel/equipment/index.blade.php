@@ -1024,6 +1024,10 @@
                                                 <span class="inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold leading-none ring-1 ring-inset {{ $placementClass }}">
                                                     {{ $placementLabel }}
                                                 </span>
+                                                @php $rowIsBorrowable = ! isset($item->equipment_is_borrowable) || (bool) $item->equipment_is_borrowable; @endphp
+                                                <span class="inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold leading-none ring-1 ring-inset {{ $rowIsBorrowable ? 'bg-indigo-50 text-indigo-700 ring-indigo-200/80' : 'bg-slate-100 text-slate-600 ring-slate-200/80' }}">
+                                                    {{ $rowIsBorrowable ? 'Borrowable' : 'Not borrowable' }}
+                                                </span>
                                             </div>
 
                                             <div class="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs leading-tight text-slate-500">

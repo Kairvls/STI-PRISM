@@ -853,6 +853,65 @@ class CanvassWorkflow
     }
 
     /**
+     * Clean up auto-generated Pending/Draft ATPs linked to an RIS when the RIS is
+     * rejected, returned for revision, or resubmitted — prevents orphaned or stale ATPs.
+     */
+    public static function cleanupPendingAtpsForRis(int $risId): void
+    {
+        if ($risId <= 0 || ! Schema::hasTable('authority_to_purchase_table')) {
+            return;
+        }
+
+        $staleAtpIds = DB::table('authority_to_purchase_table')
+            ->where('authority_purchase_ris_id', $risId)
+            ->whereIn('authority_purchase_status', ['Draft', 'Pending'])
+            ->pluck('authority_purchase_id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+
+        if ($staleAtpIds === []) {
+            return;
+        }
+
+        // Never delete an ATP that already has an RFC or RR linked to it.
+        $protected = [];
+        if (Schema::hasTable('request_for_check_table') && Schema::hasColumn('request_for_check_table', 'request_check_atp_id')) {
+            $protected = array_merge(
+                $protected,
+                DB::table('request_for_check_table')
+                    ->whereIn('request_check_atp_id', $staleAtpIds)
+                    ->pluck('request_check_atp_id')
+                    ->map(fn ($id) => (int) $id)
+                    ->all()
+            );
+        }
+        if (Schema::hasTable('receiving_reports_table') && Schema::hasColumn('receiving_reports_table', 'receiving_report_atp_id')) {
+            $protected = array_merge(
+                $protected,
+                DB::table('receiving_reports_table')
+                    ->whereIn('receiving_report_atp_id', $staleAtpIds)
+                    ->pluck('receiving_report_atp_id')
+                    ->map(fn ($id) => (int) $id)
+                    ->all()
+            );
+        }
+
+        $deletable = array_values(array_diff($staleAtpIds, array_unique($protected)));
+        if ($deletable === []) {
+            return;
+        }
+
+        if (Schema::hasTable('authority_to_purchase_items_table')) {
+            DB::table('authority_to_purchase_items_table')
+                ->whereIn('authority_purchase_id', $deletable)
+                ->delete();
+        }
+        DB::table('authority_to_purchase_table')
+            ->whereIn('authority_purchase_id', $deletable)
+            ->delete();
+    }
+
+    /**
      * Auto-generate per-supplier ATP drafts for a canvass-linked RIS once it is
      * Directly Approved or President-approved & Issued by, then returned to Purchaser.
      * Idempotent: returns existing ATP IDs if already generated.
@@ -870,6 +929,12 @@ class CanvassWorkflow
             return [];
         }
 
+        return DB::transaction(function () use ($risId): array {
+        $ris = DB::table('requisition_issue_slip_table')->where('ris_id', $risId)->lockForUpdate()->first();
+        if (! $ris) {
+            return [];
+        }
+
         $existing = DB::table('authority_to_purchase_table')
             ->where('authority_purchase_ris_id', $risId)
             ->where('authority_purchase_is_archived', 0)
@@ -879,11 +944,6 @@ class CanvassWorkflow
 
         if ($existing !== []) {
             return $existing;
-        }
-
-        $ris = DB::table('requisition_issue_slip_table')->where('ris_id', $risId)->first();
-        if (! $ris) {
-            return [];
         }
 
         $canvassId = (int) ($ris->ris_canvass_id ?? 0);
@@ -912,7 +972,9 @@ class CanvassWorkflow
                     $supId = (int) $offer->supplier_id;
                     $supName = trim((string) ($offer->supplier_display_name ?? ''));
                     $supBase = trim(explode('·', $supName)[0]);
-                    $groupKey = $supBase !== '' ? mb_strtolower($supBase) : ($supName !== '' ? mb_strtolower($supName) : ('id:'.$supId));
+                    $groupKey = $supId > 0
+                        ? ('id:'.$supId)
+                        : ($supBase !== '' ? mb_strtolower($supBase) : ($supName !== '' ? mb_strtolower($supName) : 'unknown'));
                     $uomLabel = (string) ($offer->offer_uom_name ?: ($item->uom_name ?: 'Unit'));
 
                     if (! isset($atpGroupsBySupplier[$groupKey])) {
@@ -1036,6 +1098,7 @@ class CanvassWorkflow
         }
 
         return $atpIds;
+        });
     }
 
     /**

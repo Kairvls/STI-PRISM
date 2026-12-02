@@ -328,6 +328,9 @@ class BorrowingDecisionMail
 
         $lines = DB::table('borrowing_records_table')
             ->leftJoin('equipment_table', 'borrowing_records_table.borrowing_equipment_id', '=', 'equipment_table.equipment_id')
+            ->leftJoin('rooms_table', function ($join) {
+                $join->on('rooms_table.room_id', '=', DB::raw('COALESCE(borrowing_records_table.borrowing_from_room_id, equipment_table.equipment_room_id)'));
+            })
             ->where('borrowing_records_table.borrowing_transaction_no', $slipNo)
             ->when(
                 $onlineOnly && Schema::hasColumn('borrowing_records_table', 'borrowing_source'),
@@ -337,6 +340,11 @@ class BorrowingDecisionMail
             ->get([
                 'borrowing_records_table.*',
                 'equipment_table.equipment_name',
+                'equipment_table.equipment_asset_tag',
+                'equipment_table.equipment_serial_number',
+                'equipment_table.equipment_brand_name',
+                'equipment_table.equipment_model',
+                'rooms_table.room_name as source_room_name',
             ]);
 
         if ($lines->isEmpty()) {
@@ -363,10 +371,30 @@ class BorrowingDecisionMail
             'reporter' => $reporter,
             'borrow_from' => self::formatDateTime($first->borrowing_date ?? null),
             'expected_return' => self::formatDateTime($first->borrowing_expected_return_date ?? null),
-            'items' => $lines->map(fn ($row) => [
-                'name' => (string) ($row->equipment_name ?: 'Equipment'),
-                'qty' => (int) ($row->borrowing_quantity ?? 1),
-            ])->values()->all(),
+            'items' => $lines->map(function ($row) {
+                $tag = trim((string) ($row->equipment_asset_tag ?? ''));
+                $serial = trim((string) ($row->equipment_serial_number ?? ''));
+                $brandModel = trim(implode(' ', array_filter([
+                    trim((string) ($row->equipment_brand_name ?? '')),
+                    trim((string) ($row->equipment_model ?? '')),
+                ])));
+                $room = trim((string) ($row->source_room_name ?? ''));
+                $identity = implode(' · ', array_filter([
+                    $tag !== '' ? $tag : null,
+                    $serial !== '' ? 'SN '.$serial : null,
+                    $brandModel !== '' ? $brandModel : null,
+                    $room !== '' ? $room : null,
+                ]));
+                if ($identity === '' && ! empty($row->borrowing_equipment_id)) {
+                    $identity = 'EQ-'.str_pad((string) ((int) $row->borrowing_equipment_id), 6, '0', STR_PAD_LEFT);
+                }
+
+                return [
+                    'name' => (string) ($row->equipment_name ?: 'Equipment'),
+                    'qty' => (int) ($row->borrowing_quantity ?? 1),
+                    'identity' => $identity,
+                ];
+            })->values()->all(),
             'next_step' => $nextStep,
             'app_url' => rtrim((string) config('app.url'), '/'),
         ];

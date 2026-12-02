@@ -115,17 +115,24 @@ class Borrowers
 
         $history = collect();
         if (Schema::hasTable('borrowing_records_table')) {
+            $selectCols = [
+                'borrowing_borrower_name',
+                'borrowing_borrower_department',
+                'borrowing_status',
+                'borrowing_date',
+                'borrowing_event_name',
+                'borrowing_borrower_custodian_id',
+            ];
+            foreach (['borrowing_return_condition', 'borrowing_late_fee', 'borrowing_damage_fee'] as $optCol) {
+                if (Schema::hasColumn('borrowing_records_table', $optCol)) {
+                    $selectCols[] = $optCol;
+                }
+            }
+
             $rows = DB::table('borrowing_records_table')
                 ->whereNotNull('borrowing_borrower_name')
                 ->where('borrowing_borrower_name', '!=', '')
-                ->get([
-                    'borrowing_borrower_name',
-                    'borrowing_borrower_department',
-                    'borrowing_status',
-                    'borrowing_date',
-                    'borrowing_event_name',
-                    'borrowing_borrower_custodian_id',
-                ]);
+                ->get($selectCols);
 
             $history = $rows
                 ->groupBy(fn ($row) => mb_strtolower(trim((string) $row->borrowing_borrower_name)))
@@ -155,6 +162,17 @@ class Borrowers
                         'total_borrows' => $group->count(),
                         'open_borrows' => $group->whereIn('borrowing_status', ['Borrowed', 'Overdue'])->count(),
                         'overdue_borrows' => $group->where('borrowing_status', 'Overdue')->count(),
+                        'violation_borrows' => $group->filter(function ($row) {
+                            $status = (string) ($row->borrowing_status ?? '');
+                            $cond = (string) ($row->borrowing_return_condition ?? '');
+                            $lateFee = (float) ($row->borrowing_late_fee ?? 0);
+                            $damageFee = (float) ($row->borrowing_damage_fee ?? 0);
+
+                            return $status === 'Overdue'
+                                || in_array($cond, ['Damaged', 'Missing'], true)
+                                || $lateFee > 0
+                                || $damageFee > 0;
+                        })->count(),
                         'event_borrows' => $group->filter(fn ($row) => filled($row->borrowing_event_name ?? null))->count(),
                         'last_borrow_date' => $group->max('borrowing_date'),
                     ];
@@ -180,6 +198,7 @@ class Borrowers
             $row->total_borrows = (int) ($hist->total_borrows ?? 0);
             $row->open_borrows = (int) ($hist->open_borrows ?? 0);
             $row->overdue_borrows = (int) ($hist->overdue_borrows ?? 0);
+            $row->violation_borrows = (int) ($hist->violation_borrows ?? 0);
             $row->event_borrows = (int) ($hist->event_borrows ?? 0);
             $row->last_borrow_date = $hist->last_borrow_date ?? null;
             if ($row->organization === '' && $hist && $hist->organization !== '') {

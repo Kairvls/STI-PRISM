@@ -656,6 +656,10 @@
                                             <span class="inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none ring-1 ring-inset {{ $inStorage ? 'bg-amber-50 text-amber-700 ring-amber-200/80' : 'bg-sky-50 text-sky-700 ring-sky-200/80' }}">
                                                 {{ $inStorage ? 'In storage' : 'Deployed' }}
                                             </span>
+                                            @php $rowIsBorrowable = ! isset($item->equipment_is_borrowable) || (bool) $item->equipment_is_borrowable; @endphp
+                                            <span class="inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none ring-1 ring-inset {{ $rowIsBorrowable ? 'bg-indigo-50 text-indigo-700 ring-indigo-200/80' : 'bg-slate-100 text-slate-600 ring-slate-200/80' }}">
+                                                {{ $rowIsBorrowable ? 'Borrowable' : 'Not borrowable' }}
+                                            </span>
                                         </div>
                                         <div class="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[11px] leading-tight text-slate-500">
                                             <span class="font-mono text-[11px] text-slate-500">{{ $item->equipment_asset_tag ?: 'No Asset Tag' }}</span>

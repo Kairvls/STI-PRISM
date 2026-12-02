@@ -23,7 +23,7 @@ use App\Support\ProcurementPortal;
 class LiquidationReportController extends Controller
 {
     private const ACTIVE_STATUSES = [
-        'Draft', 'Submitted', 'Under Review', 'Minor Revision', 'Resubmitted', 'Pending Admin Approval',
+        'Draft', 'Submitted', 'Under Review', 'Minor Revision', 'Resubmitted', 'Pending Admin Approval', 'Approved',
     ];
 
     public function index(Request $request)
@@ -442,7 +442,7 @@ class LiquidationReportController extends Controller
             'liquidation_report_cash_returned_or_no' => ['nullable', 'string', 'max:100'],
             'liquidation_report_submitted_by_name' => [$isDraft ? 'nullable' : 'required', 'string', 'max:255'],
             'liquidation_report_submitted_by_signature' => [$isDraft ? 'nullable' : 'required', 'string', 'max:2000000'],
-            'items' => ['nullable', 'array', 'max:20'],
+            'items' => ['nullable', 'array', 'max:50'],
             'items.*.particulars' => ['nullable', 'string', 'max:2000'],
             'items.*.amount' => ['nullable', 'numeric', 'min:0', 'max:'.\App\Support\InputLimits::COST],
             'items.*.actual_amount' => ['nullable', 'numeric', 'min:0', 'max:'.\App\Support\InputLimits::COST],
@@ -717,11 +717,26 @@ class LiquidationReportController extends Controller
         if ($ids->isEmpty()) {
             return;
         }
-        $rows = DB::table('liquidation_report_attachments_table')->where('liquidation_report_id', $id)->whereIn('liquidation_attachment_id', $ids)->get();
-        foreach ($rows as $row) {
-            Storage::disk('public')->delete($row->liquidation_attachment_path);
+        $paths = DB::table('liquidation_report_attachments_table')
+            ->where('liquidation_report_id', $id)
+            ->whereIn('liquidation_attachment_id', $ids)
+            ->pluck('liquidation_attachment_path')
+            ->filter()
+            ->values()
+            ->all();
+
+        DB::table('liquidation_report_attachments_table')
+            ->where('liquidation_report_id', $id)
+            ->whereIn('liquidation_attachment_id', $ids)
+            ->delete();
+
+        if ($paths !== []) {
+            DB::afterCommit(function () use ($paths): void {
+                foreach ($paths as $path) {
+                    Storage::disk('public')->delete((string) $path);
+                }
+            });
         }
-        DB::table('liquidation_report_attachments_table')->where('liquidation_report_id', $id)->whereIn('liquidation_attachment_id', $ids)->delete();
     }
 
     private function liqBaseQuery()

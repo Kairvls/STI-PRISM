@@ -40,6 +40,7 @@ class LayoutEquipmentPayload
                     ? (int) $row->equipment_useful_life_years
                     : null,
             'qr_code' => $row->equipment_qr_code ?? null,
+            'is_borrowable' => isset($row->equipment_is_borrowable) ? (bool) $row->equipment_is_borrowable : true,
             'room_name' => $row->room_name ?? null,
             'room_type' => $row->room_type ?? null,
             'view_url' => isset($row->equipment_id)
@@ -85,6 +86,8 @@ class LayoutEquipmentPayload
                     ? (float) $equipment->equipment_purchase_cost
                     : null,
             'created_at' => self::dateString($createdAt),
+            'qr_code' => $equipment->equipment_qr_code ?? null,
+            'is_borrowable' => isset($equipment->equipment_is_borrowable) ? (bool) $equipment->equipment_is_borrowable : true,
             'view_url' => EquipmentViewReturn::viewUrl((int) $equipment->equipment_id),
             'x' => (int) ($equipment->equipment_position_x ?? 50),
             'y' => (int) ($equipment->equipment_position_y ?? 50),

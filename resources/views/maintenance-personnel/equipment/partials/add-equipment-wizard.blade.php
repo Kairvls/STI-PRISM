@@ -950,15 +950,10 @@
                             </div>
                             <div>
                                 <label class="{{ $eqLabel }}">Tracking mode</label>
-                                <div class="flex h-9 rounded-lg bg-slate-100 p-1">
-                                    <button
-                                        type="button"
-                                        @click="if (categoryLocksIndividual()) return; tracking = 'Bulk'; assetTagManual = false; syncAssetTag(); onSharedPhotoModeChange()"
-                                        class="flex-1 rounded-md text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-40"
-                                        :class="tracking === 'Bulk' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'"
-                                        :disabled="categoryLocksIndividual()"
-                                    >Bulk</button>
-                                    <button type="button" @click="tracking = 'Individual'; assetTagManual = false; syncAssetTag(); onSharedPhotoModeChange(); if (needsItemStep()) buildItems()" class="flex-1 rounded-md text-xs font-semibold transition" :class="tracking === 'Individual' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'">Individual</button>
+                                <div class="flex h-9 items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-700">
+                                    <span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
+                                    <span>Individual</span>
+                                    <span class="ml-auto text-[11px] font-normal text-slate-500">1 unique tag &amp; QR per unit</span>
                                 </div>
                             </div>
                             <div>
@@ -3641,16 +3636,16 @@
                     return name.includes('computer equipment');
                 },
                 categoryAllowsBulk() {
-                    return !this.isComputerEquipmentCategory(this.category);
+                    return false;
                 },
                 categoryLocksIndividual() {
-                    return this.isComputerEquipmentCategory(this.category);
+                    return true;
                 },
                 rrLocksIndividual() {
-                    return this.categoryLocksIndividual();
+                    return true;
                 },
                 rowAllowsBulk(row) {
-                    return !this.isComputerEquipmentCategory(row?.category);
+                    return false;
                 },
                 applyRrTrackingLock() {
                     if (this.categoryLocksIndividual() && this.tracking !== 'Individual') {

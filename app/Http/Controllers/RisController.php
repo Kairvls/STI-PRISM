@@ -2023,6 +2023,11 @@ protected function submitOrResubmit($risId, string $mode = 'submit')
             $reviewerId
         );
 
+        if ($isResubmit) {
+            \App\Support\CanvassWorkflow::cleanupPendingAtpsForRis((int) $risId);
+            \App\Support\CanvassWorkflow::syncStatusFromRis((int) $risId, 'Resubmitted');
+        }
+
         return redirect()
             ->route(ProcurementPortal::routeName('ris.index'))
             ->with(

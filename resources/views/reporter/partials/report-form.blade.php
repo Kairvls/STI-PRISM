@@ -8567,8 +8567,9 @@ toggleRoomBtn.addEventListener('click', function () {
                 hideError();
                 setStatus("Checking " + code + "…");
 
-                fetch(`/api/report-equipment/qr/${encodeURIComponent(code)}`, {
+                fetch(`/reporter/report-equipment/qr/${encodeURIComponent(code)}`, {
                     headers: { Accept: "application/json" },
+                    credentials: "same-origin",
                 })
                     .then(async (response) => {
                         let data = null;
@@ -8578,12 +8579,24 @@ toggleRoomBtn.addEventListener('click', function () {
                         if (response.status === 429) {
                             throw new Error("Too many scans. Wait a minute, then try again.");
                         }
-                        if (!response.ok || !data || !data.success || !data.equipment) {
+                        if (!response.ok || !data || !data.success) {
                             throw new Error((data && data.message) || "No equipment matches this QR code.");
                         }
-                        return data.equipment;
+                        if (data.type === "computer_set" && Array.isArray(data.members)) {
+                            return { kind: "computer_set", set: data.computer_set || {}, members: data.members };
+                        }
+                        if (!data.equipment) {
+                            throw new Error((data && data.message) || "No equipment matches this QR code.");
+                        }
+                        return { kind: "equipment", equipment: data.equipment };
                     })
-                    .then((equipment) => {
+                    .then((result) => {
+                        if (result.kind === "computer_set") {
+                            closeScanner();
+                            openComputerSetMemberPicker(result.set, result.members);
+                            return;
+                        }
+                        const equipment = result.equipment;
                         const already = selectedEquipmentItems.some(
                             (item) => item.type === "id" && String(item.id) === String(equipment.equipment_id),
                         );
@@ -8598,6 +8611,91 @@ toggleRoomBtn.addEventListener('click', function () {
                         setStatus(liveRunning ? "Scan another QR code." : "");
                         setTimeout(resumeScanning, 1500);
                     });
+            }
+
+            function openComputerSetMemberPicker(setInfo, members) {
+                let modal = document.getElementById("reportComputerSetPickerModal");
+                if (!modal) {
+                    modal = document.createElement("div");
+                    modal.id = "reportComputerSetPickerModal";
+                    modal.className = "fixed inset-0 z-[12050] hidden items-center justify-center bg-black/50 p-4";
+                    modal.innerHTML = `
+                        <div class="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+                            <div class="flex items-start justify-between gap-3 border-b border-slate-100 px-5 py-4">
+                                <div class="min-w-0">
+                                    <p class="text-[11px] font-bold uppercase tracking-wider text-blue-700">Computer Set QR</p>
+                                    <h3 id="reportCsetPickerTitle" class="truncate text-base font-semibold text-slate-900">Select equipment unit</h3>
+                                    <p id="reportCsetPickerSub" class="mt-0.5 text-xs text-slate-500">Pick which unit in this set has the issue.</p>
+                                </div>
+                                <button type="button" id="reportCsetPickerClose" class="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label="Close">&times;</button>
+                            </div>
+                            <div id="reportCsetPickerList" class="max-h-80 divide-y divide-slate-100 overflow-y-auto p-2"></div>
+                        </div>
+                    `;
+                    document.body.appendChild(modal);
+                    modal.addEventListener("click", (e) => {
+                        if (e.target === modal) modal.classList.add("hidden");
+                    });
+                    modal.querySelector("#reportCsetPickerClose")?.addEventListener("click", () => {
+                        modal.classList.add("hidden");
+                    });
+                }
+
+                const titleEl = modal.querySelector("#reportCsetPickerTitle");
+                const subEl = modal.querySelector("#reportCsetPickerSub");
+                const listEl = modal.querySelector("#reportCsetPickerList");
+                if (titleEl) titleEl.textContent = setInfo.name || setInfo.tag || "Computer Set";
+                if (subEl) {
+                    subEl.textContent = [setInfo.tag, setInfo.location].filter(Boolean).join(" · ") || "Pick which unit in this set has the issue.";
+                }
+                if (listEl) {
+                    listEl.replaceChildren();
+                    if (!members.length) {
+                        listEl.innerHTML = '<p class="px-3 py-6 text-center text-xs text-slate-500">No equipment units are linked to this computer set.</p>';
+                    } else {
+                        members.forEach((m) => {
+                            const canReport = m.can_report !== false;
+                            const already = selectedEquipmentItems.some(
+                                (item) => item.type === "id" && String(item.id) === String(m.equipment_id)
+                            );
+                            const btn = document.createElement("button");
+                            btn.type = "button";
+                            btn.disabled = !canReport || already;
+                            btn.className = "flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left transition " +
+                                (canReport && !already
+                                    ? "hover:bg-blue-50/70 cursor-pointer"
+                                    : "opacity-55 cursor-not-allowed bg-slate-50/60");
+                            const tagBits = [m.equipment_asset_tag, m.equipment_serial_number ? "SN " + m.equipment_serial_number : ""].filter(Boolean).join(" · ");
+                            const statusNote = already
+                                ? "Already added"
+                                : (!canReport ? (m.report_block_reason || "Cannot be reported") : (m.equipment_condition_status || "Select"));
+                            btn.innerHTML = `
+                                <div class="min-w-0">
+                                    <p class="truncate text-sm font-semibold text-slate-900"></p>
+                                    <p class="truncate text-xs text-slate-500"></p>
+                                </div>
+                                <span class="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${canReport && !already ? 'bg-blue-50 text-blue-700' : 'bg-slate-100 text-slate-500'}"></span>
+                            `;
+                            btn.querySelector("p:first-child").textContent = m.equipment_name || "Equipment";
+                            btn.querySelector("p:last-child").textContent = tagBits || m.location || "";
+                            btn.querySelector("span").textContent = statusNote;
+                            if (canReport && !already) {
+                                btn.addEventListener("click", () => {
+                                    modal.classList.add("hidden");
+                                    applyEquipment({
+                                        equipment_id: m.equipment_id,
+                                        equipment_name: m.equipment_name,
+                                        room_id: m.room_id || setInfo.room_id,
+                                        location: m.location || setInfo.location || "",
+                                    });
+                                });
+                            }
+                            listEl.appendChild(btn);
+                        });
+                    }
+                }
+                modal.classList.remove("hidden");
+                modal.classList.add("flex");
             }
 
             function applyEquipment(equipment) {
@@ -9292,11 +9390,15 @@ toggleRoomBtn.addEventListener('click', function () {
                 selectedEquipmentItems = [];
                 renderSelectedEquipment();
 
-                const successText =
+                const baseSuccessText =
                     data.message ||
                     (data.ticket_code
                         ? "Maintenance report " + data.ticket_code + " submitted successfully."
                         : "Report submitted successfully.");
+                const prioritySuffix = data.severity
+                    ? " Priority: " + data.severity + (data.severity_reason ? " (" + data.severity_reason + ")" : "") + "."
+                    : "";
+                const successText = baseSuccessText + prioritySuffix;
 
                 await paayoSwal({
                     tone: "success",

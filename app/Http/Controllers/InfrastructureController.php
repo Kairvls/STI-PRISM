@@ -2014,17 +2014,10 @@ class InfrastructureController extends Controller
         ] + EquipmentAcquisition::validationRules());
 
         $items = array_values($validated['items'] ?? []);
-
-        if (
-            ($validated['equipment_tracking_mode'] ?? '') === EquipmentTrackingModes::BULK
-            && EquipmentTrackingModes::requiresIndividualForCategory(
-                (int) ($validated['equipment_category_id'] ?? 0)
-            )
-        ) {
-            throw ValidationException::withMessages([
-                'equipment_tracking_mode' => 'Computer Equipment must be stocked as Individual units (one identity per piece). Use quantity to add many.',
-            ]);
-        }
+        $validated['equipment_tracking_mode'] = EquipmentTrackingModes::INDIVIDUAL;
+        $categoryNameForTag = DB::table('equipment_categories_table')
+            ->where('equipment_category_id', (int) ($validated['equipment_category_id'] ?? 0))
+            ->value('equipment_category_name');
 
         $custodianId = (int) ($validated['custodian_id'] ?? 0);
         if ($custodianId > 0) {
@@ -2109,6 +2102,8 @@ class InfrastructureController extends Controller
 
             $custodianId,
 
+            $categoryNameForTag,
+
             &$created
 
         ) {
@@ -2161,6 +2156,17 @@ class InfrastructureController extends Controller
 
                 $itemPosition = $this->zonePosition((string) ($itemZone ?? ''));
 
+                $unitAssetTag = trim((string) (
+                    $item['equipment_asset_tag']
+                    ?? (((int) $validated['equipment_quantity'] === 1) ? ($validated['equipment_asset_tag'] ?? '') : '')
+                ));
+                if ($unitAssetTag === '') {
+                    $unitAssetTag = \App\Support\EquipmentIdentity::nextAssetTag(
+                        (string) $validated['equipment_name'],
+                        $categoryNameForTag ? (string) $categoryNameForTag : null
+                    );
+                }
+
                 $created->push(Equipment::create($intakeMeta + [
                     'equipment_room_id' => $validated['equipment_room_id'],
                     'equipment_name' => $validated['equipment_name'],
@@ -2174,10 +2180,9 @@ class InfrastructureController extends Controller
                         ?? ($validated['equipment_model'] ?? null),
                     'equipment_warranty_expiration' => $item['equipment_warranty_expiration']
                         ?? ($validated['equipment_warranty_expiration'] ?? null),
-                    'equipment_asset_tag' => $item['equipment_asset_tag']
-                        ?? ($validated['equipment_asset_tag'] ?? null),
+                    'equipment_asset_tag' => $unitAssetTag,
                     'equipment_serial_number' => $item['equipment_serial_number']
-                        ?? ($validated['equipment_serial_number'] ?? null),
+                        ?? (((int) $validated['equipment_quantity'] === 1) ? ($validated['equipment_serial_number'] ?? null) : null),
                     'equipment_current_location' => $itemZone,
                     'equipment_inventory_status' => $inventoryStatus,
                     'equipment_position_x' => $itemPosition['x'],

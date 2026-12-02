@@ -167,7 +167,7 @@ class ProcurementShareApproval
                 'atp' => self::namedOrPath('school-admin.atp.index', '/school-admin/authority-to-purchase', ['view_atp' => $id]),
                 'rfc' => self::namedOrPath('school-admin.rfc.index', '/school-admin/request-check', ['view_rfc' => $id]),
                 'dv' => null,
-                'rr' => url('/receiving/reports?view_rr='.$id),
+                'rr' => url('/receiving/reports?rr='.$id),
                 'liq' => url('/accounting/liquidation-reports/'.$id),
                 default => null,
             };

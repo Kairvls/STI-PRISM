@@ -147,10 +147,29 @@
                             <div>
                                 <div class="mb-3 flex items-center justify-between gap-3">
                                     <h4 class="text-sm font-semibold text-slate-800">Equipment profile</h4>
-                                    <a id="viewEquipmentProfileLink" href="#" target="_blank" rel="noopener" class="inline-flex items-center gap-1 text-xs font-semibold text-[#0025cc] hover:underline">
-                                        Open full profile <i data-lucide="external-link" class="h-3 w-3"></i>
+                                    <a id="viewEquipmentProfileLink" href="#" class="inline-flex items-center gap-1 text-xs font-semibold text-[#0025cc] hover:underline">
+                                        Open full profile <i data-lucide="arrow-right" class="h-3 w-3"></i>
                                     </a>
                                 </div>
+                                <button
+                                    type="button"
+                                    id="viewEquipmentQrCard"
+                                    onclick="openBorrowEquipmentQrLightbox()"
+                                    class="mb-3 hidden w-full items-center gap-3 rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2.5 text-left transition hover:border-blue-200 hover:bg-blue-50/40"
+                                    title="Click to enlarge QR code"
+                                >
+                                    <img
+                                        id="viewEquipmentQrThumb"
+                                        src=""
+                                        alt="Equipment QR code"
+                                        class="h-11 w-11 shrink-0 rounded-lg border border-slate-200 bg-white p-1 object-contain"
+                                    >
+                                    <div class="min-w-0 flex-1">
+                                        <p class="text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400">QR Code</p>
+                                        <p id="viewEquipmentQrCodeText" class="truncate font-mono text-xs font-bold text-slate-900">—</p>
+                                    </div>
+                                    <span class="shrink-0 text-xs font-semibold text-[#0025cc]">View</span>
+                                </button>
                                 <div id="viewEquipmentRows" class="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 bg-white"></div>
                             </div>
                             <div>
@@ -224,6 +243,33 @@
             </div>
         </aside>
     </div>
+
+{{-- Enlarged Equipment QR Lightbox (Borrowing Details) --}}
+<div
+    id="brwEquipmentQrLightbox"
+    onclick="if (event.target === this) closeBorrowEquipmentQrLightbox();"
+    class="fixed inset-0 z-[12000] hidden items-center justify-center bg-black/50 p-4"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="brwEquipmentQrLightboxTitle"
+>
+    <div class="relative w-full max-w-sm rounded-3xl border border-slate-200 bg-white p-6 text-center shadow-2xl">
+        <button
+            type="button"
+            onclick="closeBorrowEquipmentQrLightbox()"
+            class="absolute right-4 top-4 flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-900"
+            aria-label="Close QR preview"
+        >
+            <i data-lucide="x" class="h-4 w-4"></i>
+        </button>
+        <p id="brwEquipmentQrLightboxTitle" class="truncate px-6 text-sm font-semibold text-slate-900"></p>
+        <div class="mx-auto mt-4 inline-flex items-center justify-center rounded-2xl border border-slate-200 bg-white p-4">
+            <img id="brwEquipmentQrLightboxImg" src="" alt="Equipment QR code" class="h-60 w-60 object-contain">
+        </div>
+        <p class="mt-4 text-[11px] font-bold uppercase tracking-[0.14em] text-slate-400">QR CODE</p>
+        <p id="brwEquipmentQrLightboxCode" class="mt-1 break-all font-mono text-base font-bold tracking-wide text-slate-950"></p>
+    </div>
+</div>
 
 <script>
         function escapeHtml(value) {
@@ -619,6 +665,28 @@
 
                 const p = data.equipment || {};
                 const brandModel = [p.brand, p.model].filter(Boolean).join(" ");
+                const qrCodeVal = String(p.qr_code || "").trim();
+                const qrCard = document.getElementById("viewEquipmentQrCard");
+                const qrThumb = document.getElementById("viewEquipmentQrThumb");
+                const qrText = document.getElementById("viewEquipmentQrCodeText");
+                window.__brwEquipmentCurrentQr = {
+                    code: qrCodeVal,
+                    name: p.name || "Equipment",
+                    src: qrCodeVal ? ("/maintenance/equipment/qr-image/" + encodeURIComponent(qrCodeVal)) : "",
+                };
+                if (qrCard && qrThumb && qrText) {
+                    if (qrCodeVal !== "") {
+                        qrText.textContent = qrCodeVal;
+                        qrThumb.src = window.__brwEquipmentCurrentQr.src;
+                        qrCard.classList.remove("hidden");
+                        qrCard.classList.add("flex");
+                    } else {
+                        qrText.textContent = "—";
+                        qrThumb.removeAttribute("src");
+                        qrCard.classList.add("hidden");
+                        qrCard.classList.remove("flex");
+                    }
+                }
                 document.getElementById("viewEquipmentRows").innerHTML = [
                     detailRow("Name", escapeHtml(p.name || "—")),
                     detailRow("Asset tag", escapeHtml(p.asset_tag || "—")),
@@ -636,9 +704,12 @@
                     detailRow("Added to inventory", escapeHtml(formatViewDate(p.acquired_date || p.created_at))),
                     detailRow("Warranty until", escapeHtml(formatViewDate(p.warranty_expiration))),
                 ].join("");
-                document.getElementById("viewEquipmentProfileLink").href = BORROW_PROFILE_URL
+                const rawProfileUrl = BORROW_PROFILE_URL
                     ? BORROW_PROFILE_URL.replace("__ID__", encodeURIComponent(equipmentId))
                     : (p.view_url || `/maintenance/equipment/view/${equipmentId}`);
+                const baseProfileUrl = rawProfileUrl.split("?")[0];
+                document.getElementById("viewEquipmentProfileLink").href =
+                    `${baseProfileUrl}?return_to=${encodeURIComponent(window.location.href)}`;
 
                 borrowTimeline = {
                     events: data.events || [],
@@ -661,7 +732,31 @@
             }
         }
 
+        function openBorrowEquipmentQrLightbox() {
+            const info = window.__brwEquipmentCurrentQr || {};
+            if (!info.code || !info.src) return;
+            const modal = document.getElementById("brwEquipmentQrLightbox");
+            const img = document.getElementById("brwEquipmentQrLightboxImg");
+            const title = document.getElementById("brwEquipmentQrLightboxTitle");
+            const code = document.getElementById("brwEquipmentQrLightboxCode");
+            if (!modal || !img || !title || !code) return;
+            title.textContent = info.name || "Equipment";
+            img.src = info.src;
+            code.textContent = info.code;
+            modal.classList.remove("hidden");
+            modal.classList.add("flex");
+            if (window.lucide) lucide.createIcons();
+        }
+
+        function closeBorrowEquipmentQrLightbox() {
+            const modal = document.getElementById("brwEquipmentQrLightbox");
+            if (!modal) return;
+            modal.classList.add("hidden");
+            modal.classList.remove("flex");
+        }
+
         function closeViewModal() {
+            closeBorrowEquipmentQrLightbox();
             const modal = document.getElementById("viewModal");
             const panel = document.getElementById("viewModalPanel");
 

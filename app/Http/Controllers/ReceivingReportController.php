@@ -397,6 +397,12 @@ class ReceivingReportController extends Controller
                         if ($tItems === []) {
                             continue;
                         }
+                        if ($this->rrItemRowsError($tItems, $tAtpId, null)) {
+                            continue;
+                        }
+                        if ($this->validateRrItemsForFunding($tItems, $tRfcId, $tAtpId) !== null) {
+                            continue;
+                        }
 
                         $tPayload = [
                             'receiving_report_form_number' => RrFormNumber::allocateOnSubmit(null),
@@ -433,7 +439,7 @@ class ReceivingReportController extends Controller
                         }
 
                         $tId = DB::table('receiving_reports_table')->insertGetId($tPayload);
-                        $this->replaceItems($tId, $tItems, $request);
+                        $this->replaceItems($tId, $tItems, null);
                         $this->linkRfc($tRfcId, $tId);
                         $this->attachRelatedDocuments($tId, $tRfcId, $tAtpId);
                         $backOrders += $this->syncBackOrders($tId);
@@ -612,8 +618,12 @@ class ReceivingReportController extends Controller
                 return back()->with('error', 'Add at least one item with quantity of 1 or more before submitting.');
             }
 
-            if ($itemError = $this->rrItemRowsError($this->storedRrItemRows((int) $id), $atpId, (int) $id)) {
+            $storedRows = $this->storedRrItemRows((int) $id);
+            if ($itemError = $this->rrItemRowsError($storedRows, $atpId, (int) $id)) {
                 return back()->with('error', $itemError);
+            }
+            if ($fundingError = $this->validateRrItemsForFunding($storedRows, $rfcId, $atpId)) {
+                return back()->with('error', $fundingError);
             }
 
             $receivedName = trim((string) ($rr->receiving_report_received_by_name ?? ''));
@@ -711,8 +721,13 @@ class ReceivingReportController extends Controller
                     $skipped[] = $label.': add at least one item with quantity of 1 or more';
                     continue;
                 }
-                if ($itemError = $this->rrItemRowsError($this->storedRrItemRows((int) $id), $atpId, (int) $id)) {
+                $storedRows = $this->storedRrItemRows((int) $id);
+                if ($itemError = $this->rrItemRowsError($storedRows, $atpId, (int) $id)) {
                     $skipped[] = $label.': '.$itemError;
+                    continue;
+                }
+                if ($fundingError = $this->validateRrItemsForFunding($storedRows, $rfcId, $atpId)) {
+                    $skipped[] = $label.': '.$fundingError;
                     continue;
                 }
 
@@ -1220,7 +1235,7 @@ class ReceivingReportController extends Controller
 
             $itemRow = [
                 'receiving_report_id' => $rrId,
-                'receiving_report_item_quantity' => $qty ?: null,
+                'receiving_report_item_quantity' => ($qty !== null && $qty !== '') ? (int) $qty : null,
                 'receiving_report_item_unit' => $unit,
                 'receiving_report_item_article' => $article,
             ];
@@ -1977,7 +1992,6 @@ class ReceivingReportController extends Controller
                 if ($brand === '' && preg_match('/^(.+?)\s*\(([^()]{2,60})\)\s*$/u', $article, $m)) {
                     $brand = trim($m[2]);
                 }
-                $equipmentId = $equipmentByName->get(mb_strtolower($article));
                 $rows[] = [
                     'quantity' => $item->atp_quantity,
                     'ordered_qty' => $item->atp_quantity,
@@ -1988,7 +2002,7 @@ class ReceivingReportController extends Controller
                     'unit' => $item->atp_unit,
                     'article' => $item->atp_description,
                     'unit_price' => $item->atp_unit_price,
-                    'equipment_id' => $equipmentId ?: null,
+                    'equipment_id' => null,
                     'supplier_id' => $rfc->authority_purchase_supplier_id,
                     'supplier_name' => $from,
                 ];

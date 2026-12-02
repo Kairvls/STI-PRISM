@@ -1207,14 +1207,45 @@
                     <div class="mt-4 space-y-1.5 border-t border-slate-100 pt-3">
                         <p class="text-xs font-semibold text-slate-700">Existing files ({{ $attachments->count() }})</p>
                         @foreach ($attachments as $att)
-                            <div class="flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs">
-                                <a href="{{ route($routePrefix.'.canvass.attachments.download', $att->canvass_attachment_id) }}" class="truncate font-medium text-blue-700 hover:underline">
+                            <div class="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs" data-existing-att-row="{{ $att->canvass_attachment_id }}">
+                                <a href="{{ route($routePrefix.'.canvass.attachments.download', $att->canvass_attachment_id) }}" class="min-w-0 flex-1 truncate font-medium text-blue-700 hover:underline">
                                     {{ $att->canvass_attachment_original_name }}
                                 </a>
-                                <span class="ml-3 shrink-0 text-slate-400">{{ number_format(($att->canvass_attachment_size ?? 0) / 1024, 1) }} KB</span>
+                                <span class="shrink-0 text-slate-400">{{ number_format(($att->canvass_attachment_size ?? 0) / 1024, 1) }} KB</span>
+                                <button
+                                    type="button"
+                                    onclick="deleteExistingCanvassAttachment('{{ route($routePrefix.'.canvass.attachments.destroy', $att->canvass_attachment_id) }}', {{ (int) $att->canvass_attachment_id }}, this)"
+                                    class="shrink-0 rounded-md px-2 py-0.5 text-[11px] font-semibold text-rose-600 transition hover:bg-rose-50 hover:text-rose-700"
+                                >
+                                    Remove
+                                </button>
                             </div>
                         @endforeach
                     </div>
+                    <script>
+                        window.deleteExistingCanvassAttachment = async function (url, attId, btn) {
+                            if (!confirm('Remove this attachment from the canvass?')) return;
+                            if (btn) btn.disabled = true;
+                            try {
+                                const token = document.querySelector('meta[name="csrf-token"]')?.content
+                                    || document.querySelector('input[name="_token"]')?.value || '';
+                                const res = await fetch(url, {
+                                    method: 'DELETE',
+                                    headers: {
+                                        'X-CSRF-TOKEN': token,
+                                        'X-Requested-With': 'XMLHttpRequest',
+                                        'Accept': 'application/json',
+                                    },
+                                    credentials: 'same-origin',
+                                });
+                                if (!res.ok) throw new Error('Could not remove attachment.');
+                                document.querySelector('[data-existing-att-row="' + attId + '"]')?.remove();
+                            } catch (e) {
+                                alert(e.message || 'Could not remove attachment.');
+                                if (btn) btn.disabled = false;
+                            }
+                        };
+                    </script>
                 @endif
             </div>
         </div>

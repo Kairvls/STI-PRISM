@@ -294,7 +294,7 @@ class ProcurementCompletion
                 'replacement_completed',
                 'PROC',
                 $prId,
-                '/maintenance/inventory'
+                '/maintenance/equipment/inventory'
             );
         }
     }

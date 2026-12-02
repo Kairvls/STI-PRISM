@@ -70,10 +70,10 @@ class EquipmentTrackingModes
         return $name !== '' && str_contains($name, 'computer equipment');
     }
 
-    /** Computer Equipment must stock as Individual units. */
+    /** All equipment stocks as Individual units (1 unique Asset Tag & QR per physical unit). */
     public static function requiresIndividualForCategory(?int $categoryId = null, ?string $categoryName = null): bool
     {
-        return self::isComputerEquipmentCategory($categoryId, $categoryName);
+        return true;
     }
 
     /**

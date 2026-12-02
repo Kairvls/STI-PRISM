@@ -439,6 +439,10 @@ class ReporterController extends Controller
                 'report_id' => $result['report_id'] ?? null,
                 'ticket_code' => $result['ticket_code'] ?? null,
                 'item_count' => $result['item_count'] ?? null,
+                'repeat_count' => $result['repeat_count'] ?? null,
+                'severity' => $result['severity'] ?? null,
+                'severity_reason' => $result['severity_reason'] ?? null,
+                'urgency' => $result['urgency'] ?? null,
                 'merged' => $result['merged'] ?? null,
                 'errors' => $result['errors'] ?? null,
             ], fn ($value) => $value !== null)
@@ -838,6 +842,7 @@ class ReporterController extends Controller
             'success' => true,
             'borrower' => $borrower,
             'caution' => $borrowing->cautionForReporter($reporter),
+            'block_status' => \App\Support\BorrowerBlocklist::statusForReporter($reporter),
             'equipment' => $borrowing->borrowableCatalog(),
             'event_names' => EventNames::options()
                 ->map(fn ($row) => (string) $row->event_name_label)
@@ -901,6 +906,16 @@ class ReporterController extends Controller
             ], 422);
         }
 
+        $blockStatus = \App\Support\BorrowerBlocklist::statusForReporter($reporter);
+        if (! empty($blockStatus['blocked']) && empty($blockStatus['has_active_pass'])) {
+            return response()->json([
+                'success' => false,
+                'blocked' => true,
+                'block_status' => $blockStatus,
+                'message' => 'Your borrowing access is currently restricted. Submit an urgent borrow request for System Administrator approval.',
+            ], 403);
+        }
+
         $payload = $request->only([
             'borrowing_date',
             'borrowing_expected_return_date',
@@ -936,6 +951,19 @@ class ReporterController extends Controller
 
         $lineCount = (int) ($result['line_count'] ?? 0);
         $slip = $result['slip_no'] ?? null;
+        if (
+            $slip
+            && ! empty($blockStatus['blocked'])
+            && ! empty($blockStatus['has_active_pass'])
+            && Schema::hasColumn('borrowing_records_table', 'borrowing_is_watched')
+        ) {
+            DB::table('borrowing_records_table')
+                ->where('borrowing_transaction_no', (string) $slip)
+                ->update([
+                    'borrowing_is_watched' => true,
+                    'borrowing_override_request_id' => $blockStatus['pass_override_id'] ?? null,
+                ]);
+        }
         if ($slip) {
             \App\Support\BorrowingDecisionMail::sendSubmitted((string) $slip);
         }
@@ -957,6 +985,49 @@ class ReporterController extends Controller
             'borrow_from' => $borrowFrom,
             'expected_return' => $expectedReturn,
             'next_step' => 'A confirmation was sent to your email. Wait for the property custodian to review your request — you’ll be notified by email once it’s approved for pickup.',
+        ]);
+    }
+
+    public function storeUrgentBorrowRequest(Request $request)
+    {
+        $reporter = ReporterPins::sessionReporter($request);
+
+        if (! $reporter) {
+            return response()->json([
+                'success' => false,
+                'pin_required' => true,
+                'message' => 'Your verification expired. Enter your employee ID and PIN again.',
+            ], 401);
+        }
+
+        $validated = $request->validate([
+            'urgent_purpose' => ['required', 'string', 'min:10', 'max:800'],
+        ], [
+            'urgent_purpose.required' => 'Please explain why you urgently need to borrow equipment.',
+            'urgent_purpose.min' => 'Please provide a brief explanation (at least 10 characters).',
+        ]);
+
+        try {
+            $override = \App\Support\BorrowerBlocklist::submitUrgentRequest(
+                $reporter,
+                $validated['urgent_purpose']
+            );
+        } catch (RuntimeException $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], 422);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Your urgent borrow request was sent to the System Administrator. You will receive an email once reviewed.',
+            'pending_request' => [
+                'override_id' => (int) $override->override_id,
+                'urgent_purpose' => (string) $override->urgent_purpose,
+                'created_at' => now()->format('M j, Y g:i A'),
+            ],
+            'block_status' => \App\Support\BorrowerBlocklist::statusForReporter($reporter),
         ]);
     }
 

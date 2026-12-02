@@ -29,6 +29,33 @@
             </aside>
         </div>
 
+        {{-- Enlarged QR Code Lightbox --}}
+        <div
+            id="eqAssetQrLightbox"
+            onclick="if (event.target === this) closeEquipmentQrLightbox();"
+            class="fixed inset-0 z-[12000] hidden items-center justify-center bg-black/50 p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="eqAssetQrLightboxTitle"
+        >
+            <div class="relative w-full max-w-sm rounded-3xl border border-slate-200 bg-white p-6 text-center shadow-2xl">
+                <button
+                    type="button"
+                    onclick="closeEquipmentQrLightbox()"
+                    class="absolute right-4 top-4 flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-900"
+                    aria-label="Close QR preview"
+                >
+                    <i data-lucide="x" class="h-4 w-4"></i>
+                </button>
+                <p id="eqAssetQrLightboxTitle" class="truncate px-6 text-sm font-semibold text-slate-900"></p>
+                <div class="mx-auto mt-4 inline-flex items-center justify-center rounded-2xl border border-slate-200 bg-white p-4">
+                    <img id="eqAssetQrLightboxImg" src="" alt="Equipment QR code" class="h-60 w-60 object-contain">
+                </div>
+                <p class="mt-4 text-[11px] font-bold uppercase tracking-[0.14em] text-slate-400">QR CODE</p>
+                <p id="eqAssetQrLightboxCode" class="mt-1 break-all font-mono text-base font-bold tracking-wide text-slate-950"></p>
+            </div>
+        </div>
+
         <style>
             .eq-drawer-scroll {
                 scrollbar-width: thin;
@@ -518,6 +545,38 @@
             applyEquipmentStatusBadge(asset.inventory_status);
             applyEquipmentConditionBadge(asset.condition);
             applyEquipmentPlacementBadge(asset.room_type);
+
+            const isBorrowable = asset.is_borrowable !== false && asset.is_borrowable !== 0 && asset.is_borrowable !== '0';
+            const borrowableLabel = isBorrowable ? 'Borrowable' : 'Not borrowable';
+            setEquipmentModalText('eqAssetModal_borrowable', borrowableLabel);
+            const borrowableBadge = document.getElementById('eqAssetModal_borrowable_badge');
+            if (borrowableBadge) {
+                borrowableBadge.textContent = borrowableLabel;
+                borrowableBadge.className = 'inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium '
+                    + (isBorrowable ? 'bg-indigo-50 text-indigo-700' : 'bg-slate-100 text-slate-600');
+            }
+
+            const qrCodeVal = String(asset.qr_code || '').trim();
+            const qrRow = document.getElementById('eqAssetModal_qr_row');
+            const qrThumb = document.getElementById('eqAssetModal_qr_thumb');
+            const qrMeta = document.getElementById('eqAssetModal_meta_qr');
+            window.__eqAssetCurrentQr = {
+                code: qrCodeVal,
+                name: asset.name || 'Equipment',
+                src: qrCodeVal ? ('/maintenance/equipment/qr-image/' + encodeURIComponent(qrCodeVal)) : '',
+            };
+            if (qrRow && qrThumb && qrMeta) {
+                if (qrCodeVal !== '') {
+                    qrMeta.textContent = qrCodeVal;
+                    qrThumb.src = window.__eqAssetCurrentQr.src;
+                    qrRow.classList.remove('hidden');
+                } else {
+                    qrMeta.textContent = '—';
+                    qrThumb.removeAttribute('src');
+                    qrRow.classList.add('hidden');
+                }
+            }
+
             switchEquipmentModalTab('overview');
 
             const profileLink = document.getElementById('eqAssetModal_profile_link');
@@ -597,6 +656,38 @@
 
             if (window.lucide) window.lucide.createIcons();
         }
+
+        function openEquipmentQrLightbox() {
+            const info = window.__eqAssetCurrentQr || {};
+            if (!info.code || !info.src) return;
+            const modal = document.getElementById('eqAssetQrLightbox');
+            const img = document.getElementById('eqAssetQrLightboxImg');
+            const codeEl = document.getElementById('eqAssetQrLightboxCode');
+            const titleEl = document.getElementById('eqAssetQrLightboxTitle');
+            if (!modal || !img || !codeEl) return;
+            img.src = info.src;
+            codeEl.textContent = info.code;
+            if (titleEl) titleEl.textContent = info.name || '';
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            if (window.lucide) window.lucide.createIcons();
+        }
+
+        function closeEquipmentQrLightbox() {
+            const modal = document.getElementById('eqAssetQrLightbox');
+            if (!modal) return;
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        document.addEventListener('keydown', function (e) {
+            if (e.key !== 'Escape') return;
+            const qrModal = document.getElementById('eqAssetQrLightbox');
+            if (qrModal && !qrModal.classList.contains('hidden')) {
+                e.preventDefault();
+                closeEquipmentQrLightbox();
+            }
+        });
 
         function closeEquipmentModal() {
             equipmentModalLifecycleRequest++;

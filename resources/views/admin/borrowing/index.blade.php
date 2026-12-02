@@ -7,11 +7,15 @@
 @section ("content")
 
 @php
-    $activeView = ($activeView ?? 'records') === 'borrowers' && empty($showArchived) ? 'borrowers' : 'records';
+    $activeView = in_array($activeView ?? 'records', ['borrowers', 'available', 'urgent'], true) && empty($showArchived)
+        ? $activeView
+        : 'records';
     $borrowFeeRates = \App\Support\BorrowingFees::rates();
     $canEditBorrowFees = \App\Support\RoleAccess::isAdmin();
     $overdueCount = (int) ($overdueBorrowings ?? 0);
     $borrowersTotalCount = (int) ($borrowerDirectoryStats['total'] ?? 0);
+    $availableTotalCount = (int) ($availableEquipmentCount ?? 0);
+    $urgentWatchedTotal = (int) ($urgentWatchedCount ?? 0);
     $isOverdueOnly = request('status') === 'Overdue' || !empty($attentionFocus);
 
     $hasActiveSearch = request()->filled('search');
@@ -34,6 +38,10 @@
                     Archived Borrowing
                 @elseif ($activeView === 'borrowers')
                     Borrowers List
+                @elseif ($activeView === 'available')
+                    Available to Borrow
+                @elseif ($activeView === 'urgent')
+                    Urgent &amp; Watched
                 @else
                     Borrowing
                 @endif
@@ -41,6 +49,10 @@
             <span class="inline-flex shrink-0 items-center rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
                 @if ($activeView === 'borrowers')
                     {{ number_format($borrowersTotalCount) }} {{ \Illuminate\Support\Str::plural('borrower', $borrowersTotalCount) }}
+                @elseif ($activeView === 'available')
+                    {{ number_format($availableTotalCount) }} {{ \Illuminate\Support\Str::plural('item', $availableTotalCount) }}
+                @elseif ($activeView === 'urgent')
+                    {{ number_format($urgentWatchedTotal) }} active
                 @else
                     {{ number_format($borrowings->total()) }} {{ \Illuminate\Support\Str::plural('record', $borrowings->total()) }}
                 @endif
@@ -181,7 +193,7 @@
         </div>
     </div>
 
-    {{-- SEGMENTED VIEW TABS (matching Equipment Inventory: Borrowing records | Borrowers list) --}}
+    {{-- SEGMENTED VIEW TABS (Borrowing records | Borrowers list | Available to borrow | Urgent & Watched) --}}
     <div id="borrowing-tables" class="flex flex-wrap items-center justify-between gap-2 scroll-mt-24">
         <div class="inline-flex rounded-xl bg-slate-100 p-1" role="tablist" aria-label="Borrowing view">
             <a
@@ -206,6 +218,28 @@
                 <span class="rounded-full px-1.5 text-[11px] font-semibold {{ $activeView === 'borrowers' ? 'bg-slate-100 text-slate-600' : 'bg-white text-slate-500' }}">{{ number_format($borrowersTotalCount) }}</span>
             </a>
 
+            <a
+                href="{{ route('admin.borrowing.index', ['view' => 'available']) }}"
+                role="tab"
+                aria-selected="{{ $activeView === 'available' ? 'true' : 'false' }}"
+                class="inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition {{ $activeView === 'available' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800' }}"
+            >
+                <i data-lucide="package-check" class="h-4 w-4"></i>
+                <span>Available to borrow</span>
+                <span class="rounded-full px-1.5 text-[11px] font-semibold {{ $activeView === 'available' ? 'bg-slate-100 text-slate-600' : 'bg-white text-slate-500' }}">{{ number_format($availableTotalCount) }}</span>
+            </a>
+
+            <a
+                href="{{ route('admin.borrowing.index', ['view' => 'urgent']) }}"
+                role="tab"
+                aria-selected="{{ $activeView === 'urgent' ? 'true' : 'false' }}"
+                class="inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition {{ $activeView === 'urgent' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800' }}"
+            >
+                <i data-lucide="shield-alert" class="h-4 w-4 {{ $urgentWatchedTotal > 0 ? 'text-amber-600' : '' }}"></i>
+                <span>Urgent &amp; Watched</span>
+                <span class="rounded-full px-1.5 text-[11px] font-semibold {{ $urgentWatchedTotal > 0 ? 'bg-amber-500 text-white' : ($activeView === 'urgent' ? 'bg-slate-100 text-slate-600' : 'bg-white text-slate-500') }}">{{ number_format($urgentWatchedTotal) }}</span>
+            </a>
+
             @if (!empty($showArchived))
                 <span
                     role="tab"
@@ -222,6 +256,10 @@
 
     @if ($activeView === 'borrowers')
         @include('admin.borrowing.partials.borrowers-tab')
+    @elseif ($activeView === 'available')
+        @include('admin.borrowing.partials.available-tab')
+    @elseif ($activeView === 'urgent')
+        @include('admin.borrowing.partials.urgent-watched-tab')
     @else
         @include('partials.attention-focus-chip', ['focus' => $attentionFocus ?? null, 'total' => $borrowings->total()])
 
@@ -387,7 +425,7 @@
             </div>
 
             {{-- TABLE --}}
-            <div class="overflow-x-auto">
+            <div class="overflow-x-auto lg:overflow-visible">
                 <table class="w-full text-left">
                     <thead class="border-b border-slate-200 bg-slate-50/70">
                         <tr class="text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500">
@@ -544,6 +582,28 @@
                                                 >
                                                     <i data-lucide="alert-triangle" class="h-3 w-3"></i>
                                                     Caution
+                                                </span>
+                                            @endif
+                                            @php
+                                                $rowBlockEntry = ($activeBlockLookup['by_name'][mb_strtolower(trim((string) ($record->borrowing_borrower_name ?? '')))] ?? null);
+                                                $rowIsWatched = !empty($record->borrowing_is_watched) || $slipItems->contains(fn ($s) => !empty($s->borrowing_is_watched));
+                                            @endphp
+                                            @if ($rowBlockEntry)
+                                                <span
+                                                    class="inline-flex items-center gap-1 rounded-md bg-rose-600 px-1.5 py-0.5 text-[10px] font-semibold text-white"
+                                                    title="Restricted: {{ $rowBlockEntry->block_reason }}"
+                                                >
+                                                    <i data-lucide="ban" class="h-2.5 w-2.5"></i>
+                                                    Restricted
+                                                </span>
+                                            @endif
+                                            @if ($rowIsWatched)
+                                                <span
+                                                    class="inline-flex items-center gap-1 rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900 ring-1 ring-amber-300/80"
+                                                    title="Borrowed under an approved urgent override pass — watch closely for on-time return."
+                                                >
+                                                    <i data-lucide="eye" class="h-2.5 w-2.5"></i>
+                                                    Watched
                                                 </span>
                                             @endif
                                         </div>
@@ -2422,11 +2482,18 @@
             syncBorrowScheduleDates();
         }
 
-        function openBorrowModal() {
+        function openBorrowModal(preselectEquipmentId = null) {
             const modal = document.getElementById("borrowModal");
             if (!modal) return;
-            if (modal._x_dataStack?.[0]?.reset) {
-                modal._x_dataStack[0].reset();
+            const cartData = modal._x_dataStack?.[0];
+            if (cartData?.reset) {
+                cartData.reset();
+            }
+            if (preselectEquipmentId && cartData && typeof cartData.addItem === 'function') {
+                const match = (cartData.catalog || []).find((item) => Number(item.id) === Number(preselectEquipmentId));
+                if (match) {
+                    cartData.addItem(match);
+                }
             }
             const nameInput = document.querySelector('#borrowModal [name="borrowing_borrower_name"]');
             if (typeof updateBorrowerCaution === 'function') {
@@ -3739,6 +3806,158 @@
             });
         @endif
 
+        function openBlockBorrowerModal(payload) {
+            const modal = document.getElementById('blockBorrowerModal');
+            if (!modal) return;
+            const name = payload?.name || '';
+            document.getElementById('blockBorrowerNameInput').value = name;
+            document.getElementById('blockBorrowerCustodianInput').value = payload?.custodian_id || '';
+            document.getElementById('blockBorrowerDisplayName').textContent = name;
+            const reasonEl = document.getElementById('blockBorrowerReasonInput');
+            if (reasonEl) {
+                if ((payload?.overdue || 0) > 0) {
+                    reasonEl.value = 'Has ' + payload.overdue + ' overdue unreturned equipment item(s). Please return them before borrowing again.';
+                } else if ((payload?.open || 0) > 0) {
+                    reasonEl.value = 'Has ' + payload.open + ' unreturned equipment item(s). Clear pending returns first.';
+                } else {
+                    reasonEl.value = '';
+                }
+            }
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            if (reasonEl) setTimeout(() => reasonEl.focus(), 40);
+        }
+
+        function closeBlockBorrowerModal() {
+            const modal = document.getElementById('blockBorrowerModal');
+            if (!modal) return;
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function openRejectOverrideModal(overrideId, borrowerName) {
+            const modal = document.getElementById('rejectOverrideModal');
+            const form = document.getElementById('rejectOverrideForm');
+            if (!modal || !form) return;
+            form.action = @json(url('/admin/borrowing/overrides')) + '/' + encodeURIComponent(overrideId) + '/reject';
+            document.getElementById('rejectOverrideBorrowerName').textContent = borrowerName || 'this borrower';
+            const remarks = document.getElementById('rejectOverrideRemarks');
+            if (remarks) remarks.value = '';
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            if (remarks) setTimeout(() => remarks.focus(), 40);
+        }
+
+        function closeRejectOverrideModal() {
+            const modal = document.getElementById('rejectOverrideModal');
+            if (!modal) return;
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
     </script>
+
+    {{-- BLOCK BORROWER MODAL --}}
+    <div
+        id="blockBorrowerModal"
+        onclick="if (event.target === this) closeBlockBorrowerModal();"
+        class="fixed inset-0 z-[120] hidden items-center justify-center bg-black/50 p-4"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="blockBorrowerModalTitle"
+    >
+        <form method="POST" action="{{ route('admin.borrowing.block') }}" class="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+            @csrf
+            <input type="hidden" id="blockBorrowerNameInput" name="borrower_name" value="">
+            <input type="hidden" id="blockBorrowerCustodianInput" name="borrower_custodian_id" value="">
+
+            <div class="flex items-start justify-between gap-3 border-b border-slate-100 px-5 py-4">
+                <div>
+                    <h3 id="blockBorrowerModalTitle" class="text-base font-semibold text-slate-950">Restrict borrower</h3>
+                    <p class="mt-0.5 text-xs text-slate-500">
+                        Block <span id="blockBorrowerDisplayName" class="font-semibold text-slate-800"></span> from submitting new borrow requests.
+                    </p>
+                </div>
+                <button type="button" onclick="closeBlockBorrowerModal()" class="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label="Close">
+                    <i data-lucide="x" class="h-4 w-4"></i>
+                </button>
+            </div>
+
+            <div class="space-y-3 px-5 py-4">
+                <div>
+                    <label for="blockBorrowerReasonInput" class="mb-1.5 block text-xs font-semibold text-slate-700">
+                        Reason shown to borrower <span class="text-rose-500">*</span>
+                    </label>
+                    <textarea
+                        id="blockBorrowerReasonInput"
+                        name="block_reason"
+                        rows="3"
+                        required
+                        minlength="5"
+                        maxlength="500"
+                        placeholder="e.g. Unreturned overdue LCD Projector and Monitor. Return items to Property Office first."
+                        class="w-full resize-none rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 outline-none transition focus:border-slate-400 focus:bg-white"
+                    ></textarea>
+                    <p class="mt-1 text-[11px] text-slate-400">If they have an emergency, they can still submit an urgent purpose request for your approval.</p>
+                </div>
+            </div>
+
+            <div class="flex items-center justify-end gap-2 border-t border-slate-100 bg-slate-50/60 px-5 py-3">
+                <button type="button" onclick="closeBlockBorrowerModal()" class="inline-flex h-9 items-center rounded-lg border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 hover:bg-slate-50">
+                    Cancel
+                </button>
+                <button type="submit" class="inline-flex h-9 items-center gap-1.5 rounded-lg bg-rose-600 px-4 text-xs font-semibold text-white shadow-sm hover:bg-rose-700">
+                    <i data-lucide="ban" class="h-3.5 w-3.5"></i>
+                    <span>Restrict borrower</span>
+                </button>
+            </div>
+        </form>
+    </div>
+
+    {{-- REJECT URGENT OVERRIDE MODAL --}}
+    <div
+        id="rejectOverrideModal"
+        onclick="if (event.target === this) closeRejectOverrideModal();"
+        class="fixed inset-0 z-[120] hidden items-center justify-center bg-black/50 p-4"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="rejectOverrideModalTitle"
+    >
+        <form id="rejectOverrideForm" method="POST" action="" class="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+            @csrf
+            <div class="flex items-start justify-between gap-3 border-b border-slate-100 px-5 py-4">
+                <div>
+                    <h3 id="rejectOverrideModalTitle" class="text-base font-semibold text-slate-950">Reject urgent borrow request</h3>
+                    <p class="mt-0.5 text-xs text-slate-500">
+                        Decline temporary borrow pass for <span id="rejectOverrideBorrowerName" class="font-semibold text-slate-800"></span>.
+                    </p>
+                </div>
+                <button type="button" onclick="closeRejectOverrideModal()" class="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label="Close">
+                    <i data-lucide="x" class="h-4 w-4"></i>
+                </button>
+            </div>
+
+            <div class="px-5 py-4">
+                <label for="rejectOverrideRemarks" class="mb-1.5 block text-xs font-semibold text-slate-700">Remarks (optional)</label>
+                <textarea
+                    id="rejectOverrideRemarks"
+                    name="review_remarks"
+                    rows="3"
+                    maxlength="500"
+                    placeholder="e.g. Please return your overdue equipment first before borrowing another unit."
+                    class="w-full resize-none rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 outline-none transition focus:border-slate-400 focus:bg-white"
+                ></textarea>
+            </div>
+
+            <div class="flex items-center justify-end gap-2 border-t border-slate-100 bg-slate-50/60 px-5 py-3">
+                <button type="button" onclick="closeRejectOverrideModal()" class="inline-flex h-9 items-center rounded-lg border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 hover:bg-slate-50">
+                    Cancel
+                </button>
+                <button type="submit" class="inline-flex h-9 items-center rounded-lg bg-rose-600 px-4 text-xs font-semibold text-white shadow-sm hover:bg-rose-700">
+                    Reject request
+                </button>
+            </div>
+        </form>
+    </div>
 
 @endsection

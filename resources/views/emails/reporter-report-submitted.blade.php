@@ -39,6 +39,11 @@
                                             @if (!empty($item['room']))
                                                 <span style="color:#9aa3b5;"> · {{ $item['room'] }}</span>
                                             @endif
+                                            @if (!empty($item['identity']))
+                                                <div style="margin-top:3px;font-size:12px;color:#64748b;font-family:Consolas,'Courier New',monospace;">
+                                                    {{ $item['identity'] }}
+                                                </div>
+                                            @endif
                                             @if (!empty($item['issue']))
                                                 <div style="margin-top:4px;color:#6b7280;">Issue: {{ $item['issue'] }}</div>
                                             @endif

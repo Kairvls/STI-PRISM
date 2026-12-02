@@ -96,6 +96,11 @@ Route::post(
     [MobileBorrowController::class, 'store']
 )->middleware('throttle:10,1');
 
+Route::post(
+    '/reporter/borrow/urgent-request',
+    [MobileBorrowController::class, 'storeUrgentRequest']
+)->middleware('throttle:10,1');
+
 Route::get(
 
     '/reporter/{employeeId}',

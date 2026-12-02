@@ -635,10 +635,23 @@ class ReceivingController extends Controller
                 $rr = DB::table('receiving_reports_table')
                     ->where('receiving_report_id', $id)
                     ->whereIn('receiving_report_status', ['Pending', 'Submitted', 'Resubmitted', 'Under Review'])
+                    ->when(
+                        Schema::hasColumn('receiving_reports_table', 'receiving_report_is_archived'),
+                        fn ($q) => $q->where(fn ($inner) => $inner->whereNull('receiving_report_is_archived')->orWhere('receiving_report_is_archived', 0))
+                    )
                     ->lockForUpdate()
                     ->first();
                 if (!$rr) {
                     $skipped[] = 'RR #'.$id;
+                    continue;
+                }
+                if (
+                    Schema::hasColumn('receiving_reports_table', 'receiving_report_assigned_reviewer_id')
+                    && ! \App\Support\ReviewerAssignment::canAct(
+                        isset($rr->receiving_report_assigned_reviewer_id) ? (int) $rr->receiving_report_assigned_reviewer_id : null
+                    )
+                ) {
+                    $skipped[] = ($rr->receiving_report_form_number ?: 'RR #'.$id).': assigned to another receiving officer';
                     continue;
                 }
 
@@ -1599,36 +1612,49 @@ class ReceivingController extends Controller
             return null;
         }
 
-        $equipment = [
-            'equipment_name' => $item->receiving_report_item_article
-                ?? $item->atp_description
-                ?? 'Received item',
-            'equipment_quantity' => (int) ($item->receiving_report_item_quantity ?? $item->atp_quantity ?? 1),
-        ];
-        foreach ([
-            'equipment_supplier_id' => $source->receiving_report_supplier_id
-                ?? $source->authority_purchase_supplier_id
-                ?? null,
-            'equipment_tracking_mode' => 'Bulk',
-            'equipment_condition_status' => 'Good',
-            'equipment_inventory_status' => 'Active',
-            'equipment_purchase_date' => $source->receiving_report_date
-                ?? $source->authority_purchase_date
-                ?? $now->toDateString(),
-            'equipment_purchase_cost' => $item->receiving_report_item_amount ?? $item->atp_amount ?? null,
-            'equipment_acquired_date' => $now->toDateString(),
-            'equipment_room_id' => $source->equipment_room_id ?? null,
-            'equipment_created_at' => $now,
-        ] as $column => $value) {
-            if ($column === 'equipment_room_id' && empty($value)) {
-                continue;
+        $name = (string) ($item->receiving_report_item_article
+            ?? $item->atp_description
+            ?? 'Received item');
+        $qty = max(1, (int) ($item->receiving_report_item_quantity ?? $item->atp_quantity ?? 1));
+        $firstId = null;
+
+        for ($i = 0; $i < $qty; $i++) {
+            $equipment = [
+                'equipment_name' => $name,
+                'equipment_quantity' => 1,
+            ];
+            foreach ([
+                'equipment_supplier_id' => $source->receiving_report_supplier_id
+                    ?? $source->authority_purchase_supplier_id
+                    ?? null,
+                'equipment_tracking_mode' => 'Individual',
+                'equipment_asset_tag' => \App\Support\EquipmentIdentity::nextAssetTag($name, null),
+                'equipment_condition_status' => 'Good',
+                'equipment_inventory_status' => 'Active',
+                'equipment_purchase_date' => $source->receiving_report_date
+                    ?? $source->authority_purchase_date
+                    ?? $now->toDateString(),
+                'equipment_purchase_cost' => $item->receiving_report_item_amount ?? $item->atp_amount ?? null,
+                'equipment_acquired_date' => $now->toDateString(),
+                'equipment_room_id' => $source->equipment_room_id ?? null,
+                'equipment_created_at' => $now,
+            ] as $column => $value) {
+                if ($column === 'equipment_room_id' && empty($value)) {
+                    continue;
+                }
+                if (Schema::hasColumn('equipment_table', $column)) {
+                    $equipment[$column] = $value;
+                }
             }
-            if (Schema::hasColumn('equipment_table', $column)) {
-                $equipment[$column] = $value;
+
+            $insertedId = (int) DB::table('equipment_table')->insertGetId($equipment);
+            \App\Support\EquipmentQrCodes::assignIfEligible($insertedId);
+            if ($firstId === null) {
+                $firstId = $insertedId;
             }
         }
 
-        return (int) DB::table('equipment_table')->insertGetId($equipment);
+        return $firstId;
     }
 
     private function onlyExisting(string $table, array $payload): array

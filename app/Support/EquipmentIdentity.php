@@ -57,6 +57,44 @@ class EquipmentIdentity
     }
 
     /**
+     * Generate the next unique sequential asset tag in CLASSIFICATION-NAME-00001 format.
+     */
+    public static function nextAssetTag(string $equipmentName, ?string $categoryName = null): string
+    {
+        $prefix = EquipmentQrCodes::codeForCategoryName($categoryName) ?: 'EQP';
+        $cleanName = strtoupper((string) preg_replace('/[^A-Za-z0-9]+/', '', trim($equipmentName)));
+        if ($cleanName === '') {
+            $cleanName = 'EQUIPMENT';
+        }
+        $cleanName = substr($cleanName, 0, 24);
+        $base = $prefix.'-'.$cleanName.'-';
+
+        $existing = DB::table('equipment_table')
+            ->where('equipment_asset_tag', 'like', $base.'%')
+            ->pluck('equipment_asset_tag');
+
+        $maxSeq = 0;
+        foreach ($existing as $tag) {
+            if (preg_match('/^'.preg_quote($base, '/').'(\d+)$/i', trim((string) $tag), $m)) {
+                $maxSeq = max($maxSeq, (int) $m[1]);
+            }
+        }
+
+        $next = $maxSeq + 1;
+        do {
+            $candidate = $base.str_pad((string) $next, 5, '0', STR_PAD_LEFT);
+            $exists = DB::table('equipment_table')
+                ->where('equipment_asset_tag', $candidate)
+                ->exists();
+            $next++;
+        } while ($exists);
+
+        self::$reservedAssetTagCache = null;
+
+        return $candidate;
+    }
+
+    /**
      * One unique asset tag per unit. Bulk keeps a single stock row and quantity,
      * and each unit takes the next number after the stored tag.
      *

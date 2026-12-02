@@ -2014,6 +2014,9 @@ class AdminController extends Controller
                 ->where('ris_id', $risId)
                 ->update($update);
 
+            \App\Support\CanvassWorkflow::syncStatusFromRis((int) $risId, $revisionStatus);
+            \App\Support\CanvassWorkflow::cleanupPendingAtpsForRis((int) $risId);
+
             try {
                 // Carry forward President proof images when SA relays without uploading new ones.
                 $encodedImages = $images !== []
@@ -4777,6 +4780,9 @@ public function rejectRis(Request $request, $risId)
                 ->where('ris_id', $risId)
                 ->update($update);
 
+            \App\Support\CanvassWorkflow::syncStatusFromRis((int) $risId, $revisionStatus);
+            \App\Support\CanvassWorkflow::cleanupPendingAtpsForRis((int) $risId);
+
             $note = [
                 'ris_id' => (int) $risId,
                 'ris_revision_requested_by' => Auth::id(),
@@ -4815,6 +4821,9 @@ public function rejectRis(Request $request, $risId)
                     '/purchaser/ris'
                 );
             }
+
+            \App\Support\CanvassWorkflow::syncStatusFromRis((int) $risId, RisWorkflow::MINOR_REVISION);
+            \App\Support\CanvassWorkflow::cleanupPendingAtpsForRis((int) $risId);
 
             return back()->with(
                 'success',
@@ -4911,6 +4920,9 @@ public function rejectRis(Request $request, $risId)
                     '/purchaser/ris'
                 );
             }
+
+            \App\Support\CanvassWorkflow::syncStatusFromRis((int) $risId, 'Rejected');
+            \App\Support\CanvassWorkflow::cleanupPendingAtpsForRis((int) $risId);
 
             return back()->with(
                 'success',

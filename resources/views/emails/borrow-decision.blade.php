@@ -74,6 +74,11 @@
                                         <td style="padding:10px 0;border-bottom:1px solid #eef2f7;font-size:14px;line-height:1.5;">
                                             <strong style="color:#1a1a2e;">{{ $item['name'] }}</strong>
                                             <span style="color:#9aa3b5;"> · ×{{ $item['qty'] }}</span>
+                                            @if (!empty($item['identity']))
+                                                <div style="margin-top:3px;font-size:12px;color:#64748b;font-family:Consolas,'Courier New',monospace;">
+                                                    {{ $item['identity'] }}
+                                                </div>
+                                            @endif
                                         </td>
                                     </tr>
                                 @endforeach

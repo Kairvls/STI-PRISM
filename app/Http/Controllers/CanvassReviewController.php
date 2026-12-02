@@ -694,6 +694,7 @@ class CanvassReviewController extends Controller
 
         $cleanAllocs = [];
         $allocatedRequestedUnits = 0.0;
+        $minCheckedPack = null;
 
         foreach ($rawAllocs as $alloc) {
             $offerId = (int) ($alloc['offer_id'] ?? 0);
@@ -708,6 +709,7 @@ class CanvassReviewController extends Controller
             $amount = round($offerUnits * $unitPrice, 2);
 
             $allocatedRequestedUnits += $covered;
+            $minCheckedPack = $minCheckedPack === null ? $pack : min($minCheckedPack, $pack);
             $cleanAllocs[] = [
                 'canvass_item_id' => $itemId,
                 'canvass_offer_id' => $offerId,
@@ -725,10 +727,16 @@ class CanvassReviewController extends Controller
             ], 422);
         }
 
-        if ($allocatedRequestedUnits > ($requestedQty + 0.0001)) {
+        // Allow minimum whole-pack coverage when supplier sells in packs > 1 (e.g. 1 box of 12 for 10 pcs),
+        // while rejecting extra unnecessary packs (allocated - smallestCheckedPack >= requestedQty).
+        $effectivePack = (float) ($minCheckedPack ?? 1.0);
+        $exceedsAllowed = $effectivePack > 1.0
+            ? ($allocatedRequestedUnits - $effectivePack) >= ($requestedQty - 0.0001)
+            : $allocatedRequestedUnits > ($requestedQty + 0.0001);
+        if ($exceedsAllowed) {
             return response()->json([
                 'ok' => false,
-                'message' => "Allocated quantity ({$allocatedRequestedUnits}) cannot exceed the requested quantity ({$requestedQty}).",
+                'message' => "Allocated quantity ({$allocatedRequestedUnits}) exceeds the minimum pack coverage needed for the requested quantity ({$requestedQty}).",
             ], 422);
         }
 
@@ -963,6 +971,7 @@ class CanvassReviewController extends Controller
             $rawAllocs = is_array($entry['allocations'] ?? null) ? $entry['allocations'] : [];
             $cleanAllocs = [];
             $allocatedUnits = 0.0;
+            $minCheckedPack = null;
 
             foreach ($rawAllocs as $alloc) {
                 $offerId = (int) ($alloc['offer_id'] ?? 0);
@@ -977,6 +986,7 @@ class CanvassReviewController extends Controller
                 $amount = round($offerUnits * $unitPrice, 2);
 
                 $allocatedUnits += $covered;
+                $minCheckedPack = $minCheckedPack === null ? $pack : min($minCheckedPack, $pack);
                 $cleanAllocs[] = [
                     'canvass_item_id' => $itemId,
                     'canvass_offer_id' => $offerId,
@@ -993,10 +1003,14 @@ class CanvassReviewController extends Controller
                     'message' => "{$itemName}: Please check at least one supplier offer and enter an approved quantity.",
                 ], 422);
             }
-            if ($allocatedUnits > ($requestedQty + 0.0001)) {
+            $effectivePack = (float) ($minCheckedPack ?? 1.0);
+            $exceedsAllowed = $effectivePack > 1.0
+                ? ($allocatedUnits - $effectivePack) >= ($requestedQty - 0.0001)
+                : $allocatedUnits > ($requestedQty + 0.0001);
+            if ($exceedsAllowed) {
                 return response()->json([
                     'ok' => false,
-                    'message' => "{$itemName}: Allocated quantity ({$allocatedUnits}) cannot exceed the requested quantity ({$requestedQty}).",
+                    'message' => "{$itemName}: Allocated quantity ({$allocatedUnits}) exceeds the minimum pack coverage needed for the requested quantity ({$requestedQty}).",
                 ], 422);
             }
 

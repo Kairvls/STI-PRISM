@@ -139,6 +139,33 @@ class ReportSubmissionService
             $manualDetails->push('');
         }
 
+        // Deduplicate manual equipment names case-insensitively while keeping parallel arrays aligned.
+        $seenManualKeys = [];
+        $dedupNames = collect();
+        $dedupIssues = collect();
+        $dedupRoomIds = collect();
+        $dedupDetails = collect();
+        $dedupImageKeys = collect();
+        foreach ($manualNames as $idx => $mName) {
+            $norm = mb_strtolower($mName);
+            if (isset($seenManualKeys[$norm])) {
+                continue;
+            }
+            $seenManualKeys[$norm] = true;
+            $dedupNames->push($mName);
+            $dedupIssues->push($manualIssues[$idx] ?? '');
+            $dedupRoomIds->push($manualRoomIds[$idx] ?? (int) $request->report_room_id);
+            $dedupDetails->push($manualDetails[$idx] ?? '');
+            if (isset($manualImageKeys[$idx])) {
+                $dedupImageKeys->push($manualImageKeys[$idx]);
+            }
+        }
+        $manualNames = $dedupNames;
+        $manualIssues = $dedupIssues;
+        $manualRoomIds = $dedupRoomIds;
+        $manualDetails = $dedupDetails;
+        $manualImageKeys = $dedupImageKeys;
+
         if ($equipmentIds->isEmpty() && $manualNames->isEmpty()) {
             return $this->fail(
                 'Please select at least one equipment or enter an equipment name.',
@@ -407,6 +434,15 @@ class ReportSubmissionService
         }
 
         ReportItems::createForReport($reportId, $itemPayloads);
+
+        try {
+            $reportModel = \App\Models\Report::find($reportId);
+            if ($reportModel) {
+                event(new \App\Events\ReportSubmitted($reportModel));
+            }
+        } catch (\Throwable $e) {
+            // Live broadcast is best-effort; never fail report submission if Reverb/Pusher is offline.
+        }
 
         $itemCount = count($itemPayloads);
         $submittedAt = now();
