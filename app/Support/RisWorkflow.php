@@ -1093,6 +1093,11 @@ class RisWorkflow
             }
         }
 
+        $fromCanvass = self::resolveCanvassReviewerName($ris);
+        if ($fromCanvass !== '') {
+            return $fromCanvass;
+        }
+
         $fallback = trim((string) ($fallback ?? ''));
         if ($fallback !== '') {
             return $fallback;
@@ -1124,7 +1129,10 @@ class RisWorkflow
             return $named;
         }
 
-        $fromActor = self::resolveActorFullName($ris, ['Admin Co-sign', 'Admin Approval', 'Admin']);
+        $actorLevels = (($ris->ris_status ?? '') === self::PRESIDENT_APPROVED)
+            ? ['Admin Co-sign', 'President', 'Admin Approval', 'Admin']
+            : ['Admin Co-sign', 'Admin Approval', 'Admin'];
+        $fromActor = self::resolveActorFullName($ris, $actorLevels);
         if ($fromActor !== '') {
             return $fromActor;
         }
@@ -1147,9 +1155,33 @@ class RisWorkflow
             }
         }
 
+        $fromCanvass = self::resolveCanvassReviewerName($ris);
+        if ($fromCanvass !== '') {
+            return $fromCanvass;
+        }
+
         $fallback = trim((string) ($fallback ?? ''));
 
-        return $fallback !== '' ? $fallback : 'Administrator';
+        return $fallback !== '' ? $fallback : ((($ris->ris_status ?? '') === self::PRESIDENT_APPROVED) ? 'President' : 'Administrator');
+    }
+
+    private static function resolveCanvassReviewerName(object $ris): string
+    {
+        $risId = (int) ($ris->ris_id ?? 0);
+        if ($risId <= 0 || ! Schema::hasTable('canvass_table') || ! Schema::hasTable('users_table')) {
+            return '';
+        }
+
+        try {
+            $name = DB::table('canvass_table as c')
+                ->join('users_table as u', 'u.user_id', '=', 'c.canvass_reviewed_by')
+                ->where('c.canvass_ris_id', $risId)
+                ->value('u.user_full_name');
+
+            return trim((string) ($name ?? ''));
+        } catch (\Throwable $e) {
+            return '';
+        }
     }
 
     public static function approvedByColumnLabel(?object $ris): string

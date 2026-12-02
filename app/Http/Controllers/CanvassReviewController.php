@@ -211,6 +211,8 @@ class CanvassReviewController extends Controller
 
         $summaryReport = $this->buildApprovalSummaryReport($dateWindow['start'], $dateWindow['end']);
 
+        $risBudgetExcess = \App\Support\RisApprovalBudget::excessLimit();
+
         return view('admin.canvass-review.index', compact(
             'canvasses',
             'workspaces',
@@ -228,6 +230,7 @@ class CanvassReviewController extends Controller
             'isPresidentPortal',
             'portalPrefix',
             'risBudgetLimit',
+            'risBudgetExcess',
             'savedSignatures',
             'openCanvassId',
             'pendingAcceptCount',
@@ -415,9 +418,13 @@ class CanvassReviewController extends Controller
         return $out;
     }
 
-    public function show(int $canvassId)
+    public function show(Request $request, int $canvassId)
     {
-        return redirect()->route(AdminPortal::prefix().'.canvass-review.index', ['open' => $canvassId]);
+        $routeName = $this->isPresidentPortal($request)
+            ? 'president.canvass-review.index'
+            : AdminPortal::prefix().'.canvass-review.index';
+
+        return redirect()->route($routeName, ['open' => $canvassId]);
     }
 
     public function summaryReport(Request $request)
@@ -604,13 +611,38 @@ class CanvassReviewController extends Controller
             $submitted = '';
         }
 
+        $isPresident = $this->isPresidentPortal($request);
+
         $query = DB::table('canvass_table as c')
             ->leftJoin('users_table as owner', 'owner.user_id', '=', 'c.canvass_owner_user_id')
             ->leftJoin('requisition_issue_slip_table as ris', 'ris.ris_id', '=', 'c.canvass_ris_id')
             ->where('c.canvass_is_archived', 0)
             ->where('c.canvass_status', '!=', CanvassWorkflow::STATUS_DRAFT);
 
-        if ($filter === 'pending') {
+        if ($isPresident) {
+            if ($filter === 'pending') {
+                $query->where('c.canvass_status', CanvassWorkflow::STATUS_FORWARDED_PRESIDENT);
+            } elseif ($filter === 'approved') {
+                $query->whereIn('c.canvass_status', [
+                    CanvassWorkflow::STATUS_APPROVED,
+                    CanvassWorkflow::STATUS_APPROVED_PRESIDENT,
+                    CanvassWorkflow::STATUS_CONVERTED,
+                ]);
+            } elseif ($filter === 'returned') {
+                $query->where('c.canvass_status', CanvassWorkflow::STATUS_RETURNED);
+            } elseif ($filter === 'rejected') {
+                $query->where('c.canvass_status', CanvassWorkflow::STATUS_REJECTED);
+            } else {
+                $query->whereIn('c.canvass_status', [
+                    CanvassWorkflow::STATUS_FORWARDED_PRESIDENT,
+                    CanvassWorkflow::STATUS_APPROVED,
+                    CanvassWorkflow::STATUS_APPROVED_PRESIDENT,
+                    CanvassWorkflow::STATUS_CONVERTED,
+                    CanvassWorkflow::STATUS_RETURNED,
+                    CanvassWorkflow::STATUS_REJECTED,
+                ]);
+            }
+        } elseif ($filter === 'pending') {
             $query->whereIn('c.canvass_status', CanvassWorkflow::pendingReviewStatuses());
         } elseif ($filter === 'approved') {
             $query->whereIn('c.canvass_status', CanvassWorkflow::completedReviewStatuses());
@@ -703,22 +735,23 @@ class CanvassReviewController extends Controller
         $budgetLimit = \App\Support\RisApprovalBudget::limit();
         $lowestTotal = CanvassWorkflow::estimatedLowestTotal($loaded);
         $selectedTotal = max(0.0, (float) $request->input('selected_total', 0));
+        $budgetExcess = \App\Support\RisApprovalBudget::excessLimit();
+        $ceiling = \App\Support\RisApprovalBudget::maxDirectLimit($budgetLimit, $budgetExcess);
         $effectiveTotal = max($lowestTotal, $selectedTotal);
-
-        if (! \App\Support\RisApprovalBudget::requiresPresident($effectiveTotal, $budgetLimit)) {
-            return response()->json([
-                'ok' => false,
-                'message' => 'This canvass total ('.\App\Support\RisApprovalBudget::formatPeso($effectiveTotal).') is within the '.\App\Support\RisApprovalBudget::formatPeso($budgetLimit).' direct-approval budget limit.',
-            ], 422);
-        }
 
         $remarks = trim((string) $request->input('remarks', ''));
         $now = now();
         $adminId = (int) Auth::id();
         $number = CanvassWorkflow::displayNumber($canvass);
-        $note = $remarks !== ''
-            ? $remarks
-            : ('Forwarded to the President for supplier selection (estimated total '.\App\Support\RisApprovalBudget::formatPeso($effectiveTotal).' exceeds '.\App\Support\RisApprovalBudget::formatPeso($budgetLimit).' budget limit).');
+        if ($remarks !== '') {
+            $note = $remarks;
+        } elseif (\App\Support\RisApprovalBudget::requiresPresident($effectiveTotal, $budgetLimit, $budgetExcess)) {
+            $note = 'Forwarded to the President for supplier selection (estimated total '.\App\Support\RisApprovalBudget::formatPeso($effectiveTotal).' exceeds '.\App\Support\RisApprovalBudget::formatPeso($ceiling).' budget ceiling).';
+        } elseif (\App\Support\RisApprovalBudget::isWithinExcess($effectiveTotal, $budgetLimit, $budgetExcess)) {
+            $note = 'Forwarded to the President for supplier selection (estimated total '.\App\Support\RisApprovalBudget::formatPeso($effectiveTotal).' is within the excess allowance above '.\App\Support\RisApprovalBudget::formatPeso($budgetLimit).').';
+        } else {
+            $note = 'Escalated to the President by the School Administrator for supplier selection (estimated total '.\App\Support\RisApprovalBudget::formatPeso($effectiveTotal).').';
+        }
 
         DB::table('canvass_table')
             ->where('canvass_id', $canvassId)
@@ -888,6 +921,21 @@ class CanvassReviewController extends Controller
             ], 422);
         }
 
+        if (! $isPresident) {
+            $budgetLimit = \App\Support\RisApprovalBudget::limit();
+            $thisItemTotal = 0.0;
+            foreach ($cleanAllocs as $allocRow) {
+                $thisItemTotal += (float) ($allocRow['approved_amount'] ?? 0);
+            }
+            $cumulativeTotal = $this->computeCumulativeApprovedTotal($loaded, [$itemId], $thisItemTotal);
+            if (\App\Support\RisApprovalBudget::requiresPresident($cumulativeTotal, $budgetLimit)) {
+                return response()->json([
+                    'ok' => false,
+                    'message' => 'Total approved offers ('.\App\Support\RisApprovalBudget::formatPeso($cumulativeTotal).') exceed the '.\App\Support\RisApprovalBudget::formatPeso($budgetLimit).' direct-approval budget limit. Forward this canvass to the President instead.',
+                ], 422);
+            }
+        }
+
         $result = DB::transaction(function () use ($canvassId, $itemId, $canvass, $cleanAllocs, $sig, $isPresident) {
             $now = now();
             $adminId = (int) Auth::id();
@@ -1005,7 +1053,7 @@ class CanvassReviewController extends Controller
                     'canvass_updated_at' => $now,
                 ]);
 
-            $this->notifyPurchaserReturned($canvass, $canvassId, $note);
+            $this->notifyPurchaserReturned($canvass, $canvassId, $note, $isPresident);
         });
 
         return response()->json([
@@ -1066,7 +1114,19 @@ class CanvassReviewController extends Controller
         if ($result['all_rejected']) {
             $msg = 'All items rejected. Canvass marked as Rejected (no RIS or ATP generated).';
         } elseif ($result['all_approved']) {
-            $msg = 'Item rejected and remaining approved items finalized! Official RIS '.$result['generated']['ris_number'].' and '.count($result['generated']['atp_ids']).' per-supplier ATP draft(s) generated.';
+            $msg = 'Item rejected and remaining approved items finalized — '.$result['generated']['ris_number'].', '.count($result['generated']['atp_ids'] ?? []).' ATP(s), and RFC(s) sent to Accounting.';
+        }
+
+        $nextFilter = ($isPresident ? CanvassWorkflow::presidentPendingReviewCount() : CanvassWorkflow::pendingReviewCount()) > 0
+            ? 'pending'
+            : 'all';
+        $redirectUrl = ($result['all_approved'] || $result['all_rejected'])
+            ? ($isPresident
+                ? route('president.canvass-review.index', ['filter' => $nextFilter])
+                : route(AdminPortal::prefix().'.canvass-review.index', ['filter' => $nextFilter]))
+            : null;
+        if ($redirectUrl) {
+            session()->flash('success', $msg);
         }
 
         return response()->json([
@@ -1077,6 +1137,7 @@ class CanvassReviewController extends Controller
             'canvass_status' => $result['canvass_status'],
             'ris_number' => $result['generated']['ris_number'] ?? null,
             'atp_count' => isset($result['generated']['atp_ids']) ? count($result['generated']['atp_ids']) : 0,
+            'redirect_url' => $redirectUrl,
             'message' => $msg,
         ]);
     }
@@ -1195,15 +1256,18 @@ class CanvassReviewController extends Controller
         if (! $isPresident) {
             $budgetLimit = \App\Support\RisApprovalBudget::limit();
             $selectedTotal = 0.0;
+            $batchItemIds = [];
             foreach ($validatedBatch as $batch) {
+                $batchItemIds[] = (int) $batch['item_id'];
                 foreach ($batch['allocations'] as $allocRow) {
                     $selectedTotal += (float) ($allocRow['approved_amount'] ?? 0);
                 }
             }
-            if (\App\Support\RisApprovalBudget::requiresPresident($selectedTotal, $budgetLimit)) {
+            $cumulativeTotal = $this->computeCumulativeApprovedTotal($loaded, $batchItemIds, $selectedTotal);
+            if (\App\Support\RisApprovalBudget::requiresPresident($cumulativeTotal, $budgetLimit)) {
                 return response()->json([
                     'ok' => false,
-                    'message' => 'Selected offers total ('.\App\Support\RisApprovalBudget::formatPeso($selectedTotal).') exceeds the '.\App\Support\RisApprovalBudget::formatPeso($budgetLimit).' direct-approval budget limit. Forward this canvass to the President instead.',
+                    'message' => 'Total approved offers ('.\App\Support\RisApprovalBudget::formatPeso($cumulativeTotal).') exceed the '.\App\Support\RisApprovalBudget::formatPeso($budgetLimit).' direct-approval budget limit. Forward this canvass to the President instead.',
                 ], 422);
             }
         }
@@ -1375,7 +1439,7 @@ class CanvassReviewController extends Controller
                     'canvass_updated_at' => $now,
                 ]);
 
-            $this->notifyPurchaserReturned($canvass, $canvassId, $note);
+            $this->notifyPurchaserReturned($canvass, $canvassId, $note, $isPresident);
 
             return $targetIds;
         });
@@ -1455,7 +1519,19 @@ class CanvassReviewController extends Controller
         if ($out['all_rejected']) {
             $msg = 'Canvass rejected. No RIS or ATP was generated.';
         } elseif ($out['all_approved']) {
-            $msg = 'Selected item(s) rejected and approved items finalized! Official RIS '.$out['generated']['ris_number'].' and '.count($out['generated']['atp_ids']).' per-supplier ATP draft(s) generated.';
+            $msg = 'Selected item(s) rejected and approved items finalized — '.$out['generated']['ris_number'].', '.count($out['generated']['atp_ids'] ?? []).' ATP(s), and RFC(s) sent to Accounting.';
+        }
+
+        $nextFilter = ($isPresident ? CanvassWorkflow::presidentPendingReviewCount() : CanvassWorkflow::pendingReviewCount()) > 0
+            ? 'pending'
+            : 'all';
+        $redirectUrl = ($out['all_approved'] || $out['all_rejected'])
+            ? ($isPresident
+                ? route('president.canvass-review.index', ['filter' => $nextFilter])
+                : route(AdminPortal::prefix().'.canvass-review.index', ['filter' => $nextFilter]))
+            : null;
+        if ($redirectUrl) {
+            session()->flash('success', $msg);
         }
 
         return response()->json([
@@ -1467,6 +1543,7 @@ class CanvassReviewController extends Controller
             'canvass_status' => $out['canvass_status'],
             'ris_number' => $out['generated']['ris_number'] ?? null,
             'atp_count' => isset($out['generated']['atp_ids']) ? count($out['generated']['atp_ids']) : 0,
+            'redirect_url' => $redirectUrl,
             'message' => $msg,
         ]);
     }
@@ -1690,12 +1767,13 @@ class CanvassReviewController extends Controller
             ]);
 
         $reasonSuffix = $note ? ": {$note}" : '.';
+        $actorLabel = $isPresident ? 'President' : 'School Administrator';
         if (! empty($canvass->canvass_owner_user_id)) {
             WorkflowNotifier::toUser(
                 (int) $canvass->canvass_owner_user_id,
                 WorkflowNotifier::ROLE_PURCHASER,
                 'Canvass rejected',
-                "{$number} was rejected by the School Administrator{$reasonSuffix}",
+                "{$number} was rejected by the {$actorLabel}{$reasonSuffix}",
                 'canvass_rejected',
                 'Canvass',
                 $canvassId,
@@ -1712,15 +1790,47 @@ class CanvassReviewController extends Controller
         ];
     }
 
-    private function notifyPurchaserReturned(object $canvass, int $canvassId, string $note): void
+    /**
+     * Sum already-approved items on this canvass (excluding items being updated in this batch)
+     * plus the new batch total so sequential approvals cannot bypass the direct-approval budget.
+     *
+     * @param  array<string, mixed>  $loaded
+     * @param  list<int>  $replacingItemIds
+     */
+    private function computeCumulativeApprovedTotal(array $loaded, array $replacingItemIds, float $newBatchTotal): float
+    {
+        $skip = array_flip(array_map('intval', $replacingItemIds));
+        $total = $newBatchTotal;
+
+        foreach ($loaded['items'] ?? [] as $it) {
+            $id = (int) ($it->canvass_item_id ?? 0);
+            if (isset($skip[$id])) {
+                continue;
+            }
+            if ((string) ($it->canvass_item_status ?? '') !== CanvassWorkflow::ITEM_APPROVED) {
+                continue;
+            }
+            foreach ($it->selected_offers ?? [] as $sel) {
+                $amt = isset($sel->approved_amount)
+                    ? (float) $sel->approved_amount
+                    : ((float) ($sel->approved_offer_units ?? $sel->computed_offer_units ?? 0) * (float) ($sel->offer_unit_price ?? 0));
+                $total += $amt;
+            }
+        }
+
+        return round($total, 2);
+    }
+
+    private function notifyPurchaserReturned(object $canvass, int $canvassId, string $note, bool $isPresident = false): void
     {
         $number = CanvassWorkflow::displayNumber($canvass);
+        $actorLabel = $isPresident ? 'President' : 'School Administrator';
         if (! empty($canvass->canvass_owner_user_id)) {
             WorkflowNotifier::toUser(
                 (int) $canvass->canvass_owner_user_id,
                 WorkflowNotifier::ROLE_PURCHASER,
                 'Canvass returned for revision',
-                "{$number} was returned by the School Administrator: {$note}",
+                "{$number} was returned by the {$actorLabel}: {$note}",
                 'canvass_returned',
                 'Canvass',
                 $canvassId,

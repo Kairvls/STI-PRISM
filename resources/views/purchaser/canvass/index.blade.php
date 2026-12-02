@@ -33,10 +33,22 @@
                 window.print();
                 return;
             }
+            const canvassPane = body.querySelector('[data-canvass-doc-pane=\'canvass\']');
             const atpPane = body.querySelector('[data-canvass-doc-pane=\'atp\']');
+            const rfcPane = body.querySelector('[data-canvass-doc-pane=\'rfc\']');
+            const isCanvass = Boolean(canvassPane && !canvassPane.classList.contains('hidden'));
             const isAtp = Boolean(atpPane && !atpPane.classList.contains('hidden'));
+            const isRfc = Boolean(rfcPane && !rfcPane.classList.contains('hidden'));
             let targetEl = null;
-            if (isAtp) {
+            if (isCanvass) {
+                targetEl = canvassPane.firstElementChild || canvassPane;
+            } else if (isRfc) {
+                const activeRfcWrap = rfcPane.querySelector('[data-canvass-rfc-sheet]:not(.hidden)')
+                    || rfcPane.querySelector('[data-canvass-rfc-sheet]');
+                targetEl = activeRfcWrap
+                    ? (activeRfcWrap.querySelector('.rfc-print-sheet') || activeRfcWrap.firstElementChild || activeRfcWrap)
+                    : null;
+            } else if (isAtp) {
                 const activeAtpWrap = atpPane.querySelector('[data-canvass-atp-sheet]:not(.hidden)')
                     || atpPane.querySelector('[data-canvass-atp-sheet]');
                 targetEl = activeAtpWrap
@@ -56,10 +68,11 @@
             const oldPageStyle = document.getElementById('canvass-dynamic-print-page');
             if (oldPageStyle) oldPageStyle.remove();
 
+            const usePortrait = isAtp || isRfc || isCanvass;
             const pageStyle = document.createElement('style');
             pageStyle.id = 'canvass-dynamic-print-page';
-            pageStyle.textContent = isAtp
-                ? '@media print { @page { size: A4 portrait; margin: 8mm; } #purchaser-print-mount { width: 100% !important; max-width: none !important; } #purchaser-print-mount .canvass-dyn-print { width: 100% !important; max-width: 100% !important; margin: 0 !important; box-shadow: none !important; } }'
+            pageStyle.textContent = usePortrait
+                ? '@media print { @page { size: A4 portrait; margin: 8mm; } #purchaser-print-mount { width: 100% !important; max-width: none !important; } #purchaser-print-mount .canvass-dyn-print, #purchaser-print-mount .canvass-dyn-print .rfc-print-sheet, #purchaser-print-mount .canvass-dyn-print .atp-print-sheet { width: 100% !important; max-width: 100% !important; margin: 0 !important; box-shadow: none !important; } }'
                 : '@media print { @page { size: A4 landscape; margin: 8mm; } #purchaser-print-mount { width: 100% !important; max-width: none !important; } #purchaser-print-mount .canvass-dyn-print, #purchaser-print-mount .canvass-dyn-print .ris-original-form, #purchaser-print-mount .canvass-dyn-print .ris-document { width: 100% !important; max-width: 100% !important; min-height: 0 !important; height: auto !important; zoom: 1 !important; transform: none !important; margin: 0 !important; box-shadow: none !important; } #purchaser-print-mount .ris-items-table tfoot { display: table-row-group !important; } }';
             document.head.appendChild(pageStyle);
 
@@ -72,6 +85,13 @@
             holder.className = 'purchaser-print-sheet canvass-dyn-print';
             const clone = targetEl.cloneNode(true);
             clone.removeAttribute('id');
+            if (isCanvass) {
+                clone.querySelectorAll('[data-canvass-item-sheet]').forEach(el => el.classList.remove('hidden'));
+                clone.querySelectorAll('[data-canvass-item-prev], [data-canvass-item-next]').forEach(el => {
+                    const bar = el.parentElement;
+                    if (bar) bar.remove();
+                });
+            }
             holder.appendChild(clone);
             mount.appendChild(holder);
             document.body.appendChild(mount);
@@ -281,9 +301,9 @@
                                             @click="openRisModal({{ (int) $row->canvass_ris_id }}, @js($row->linked_ris_number ?: 'RIS #'.$row->canvass_ris_id), @js(route($routePrefix.'.ris.print', $row->canvass_ris_id)))"
                                             class="inline-flex h-8 w-8 items-center justify-center rounded-xl transition hover:opacity-85"
                                             style="background:#eff6ff;color:#0025cc;"
-                                            data-tip="View RIS &amp; ATP"
+                                            data-tip="View Canvass, RIS, ATP &amp; RFC"
                                             data-tip-place="above"
-                                            aria-label="View RIS &amp; ATP"
+                                            aria-label="View Canvass, RIS, ATP &amp; RFC"
                                         >
                                             <i data-lucide="file-text" class="h-4 w-4"></i>
                                         </button>
@@ -399,33 +419,225 @@
         @endif
     </div>
 
-    {{-- Pre-rendered RIS + linked ATP sheets for 0ms instant modal display --}}
+    {{-- Pre-rendered Canvass + RIS + linked ATP + linked RFC sheets for 0ms instant modal display --}}
     @foreach (($linkedRisSheets ?? []) as $rid => $sheet)
-        @php $sheetAtps = collect($sheet['atps'] ?? [])->values(); @endphp
+        @php
+            $sheetCanvass = $sheet['canvassFull'] ?? null;
+            $sheetAtps = collect($sheet['atps'] ?? [])->values();
+            $sheetRfcs = collect($sheet['rfcs'] ?? [])->values();
+        @endphp
         <template id="canvass-ris-sheet-{{ $rid }}">
-            @if ($sheetAtps->isNotEmpty())
+            @if ($sheetCanvass || $sheetAtps->isNotEmpty() || $sheetRfcs->isNotEmpty())
                 <div data-canvass-doc-root>
-                    <div class="mb-4 flex items-center gap-5 rounded-xl border border-slate-200 bg-white px-4 pt-2">
+                    <div class="mb-4 flex flex-wrap items-center gap-5 rounded-xl border border-slate-200 bg-white px-4 pt-2">
+                        @if ($sheetCanvass)
+                            <button
+                                type="button"
+                                data-canvass-doc-tab="canvass"
+                                class="inline-flex items-center gap-1.5 border-b-2 pb-2.5 text-xs font-semibold transition"
+                                style="border-color:#2563eb;color:#1d4ed8;"
+                            >
+                                <span>Canvass</span>
+                                <span class="rounded-full px-1.5 py-0.5 text-[10px] font-bold" style="background:#eff6ff;color:#1d4ed8;">{{ $sheetCanvass['items']->count() }}</span>
+                            </button>
+                        @endif
                         <button
                             type="button"
                             data-canvass-doc-tab="ris"
                             class="border-b-2 pb-2.5 text-xs font-semibold transition"
-                            style="border-color:#2563eb;color:#1d4ed8;"
+                            style="{{ $sheetCanvass ? 'border-color:transparent;color:#64748b;' : 'border-color:#2563eb;color:#1d4ed8;' }}"
                         >
                             Requisition Slip
                         </button>
-                        <button
-                            type="button"
-                            data-canvass-doc-tab="atp"
-                            class="inline-flex items-center gap-1.5 border-b-2 pb-2.5 text-xs font-semibold transition"
-                            style="border-color:transparent;color:#64748b;"
-                        >
-                            <span>Authorities to Purchase</span>
-                            <span class="rounded-full px-1.5 py-0.5 text-[10px] font-bold" style="background:#eff6ff;color:#1d4ed8;">{{ $sheetAtps->count() }}</span>
-                        </button>
+                        @if ($sheetAtps->isNotEmpty())
+                            <button
+                                type="button"
+                                data-canvass-doc-tab="atp"
+                                class="inline-flex items-center gap-1.5 border-b-2 pb-2.5 text-xs font-semibold transition"
+                                style="border-color:transparent;color:#64748b;"
+                            >
+                                <span>Authorities to Purchase</span>
+                                <span class="rounded-full px-1.5 py-0.5 text-[10px] font-bold" style="background:#eff6ff;color:#1d4ed8;">{{ $sheetAtps->count() }}</span>
+                            </button>
+                        @endif
+                        @if ($sheetRfcs->isNotEmpty())
+                            <button
+                                type="button"
+                                data-canvass-doc-tab="rfc"
+                                class="inline-flex items-center gap-1.5 border-b-2 pb-2.5 text-xs font-semibold transition"
+                                style="border-color:transparent;color:#64748b;"
+                            >
+                                <span>Request for Check</span>
+                                <span class="rounded-full px-1.5 py-0.5 text-[10px] font-bold" style="background:#eff6ff;color:#1d4ed8;">{{ $sheetRfcs->count() }}</span>
+                            </button>
+                        @endif
                     </div>
 
-                    <div data-canvass-doc-pane="ris">
+                    @if ($sheetCanvass)
+                        @php
+                            $cObj = $sheetCanvass['canvass'];
+                            $cItems = $sheetCanvass['items'];
+                            $cAtts = $sheetCanvass['attachments'];
+                        @endphp
+                        <div data-canvass-doc-pane="canvass" class="space-y-4">
+                            <div class="rounded-xl border border-slate-200 bg-white p-5">
+                                <div class="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-3.5">
+                                    <div>
+                                        <div class="flex flex-wrap items-center gap-2">
+                                            <h4 class="text-sm font-bold text-slate-900">{{ \App\Support\CanvassWorkflow::displayNumber($cObj) }}</h4>
+                                            <span class="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">{{ $cObj->canvass_status }}</span>
+                                        </div>
+                                        @if (! empty($cObj->canvass_purpose))
+                                            <p class="mt-1 text-xs text-slate-600"><span class="font-semibold text-slate-700">Purpose:</span> {{ $cObj->canvass_purpose }}</p>
+                                        @endif
+                                    </div>
+                                    <div class="text-right text-[11px] text-slate-500">
+                                        Submitted {{ $cObj->canvass_submitted_at ? \Carbon\Carbon::parse($cObj->canvass_submitted_at)->format('M d, Y h:i A') : '—' }}
+                                    </div>
+                                </div>
+
+                                <div class="mt-4 space-y-3">
+                                    @if ($cItems->count() > 1)
+                                        @php $firstCi = $cItems->first(); @endphp
+                                        <div class="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50/80 px-4 py-2">
+                                            <button
+                                                type="button"
+                                                data-canvass-item-prev
+                                                disabled
+                                                class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 disabled:opacity-40"
+                                                title="Previous item"
+                                            >
+                                                <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5"/></svg>
+                                            </button>
+                                            <span class="text-xs font-semibold text-slate-700" data-canvass-item-label>
+                                                Item 1 of {{ $cItems->count() }} · {{ $firstCi->canvass_item_name ?: $firstCi->catalog_item_name }} ({{ max(1, (int) $firstCi->canvass_item_quantity) }} {{ $firstCi->uom_name ?: 'pcs' }})
+                                            </span>
+                                            <button
+                                                type="button"
+                                                data-canvass-item-next
+                                                class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-white transition hover:opacity-90 disabled:opacity-40"
+                                                style="background:#2563eb;color:#ffffff;"
+                                                title="Next item"
+                                            >
+                                                <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5"/></svg>
+                                            </button>
+                                        </div>
+                                    @endif
+
+                                    @foreach ($cItems as $ciIdx => $ci)
+                                        <div
+                                            class="{{ $ciIdx === 0 ? '' : 'hidden' }} overflow-hidden rounded-xl border border-slate-200"
+                                            data-canvass-item-sheet="{{ $ciIdx }}"
+                                            data-canvass-item-title="{{ ($ci->canvass_item_name ?: $ci->catalog_item_name).' ('.max(1, (int) $ci->canvass_item_quantity).' '.($ci->uom_name ?: 'pcs').')' }}"
+                                        >
+                                            <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-50 px-4 py-2.5 text-xs">
+                                                <div class="font-bold text-slate-900">
+                                                    Item {{ $ciIdx + 1 }}: {{ $ci->canvass_item_name ?: $ci->catalog_item_name }}
+                                                    <span class="ml-1.5 font-medium text-slate-500">({{ max(1, (int) $ci->canvass_item_quantity) }} {{ $ci->uom_name ?: 'pcs' }})</span>
+                                                </div>
+                                                <span
+                                                    class="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold"
+                                                    style="{{ $ci->canvass_item_status === 'Approved' ? 'background:#ecfdf5;color:#047857;' : ($ci->canvass_item_status === 'Rejected' ? 'background:#fef2f2;color:#dc2626;' : 'background:#f1f5f9;color:#475569;') }}"
+                                                >
+                                                    {{ $ci->canvass_item_status }}
+                                                </span>
+                                            </div>
+                                            <div class="overflow-x-auto">
+                                                <table class="min-w-full divide-y divide-slate-100 text-xs">
+                                                    <thead class="bg-white text-left text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                                                        <tr>
+                                                            <th class="px-4 py-2">Supplier</th>
+                                                            <th class="px-3 py-2">Payment</th>
+                                                            <th class="px-3 py-2">Brand</th>
+                                                            <th class="px-3 py-2 text-right">Unit Cost</th>
+                                                            <th class="px-3 py-2 text-center">Approved Qty</th>
+                                                            <th class="px-4 py-2 text-right">Amount</th>
+                                                        </tr>
+                                                    </thead>
+                                                    <tbody class="divide-y divide-slate-100 bg-white">
+                                                        @php
+                                                            $offersBySup = [];
+                                                            $itemApprovedTotal = 0.0;
+                                                            foreach ($ci->comparison_offers as $co) {
+                                                                $sKey = (int) ($co->supplier_id ?? 0) > 0
+                                                                    ? ('id:'.(int) $co->supplier_id)
+                                                                    : mb_strtolower(trim((string) ($co->supplier_display_name ?? '')));
+                                                                $offersBySup[$sKey][] = $co;
+                                                            }
+                                                        @endphp
+                                                        @foreach ($offersBySup as $supOffers)
+                                                            @php $supSpan = count($supOffers); @endphp
+                                                            @foreach ($supOffers as $coIdx => $co)
+                                                                @php
+                                                                    $coSelected = ! empty($co->is_selected);
+                                                                    $coQty = $coSelected ? max(1, (int) ($co->approved_offer_units ?? $co->computed_offer_units)) : 0;
+                                                                    $coAmt = $coSelected ? (float) ($co->approved_amount ?? ($coQty * (float) $co->offer_unit_price)) : 0.0;
+                                                                    if ($coSelected) {
+                                                                        $itemApprovedTotal += $coAmt;
+                                                                    }
+                                                                @endphp
+                                                                <tr class="{{ $coSelected ? 'bg-emerald-50/40' : '' }}">
+                                                                    @if ($coIdx === 0)
+                                                                        <td
+                                                                            @if ($supSpan > 1) rowspan="{{ $supSpan }}" @endif
+                                                                            class="border-r border-slate-100 bg-white px-4 py-2 align-middle font-semibold text-slate-900"
+                                                                        >
+                                                                            {{ $co->supplier_display_name }}
+                                                                        </td>
+                                                                        <td
+                                                                            @if ($supSpan > 1) rowspan="{{ $supSpan }}" @endif
+                                                                            class="border-r border-slate-100 bg-white px-3 py-2 align-middle text-[11px] text-slate-600"
+                                                                        >
+                                                                            {{ \App\Support\ProcurementPaymentPath::label($co->supplier_payment_method ?? null) }}
+                                                                        </td>
+                                                                    @endif
+                                                                    <td class="px-3 py-2 text-slate-700">
+                                                                        <span>{{ $co->brand_name ?: '—' }}</span>
+                                                                        @if ($coSelected)
+                                                                            <span class="ml-1.5 inline-flex rounded px-1.5 py-0.5 text-[9px] font-bold uppercase" style="background:#dcfce7;color:#15803d;">Approved</span>
+                                                                        @endif
+                                                                    </td>
+                                                                    <td class="px-3 py-2 text-right tabular-nums text-slate-800">₱{{ number_format((float) $co->offer_unit_price, 2) }}</td>
+                                                                    <td class="px-3 py-2 text-center tabular-nums font-semibold text-slate-900">{{ $coSelected ? ($coQty.' '.($co->offer_uom_name ?: ($ci->uom_name ?: 'pcs'))) : '—' }}</td>
+                                                                    <td class="px-4 py-2 text-right tabular-nums font-semibold text-slate-900">{{ $coSelected ? ('₱'.number_format($coAmt, 2)) : '—' }}</td>
+                                                                </tr>
+                                                            @endforeach
+                                                        @endforeach
+                                                    </tbody>
+                                                    <tfoot class="border-t border-slate-200 bg-slate-50/90">
+                                                        <tr>
+                                                            <td colspan="5" class="px-4 py-2.5 text-right text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                                                                Total Amount
+                                                            </td>
+                                                            <td class="px-4 py-2.5 text-right text-xs font-extrabold tabular-nums text-slate-900">
+                                                                ₱{{ number_format($itemApprovedTotal, 2) }}
+                                                            </td>
+                                                        </tr>
+                                                    </tfoot>
+                                                </table>
+                                            </div>
+                                        </div>
+                                    @endforeach
+                                </div>
+
+                                @if ($cAtts->isNotEmpty())
+                                    <div class="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3 text-xs">
+                                        <span class="font-semibold text-slate-600">Attachments:</span>
+                                        @foreach ($cAtts as $att)
+                                            <a
+                                                href="{{ route(($pp ?? 'purchaser').'.canvass.attachments.download', $att->canvass_attachment_id) }}"
+                                                class="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-blue-700 hover:bg-blue-100"
+                                            >
+                                                {{ $att->canvass_attachment_original_name }}
+                                            </a>
+                                        @endforeach
+                                    </div>
+                                @endif
+                            </div>
+                        </div>
+                    @endif
+
+                    <div data-canvass-doc-pane="ris" class="{{ $sheetCanvass ? 'hidden' : '' }}">
                         @include('partials.ris-purchaser-sheet', [
                             'ris' => $sheet['ris'],
                             'risItems' => $sheet['items'],
@@ -473,6 +685,49 @@
                             </div>
                         @endforeach
                     </div>
+
+                    @if ($sheetRfcs->isNotEmpty())
+                        <div data-canvass-doc-pane="rfc" class="hidden space-y-3">
+                            @if ($sheetRfcs->count() > 1)
+                                <div class="flex items-center justify-between rounded-xl border border-slate-200 bg-white px-4 py-2.5">
+                                    <button
+                                        type="button"
+                                        data-canvass-rfc-prev
+                                        disabled
+                                        class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 disabled:opacity-40"
+                                        title="Previous RFC"
+                                    >
+                                        <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5"/></svg>
+                                    </button>
+                                    <span class="text-xs font-semibold text-slate-700" data-canvass-rfc-label>
+                                        RFC 1 of {{ $sheetRfcs->count() }} · {{ $sheetRfcs->first()->request_check_form_number ?: ('RFC #'.$sheetRfcs->first()->request_check_id) }} · {{ $sheetRfcs->first()->request_check_payee ?: 'Payee' }}
+                                    </span>
+                                    <button
+                                        type="button"
+                                        data-canvass-rfc-next
+                                        class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-white transition hover:opacity-90 disabled:opacity-40"
+                                        style="background:#2563eb;color:#ffffff;"
+                                        title="Next RFC"
+                                    >
+                                        <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5"/></svg>
+                                    </button>
+                                </div>
+                            @endif
+
+                            @foreach ($sheetRfcs as $rfcIdx => $linkedRfc)
+                                <div
+                                    class="{{ $rfcIdx === 0 ? '' : 'hidden' }}"
+                                    data-canvass-rfc-sheet="{{ $rfcIdx }}"
+                                    data-canvass-rfc-title="{{ $linkedRfc->request_check_form_number ?: ('RFC #'.$linkedRfc->request_check_id) }} · {{ $linkedRfc->request_check_payee ?: 'Payee' }}"
+                                >
+                                    @include('partials.request-check-paper', [
+                                        'editable' => false,
+                                        'rfc' => $linkedRfc,
+                                    ])
+                                </div>
+                            @endforeach
+                        </div>
+                    @endif
                 </div>
             @else
                 @include('partials.ris-purchaser-sheet', [
@@ -523,6 +778,50 @@
                     var nextBtn = root.querySelector('[data-canvass-atp-next]');
                     if (prevBtn) prevBtn.disabled = next === 0;
                     if (nextBtn) nextBtn.disabled = next >= sheets.length - 1;
+                    return;
+                }
+
+                var rfcStepBtn = event.target.closest('[data-canvass-rfc-prev], [data-canvass-rfc-next]');
+                if (rfcStepBtn) {
+                    var rfcRoot = rfcStepBtn.closest('[data-canvass-doc-root]');
+                    if (!rfcRoot) return;
+                    var rfcSheets = Array.from(rfcRoot.querySelectorAll('[data-canvass-rfc-sheet]'));
+                    if (!rfcSheets.length) return;
+                    var rfcCur = rfcSheets.findIndex(function (el) { return !el.classList.contains('hidden'); });
+                    if (rfcCur < 0) rfcCur = 0;
+                    var rfcNext = rfcStepBtn.hasAttribute('data-canvass-rfc-next') ? rfcCur + 1 : rfcCur - 1;
+                    rfcNext = Math.max(0, Math.min(rfcSheets.length - 1, rfcNext));
+                    rfcSheets.forEach(function (el, idx) { el.classList.toggle('hidden', idx !== rfcNext); });
+                    var rfcLabelEl = rfcRoot.querySelector('[data-canvass-rfc-label]');
+                    if (rfcLabelEl && rfcSheets[rfcNext]) {
+                        rfcLabelEl.textContent = 'RFC ' + (rfcNext + 1) + ' of ' + rfcSheets.length + ' · ' + (rfcSheets[rfcNext].getAttribute('data-canvass-rfc-title') || '');
+                    }
+                    var rfcPrevBtn = rfcRoot.querySelector('[data-canvass-rfc-prev]');
+                    var rfcNextBtn = rfcRoot.querySelector('[data-canvass-rfc-next]');
+                    if (rfcPrevBtn) rfcPrevBtn.disabled = rfcNext === 0;
+                    if (rfcNextBtn) rfcNextBtn.disabled = rfcNext >= rfcSheets.length - 1;
+                    return;
+                }
+
+                var itemStepBtn = event.target.closest('[data-canvass-item-prev], [data-canvass-item-next]');
+                if (itemStepBtn) {
+                    var itemRoot = itemStepBtn.closest('[data-canvass-doc-root]');
+                    if (!itemRoot) return;
+                    var itemSheets = Array.from(itemRoot.querySelectorAll('[data-canvass-item-sheet]'));
+                    if (!itemSheets.length) return;
+                    var itemCur = itemSheets.findIndex(function (el) { return !el.classList.contains('hidden'); });
+                    if (itemCur < 0) itemCur = 0;
+                    var itemNext = itemStepBtn.hasAttribute('data-canvass-item-next') ? itemCur + 1 : itemCur - 1;
+                    itemNext = Math.max(0, Math.min(itemSheets.length - 1, itemNext));
+                    itemSheets.forEach(function (el, idx) { el.classList.toggle('hidden', idx !== itemNext); });
+                    var itemLabelEl = itemRoot.querySelector('[data-canvass-item-label]');
+                    if (itemLabelEl && itemSheets[itemNext]) {
+                        itemLabelEl.textContent = 'Item ' + (itemNext + 1) + ' of ' + itemSheets.length + ' · ' + (itemSheets[itemNext].getAttribute('data-canvass-item-title') || '');
+                    }
+                    var itemPrevBtn = itemRoot.querySelector('[data-canvass-item-prev]');
+                    var itemNextBtn = itemRoot.querySelector('[data-canvass-item-next]');
+                    if (itemPrevBtn) itemPrevBtn.disabled = itemNext === 0;
+                    if (itemNextBtn) itemNextBtn.disabled = itemNext >= itemSheets.length - 1;
                 }
             });
         })();
@@ -540,7 +839,7 @@
             <div class="flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
                 <div class="flex items-center justify-between gap-3 border-b border-slate-200 bg-white px-5 py-3.5">
                     <div class="flex items-center gap-2.5">
-                        <h3 class="text-sm font-bold text-slate-900">RIS &amp; ATP</h3>
+                        <h3 class="text-sm font-bold text-slate-900">Canvass, RIS, ATP &amp; RFC</h3>
                         <span
                             class="rounded-md px-2 py-0.5 text-xs font-semibold"
                             style="background:#eff6ff;color:#1d4ed8;"

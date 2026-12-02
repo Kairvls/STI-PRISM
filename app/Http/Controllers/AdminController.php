@@ -4230,16 +4230,30 @@ class AdminController extends Controller
     {
         abort_unless(\App\Support\AdminPortal::canActOnRis(), 403, 'Only the School Administrator can update the approval budget limit.');
 
-        $validated = $request->validate([
-            'direct_approve_limit' => ['required', 'numeric', 'min:0', 'max:999999999.99'],
+        $cleanMoney = static function ($raw): string {
+            return preg_replace('/[^0-9.]/', '', (string) ($raw ?? '')) ?? '';
+        };
+
+        $request->merge([
+            'direct_approve_limit' => $cleanMoney($request->input('direct_approve_limit')),
+            'direct_approve_excess_limit' => $cleanMoney($request->input('direct_approve_excess_limit', '0')) ?: '0',
         ]);
 
-        $saved = \App\Support\RisApprovalBudget::saveLimit((float) $validated['direct_approve_limit'], (int) Auth::id());
+        $validated = $request->validate([
+            'direct_approve_limit' => ['required', 'numeric', 'min:0', 'max:999999999.99'],
+            'direct_approve_excess_limit' => ['nullable', 'numeric', 'min:0', 'max:999999999.99'],
+        ]);
 
-        return back()->with(
-            'success',
-            'Approval budget limit updated to '.\App\Support\RisApprovalBudget::formatPeso($saved).'. Requests above this amount must be forwarded to the President; requests at or below can be directly approved.'
-        );
+        $limit = (float) $validated['direct_approve_limit'];
+        $excess = (float) ($validated['direct_approve_excess_limit'] ?? 0);
+        $saved = \App\Support\RisApprovalBudget::saveLimit($limit, (int) Auth::id(), $excess);
+        $ceiling = \App\Support\RisApprovalBudget::maxDirectLimit($saved, $excess);
+
+        $msg = $excess > 0
+            ? 'Approval budget updated to '.\App\Support\RisApprovalBudget::formatPeso($saved).' (+ '.\App\Support\RisApprovalBudget::formatPeso($excess).' excess allowance, max '.\App\Support\RisApprovalBudget::formatPeso($ceiling).'). Above '.\App\Support\RisApprovalBudget::formatPeso($ceiling).' must be forwarded to the President.'
+            : 'Approval budget limit updated to '.\App\Support\RisApprovalBudget::formatPeso($saved).'. Requests above this amount must be forwarded to the President.';
+
+        return back()->with('success', $msg);
     }
 
     public function directApproveForm(Request $request, $risId)

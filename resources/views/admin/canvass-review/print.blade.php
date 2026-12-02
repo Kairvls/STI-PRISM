@@ -211,7 +211,20 @@
                 $q = (int) ($o->approved_offer_units ?? $o->computed_offer_units ?? 0);
                 return $q * (float) ($o->offer_units_per_pack ?? 1);
             });
+            $offersBySup = [];
             foreach ($selectedOffers as $o) {
+                $sRaw = trim((string) ($o->supplier_display_name ?? ''));
+                $sBase = trim(explode('·', $sRaw)[0]);
+                $sKey = mb_strtolower($sBase !== '' ? $sBase : $sRaw);
+                $offersBySup[$sKey][] = $o;
+            }
+            $orderedSelectedOffers = [];
+            foreach ($offersBySup as $supList) {
+                foreach ($supList as $o) {
+                    $orderedSelectedOffers[] = $o;
+                }
+            }
+            foreach ($orderedSelectedOffers as $o) {
                 $q = (int) ($o->approved_offer_units ?? $o->computed_offer_units ?? 0);
                 $brandBase = trim((string) ($o->brand_name ?? ''));
                 $brandLabel = ($brandBase !== '' && $brandBase !== '—')
@@ -312,7 +325,7 @@
                     @endforeach
                 </tbody>
                 @php
-                    $printRisTotal = collect($risRows ?? [])->sum(fn ($r) => (float) ($r['amount'] ?? 0));
+                    $printRisTotal = collect($risPrintRows ?? [])->sum(fn ($r) => (float) ($r['amount'] ?? 0));
                 @endphp
                 <tfoot>
                     <tr>

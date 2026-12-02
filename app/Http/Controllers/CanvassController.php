@@ -243,11 +243,38 @@ class CanvassController extends Controller
                 ->keyBy('ris_id');
             $risItemsMap = RisWorkflow::sheetItemsByRisIds($linkedRisIds);
             $linkedAtpsMap = CanvassWorkflow::linkedAtpsByRisIds($linkedRisIds);
+
+            $allAtpIds = $linkedAtpsMap->flatten(1)->pluck('authority_purchase_id')->map(fn ($id) => (int) $id)->filter()->unique()->values()->all();
+            $rfcsByAtpId = collect();
+            if ($allAtpIds !== [] && Schema::hasTable('request_check_table')) {
+                $rfcsByAtpId = DB::table('request_check_table')
+                    ->whereIn('request_check_authority_purchase_id', $allAtpIds)
+                    ->where('request_check_is_archived', 0)
+                    ->orderBy('request_check_id')
+                    ->get()
+                    ->groupBy('request_check_authority_purchase_id');
+            }
+
+            $canvassIdByRisId = $canvasses->getCollection()
+                ->filter(fn ($c) => ! empty($c->canvass_ris_id))
+                ->mapWithKeys(fn ($c) => [(int) $c->canvass_ris_id => (int) $c->canvass_id])
+                ->all();
+
             foreach ($risRows as $rid => $risRow) {
+                $atpsForRis = $linkedAtpsMap->get($rid, collect())->values();
+                $rfcsForRis = $atpsForRis
+                    ->flatMap(fn ($atp) => $rfcsByAtpId->get((int) $atp->authority_purchase_id, collect()))
+                    ->unique('request_check_id')
+                    ->values();
+                $cidForRis = $canvassIdByRisId[(int) $rid] ?? 0;
+                $canvassFull = $cidForRis > 0 ? CanvassWorkflow::loadFull($cidForRis) : null;
+
                 $linkedRisSheets[(int) $rid] = [
                     'ris' => $risRow,
                     'items' => $risItemsMap->get($rid, collect())->values(),
-                    'atps' => $linkedAtpsMap->get($rid, collect())->values(),
+                    'atps' => $atpsForRis,
+                    'rfcs' => $rfcsForRis,
+                    'canvassFull' => $canvassFull,
                 ];
             }
         }
@@ -295,8 +322,8 @@ class CanvassController extends Controller
                         'quantity' => max(1, (int) ($line['quantity'] ?? 1)),
                         'collapsed' => false,
                         'suppliers' => [
-                            ['supplier_id' => '', 'offers' => [['brand_id' => '', 'offer_uom_id' => '', 'units_per_pack' => '1', 'unit_price' => '']]],
-                            ['supplier_id' => '', 'offers' => [['brand_id' => '', 'offer_uom_id' => '', 'units_per_pack' => '1', 'unit_price' => '']]],
+                            ['supplier_id' => '', 'payment_method' => '', 'offers' => [['brand_id' => '', 'offer_uom_id' => '', 'units_per_pack' => '1', 'unit_price' => '']]],
+                            ['supplier_id' => '', 'payment_method' => '', 'offers' => [['brand_id' => '', 'offer_uom_id' => '', 'units_per_pack' => '1', 'unit_price' => '']]],
                         ],
                     ];
                 }
@@ -597,24 +624,35 @@ class CanvassController extends Controller
                 ]);
 
             $preservedReviewMeta = [];
+            $preservedApprovedIdsByKey = [];
             if ($wasReturned && ! $isSubmit) {
                 $oldItemRows = DB::table('canvass_items_table')
                     ->where('canvass_id', $canvassId)
                     ->orderBy('canvass_item_sort_order')
-                    ->get(['canvass_item_name', 'canvass_item_status', 'canvass_item_review_note']);
+                    ->get(['canvass_item_id', 'canvass_item_name', 'canvass_item_status', 'canvass_item_review_note']);
                 foreach ($oldItemRows as $oldRow) {
                     $k = mb_strtolower(trim((string) $oldRow->canvass_item_name));
-                    if ($k !== '' && ! isset($preservedReviewMeta[$k])) {
+                    $st = (string) ($oldRow->canvass_item_status ?: CanvassWorkflow::ITEM_PENDING);
+                    if ($k !== '' && $st === CanvassWorkflow::ITEM_APPROVED && ! isset($preservedApprovedIdsByKey[$k])) {
+                        $preservedApprovedIdsByKey[$k] = (int) $oldRow->canvass_item_id;
+                    } elseif ($k !== '' && ! isset($preservedReviewMeta[$k])) {
                         $preservedReviewMeta[$k] = [
-                            'status' => (string) ($oldRow->canvass_item_status ?: CanvassWorkflow::ITEM_PENDING),
+                            'status' => $st,
                             'review_note' => $oldRow->canvass_item_review_note,
                         ];
                     }
                 }
             }
 
-            DB::table('canvass_items_table')->where('canvass_id', $canvassId)->delete();
-            $this->persistItems($canvassId, $payload['items'], $now, $preservedReviewMeta);
+            if ($preservedApprovedIdsByKey !== []) {
+                DB::table('canvass_items_table')
+                    ->where('canvass_id', $canvassId)
+                    ->whereNotIn('canvass_item_id', array_values($preservedApprovedIdsByKey))
+                    ->delete();
+            } else {
+                DB::table('canvass_items_table')->where('canvass_id', $canvassId)->delete();
+            }
+            $this->persistItems($canvassId, $payload['items'], $now, $preservedReviewMeta, $preservedApprovedIdsByKey);
             $this->storeAttachments($canvassId, $request->file('canvass_attachments', []));
 
             if ($isSubmit) {
@@ -650,11 +688,12 @@ class CanvassController extends Controller
             CanvassWorkflow::STATUS_AWAITING,
             CanvassWorkflow::STATUS_REVIEWING,
             CanvassWorkflow::STATUS_REVIEWED_AWAITING,
+            CanvassWorkflow::STATUS_FORWARDED_PRESIDENT,
         ];
-        if (in_array((string) $canvass->canvass_status, $lockedStatuses, true) || ! empty($canvass->canvass_ris_id)) {
+        if (in_array((string) $canvass->canvass_status, $lockedStatuses, true)) {
             return redirect()
                 ->route(ProcurementPortal::routeName('canvass.index'))
-                ->with('error', 'Canvasses currently under review or linked to an RIS cannot be archived.');
+                ->with('error', 'Canvasses currently under review cannot be archived.');
         }
 
         DB::table('canvass_table')
@@ -817,8 +856,8 @@ class CanvassController extends Controller
             'quantity' => '',
             'collapsed' => false,
             'suppliers' => [
-                ['supplier_id' => '', 'payment_method' => \App\Support\ProcurementPaymentPath::DIRECT_PAYMENT, 'offers' => [['brand_id' => '', 'offer_uom_id' => '', 'units_per_pack' => '1', 'unit_price' => '']]],
-                ['supplier_id' => '', 'payment_method' => \App\Support\ProcurementPaymentPath::DIRECT_PAYMENT, 'offers' => [['brand_id' => '', 'offer_uom_id' => '', 'units_per_pack' => '1', 'unit_price' => '']]],
+                ['supplier_id' => '', 'payment_method' => '', 'offers' => [['brand_id' => '', 'offer_uom_id' => '', 'units_per_pack' => '1', 'unit_price' => '']]],
+                ['supplier_id' => '', 'payment_method' => '', 'offers' => [['brand_id' => '', 'offer_uom_id' => '', 'units_per_pack' => '1', 'unit_price' => '']]],
             ],
         ];
     }
@@ -1130,13 +1169,16 @@ class CanvassController extends Controller
                 }
 
                 $rawPaymentMethod = \App\Support\ProcurementPaymentPath::normalize($rawSup['payment_method'] ?? null);
-                $paymentMethod = ($rawPaymentMethod && in_array($rawPaymentMethod, \App\Support\ProcurementPaymentPath::choices(), true))
+                $validPaymentMethod = ($rawPaymentMethod && in_array($rawPaymentMethod, \App\Support\ProcurementPaymentPath::choices(), true))
                     ? $rawPaymentMethod
-                    : \App\Support\ProcurementPaymentPath::DIRECT_PAYMENT;
+                    : null;
+                if ($strict && $validPaymentMethod === null) {
+                    $errors["items.{$iIdx}.suppliers.{$sIdx}.payment_method"] = "{$label}, Supplier ".($sIdx + 1).': Please select a payment method.';
+                }
 
                 $normalizedSuppliers[] = [
                     'supplier_id' => $supplierId,
-                    'payment_method' => $paymentMethod,
+                    'payment_method' => $validPaymentMethod,
                     'offers' => $normalizedOffers,
                 ];
             }
@@ -1192,7 +1234,7 @@ class CanvassController extends Controller
         ];
     }
 
-    private function persistItems(int $canvassId, array $items, $now, array $preservedReviewMeta = []): void
+    private function persistItems(int $canvassId, array $items, $now, array $preservedReviewMeta = [], array $preservedApprovedIdsByKey = []): void
     {
         $hasSoleSource = Schema::hasColumn('canvass_items_table', 'canvass_item_is_sole_source');
         $hasSoleReason = Schema::hasColumn('canvass_items_table', 'canvass_item_sole_source_reason');
@@ -1200,6 +1242,15 @@ class CanvassController extends Controller
 
         foreach ($items as $iIdx => $item) {
             $metaKey = mb_strtolower(trim((string) ($item['item_name'] ?? '')));
+            if ($metaKey !== '' && isset($preservedApprovedIdsByKey[$metaKey])) {
+                DB::table('canvass_items_table')
+                    ->where('canvass_item_id', $preservedApprovedIdsByKey[$metaKey])
+                    ->update([
+                        'canvass_item_sort_order' => $iIdx,
+                        'canvass_item_updated_at' => $now,
+                    ]);
+                continue;
+            }
             $prevMeta = $preservedReviewMeta[$metaKey] ?? null;
             $itemPayload = [
                 'canvass_id' => $canvassId,
@@ -1316,8 +1367,7 @@ class CanvassController extends Controller
                 }
                 $suppliers[] = [
                     'supplier_id' => (string) ($rawSup['supplier_id'] ?? ''),
-                    'payment_method' => \App\Support\ProcurementPaymentPath::normalize($rawSup['payment_method'] ?? null)
-                        ?? \App\Support\ProcurementPaymentPath::DIRECT_PAYMENT,
+                    'payment_method' => (string) (\App\Support\ProcurementPaymentPath::normalize($rawSup['payment_method'] ?? null) ?? ''),
                     'offers' => $offers,
                 ];
             }
@@ -1327,7 +1377,7 @@ class CanvassController extends Controller
             while (count($suppliers) < $minSups) {
                 $suppliers[] = [
                     'supplier_id' => '',
-                    'payment_method' => \App\Support\ProcurementPaymentPath::DIRECT_PAYMENT,
+                    'payment_method' => '',
                     'offers' => [['brand_id' => '', 'offer_uom_id' => $uomId, 'units_per_pack' => '1', 'unit_price' => '']],
                 ];
             }

@@ -181,30 +181,32 @@ class AccountingController extends Controller
         $purchaserIds = [];
         $now = now();
 
-        foreach ($ids as $id) {
-            $rfc = $this->lockRfc($id);
-            if (! $rfc || $rfc->request_check_status !== 'Approved') {
-                continue;
-            }
-            if (! empty($rfc->request_check_funds_released_at) || ! empty($rfc->request_check_check_ready_at)) {
-                continue;
-            }
+        DB::transaction(function () use ($ids, $now, &$processed, &$labels, &$purchaserIds) {
+            foreach ($ids as $id) {
+                $rfc = $this->lockRfc($id);
+                if (! $rfc || $rfc->request_check_status !== 'Approved') {
+                    continue;
+                }
+                if (! empty($rfc->request_check_funds_released_at) || ! empty($rfc->request_check_check_ready_at)) {
+                    continue;
+                }
 
-            $this->rfcUpdate($id, [
-                'request_check_check_ready_at' => $now,
-                'request_check_check_ready_by' => Auth::id(),
-                'request_check_updated_at' => $now,
-            ]);
+                $this->rfcUpdate($id, [
+                    'request_check_check_ready_at' => $now,
+                    'request_check_check_ready_by' => Auth::id(),
+                    'request_check_updated_at' => $now,
+                ]);
 
-            $label = $rfc->request_check_form_number ?: ('RFC #'.$id);
-            $labels[] = $label;
-            $purchaserId = $this->purchaserIdForRfc($rfc);
-            if ($purchaserId > 0) {
-                $purchaserIds[$purchaserId] = true;
+                $label = $rfc->request_check_form_number ?: ('RFC #'.$id);
+                $labels[] = $label;
+                $purchaserId = $this->purchaserIdForRfc($rfc);
+                if ($purchaserId > 0) {
+                    $purchaserIds[$purchaserId] = true;
+                }
+                $this->log('RFC', $id, 'Approved', 'Check is ready for the purchaser to collect (batch release).');
+                $processed++;
             }
-            $this->log('RFC', $id, 'Approved', 'Check is ready for the purchaser to collect (batch release).');
-            $processed++;
-        }
+        });
 
         if ($processed === 0) {
             return back()->with('error', 'No eligible Request for Check records were ready to mark for pickup.');
@@ -251,30 +253,32 @@ class AccountingController extends Controller
         $purchaserIds = [];
         $now = now();
 
-        foreach ($ids as $id) {
-            $rfc = $this->lockRfc($id);
-            if (! $rfc || $rfc->request_check_status !== 'Approved') {
-                continue;
-            }
-            if (empty($rfc->request_check_check_ready_at) || ! empty($rfc->request_check_funds_released_at)) {
-                continue;
-            }
+        DB::transaction(function () use ($ids, $now, &$processed, &$labels, &$purchaserIds) {
+            foreach ($ids as $id) {
+                $rfc = $this->lockRfc($id);
+                if (! $rfc || $rfc->request_check_status !== 'Approved') {
+                    continue;
+                }
+                if (empty($rfc->request_check_check_ready_at) || ! empty($rfc->request_check_funds_released_at)) {
+                    continue;
+                }
 
-            $this->rfcUpdate($id, [
-                'request_check_funds_released_at' => $now,
-                'request_check_funds_released_by' => Auth::id(),
-                'request_check_updated_at' => $now,
-            ]);
+                $this->rfcUpdate($id, [
+                    'request_check_funds_released_at' => $now,
+                    'request_check_funds_released_by' => Auth::id(),
+                    'request_check_updated_at' => $now,
+                ]);
 
-            $label = $rfc->request_check_form_number ?: ('RFC #'.$id);
-            $labels[] = $label;
-            $purchaserId = $this->purchaserIdForRfc($rfc);
-            if ($purchaserId > 0) {
-                $purchaserIds[$purchaserId] = true;
+                $label = $rfc->request_check_form_number ?: ('RFC #'.$id);
+                $labels[] = $label;
+                $purchaserId = $this->purchaserIdForRfc($rfc);
+                if ($purchaserId > 0) {
+                    $purchaserIds[$purchaserId] = true;
+                }
+                $this->log('RFC', $id, 'Approved', 'Check released to the purchaser (batch release).');
+                $processed++;
             }
-            $this->log('RFC', $id, 'Approved', 'Check released to the purchaser (batch release).');
-            $processed++;
-        }
+        });
 
         if ($processed === 0) {
             return back()->with('error', 'No ready checks were eligible to mark as released.');
@@ -632,8 +636,18 @@ class AccountingController extends Controller
             ->first();
         abort_if(!$file, 404);
 
-        $path = storage_path('app/public/' . $file->ris_attachment_path);
-        abort_unless(is_file($path), 404);
+        $relPath = ltrim((string) $file->ris_attachment_path, '/');
+        $path = null;
+        if (\Illuminate\Support\Facades\Storage::disk('public')->exists($relPath)) {
+            $path = \Illuminate\Support\Facades\Storage::disk('public')->path($relPath);
+        } elseif (\Illuminate\Support\Facades\Storage::disk('local')->exists($relPath)) {
+            $path = \Illuminate\Support\Facades\Storage::disk('local')->path($relPath);
+        } elseif (is_file(storage_path('app/public/' . $relPath))) {
+            $path = storage_path('app/public/' . $relPath);
+        } elseif (is_file(storage_path('app/' . $relPath))) {
+            $path = storage_path('app/' . $relPath);
+        }
+        abort_unless($path && is_file($path), 404);
 
         return response()->file($path, [
             'Content-Disposition' => 'inline; filename="' . $file->ris_attachment_original_name . '"',

@@ -23,6 +23,7 @@
         ])->values()->all(),
         'paymentMethods' => $paymentMethods ?? [],
         'defaultPaymentMethod' => \App\Support\ProcurementPaymentPath::DIRECT_PAYMENT,
+        'paymentMethodStoreUrl' => route($routePrefix.'.payment-methods.store'),
         'supplierWarnings' => $supplierWarnings,
         'initial' => $initialState,
         'existingAttachmentCount' => $attachments->count(),
@@ -197,8 +198,8 @@
 
         {{-- ITEM SWITCHER (pills for 1-5 items, compact dropdown navigator for 6+ items) + ADD ITEM --}}
         <div class="flex flex-wrap items-center justify-between gap-2.5">
-            {{-- Pills mode (1–5 items) --}}
-            <div x-show="items.length <= 5" class="flex flex-wrap items-center gap-2">
+            {{-- Pills mode (1–4 items) --}}
+            <div x-show="items.length <= 4" class="flex flex-wrap items-center gap-2">
                 <template x-for="(itTab, tIdx) in items" :key="'item-tab-' + itTab._uid">
                     <button
                         type="button"
@@ -243,9 +244,9 @@
                 </template>
             </div>
 
-            {{-- Compact Dropdown Navigator mode (6+ items) --}}
+            {{-- Compact Dropdown Navigator mode (5+ items) --}}
             <div
-                x-show="items.length > 5"
+                x-show="items.length > 4"
                 x-cloak
                 class="flex flex-wrap items-center gap-2"
                 x-data="{ navOpen: false }"
@@ -836,22 +837,76 @@
                                             </template>
                                         </div>
 
-                                        <div>
+                                        <div
+                                            class="relative w-full"
+                                            x-data="{ open: false, q: '' }"
+                                            @click.outside="open = false"
+                                            @keydown.escape.window="open = false"
+                                        >
                                             <label class="mb-1.5 block text-xs font-medium text-slate-600">
                                                 Payment method <span style="color: #dc2626;">*</span>
                                             </label>
                                             <input type="hidden" :name="`items[${iIdx}][suppliers][${sIdx}][payment_method]`" :value="sup.payment_method">
-                                            <select
-                                                x-model="sup.payment_method"
+                                            <button
+                                                type="button"
                                                 :disabled="isItemLocked(item)"
-                                                class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none transition focus:border-blue-500 disabled:cursor-not-allowed"
-                                                :class="isItemLocked(item) ? 'bg-slate-50 text-slate-600' : 'bg-white text-slate-900'"
+                                                @click="if (!isItemLocked(item)) { open = !open; if (open) $nextTick(() => $refs.pmSearch?.focus()); }"
+                                                class="flex w-full items-center justify-between rounded-xl border border-slate-300 px-3 py-2 text-left text-sm outline-none transition focus:border-blue-500 disabled:cursor-not-allowed"
+                                                :class="isItemLocked(item) ? 'bg-slate-50 text-slate-600' : (sup.payment_method ? 'bg-white text-slate-900' : 'bg-white text-slate-400')"
                                             >
-                                                <template x-for="pm in paymentMethods" :key="pm.code">
-                                                    <option :value="pm.code" :selected="sup.payment_method === pm.code" x-text="pm.label"></option>
-                                                </template>
-                                            </select>
-                                            <p class="mt-1 text-[11px] text-slate-500" x-text="paymentMethodHint(sup.payment_method)"></p>
+                                                <span class="truncate" x-text="paymentMethodLabel(sup.payment_method)"></span>
+                                                <svg class="ml-2 h-4 w-4 shrink-0 text-slate-400" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd"/></svg>
+                                            </button>
+
+                                            <div
+                                                x-cloak
+                                                x-show="open"
+                                                class="absolute left-0 right-0 z-40 mt-1.5 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl"
+                                            >
+                                                <div class="border-b border-slate-100 p-2.5">
+                                                    <input
+                                                        type="text"
+                                                        x-ref="pmSearch"
+                                                        x-model="q"
+                                                        placeholder="Search payment methods..."
+                                                        class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-blue-500"
+                                                    >
+                                                </div>
+
+                                                <div class="max-h-52 overflow-y-auto py-1">
+                                                    <button
+                                                        type="button"
+                                                        @click="sup.payment_method = ''; open = false; q = ''"
+                                                        class="block w-full px-3.5 py-2 text-left text-sm text-slate-500 transition hover:bg-slate-50"
+                                                    >
+                                                        Select payment method
+                                                    </button>
+                                                    <template x-for="pm in filterPaymentMethods(q)" :key="pm.code">
+                                                        <button
+                                                            type="button"
+                                                            @click="sup.payment_method = pm.code; open = false; q = ''"
+                                                            class="flex w-full items-center justify-between px-3.5 py-2 text-left text-sm transition hover:bg-blue-50"
+                                                            :class="String(sup.payment_method) === String(pm.code) ? 'bg-blue-50 font-semibold text-blue-700' : 'text-slate-800'"
+                                                        >
+                                                            <span class="truncate" x-text="pm.label"></span>
+                                                            <span x-show="String(sup.payment_method) === String(pm.code)" class="ml-2 text-xs text-blue-600">✓</span>
+                                                        </button>
+                                                    </template>
+                                                    <p x-show="filterPaymentMethods(q).length === 0" class="px-3.5 py-3 text-center text-xs text-slate-400">No matching payment methods</p>
+                                                </div>
+
+                                                <div class="border-t border-slate-100 bg-white p-2.5">
+                                                    <button
+                                                        type="button"
+                                                        @click="open = false; openAddPaymentMethodModal(sup)"
+                                                        class="flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#0025cc] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#001db3]"
+                                                    >
+                                                        <span>+ Add payment method</span>
+                                                    </button>
+                                                </div>
+                                            </div>
+
+                                            <p x-show="sup.payment_method" class="mt-1 text-[11px] text-slate-500" x-text="paymentMethodHint(sup.payment_method)"></p>
                                         </div>
                                     </div>
 
@@ -864,7 +919,7 @@
                                                     <button
                                                         type="button"
                                                         x-show="!isItemLocked(item) && sup.offers.length > 1"
-                                                        @click="removeOffer(sup, oIdx)"
+                                                        @click="removeOffer(item, sup, oIdx)"
                                                         class="text-xs font-semibold hover:underline"
                                                         style="color: #dc2626;"
                                                     >
@@ -1637,6 +1692,47 @@
         </div>
     </template>
 
+    {{-- CONFIRM REMOVE SUPPLIER / BRAND OFFER MODAL --}}
+    <template x-teleport="body">
+        <div
+            x-cloak
+            x-show="removeConfirmModal.open"
+            @keydown.escape.window="if (removeConfirmModal.open) cancelRemoveAction()"
+            class="fixed inset-0 z-[262] flex items-center justify-center bg-black/50 p-4"
+            @click.self="cancelRemoveAction()"
+        >
+            <div class="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+                <div class="flex items-start gap-3.5 px-6 pt-6 pb-4">
+                    <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full" style="background: #fef2f2; color: #dc2626;">
+                        <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z"/>
+                        </svg>
+                    </div>
+                    <div class="min-w-0 flex-1">
+                        <h3 class="text-base font-bold text-slate-900" x-text="removeConfirmModal.title"></h3>
+                        <p class="mt-1.5 text-sm leading-relaxed text-slate-600" x-text="removeConfirmModal.body"></p>
+                    </div>
+                </div>
+                <div class="flex items-center justify-end gap-2.5 border-t border-slate-100 bg-slate-50 px-6 py-3.5">
+                    <button
+                        type="button"
+                        @click="cancelRemoveAction()"
+                        class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100"
+                    >
+                        Cancel
+                    </button>
+                    <button
+                        type="button"
+                        @click="confirmRemoveAction()"
+                        class="rounded-lg px-4 py-2 text-xs font-semibold text-white transition hover:opacity-90"
+                        style="background: #dc2626;"
+                        x-text="removeConfirmModal.confirmLabel"
+                    ></button>
+                </div>
+            </div>
+        </div>
+    </template>
+
     {{-- CONFIRM SUBMIT CANVASS MODAL --}}
     <template x-teleport="body">
         <div
@@ -1728,6 +1824,180 @@
         </div>
     </template>
 
+    {{-- QUICK ADD PAYMENT METHOD MODAL (matches Payment Methods page) --}}
+    <template x-teleport="body">
+        <div
+            x-cloak
+            x-show="addPaymentMethodModal"
+            @keydown.escape.window="if (addPaymentMethodModal && !pmSubmitting) addPaymentMethodModal = false"
+            @click.self="if (!pmSubmitting) addPaymentMethodModal = false"
+            class="fixed inset-0 z-[270] flex items-center justify-center bg-black/50 p-4"
+        >
+            <div class="w-full max-w-lg overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+                <div class="flex items-center justify-between border-b border-slate-100 px-6 py-4">
+                    <h3 class="text-base font-bold text-slate-900">Add Payment Method</h3>
+                    <button
+                        type="button"
+                        @click="if (!pmSubmitting) addPaymentMethodModal = false"
+                        class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+                        aria-label="Close"
+                    >
+                        ✕
+                    </button>
+                </div>
+
+                <form @submit.prevent="submitQuickPaymentMethod()" class="max-h-[82vh] space-y-4 overflow-y-auto px-6 py-4">
+                    <div x-show="pmModalError" x-text="pmModalError" class="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700"></div>
+
+                    <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                        <div class="sm:col-span-2">
+                            <label class="mb-1 block text-xs font-semibold text-slate-700">Payment Method Name <span style="color:#dc2626;">*</span></label>
+                            <input
+                                type="text"
+                                x-model="pmForm.payment_method_name"
+                                maxlength="100"
+                                required
+                                placeholder="e.g., Bank Transfer, Petty Cash, GCash"
+                                class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-blue-500"
+                            >
+                        </div>
+                        <div>
+                            <label class="mb-1 block text-xs font-semibold text-slate-700">Short Label</label>
+                            <input
+                                type="text"
+                                x-model="pmForm.payment_method_short_label"
+                                maxlength="40"
+                                placeholder="e.g., Bank"
+                                class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-blue-500"
+                            >
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="mb-1 block text-xs font-semibold text-slate-700">Description</label>
+                        <input
+                            type="text"
+                            x-model="pmForm.payment_method_description"
+                            maxlength="255"
+                            placeholder="Short explanation of when this payment method is used"
+                            class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-blue-500"
+                        >
+                    </div>
+
+                    <div>
+                        <label class="mb-1.5 block text-xs font-semibold text-slate-700">Workflow End Policy <span style="color:#dc2626;">*</span></label>
+                        <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                            <label
+                                class="flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2.5 text-xs font-semibold transition"
+                                :style="pmForm.workflow_end === 'rr' ? 'border-color:#0025cc;background:#eff6ff;color:#0f172a;' : 'border-color:#e2e8f0;background:#ffffff;color:#475569;'"
+                            >
+                                <input type="radio" x-model="pmForm.workflow_end" value="rr" class="text-blue-600">
+                                <span>Ends at Receiving Report (RR)</span>
+                            </label>
+                            <label
+                                class="flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2.5 text-xs font-semibold transition"
+                                :style="pmForm.workflow_end === 'lr' ? 'border-color:#0025cc;background:#eff6ff;color:#0f172a;' : 'border-color:#e2e8f0;background:#ffffff;color:#475569;'"
+                            >
+                                <input type="radio" x-model="pmForm.workflow_end" value="lr" class="text-blue-600">
+                                <span>Requires Liquidation Report (LR)</span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="mb-1.5 block text-xs font-semibold text-slate-700">Back Order Policy <span style="color:#dc2626;">*</span></label>
+                        <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                            <label
+                                class="flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2.5 text-xs font-semibold transition"
+                                :style="pmForm.back_order_policy === 'original_supplier' ? 'border-color:#0025cc;background:#eff6ff;color:#0f172a;' : 'border-color:#e2e8f0;background:#ffffff;color:#475569;'"
+                            >
+                                <input type="radio" x-model="pmForm.back_order_policy" value="original_supplier" class="text-blue-600">
+                                <span>Stick to Original Supplier</span>
+                            </label>
+                            <label
+                                class="flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2.5 text-xs font-semibold transition"
+                                :style="pmForm.back_order_policy === 'allow_replacement' ? 'border-color:#0025cc;background:#eff6ff;color:#0f172a;' : 'border-color:#e2e8f0;background:#ffffff;color:#475569;'"
+                            >
+                                <input type="radio" x-model="pmForm.back_order_policy" value="allow_replacement" class="text-blue-600">
+                                <span>Allow Refund &amp; New Supplier</span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                        <div>
+                            <label class="mb-1 block text-xs font-semibold text-slate-700">Default RFC Payee</label>
+                            <select x-model="pmForm.default_payee" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 outline-none focus:border-blue-500">
+                                <option value="supplier">Supplier</option>
+                                <option value="purchaser">Purchaser / Employee</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="mb-1 block text-xs font-semibold text-slate-700">Icon</label>
+                            <select x-model="pmForm.payment_method_icon" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 outline-none focus:border-blue-500">
+                                @foreach (\App\Http\Controllers\PaymentMethodController::ICONS as $iconKey => $iconLabel)
+                                    <option value="{{ $iconKey }}">{{ $iconLabel }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                        <div>
+                            <label class="mb-1 block text-xs font-semibold text-slate-700">Display Order</label>
+                            <input
+                                type="number"
+                                min="0"
+                                max="9999"
+                                x-model="pmForm.payment_method_sort_order"
+                                class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 outline-none focus:border-blue-500"
+                            >
+                        </div>
+                    </div>
+
+                    <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-100 bg-slate-50/70 px-4 py-3">
+                        <div>
+                            <div class="mb-1.5 text-xs font-semibold text-slate-700">Badge Color</div>
+                            <div class="flex items-center gap-2">
+                                <template x-for="clr in pmBadgeColors" :key="clr.key">
+                                    <button
+                                        type="button"
+                                        @click="pmForm.payment_method_badge_color = clr.key"
+                                        class="h-6 w-6 rounded-full transition"
+                                        :style="'background:' + clr.dot + ';' + (pmForm.payment_method_badge_color === clr.key ? 'box-shadow:0 0 0 2px #ffffff, 0 0 0 4px #0f172a;' : '')"
+                                        :title="clr.label"
+                                    ></button>
+                                </template>
+                            </div>
+                        </div>
+                        <div class="text-right">
+                            <div class="mb-1 text-[11px] font-medium text-slate-500">Badge Preview</div>
+                            <span
+                                class="inline-flex items-center rounded-full border px-3 py-1 text-xs font-bold"
+                                :style="pmBadgePreviewStyle()"
+                                x-text="(pmForm.payment_method_name || '').trim() || 'Payment Method'"
+                            ></span>
+                        </div>
+                    </div>
+
+                    <div class="flex items-center justify-end gap-2 border-t border-slate-100 pt-3">
+                        <button
+                            type="button"
+                            @click="if (!pmSubmitting) addPaymentMethodModal = false"
+                            class="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+                        >
+                            Cancel
+                        </button>
+                        <button
+                            type="submit"
+                            :disabled="pmSubmitting"
+                            class="rounded-xl px-4 py-2 text-xs font-semibold text-white transition hover:opacity-90 disabled:opacity-60"
+                            style="background:#0025cc;"
+                            x-text="pmSubmitting ? 'Saving...' : 'Save Payment Method'"
+                        ></button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </template>
+
     {{-- CONFIRM LEAVE CANVASS MODAL --}}
     <template x-teleport="body">
         <div
@@ -1795,11 +2065,10 @@ function canvassBuilder(boot) {
         unit_price: o?.unit_price !== undefined && o?.unit_price !== null ? String(o.unit_price) : '',
     });
 
-    const defaultPaymentMethod = String(boot.defaultPaymentMethod || 'direct_payment');
     const normalizeSupplier = (s, defaultUomId) => ({
         _uid: nextUid(),
         supplier_id: String(s?.supplier_id || ''),
-        payment_method: String(s?.payment_method || defaultPaymentMethod),
+        payment_method: String(s?.payment_method || ''),
         offers: Array.isArray(s?.offers) && s.offers.length
             ? s.offers.map(o => normalizeOffer(o, defaultUomId))
             : [normalizeOffer({}, defaultUomId)],
@@ -1837,12 +2106,109 @@ function canvassBuilder(boot) {
         brands: boot.brands || [],
         suppliers: boot.suppliers || [],
         paymentMethods: boot.paymentMethods || [],
+        paymentMethodStoreUrl: boot.paymentMethodStoreUrl || '',
+        addPaymentMethodModal: false,
+        pmSubmitting: false,
+        pmModalError: '',
+        pendingPmSlot: null,
+        pmBadgeColors: [
+            { key: 'blue', label: 'Blue', bg: '#eff6ff', fg: '#1d4ed8', border: '#bfdbfe', dot: '#2563eb' },
+            { key: 'amber', label: 'Amber', bg: '#fffbeb', fg: '#b45309', border: '#fde68a', dot: '#d97706' },
+            { key: 'purple', label: 'Purple', bg: '#f3e8ff', fg: '#7e22ce', border: '#d8b4fe', dot: '#9333ea' },
+            { key: 'emerald', label: 'Emerald', bg: '#ecfdf5', fg: '#047857', border: '#a7f3d0', dot: '#059669' },
+            { key: 'rose', label: 'Rose', bg: '#fff1f2', fg: '#be123c', border: '#fecdd3', dot: '#e11d48' },
+            { key: 'slate', label: 'Slate', bg: '#f1f5f9', fg: '#475569', border: '#cbd5e1', dot: '#64748b' },
+        ],
+        pmForm: {
+            payment_method_name: '',
+            payment_method_short_label: '',
+            payment_method_description: '',
+            workflow_end: 'rr',
+            back_order_policy: 'original_supplier',
+            default_payee: 'supplier',
+            payment_method_icon: 'landmark',
+            payment_method_badge_color: 'emerald',
+            payment_method_sort_order: 40,
+        },
         supplierWarnings: boot.supplierWarnings || {},
         quickStoreUrls: boot.quickStoreUrls || {},
 
+        paymentMethodLabel(code) {
+            if (!code) return 'Select payment method';
+            const pm = (this.paymentMethods || []).find(m => String(m.code) === String(code));
+            return pm ? pm.label : 'Select payment method';
+        },
+
+        filterPaymentMethods(query) {
+            const q = String(query || '').trim().toLowerCase();
+            if (!q) return this.paymentMethods || [];
+            return (this.paymentMethods || []).filter(pm => String(pm.label || '').toLowerCase().includes(q));
+        },
+
+        pmBadgePreviewStyle() {
+            const c = this.pmBadgeColors.find(x => x.key === this.pmForm.payment_method_badge_color) || this.pmBadgeColors[0];
+            return `background:${c.bg};color:${c.fg};border-color:${c.border};`;
+        },
+
+        openAddPaymentMethodModal(supSlot) {
+            this.pendingPmSlot = supSlot || null;
+            this.pmModalError = '';
+            this.pmForm = {
+                payment_method_name: '',
+                payment_method_short_label: '',
+                payment_method_description: '',
+                workflow_end: 'rr',
+                back_order_policy: 'original_supplier',
+                default_payee: 'supplier',
+                payment_method_icon: 'landmark',
+                payment_method_badge_color: 'emerald',
+                payment_method_sort_order: ((this.paymentMethods || []).length + 1) * 10,
+            };
+            this.addPaymentMethodModal = true;
+        },
+
+        async submitQuickPaymentMethod() {
+            if (this.pmSubmitting || !this.paymentMethodStoreUrl) return;
+            this.pmSubmitting = true;
+            this.pmModalError = '';
+            try {
+                const csrf = document.querySelector('meta[name="csrf-token"]')?.content
+                    || document.querySelector('input[name="_token"]')?.value || '';
+                const res = await fetch(this.paymentMethodStoreUrl, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Accept': 'application/json',
+                        'X-CSRF-TOKEN': csrf,
+                        'X-Requested-With': 'XMLHttpRequest',
+                    },
+                    body: JSON.stringify(this.pmForm),
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok || !data.ok || !data.method) {
+                    const firstErr = data.errors ? Object.values(data.errors).flat()[0] : null;
+                    this.pmModalError = firstErr || data.message || 'Could not save payment method.';
+                    return;
+                }
+                const exists = (this.paymentMethods || []).some(m => m.code === data.method.code);
+                if (!exists) {
+                    this.paymentMethods.push(data.method);
+                }
+                if (this.pendingPmSlot) {
+                    this.pendingPmSlot.payment_method = data.method.code;
+                }
+                this.addPaymentMethodModal = false;
+            } catch (e) {
+                this.pmModalError = 'Network error while saving payment method.';
+            } finally {
+                this.pmSubmitting = false;
+            }
+        },
+
         paymentMethodHint(code) {
-            const pm = (this.paymentMethods || []).find(m => m.code === String(code || ''));
-            if (!pm) return 'Used when auto-generating the Request for Check.';
+            if (!code) return '';
+            const pm = (this.paymentMethods || []).find(m => m.code === String(code));
+            if (!pm) return '';
             const payee = pm.payeeIsPurchaser ? 'Payee: Purchaser' : 'Payee: Supplier';
             const liq = pm.requiresLiquidation ? 'Requires Liquidation' : 'Ends at Receiving Report';
             return payee + ' · ' + liq;
@@ -1924,6 +2290,13 @@ function canvassBuilder(boot) {
         removeItemModalOpen: false,
         pendingRemoveItemIdx: null,
         pendingRemoveItemLabel: '',
+        removeConfirmModal: {
+            open: false,
+            title: '',
+            body: '',
+            confirmLabel: 'Remove',
+            onConfirm: null,
+        },
         submitConfirmModalOpen: false,
         isSubmitting: false,
         leaveModalOpen: false,
@@ -2020,7 +2393,7 @@ function canvassBuilder(boot) {
                     sole_source_reason: String(it.sole_source_reason || '').trim(),
                     suppliers: (it.suppliers || []).map(s => ({
                         supplier_id: String(s.supplier_id || ''),
-                        payment_method: String(s.payment_method || defaultPaymentMethod),
+                        payment_method: String(s.payment_method || ''),
                         offers: (s.offers || []).map(o => ({
                             brand_id: String(o.brand_id || ''),
                             offer_uom_id: String(o.offer_uom_id || ''),
@@ -2171,10 +2544,48 @@ function canvassBuilder(boot) {
             this.pendingRemoveItemLabel = '';
         },
 
-        supplierHasData(sup) {
+        openRemoveConfirm(title, body, confirmLabel, onConfirm) {
+            this.removeConfirmModal = {
+                open: true,
+                title,
+                body,
+                confirmLabel: confirmLabel || 'Remove',
+                onConfirm,
+            };
+        },
+
+        confirmRemoveAction() {
+            const fn = this.removeConfirmModal.onConfirm;
+            this.cancelRemoveAction();
+            if (typeof fn === 'function') fn();
+        },
+
+        cancelRemoveAction() {
+            this.removeConfirmModal = {
+                open: false,
+                title: '',
+                body: '',
+                confirmLabel: 'Remove',
+                onConfirm: null,
+            };
+        },
+
+        offerHasData(offer, item) {
+            if (!offer) return false;
+            const customUom = Boolean(offer.offer_uom_id) && Boolean(item?.uom_id) && String(offer.offer_uom_id) !== String(item.uom_id);
+            const customPack = this.parseMoney(offer.units_per_pack) > 1;
+            return Boolean(offer.brand_id)
+                || this.parseMoney(offer.unit_price) > 0
+                || customUom
+                || customPack;
+        },
+
+        supplierHasData(sup, item = null) {
             if (!sup) return false;
             return Boolean(sup.supplier_id)
-                || (sup.offers || []).some(o => Boolean(o.brand_id) || this.parseMoney(o.unit_price) > 0);
+                || Boolean(sup.payment_method)
+                || (sup.offers || []).length > 1
+                || (sup.offers || []).some(o => this.offerHasData(o, item));
         },
 
         filledSupplierCount(item) {
@@ -2214,10 +2625,26 @@ function canvassBuilder(boot) {
             if (this.isItemLocked(item)) return;
             const minSups = item.is_sole_source ? 1 : 2;
             if (item.suppliers.length <= minSups) return;
-            item.suppliers.splice(sIdx, 1);
-            if (item.activeSupplierIdx >= item.suppliers.length) {
-                this.activeSupplierIdx = Math.max(0, item.suppliers.length - 1);
+            const sup = item.suppliers[sIdx];
+            const doRemove = () => {
+                if (item.suppliers.length <= minSups) return;
+                item.suppliers.splice(sIdx, 1);
+                if (item.activeSupplierIdx >= item.suppliers.length) {
+                    item.activeSupplierIdx = Math.max(0, item.suppliers.length - 1);
+                }
+            };
+            if (this.supplierHasData(sup, item)) {
+                const supName = sup?.supplier_id ? this.supplierName(sup.supplier_id) : '';
+                const label = supName ? ('Supplier ' + (sIdx + 1) + ' (' + supName + ')') : ('Supplier ' + (sIdx + 1));
+                this.openRemoveConfirm(
+                    'Remove ' + label + '?',
+                    'This supplier already has entered details or brand offers. Removing it will permanently discard those entries from this item.',
+                    'Remove supplier',
+                    doRemove
+                );
+                return;
             }
+            doRemove();
         },
 
         parseMoney(val) {
@@ -2230,7 +2657,7 @@ function canvassBuilder(boot) {
             if (!sup) return 'incomplete';
             const hasDup = sup.offers.some((o, idx) => this.isDuplicateOffer(sup, idx));
             if (hasDup) return 'error';
-            if (!sup.supplier_id) return 'incomplete';
+            if (!sup.supplier_id || !sup.payment_method) return 'incomplete';
             const hasCompleteOffer = sup.offers.some(o =>
                 Boolean(o.brand_id)
                 && Boolean(o.offer_uom_id || item.uom_id)
@@ -2292,9 +2719,25 @@ function canvassBuilder(boot) {
             sup.offers.push(normalizeOffer({}, item.uom_id));
         },
 
-        removeOffer(sup, oIdx) {
+        removeOffer(item, sup, oIdx) {
             if (sup.offers.length <= 1) return;
-            sup.offers.splice(oIdx, 1);
+            const offer = sup.offers[oIdx];
+            const doRemove = () => {
+                if (sup.offers.length <= 1) return;
+                sup.offers.splice(oIdx, 1);
+            };
+            if (this.offerHasData(offer, item)) {
+                const brand = offer?.brand_id ? this.brandName(offer.brand_id) : '';
+                const label = brand ? ('Brand offer ' + (oIdx + 1) + ' (' + brand + ')') : ('Brand offer ' + (oIdx + 1));
+                this.openRemoveConfirm(
+                    'Remove ' + label + '?',
+                    'This brand offer already has entered details. Removing it will permanently discard those entries.',
+                    'Remove brand',
+                    doRemove
+                );
+                return;
+            }
+            doRemove();
         },
 
         itemTakenInIndex(currentIdx, itemId) {
@@ -2550,8 +2993,11 @@ function canvassBuilder(boot) {
                         const priceNum = this.parseMoney(o.unit_price);
                         const hasAny = s.supplier_id || o.brand_id || priceNum > 0;
                         if (!hasAny) return;
-                        const offerUnits = typeof this.offerUnits === 'function'
-                            ? this.offerUnits(item, o)
+                        const stats = typeof this.computeOfferStats === 'function'
+                            ? this.computeOfferStats(item, o)
+                            : null;
+                        const offerUnits = (stats && stats.offerUnits > 0)
+                            ? stats.offerUnits
                             : Math.max(1, reqQty || 1);
                         const lineTotal = priceNum > 0 ? (offerUnits * priceNum) : 0;
                         rawOffers.push({
@@ -2702,6 +3148,10 @@ function canvassBuilder(boot) {
                             errs.push(supLabel + ': Please select a supplier.');
                             markInvalid(iIdx, sIdx);
                             return;
+                        }
+                        if (!sup.payment_method) {
+                            errs.push(supLabel + ': Please select a payment method.');
+                            markInvalid(iIdx, sIdx);
                         }
                         if (seenSuppliers.has(String(sup.supplier_id))) {
                             errs.push(label + ': Each supplier can only be added once per item.');

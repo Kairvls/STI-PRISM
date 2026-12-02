@@ -58,6 +58,19 @@ class PaymentMethodController extends Controller
                     $usageCounts[$norm] = ($usageCounts[$norm] ?? 0) + (int) $cnt;
                 }
             }
+
+            if (Schema::hasTable('canvass_suppliers_table') && Schema::hasColumn('canvass_suppliers_table', 'canvass_supplier_payment_method')) {
+                $canvassCounts = DB::table('canvass_suppliers_table')
+                    ->select('canvass_supplier_payment_method as code', DB::raw('COUNT(*) as cnt'))
+                    ->whereNotNull('canvass_supplier_payment_method')
+                    ->groupBy('canvass_supplier_payment_method')
+                    ->pluck('cnt', 'code')
+                    ->all();
+                foreach ($canvassCounts as $code => $cnt) {
+                    $norm = ProcurementPaymentPath::normalize($code) ?? $code;
+                    $usageCounts[$norm] = ($usageCounts[$norm] ?? 0) + (int) $cnt;
+                }
+            }
         }
 
         return view('purchaser.payment-methods.index', [
@@ -112,6 +125,18 @@ class PaymentMethodController extends Controller
         ]);
 
         ProcurementPaymentPath::flushCache();
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'ok' => true,
+                'method' => [
+                    'code' => $code,
+                    'label' => trim($validated['payment_method_name']),
+                    'payeeIsPurchaser' => ($validated['default_payee'] ?? 'supplier') === 'purchaser',
+                    'requiresLiquidation' => ($validated['workflow_end'] ?? 'rr') === 'lr',
+                ],
+            ], 201);
+        }
 
         return redirect()
             ->route('purchaser.payment-methods.index')
@@ -196,9 +221,12 @@ class PaymentMethodController extends Controller
         $inUseRfc = Schema::hasTable('request_check_table')
             && Schema::hasColumn('request_check_table', 'request_check_funding_type')
             && DB::table('request_check_table')->where('request_check_funding_type', $code)->exists();
+        $inUseCanvass = Schema::hasTable('canvass_suppliers_table')
+            && Schema::hasColumn('canvass_suppliers_table', 'canvass_supplier_payment_method')
+            && DB::table('canvass_suppliers_table')->where('canvass_supplier_payment_method', $code)->exists();
 
-        if ($inUseAtp || $inUseRfc) {
-            return back()->with('error', '"'.$method->payment_method_name.'" is already used by existing ATP or RFC records. Deactivate it instead so historical records stay intact.');
+        if ($inUseAtp || $inUseRfc || $inUseCanvass) {
+            return back()->with('error', '"'.$method->payment_method_name.'" is already used by existing Canvass, ATP, or RFC records. Deactivate it instead so historical records stay intact.');
         }
 
         DB::table('payment_methods_table')->where('payment_method_id', $id)->delete();

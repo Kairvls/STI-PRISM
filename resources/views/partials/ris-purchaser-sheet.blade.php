@@ -1,6 +1,22 @@
 {{-- Same physical RIS sheet the purchaser sees. --}}
 @php
-    $sheetItems = collect($risItems ?? ($ris->risItems ?? []))->values();
+    $rawSheetItems = collect($risItems ?? ($ris->risItems ?? []))->values();
+    $groupedSheetItems = [];
+    foreach ($rawSheetItems as $si) {
+        $iNameKey = mb_strtolower(trim((string) ($si?->ris_item_name_description ?? '')));
+        $sId = (int) ($si?->ris_item_supplier_id ?? 0);
+        $sRaw = trim((string) ($si?->supplier_display_name ?? ''));
+        $sKey = $sId > 0 ? ('id:'.$sId) : mb_strtolower($sRaw);
+        $groupedSheetItems[$iNameKey][$sKey][] = $si;
+    }
+    $sheetItems = collect();
+    foreach ($groupedSheetItems as $bySupplier) {
+        foreach ($bySupplier as $supRows) {
+            foreach ($supRows as $sr) {
+                $sheetItems->push($sr);
+            }
+        }
+    }
     $sheetRows = max(1, $sheetItems->filter(fn ($item) => filled($item?->ris_item_name_description ?? null))->count());
 @endphp
 @include('partials.ris-purchaser-sheet-styles')

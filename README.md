@@ -474,3 +474,5 @@ In real-world procurement
 Authority to Purchase (ATP) is an internal approval document — management (School Admin / President) signs it to authorize the purchaser to buy specific items from a chosen supplier at the canvassed price.
 Purchase Order (PO) is the external order document sent to the supplier (locking in items, quantities, prices, and delivery terms).
 In many schools (including STI's workflow), the ATP is the primary buying authority and is followed directly by payment (Request for Check / Cash Advance) and delivery (Receiving Report), without needing a separate PO.
+
+when its not 9,999 + excess dont show forward to president button right? we must strictly to direct approve only

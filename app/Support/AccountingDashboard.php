@@ -507,7 +507,7 @@ class AccountingDashboard
                 'released_at' => $releasedAt,
                 'days' => (int) $releasedAt->diffInDays(now()),
                 'liquidation_status' => $row->liquidation_status ?? null,
-                'url' => url(ProcurementReviewPortal::requestCheck((int) $row->request_check_id)),
+                'url' => url('/accounting/approved-packages'),
                 'preview_url' => route('accounting.dashboard.preview', ['type' => 'rfc', 'id' => (int) $row->request_check_id]),
             ];
         });
@@ -571,9 +571,9 @@ class AccountingDashboard
             ->get();
 
         $documents = [
-            'ATP' => ['authority_to_purchase_table', 'authority_purchase_id', 'authority_purchase_form_number', ProcurementReviewPortal::BASE.'/authority-to-purchase/', 'Authority to Purchase'],
-            'PO' => ['purchase_orders_table', 'purchase_order_id', 'purchase_order_number', ProcurementReviewPortal::BASE.'/purchase-orders/', 'Purchase Order'],
-            'RFC' => ['request_check_table', 'request_check_id', 'request_check_form_number', ProcurementReviewPortal::BASE.'/request-check/', 'Request Check'],
+            'ATP' => ['authority_to_purchase_table', 'authority_purchase_id', 'authority_purchase_form_number', null, 'Authority to Purchase'],
+            'PO' => ['purchase_orders_table', 'purchase_order_id', 'purchase_order_number', null, 'Purchase Order'],
+            'RFC' => ['request_check_table', 'request_check_id', 'request_check_form_number', null, 'Request Check'],
             'LIQ' => ['liquidation_reports_table', 'liquidation_report_id', 'liquidation_report_form_number', '/accounting/liquidation-reports/', 'Liquidation'],
         ];
         $aliases = ['LR' => 'LIQ', 'LIQUIDATION' => 'LIQ', 'REQUEST CHECK' => 'RFC'];
@@ -620,7 +620,9 @@ class AccountingDashboard
                     str_contains(strtolower($status), 'revision') || str_contains(strtolower($status), 'return') => 'amber',
                     default => 'green',
                 },
-                'url' => $doc ? url($doc[3].$log->approval_log_reference_id) : null,
+                'url' => $doc
+                    ? ($doc[3] !== null ? url($doc[3].$log->approval_log_reference_id) : url('/accounting/approved-packages'))
+                    : null,
                 'preview_url' => $previewType
                     ? route('accounting.dashboard.preview', ['type' => $previewType, 'id' => (int) $log->approval_log_reference_id])
                     : null,

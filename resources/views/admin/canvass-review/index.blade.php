@@ -70,7 +70,9 @@
                             title="Set the maximum canvass total the School Administrator can directly approve"
                         >
                             <i data-lucide="sliders-horizontal" class="h-3.5 w-3.5"></i>
-                            <span>Budget Limit: ₱{{ number_format($risBudgetLimit, 2) }}</span>
+                            <span>
+                                Budget Limit: ₱{{ number_format($risBudgetLimit, 2) }}@if (($risBudgetExcess ?? 0) > 0) (+₱{{ number_format($risBudgetExcess, 2) }})@endif
+                            </span>
                         </button>
                     @endif
                     <a
@@ -283,6 +285,7 @@
                             'canAct' => (bool) $canAct,
                             'isPresidentPortal' => (bool) $isPresidentPortal,
                             'budgetLimit' => (float) $risBudgetLimit,
+                            'budgetExcess' => (float) ($risBudgetExcess ?? 0),
                             'estimatedLowestTotal' => (float) ($row->estimated_lowest_total ?? 0),
                             'initiallyOpen' => (bool) $isInitiallyOpen,
                             'startReviewUrl' => $canAct ? route($portalPrefix.'.canvass-review.start-review', $cid) : '',
@@ -435,6 +438,14 @@
                                     >
                                         Needs President
                                     </span>
+                                    <span
+                                        x-cloak
+                                        x-show="isWithinExcess()"
+                                        class="inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-bold"
+                                        style="background:#fffbeb;border-color:#fde68a;color:#b45309;"
+                                    >
+                                        Within excess
+                                    </span>
                                 </div>
                                 <div x-show="statusSubtext()" class="mt-1 text-[11px] font-medium leading-tight text-slate-600" x-text="statusSubtext()"></div>
                                 <div
@@ -442,14 +453,21 @@
                                     x-show="isLockedForPresident()"
                                     class="mt-1 text-[11px] font-semibold"
                                     style="color:#4338ca;"
-                                    x-text="'Est. ' + money(estimatedLowestTotal) + ' · Above budget'"
+                                    x-text="'Est. ' + formatPeso(estimatedLowestTotal) + ' · Above budget'"
                                 ></div>
                                 <div
                                     x-cloak
-                                    x-show="!isPresidentPortal && canAct && isReviewable() && !isLockedForPresident() && Number(estimatedLowestTotal || 0) > 0"
+                                    x-show="isWithinExcess()"
+                                    class="mt-1 text-[11px] font-semibold"
+                                    style="color:#b45309;"
+                                    x-text="'Est. ' + formatPeso(estimatedLowestTotal) + ' · +' + formatPeso(excessOverBase()) + ' excess (Direct or Forward)'"
+                                ></div>
+                                <div
+                                    x-cloak
+                                    x-show="!isPresidentPortal && canAct && isReviewable() && !isLockedForPresident() && !isWithinExcess() && Number(estimatedLowestTotal || 0) > 0"
                                     class="mt-1 text-[11px] font-medium"
                                     style="color:#047857;"
-                                    x-text="'Est. ' + money(estimatedLowestTotal) + ' · Direct approval'"
+                                    x-text="'Est. ' + formatPeso(estimatedLowestTotal) + ' · Direct approval'"
                                 ></div>
                                 <div class="mt-1 text-[11px] text-slate-500">
                                     <span x-text="approvedCount() + ' of ' + items.length + ' approved'"></span>
@@ -487,10 +505,10 @@
                                     <button
                                         type="button"
                                         x-cloak
-                                        x-show="isLockedForPresident() && forwardToPresidentUrl"
+                                        x-show="!isPresidentPortal && canAct && isReviewable() && forwardToPresidentUrl"
                                         @click="openForwardPresidentModal()"
                                         :disabled="busy"
-                                        data-tip="Forward to President"
+                                        :data-tip="isLockedForPresident() ? 'Forward to President (Above budget)' : (isWithinExcess() ? 'Forward to President (Within excess)' : 'Forward to President (Optional)')"
                                         data-tip-place="above"
                                         aria-label="Forward to President"
                                         class="inline-flex h-8 w-8 items-center justify-center rounded-lg border transition hover:opacity-85 disabled:opacity-45"
@@ -672,7 +690,7 @@
                                                             ? 'border-bottom:2px solid #2563eb;color:#2563eb;'
                                                             : 'border-bottom:2px solid #cbd5e1;color:#64748b;'"
                                                     >
-                                                        <span>Review &amp; Accept</span>
+                                                        <span>Review &amp; Approve</span>
                                                         <span
                                                             class="rounded-full px-2 py-0.5 text-[10px] font-bold"
                                                             :style="activeTab === 'review' ? 'background:#eff6ff;color:#2563eb;' : 'background:#f1f5f9;color:#64748b;'"
@@ -756,16 +774,6 @@
                                                                     >
                                                                         <button
                                                                             type="button"
-                                                                            @click="offerViewMode = 'price'"
-                                                                            class="rounded-md px-2.5 py-1 transition"
-                                                                            :style="offerViewMode === 'price'
-                                                                                ? 'background:#ffffff;color:#1d4ed8;box-shadow:0 1px 2px rgba(15,23,42,0.08);'
-                                                                                : 'background:transparent;color:#64748b;'"
-                                                                        >
-                                                                            Lowest price
-                                                                        </button>
-                                                                        <button
-                                                                            type="button"
                                                                             @click="offerViewMode = 'supplier'"
                                                                             class="rounded-md px-2.5 py-1 transition"
                                                                             :style="offerViewMode === 'supplier'
@@ -773,6 +781,16 @@
                                                                                 : 'background:transparent;color:#64748b;'"
                                                                         >
                                                                             By supplier
+                                                                        </button>
+                                                                        <button
+                                                                            type="button"
+                                                                            @click="offerViewMode = 'price'"
+                                                                            class="rounded-md px-2.5 py-1 transition"
+                                                                            :style="offerViewMode === 'price'
+                                                                                ? 'background:#ffffff;color:#1d4ed8;box-shadow:0 1px 2px rgba(15,23,42,0.08);'
+                                                                                : 'background:transparent;color:#64748b;'"
+                                                                        >
+                                                                            Lowest price
                                                                         </button>
                                                                     </div>
                                                                 </div>
@@ -983,10 +1001,10 @@
                                                                                 <th class="border-r border-slate-200/60 py-3 pl-6 pr-3">Supplier</th>
                                                                                 <th class="border-r border-slate-200/60 px-3 py-3">Brand</th>
                                                                                 <th class="border-r border-slate-200/60 px-3 py-3">Unit</th>
-                                                                                <th x-show="!isLockedForPresident()" class="border-r border-slate-200/60 px-3 py-3 text-center">Accepted Qty</th>
+                                                                                <th x-show="!isLockedForPresident()" class="border-r border-slate-200/60 px-3 py-3 text-center">Approved Qty</th>
                                                                                 <th class="border-r border-slate-200/60 px-3 py-3 text-right">Unit Cost</th>
                                                                                 <th class="border-r border-slate-200/60 px-3 py-3 text-right">Total Amount</th>
-                                                                                <th x-show="!isLockedForPresident()" class="py-3 pl-3 pr-6 text-center">Accept</th>
+                                                                                <th x-show="!isLockedForPresident()" class="py-3 pl-3 pr-6 text-center">Approve</th>
                                                                             </tr>
                                                                         </thead>
                                                                         <tbody>
@@ -1224,7 +1242,12 @@
                                                                             <span
                                                                                 x-show="isLockedForPresident()"
                                                                                 class="inline-flex items-center rounded-full bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 ring-1 ring-indigo-200/70"
-                                                                                x-text="'Est. ' + formatPeso(estimatedLowestTotal) + ' · Above ₱' + Number(budgetLimit).toLocaleString(undefined, { maximumFractionDigits: 0 }) + ' limit'"
+                                                                                x-text="'Est. ' + formatPeso(effectiveBudgetTotal()) + ' · Above ' + formatPeso(budgetCeiling()) + ' ceiling'"
+                                                                            ></span>
+                                                                            <span
+                                                                                x-show="isWithinExcess()"
+                                                                                class="ml-1 inline-flex items-center rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800 ring-1 ring-amber-200/80"
+                                                                                x-text="'+' + formatPeso(excessOverBase()) + ' within excess'"
                                                                             ></span>
                                                                             <span
                                                                                 x-show="!isLockedForPresident() && readyPendingItems().length > 0 && readyPendingItems().length < pendingItems().length"
@@ -1234,12 +1257,14 @@
                                                                             ></span>
                                                                         </div>
                                                                         <button
-                                                                            x-show="isLockedForPresident() && forwardToPresidentUrl"
+                                                                            x-show="!isPresidentPortal && canAct && isReviewable() && forwardToPresidentUrl"
                                                                             type="button"
                                                                             @click="openForwardPresidentModal()"
                                                                             :disabled="busy"
-                                                                            class="inline-flex items-center gap-1.5 rounded-md px-4 py-2.5 text-xs font-bold text-white shadow-sm transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-65"
-                                                                            style="background-color: #4f46e5;"
+                                                                            class="inline-flex items-center gap-1.5 rounded-md px-4 py-2.5 text-xs font-bold shadow-sm transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-65"
+                                                                            :style="isLockedForPresident()
+                                                                                ? 'background-color:#4f46e5;color:#ffffff;'
+                                                                                : 'background-color:#eef2ff;color:#4338ca;border:1px solid #c7d2fe;'"
                                                                         >
                                                                             <span>Forward to President</span>
                                                                         </button>
@@ -1953,7 +1978,7 @@
                                                     </div>
                                                     <div class="max-h-80 space-y-3 overflow-y-auto px-6 py-4">
                                                         <div>
-                                                            <p class="mb-1.5 text-[11px] font-bold uppercase tracking-wider" style="color: #166534;" x-text="'Will be Accepted (' + approveModal.summary.length + ')'"></p>
+                                                            <p class="mb-1.5 text-[11px] font-bold uppercase tracking-wider" style="color: #166534;" x-text="'Will be Approved (' + approveModal.summary.length + ')'"></p>
                                                             <div class="space-y-2">
                                                                 <template x-for="row in approveModal.summary" :key="row.itemId">
                                                                     <div class="flex items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs">
@@ -2101,9 +2126,12 @@
                                         <div class="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
                                             <div class="border-b border-slate-100 px-6 py-4">
                                                 <h3 class="text-base font-bold text-slate-900">Forward Canvass to President</h3>
-                                                <p class="mt-1 text-xs leading-relaxed text-slate-500">
-                                                    This canvass exceeds the direct-approval budget limit (₱<span x-text="Number(budgetLimit).toLocaleString(undefined, { maximumFractionDigits: 2 })"></span>). The President will review the supplier quotations and decide which offers to accept.
-                                                </p>
+                                                <p class="mt-1 text-xs leading-relaxed text-slate-500" x-text="isLockedForPresident()
+                                                    ? ('This canvass (' + formatPeso(effectiveBudgetTotal()) + ') exceeds the direct-approval ceiling (' + formatPeso(budgetCeiling()) + '). The President will review the supplier quotations and decide which offers to approve.')
+                                                    : (isWithinExcess()
+                                                        ? ('This canvass (' + formatPeso(effectiveBudgetTotal()) + ') is +' + formatPeso(excessOverBase()) + ' above your base limit (' + formatPeso(budgetLimit) + '). Forwarding lets the President make the final supplier decision.')
+                                                        : ('This canvass (' + formatPeso(effectiveBudgetTotal()) + ') is within your ' + formatPeso(budgetLimit) + ' direct-approval limit, but you may still escalate it to the President for final supplier approval.'))
+                                                "></p>
                                             </div>
                                             <div class="space-y-3 px-6 py-4">
                                                 <div>
@@ -2185,7 +2213,7 @@
                 <div>
                     <h3 id="canvassBudgetLimitTitle" class="text-base font-bold text-slate-900">Direct Approval Budget Limit</h3>
                     <p class="mt-1 text-xs leading-relaxed text-slate-500">
-                        Canvasses at or below this amount can be directly approved by the School Administrator. Canvasses above this amount must be forwarded to the President.
+                        Set the direct-approval limit and optional excess allowance for borderline amounts (e.g. ₱10,001 on a ₱10,000 limit).
                     </p>
                 </div>
                 <button
@@ -2197,23 +2225,98 @@
                     <i data-lucide="x" class="h-4 w-4"></i>
                 </button>
             </div>
-            <form method="POST" action="{{ route($portalPrefix.'.digital-signatures.sign-ris.budget-limit') }}">
+            <form
+                method="POST"
+                action="{{ route($portalPrefix.'.digital-signatures.sign-ris.budget-limit') }}"
+                x-data="{
+                    limitDisplay: '{{ number_format($risBudgetLimit, 2, '.', ',') }}',
+                    excessDisplay: '{{ number_format($risBudgetExcess ?? 0, 2, '.', ',') }}',
+                    parseNum(v) {
+                        const n = parseFloat(String(v || '').replace(/[^0-9.]/g, ''));
+                        return isNaN(n) ? 0 : Math.max(0, Math.round(n * 100) / 100);
+                    },
+                    fmtLive(v) {
+                        let clean = String(v || '').replace(/[^0-9.]/g, '');
+                        const parts = clean.split('.');
+                        const intPart = parts[0] ? parts[0].replace(/^0+(?=\d)/, '') : '';
+                        const withCommas = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+                        if (parts.length > 1) {
+                            return withCommas + '.' + parts.slice(1).join('').slice(0, 2);
+                        }
+                        return withCommas;
+                    },
+                    fmtBlur(v) {
+                        const n = this.parseNum(v);
+                        return n.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                    },
+                    peso(n) {
+                        return '₱' + Number(n || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                    },
+                    get limitNum() { return this.parseNum(this.limitDisplay); },
+                    get excessNum() { return this.parseNum(this.excessDisplay); },
+                    get ceilingNum() { return Math.round((this.limitNum + this.excessNum) * 100) / 100; }
+                }"
+            >
                 @csrf
-                <div class="px-6 py-4">
-                    <label for="canvassDirectApproveLimitInput" class="mb-1.5 block text-xs font-semibold text-slate-700">
-                        Maximum direct-approval amount (₱)
-                    </label>
-                    <input
-                        id="canvassDirectApproveLimitInput"
-                        type="number"
-                        name="direct_approve_limit"
-                        step="0.01"
-                        min="0"
-                        max="999999999.99"
-                        required
-                        value="{{ number_format($risBudgetLimit, 2, '.', '') }}"
-                        class="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-sm font-semibold tabular-nums text-slate-900 outline-none focus:border-blue-500 focus:bg-white"
-                    >
+                <input type="hidden" name="direct_approve_limit" :value="limitNum.toFixed(2)">
+                <input type="hidden" name="direct_approve_excess_limit" :value="excessNum.toFixed(2)">
+                <div class="space-y-4 px-6 py-4">
+                    <div>
+                        <label for="canvassDirectApproveLimitInput" class="mb-1.5 block text-xs font-semibold text-slate-700">
+                            Maximum direct-approval amount <span style="color:#dc2626;">*</span>
+                        </label>
+                        <div class="relative">
+                            <span class="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-500">₱</span>
+                            <input
+                                id="canvassDirectApproveLimitInput"
+                                type="text"
+                                inputmode="decimal"
+                                required
+                                x-model="limitDisplay"
+                                @input="limitDisplay = fmtLive($event.target.value)"
+                                @blur="limitDisplay = fmtBlur(limitDisplay)"
+                                placeholder="10,000.00"
+                                class="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 pl-8 pr-3.5 text-sm font-semibold tabular-nums text-slate-900 outline-none focus:border-blue-500 focus:bg-white"
+                            >
+                        </div>
+                    </div>
+
+                    <div>
+                        <label for="canvassDirectApproveExcessInput" class="mb-1.5 block text-xs font-semibold text-slate-700">
+                            Allowed excess / tolerance <span class="font-normal text-slate-400">(optional)</span>
+                        </label>
+                        <div class="relative">
+                            <span class="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-500">₱</span>
+                            <input
+                                id="canvassDirectApproveExcessInput"
+                                type="text"
+                                inputmode="decimal"
+                                x-model="excessDisplay"
+                                @input="excessDisplay = fmtLive($event.target.value)"
+                                @blur="excessDisplay = fmtBlur(excessDisplay)"
+                                placeholder="0.00"
+                                class="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 pl-8 pr-3.5 text-sm font-semibold tabular-nums text-slate-900 outline-none focus:border-blue-500 focus:bg-white"
+                            >
+                        </div>
+                        <p class="mt-1 text-[11px] leading-snug text-slate-500">
+                            Buffer above the limit where School Admin can still choose to direct-approve or forward. Set to ₱0.00 for a strict cutoff.
+                        </p>
+                    </div>
+
+                    <div class="space-y-1.5 rounded-xl border border-slate-200/80 bg-slate-50 px-3.5 py-2.5 text-[11px]">
+                        <div class="flex items-center justify-between gap-2">
+                            <span class="font-semibold text-emerald-700" x-text="'≤ ' + peso(limitNum)"></span>
+                            <span class="text-slate-600">Direct approval (optional forward)</span>
+                        </div>
+                        <div x-show="excessNum > 0" class="flex items-center justify-between gap-2">
+                            <span class="font-semibold text-amber-700" x-text="peso(limitNum + 0.01) + ' – ' + peso(ceilingNum)"></span>
+                            <span class="text-slate-600">Flexible (Direct approve or Forward)</span>
+                        </div>
+                        <div class="flex items-center justify-between gap-2">
+                            <span class="font-semibold text-indigo-700" x-text="'> ' + peso(ceilingNum)"></span>
+                            <span class="text-slate-600">Must forward to President</span>
+                        </div>
+                    </div>
                 </div>
                 <div class="flex items-center justify-end gap-2 border-t border-slate-100 bg-slate-50 px-6 py-3.5">
                     <button
@@ -2254,6 +2357,7 @@ function canvassReviewCard(boot) {
         canAct: Boolean(boot.canAct),
         isPresidentPortal: Boolean(boot.isPresidentPortal),
         budgetLimit: Number(boot.budgetLimit || 0),
+        budgetExcess: Number(boot.budgetExcess || 0),
         estimatedLowestTotal: Number(boot.estimatedLowestTotal || 0),
         open: Boolean(boot.initiallyOpen),
         activeTab: 'review',
@@ -2270,7 +2374,7 @@ function canvassReviewCard(boot) {
         items: boot.items || [],
         activeItemIdx: 0,
         activeSupplierIdx: 0,
-        offerViewMode: 'price',
+        offerViewMode: 'supplier',
         busy: false,
         feedbackMsg: '',
         feedbackOk: true,
@@ -2399,7 +2503,9 @@ function canvassReviewCard(boot) {
             const groups = [];
             const byKey = new Map();
             offers.forEach((offer) => {
-                const key = String(offer.supplier || '').trim().toLowerCase();
+                const key = Number(offer.supplierId || 0) > 0
+                    ? ('id:' + Number(offer.supplierId))
+                    : String(offer.supplier || '').trim().toLowerCase();
                 if (!byKey.has(key)) {
                     const group = { offers: [] };
                     byKey.set(key, group);
@@ -2442,10 +2548,29 @@ function canvassReviewCard(boot) {
             return Math.round(sum * 100) / 100;
         },
 
+        budgetCeiling() {
+            return Math.round((Number(this.budgetLimit || 0) + Number(this.budgetExcess || 0)) * 100) / 100;
+        },
+
+        effectiveBudgetTotal() {
+            return Math.max(Number(this.estimatedLowestTotal || 0), this.selectedOffersTotal());
+        },
+
         exceedsBudget() {
-            const limit = Number(this.budgetLimit || 0);
-            const effective = Math.max(Number(this.estimatedLowestTotal || 0), this.selectedOffersTotal());
-            return effective > (limit + 0.0001);
+            return this.effectiveBudgetTotal() > (this.budgetCeiling() + 0.0001);
+        },
+
+        isWithinExcess() {
+            if (this.isPresidentPortal || !this.canAct || !this.isReviewable()) return false;
+            const excess = Number(this.budgetExcess || 0);
+            if (excess <= 0) return false;
+            const total = this.effectiveBudgetTotal();
+            const base = Number(this.budgetLimit || 0);
+            return total > (base + 0.0001) && total <= (this.budgetCeiling() + 0.0001);
+        },
+
+        excessOverBase() {
+            return Math.max(0, Math.round((this.effectiveBudgetTotal() - Number(this.budgetLimit || 0)) * 100) / 100);
         },
 
         isLockedForPresident() {
@@ -2568,7 +2693,7 @@ function canvassReviewCard(boot) {
             if (this.itemHasEmptyCheckedOffer(item)) return false;
             const checkedPacks = (item.offers || [])
                 .filter(o => o.checked && (parseInt(o.approvedQty, 10) || 0) > 0)
-                .map(o => Math.max(0.01, Number(o.units_per_pack || 1)));
+                .map(o => Math.max(0.01, Number(o.pack || 1)));
             const minPack = checkedPacks.length ? Math.min(...checkedPacks) : 1;
             const exceeds = minPack > 1
                 ? (alloc - minPack) >= (req - 0.0001)
@@ -2728,13 +2853,17 @@ function canvassReviewCard(boot) {
                 if (item.status === 'Rejected') return;
                 item.offers.forEach(o => {
                     const supName = String(o.supplier || '').trim();
-                    const key = supName ? supName.toLowerCase() : ('id:' + o.supplierId);
+                    const payMethod = String(o.paymentMethod || 'direct_payment').trim().toLowerCase() || 'direct_payment';
+                    const baseKey = Number(o.supplierId || 0) > 0
+                        ? ('id:' + Number(o.supplierId))
+                        : (supName ? supName.toLowerCase() : ('id:' + o.supplierId));
+                    const key = baseKey + '|' + payMethod;
                     if (!map.has(key)) {
                         map.set(key, {
                             supplierKey: key,
                             supplierId: o.supplierId,
                             supplierName: supName || 'Supplier',
-                            paymentMethod: o.paymentMethod || 'direct_payment',
+                            paymentMethod: payMethod,
                             paymentMethodLabel: o.paymentMethodLabel || 'Direct Payment',
                             payeeIsPurchaser: Boolean(o.payeeIsPurchaser),
                             payee: Boolean(o.payeeIsPurchaser) ? this.ownerName : (supName || 'Supplier'),
@@ -2808,15 +2937,26 @@ function canvassReviewCard(boot) {
                     const q = Math.max(0, parseInt(o.approvedQty, 10) || 0);
                     return sum + (q * Number(o.pack || 1));
                 }, 0);
+                const groupedBySup = new Map();
                 selectedOffers.forEach(o => {
+                    const supKey = Number(o.supplierId || 0) > 0
+                        ? ('id:' + Number(o.supplierId))
+                        : String(o.supplier || '').trim().toLowerCase();
+                    if (!groupedBySup.has(supKey)) groupedBySup.set(supKey, []);
+                    groupedBySup.get(supKey).push(o);
+                });
+                const orderedOffers = [];
+                groupedBySup.forEach(list => list.forEach(o => orderedOffers.push(o)));
+                orderedOffers.forEach(o => {
                     const q = Math.max(0, parseInt(o.approvedQty, 10) || 0);
                     const brandBase = String(o.brand || '').trim();
                     const brandLabel = (brandBase && brandBase !== '—')
                         ? (q > 1 ? `${brandBase} ×${q}` : brandBase)
                         : (q > 1 ? `×${q}` : '');
                     const supRaw = String(o.supplier || '').trim();
-                    const supBase = supRaw.split('·')[0].trim();
-                    const supKey = (supBase || supRaw).toLowerCase();
+                    const supKey = Number(o.supplierId || 0) > 0
+                        ? ('id:' + Number(o.supplierId))
+                        : supRaw.toLowerCase();
                     const unitCost = Number(o.unitCost || 0);
                     const amount = q * unitCost;
                     rawRows.push({
@@ -2825,7 +2965,7 @@ function canvassReviewCard(boot) {
                         brandLabel,
                         unit: o.unit || item.uom || 'pcs',
                         supplierRaw: supRaw,
-                        supplierBase: supBase,
+                        supplierBase: supRaw,
                         supplierKey: supKey,
                         requestedQty: reqQty,
                         issuedQty: totalIssued,
@@ -3216,6 +3356,10 @@ function canvassReviewCard(boot) {
                 this.initialSnapshot = this.currentStateSnapshot();
                 this.feedbackOk = true;
                 this.feedbackMsg = data.message || 'Action completed.';
+                if (data.redirect_url) {
+                    window.location.href = data.redirect_url;
+                    return;
+                }
             } catch (e) {
                 this.reasonModal.error = 'Network error. Please try again.';
             } finally {

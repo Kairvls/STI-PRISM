@@ -380,8 +380,26 @@ class CanvassWorkflow
                     's.supplier_is_blacklisted',
                     's.supplier_blacklist_reason',
                     DB::raw('COALESCE(ps.company_name, os.shop_name, CONCAT("Supplier #", cs.supplier_id)) as supplier_display_name'),
+                    DB::raw('COALESCE(ps.contact_person, os.contact_person) as supplier_contact_person'),
                 ])
                 ->get();
+
+        // Disambiguate distinct supplier accounts sharing the same company/shop name (e.g. "AP Electronics · Peter Greg" vs "AP Electronics · ALVARO C. VEGA")
+        $supplierIdsByBaseName = [];
+        foreach ($rawSuppliers as $rs) {
+            $baseKey = mb_strtolower(trim((string) ($rs->supplier_display_name ?? '')));
+            if ($baseKey !== '') {
+                $supplierIdsByBaseName[$baseKey][(int) $rs->supplier_id] = true;
+            }
+        }
+        foreach ($rawSuppliers as $rs) {
+            $base = trim((string) ($rs->supplier_display_name ?? ''));
+            $baseKey = mb_strtolower($base);
+            $contact = trim((string) ($rs->supplier_contact_person ?? ''));
+            if (count($supplierIdsByBaseName[$baseKey] ?? []) > 1 && $contact !== '') {
+                $rs->supplier_display_name = $base.' · '.$contact;
+            }
+        }
 
         $supplierRowIds = $rawSuppliers->pluck('canvass_supplier_id')->all();
 
@@ -931,12 +949,22 @@ class CanvassWorkflow
 
         // Never delete an ATP that already has an RFC or RR linked to it.
         $protected = [];
-        if (Schema::hasTable('request_for_check_table') && Schema::hasColumn('request_for_check_table', 'request_check_atp_id')) {
+        if (Schema::hasTable('request_check_table') && Schema::hasColumn('request_check_table', 'request_check_authority_purchase_id')) {
             $protected = array_merge(
                 $protected,
-                DB::table('request_for_check_table')
-                    ->whereIn('request_check_atp_id', $staleAtpIds)
-                    ->pluck('request_check_atp_id')
+                DB::table('request_check_table')
+                    ->whereIn('request_check_authority_purchase_id', $staleAtpIds)
+                    ->pluck('request_check_authority_purchase_id')
+                    ->map(fn ($id) => (int) $id)
+                    ->all()
+            );
+        }
+        if (Schema::hasTable('request_check_atps_table') && Schema::hasColumn('request_check_atps_table', 'authority_purchase_id')) {
+            $protected = array_merge(
+                $protected,
+                DB::table('request_check_atps_table')
+                    ->whereIn('authority_purchase_id', $staleAtpIds)
+                    ->pluck('authority_purchase_id')
                     ->map(fn ($id) => (int) $id)
                     ->all()
             );
@@ -1028,14 +1056,18 @@ class CanvassWorkflow
                     $supId = (int) $offer->supplier_id;
                     $supName = trim((string) ($offer->supplier_display_name ?? ''));
                     $supBase = trim(explode('·', $supName)[0]);
-                    $groupKey = $supId > 0
+                    $paymentMethod = ProcurementPaymentPath::normalize($offer->supplier_payment_method ?? null)
+                        ?? ProcurementPaymentPath::DIRECT_PAYMENT;
+                    $baseKey = $supId > 0
                         ? ('id:'.$supId)
                         : ($supBase !== '' ? mb_strtolower($supBase) : ($supName !== '' ? mb_strtolower($supName) : 'unknown'));
+                    $groupKey = $baseKey.'|'.$paymentMethod;
                     $uomLabel = (string) ($offer->offer_uom_name ?: ($item->uom_name ?: 'Unit'));
 
                     if (! isset($atpGroupsBySupplier[$groupKey])) {
                         $atpGroupsBySupplier[$groupKey] = [
                             'supplier_id' => $supId > 0 ? $supId : null,
+                            'payment_method' => $paymentMethod,
                             'lines' => [],
                         ];
                     } elseif (empty($atpGroupsBySupplier[$groupKey]['supplier_id']) && $supId > 0) {
@@ -1099,6 +1131,8 @@ class CanvassWorkflow
         $hasSplitCol = AtpRisSuppliers::hasSplitColumn();
         $hasAtpReqNo = Schema::hasColumn('authority_to_purchase_table', 'authority_purchase_request_no');
         $hasReceivedSigCol = Schema::hasColumn('authority_to_purchase_table', 'authority_purchase_received_by_signature');
+        $hasPaymentPathCol = Schema::hasColumn('authority_to_purchase_table', 'authority_purchase_payment_path');
+        $hasPaymentPathChosenCol = Schema::hasColumn('authority_to_purchase_table', 'authority_purchase_payment_path_chosen_at');
         $ownerName = trim((string) (DB::table('users_table')->where('user_id', $ownerId)->value('user_full_name') ?? '')) ?: null;
         $purchaserSig = trim((string) (($canvass->canvass_purchaser_signature ?? '') ?: ($ris->ris_requested_by_signature ?? '')));
         if ($purchaserSig !== '' && ! RisWorkflow::isDrawnSignature($purchaserSig)) {
@@ -1108,6 +1142,8 @@ class CanvassWorkflow
         foreach ($atpGroupsBySupplier as $group) {
             $supId = $group['supplier_id'];
             $lines = $group['lines'];
+            $groupPaymentMethod = ProcurementPaymentPath::normalize($group['payment_method'] ?? null)
+                ?? ProcurementPaymentPath::DIRECT_PAYMENT;
             $atpNumber = AtpFormNumber::next();
             $atpPayload = [
                 'authority_purchase_ris_id' => $risId,
@@ -1132,6 +1168,12 @@ class CanvassWorkflow
             }
             if ($hasAtpReqNo && $requestNo !== '') {
                 $atpPayload['authority_purchase_request_no'] = $requestNo;
+            }
+            if ($hasPaymentPathCol) {
+                $atpPayload['authority_purchase_payment_path'] = $groupPaymentMethod;
+            }
+            if ($hasPaymentPathChosenCol) {
+                $atpPayload['authority_purchase_payment_path_chosen_at'] = $now;
             }
 
             $atpId = (int) DB::table('authority_to_purchase_table')->insertGetId($atpPayload);
@@ -1325,7 +1367,18 @@ class CanvassWorkflow
             }
 
             $supplierId = (int) ($atp->authority_purchase_supplier_id ?? 0);
-            $fundingType = $paymentMethodBySupplierId[$supplierId] ?? ProcurementPaymentPath::DIRECT_PAYMENT;
+            $atpStoredPaymentPath = ProcurementPaymentPath::normalize($atp->authority_purchase_payment_path ?? null);
+            $fundingType = $atpStoredPaymentPath
+                ?? ($paymentMethodBySupplierId[$supplierId] ?? ProcurementPaymentPath::DIRECT_PAYMENT);
+            if ($atpStoredPaymentPath === null && Schema::hasColumn('authority_to_purchase_table', 'authority_purchase_payment_path')) {
+                $atpPathUpdate = ['authority_purchase_payment_path' => $fundingType];
+                if (Schema::hasColumn('authority_to_purchase_table', 'authority_purchase_payment_path_chosen_at')) {
+                    $atpPathUpdate['authority_purchase_payment_path_chosen_at'] = $now;
+                }
+                DB::table('authority_to_purchase_table')
+                    ->where('authority_purchase_id', $atpId)
+                    ->update($atpPathUpdate);
+            }
             $supplierName = trim((string) ($atp->supplier_display_name ?? '')) ?: ('Supplier #'.$supplierId);
             $payee = ProcurementPaymentPath::payeeIsPurchaser($fundingType) ? $ownerName : $supplierName;
             $amountFigures = round((float) ($totalsByAtp[$atpId] ?? 0), 2);

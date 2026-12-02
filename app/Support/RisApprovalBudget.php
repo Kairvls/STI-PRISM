@@ -8,8 +8,10 @@ use Illuminate\Support\Facades\Schema;
 class RisApprovalBudget
 {
     public const DEFAULT_LIMIT = 10000.00;
+    public const DEFAULT_EXCESS = 0.00;
 
     private static ?float $cachedLimit = null;
+    private static ?float $cachedExcess = null;
 
     public static function limit(): float
     {
@@ -32,10 +34,44 @@ class RisApprovalBudget
         return self::$cachedLimit = round(max(0.0, (float) $val), 2);
     }
 
-    public static function saveLimit(float $limit, ?int $userId = null): float
+    public static function excessLimit(): float
+    {
+        if (self::$cachedExcess !== null) {
+            return self::$cachedExcess;
+        }
+
+        if (
+            ! Schema::hasTable('ris_approval_budget_settings_table')
+            || ! Schema::hasColumn('ris_approval_budget_settings_table', 'direct_approve_excess_limit')
+        ) {
+            return self::$cachedExcess = self::DEFAULT_EXCESS;
+        }
+
+        $val = DB::table('ris_approval_budget_settings_table')
+            ->orderBy('ris_approval_budget_setting_id')
+            ->value('direct_approve_excess_limit');
+
+        if ($val === null || ! is_numeric($val)) {
+            return self::$cachedExcess = self::DEFAULT_EXCESS;
+        }
+
+        return self::$cachedExcess = round(max(0.0, (float) $val), 2);
+    }
+
+    public static function maxDirectLimit(?float $limit = null, ?float $excess = null): float
+    {
+        return round(($limit ?? self::limit()) + ($excess ?? self::excessLimit()), 2);
+    }
+
+    public static function saveLimit(float $limit, ?int $userId = null, ?float $excess = null): float
     {
         $clean = round(max(0.0, $limit), 2);
         self::$cachedLimit = $clean;
+
+        $cleanExcess = $excess !== null ? round(max(0.0, $excess), 2) : null;
+        if ($cleanExcess !== null) {
+            self::$cachedExcess = $cleanExcess;
+        }
 
         if (! Schema::hasTable('ris_approval_budget_settings_table')) {
             return $clean;
@@ -46,6 +82,10 @@ class RisApprovalBudget
             'updated_by' => $userId ?: null,
             'updated_at' => now(),
         ];
+
+        if ($cleanExcess !== null && Schema::hasColumn('ris_approval_budget_settings_table', 'direct_approve_excess_limit')) {
+            $payload['direct_approve_excess_limit'] = $cleanExcess;
+        }
 
         $id = DB::table('ris_approval_budget_settings_table')
             ->orderBy('ris_approval_budget_setting_id')
@@ -86,14 +126,26 @@ class RisApprovalBudget
     }
 
     /**
-     * Strictly above the configured limit => must forward to President (Direct Approve disabled).
-     * At or below the configured limit => must Direct Approve (Forward to President disabled).
+     * Strictly above (limit + excess) => must forward to President (Direct Approve disabled).
+     * Between limit and (limit + excess) => flexible zone (Direct Approve OR Forward to President).
+     * At or below limit => Direct Approve (with optional Forward to President).
      */
-    public static function requiresPresident(float $total, ?float $limit = null): bool
+    public static function requiresPresident(float $total, ?float $limit = null, ?float $excess = null): bool
     {
-        $threshold = $limit ?? self::limit();
+        $ceiling = self::maxDirectLimit($limit, $excess);
 
-        return $total > ($threshold + 0.0001);
+        return $total > ($ceiling + 0.0001);
+    }
+
+    public static function isWithinExcess(float $total, ?float $limit = null, ?float $excess = null): bool
+    {
+        $base = $limit ?? self::limit();
+        $exc = $excess ?? self::excessLimit();
+        if ($exc <= 0.0) {
+            return false;
+        }
+
+        return $total > ($base + 0.0001) && $total <= ($base + $exc + 0.0001);
     }
 
     public static function formatPeso(float $amount): string
