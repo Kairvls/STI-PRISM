@@ -114,7 +114,7 @@
             <textarea name="remarks" required class="mt-1.5 w-full rounded-lg border border-gray-300 p-3 text-sm" rows="4"></textarea>
             <div class="mt-4 flex justify-end gap-2">
                 <button type="button" @click="reviseOpen = false" class="rounded-lg border px-4 py-2 text-sm">Cancel</button>
-                <button type="submit" class="rounded-lg bg-orange-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-orange-700">Send back</button>
+                <button type="submit" class="rounded-lg bg-orange-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-orange-700">Return for revision</button>
             </div>
         </form>
     </div>

@@ -1600,7 +1600,7 @@
                     </button>
                     <button type="button" onclick="openLoginModal()"
                             class="btn-blue nav-signin border-0 cursor-pointer hidden lg:inline-flex items-center">
-                        Log In
+                        Log in
                     </button>
                 @else
                     <a href="{{ route('dashboard') }}"
@@ -2009,7 +2009,7 @@
                 <button type="button"
                         onclick="closeRequestChooser(); openBorrowModal();"
                         class="btn-blue inline-flex w-full items-center justify-center border-0 cursor-pointer rounded-full px-6 py-3.5 text-sm font-semibold">
-                    Borrow Equipment
+                    Borrow equipment
                 </button>
             </div>
         </div>
@@ -2683,7 +2683,7 @@
         paayoSwal({
             title: @json(session('success_title', 'Report submitted')),
             text: @json(session('success')),
-            confirmText: 'Make Report',
+            confirmText: 'Submit report',
             tone: 'success',
             showConfirmButton: {{ session('open_report') ? 'true' : 'false' }},
             @unless(session('open_report'))

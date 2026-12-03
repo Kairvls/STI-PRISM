@@ -135,7 +135,7 @@
                             class="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 transition hover:bg-rose-100"
                         >
                             <i data-lucide="shield-off" class="h-3.5 w-3.5"></i>
-                            <span>Revoke Now</span>
+                            <span>Revoke pass</span>
                         </button>
                     </div>
                 @endif
@@ -265,8 +265,10 @@
                                     <div class="font-mono text-[10px] text-slate-400">{{ $act->oic_voucher_prefix }}-••••</div>
                                 </td>
                                 <td class="px-4 py-3.5">
-                                    <span class="inline-flex rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-700">
-                                        {{ $act->canvass_status }}
+                                    @php $actBadge = \App\Support\CanvassWorkflow::statusBadge((string) $act->canvass_status); @endphp
+                                    <span class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold" style="{{ $actBadge['style'] }}">
+                                        <span class="h-1.5 w-1.5 rounded-full" style="background:{{ $actBadge['dot'] }};"></span>
+                                        {{ $actBadge['primary'] }}
                                     </span>
                                 </td>
                                 <td class="whitespace-nowrap px-4 py-3.5 text-slate-500">
@@ -519,7 +521,7 @@
                         </div>
                         <div class="flex items-center justify-end gap-2 border-t border-slate-100 bg-slate-50 px-6 py-3.5">
                             <button type="button" @click="revokeOpen = false" class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100">Cancel</button>
-                            <button type="submit" class="rounded-lg bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-700">Revoke Pass</button>
+                            <button type="submit" class="rounded-lg bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-700">Revoke pass</button>
                         </div>
                     </form>
                 </div>

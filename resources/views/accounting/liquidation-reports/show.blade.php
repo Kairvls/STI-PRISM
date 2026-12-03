@@ -73,7 +73,7 @@
                     data-tip="Send back to Purchaser for revision"
                 >
                     <i data-lucide="undo-2" class="h-4 w-4"></i>
-                    <span>Request Revision</span>
+                    <span>Return for revision</span>
                 </button>
             @endif
             <button type="button" class="acc-action-btn" onclick="window.accountingPrintForm({ page: 'landscape', sheetId: 'acc-print-sheet' })" data-tip="Print liquidation">

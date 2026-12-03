@@ -93,7 +93,7 @@
                     class="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-[13px] font-semibold text-slate-700 transition hover:bg-slate-50"
                 >
                     <i data-lucide="upload" class="h-4 w-4"></i>
-                    Add Bulk Reporters
+                    Import reporters
                 </button>
                 <button
                     type="button"
@@ -107,7 +107,7 @@
                         hover:bg-[rgba(0,44,155,0.85)]"
                 >
                     <i data-lucide="plus" class="h-4 w-4"></i>
-                    Add Reporter
+                    Add reporter
                 </button>
             </div>
         @endif
@@ -325,15 +325,7 @@
                                     // REPORT STATUS CLASSES
                                     // =================================================
 
-                                    $historyStatusClass = match ($report->report_current_status) {
-                                        'Pending' => 'bg-amber-50 text-amber-700 ring-amber-200',
-                                        'Processing' => 'bg-blue-50 text-blue-700 ring-blue-200',
-                                        'For Replacement' => 'bg-orange-100 text-orange-700 ring-orange-200',
-                                        'Resolved' => 'bg-emerald-50 text-emerald-700 ring-emerald-200',
-                                        'Rejected' => 'bg-rose-50 text-rose-700 ring-rose-200',
-                                        'Closed / Cancelled' => 'bg-slate-200 text-slate-700 ring-slate-300',
-                                        default => 'bg-slate-100 text-slate-600 ring-slate-200',
-                                    };
+                                    $historyStatusClass = \App\Support\ReportStatuses::pillClasses($report->report_current_status);
 
                                     $historyPriority = \App\Support\ReportSeverity::forReport($report);
                                     $historyPriorityClass = \App\Support\ReportSeverity::meta($historyPriority)['soft'];
@@ -483,13 +475,12 @@
 
                                         <span
                                             class="inline-flex items-center
-                                                whitespace-nowrap rounded-md
+                                                whitespace-nowrap rounded-md border
                                                 px-2.5 py-1
                                                 text-[11px] font-medium
-                                                ring-1 ring-inset
                                                 {{ $historyStatusClass }}"
                                         >
-                                            {{ $report->report_current_status }}
+                                            {{ \App\Support\ReportStatuses::label($report->report_current_status) }}
                                         </span>
 
                                     </td>
@@ -1290,7 +1281,7 @@
                                             >
 
                                                 <i
-                                                    data-lucide="edit-3"
+                                                    data-lucide="pencil"
                                                     class="h-3.5 w-3.5"
                                                 ></i>
 
@@ -1653,7 +1644,7 @@
                         onclick="document.getElementById('importResultModal').classList.add('hidden'); document.getElementById('importResultModal').classList.remove('flex');"
                         class="h-10 rounded-lg bg-[#0025cc] px-4 text-sm font-medium text-white"
                     >
-                        Got it
+                        Close
                     </button>
                 </div>
             </div>

@@ -614,15 +614,15 @@
                         $severityLevel = \App\Support\ReportSeverity::forReport($report);
                         $urgencyPill = \App\Support\ReportSeverity::meta($severityLevel)["pill"];
 
-                        $statusMap = [
-                            "Pending" => "bg-orange-50 text-orange-700",
-                            "Processing" => "bg-sky-50 text-sky-700",
-                            "For Replacement" => "bg-orange-100 text-orange-700",
-                            "Resolved" => "bg-emerald-50 text-emerald-700",
-                            "Rejected" => "bg-rose-50 text-rose-700",
-                            "Closed / Cancelled" => "bg-slate-200 text-slate-700",
-                        ];
                         $currentStatus = $report->report_current_status;
+                        $statusMap = [
+                            "Pending" => \App\Support\ReportStatuses::pillClasses("Pending"),
+                            "Processing" => \App\Support\ReportStatuses::pillClasses("Processing"),
+                            "For Replacement" => \App\Support\ReportStatuses::pillClasses("For Replacement"),
+                            "Resolved" => \App\Support\ReportStatuses::pillClasses("Resolved"),
+                            "Rejected" => \App\Support\ReportStatuses::pillClasses("Rejected"),
+                            "Closed / Cancelled" => \App\Support\ReportStatuses::pillClasses("Closed / Cancelled"),
+                        ];
                         $canClaimPurchaserUrgent = $isPurchaserUrgent
                             && $currentStatus === 'Pending'
                             && empty($report->report_assigned_personnel_id)
@@ -822,13 +822,13 @@
                                     @if ($canClaimPurchaserUrgent)
                                         <form method="POST" action="{{ route('purchaser.reports.urgent.accept', $report->report_id) }}">
                                             @csrf
-                                            <button type="submit" data-tooltip="Start Processing" class="report-action-btn inline-flex h-9 items-center gap-1.5 rounded-lg bg-rose-600 px-3 text-xs font-semibold text-white transition hover:bg-rose-700">
+                                            <button type="submit" data-tooltip="Start processing" class="report-action-btn inline-flex h-9 items-center gap-1.5 rounded-lg bg-rose-600 px-3 text-xs font-semibold text-white transition hover:bg-rose-700">
                                                 <i data-lucide="siren" class="h-3.5 w-3.5"></i>
                                                 <span class="report-action-label">Start processing</span>
                                             </button>
                                         </form>
                                         <button type="button" data-tooltip="Reject Report" onclick="openReportModal('purchaser-reject-modal-{{ $report->report_id }}')" class="report-action-btn inline-flex h-9 items-center gap-1.5 rounded-lg border border-rose-200 bg-white px-3 text-xs font-semibold text-rose-700 transition hover:bg-rose-50">
-                                            <i data-lucide="x-circle" class="h-3.5 w-3.5"></i>
+                                            <i data-lucide="x" class="h-3.5 w-3.5"></i>
                                             <span class="report-action-label">Reject</span>
                                         </button>
                                     @endif
@@ -836,11 +836,11 @@
                                         $currentStatus === 'Processing'
                                         && (int) $report->report_assigned_purchaser_id === (int) auth()->id()
                                     )
-                                        <button type="button" data-tooltip="Resolve Report" onclick="openReportModal('purchaser-resolve-modal-{{ $report->report_id }}')" class="report-action-btn inline-flex h-9 items-center gap-1.5 rounded-lg bg-emerald-600 px-3 text-xs font-semibold text-white transition hover:bg-emerald-700">
+                                        <button type="button" data-tooltip="Resolve report" onclick="openReportModal('purchaser-resolve-modal-{{ $report->report_id }}')" class="report-action-btn inline-flex h-9 items-center gap-1.5 rounded-lg bg-emerald-600 px-3 text-xs font-semibold text-white transition hover:bg-emerald-700">
                                             <i data-lucide="circle-check" class="h-3.5 w-3.5"></i>
                                             <span class="report-action-label">Resolve</span>
                                         </button>
-                                        <button type="button" data-tooltip="Send for Replacement" onclick="openReportModal('purchaser-replacement-modal-{{ $report->report_id }}')" class="report-action-btn inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition hover:bg-slate-50">
+                                        <button type="button" data-tooltip="Send for replacement" onclick="openReportModal('purchaser-replacement-modal-{{ $report->report_id }}')" class="report-action-btn inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition hover:bg-slate-50">
                                             <i data-lucide="package-search" class="h-3.5 w-3.5"></i>
                                             <span class="report-action-label">For replacement</span>
                                         </button>
@@ -1215,38 +1215,15 @@
 
                         {{-- Change status --}}
                         <div>
-                            <label
-                                for="status-{{ $report->report_id }}"
-                                class="mb-2 block text-sm font-semibold text-gray-700"
-                            >
-                                Change Status
-                            </label>
-                            <select
-                                id="status-{{ $report->report_id }}"
-                                name="status"
-                                required
-                                class="w-full rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm text-gray-900 outline-none transition focus:border-gray-400 focus:ring-4 focus:ring-gray-100"
-                            >
-                                @if ($report->report_current_status == "Pending")
-                                    <option value="" selected disabled>Select status</option>
-                                    <option value="Processing">In Progress</option>
-                                    <option value="Rejected">Rejected</option>
-                                    <option value="Closed / Cancelled">Closed / Cancelled</option>
-                                @elseif ($report->report_current_status == "Processing")
-                                    <option value="" selected disabled>Select status</option>
-                                    <option value="For Replacement">For Replacement</option>
-                                    <option value="Resolved">Resolved</option>
-                                    <option value="Rejected">Rejected</option>
-                                    <option value="Closed / Cancelled">Closed / Cancelled</option>
-                                @else
-                                    <option value="{{ $report->report_current_status }}" selected disabled>
-                                        {{ \App\Support\ReportStatuses::label($report->report_current_status) }}
-                                    </option>
-                                @endif
-                            </select>
+                            <p class="mb-2.5 text-sm font-semibold text-gray-700">
+                                New Status <span class="text-red-500">*</span>
+                            </p>
+                            @include('maintenance-personnel.reports.partials.status-choice-cards', [
+                                'currentStatus' => $report->report_current_status,
+                            ])
 
                             @if ($report->report_current_status == "Pending")
-                                <div class="mt-3 flex items-start gap-2 rounded-xl bg-gray-50 px-3.5 py-3 text-xs leading-5 text-gray-500">
+                                <div id="start-info-{{ $report->report_id }}" class="mt-3 hidden items-start gap-2 rounded-xl bg-gray-50 px-3.5 py-3 text-xs leading-5 text-gray-500">
                                     <i data-lucide="info" class="mt-0.5 h-4 w-4 shrink-0"></i>
                                     <p>
                                         Starting this report will make you responsible for handling it.
@@ -1259,8 +1236,8 @@
                         </div>
 
                         <div id="notes-section-{{ $report->report_id }}" class="hidden">
-                            <label for="remarks-{{ $report->report_id }}" class="mb-1.5 block text-sm text-slate-600">
-                                Remarks <span class="text-slate-400">(optional)</span>
+                            <label for="remarks-{{ $report->report_id }}" class="mb-1.5 block text-sm font-medium text-slate-700">
+                                Remarks <span id="remarks-badge-{{ $report->report_id }}" class="font-normal text-slate-400">(optional)</span>
                             </label>
                             <textarea
                                 id="remarks-{{ $report->report_id }}"
@@ -1350,7 +1327,7 @@
                             type="submit"
                             class="rounded-xl bg-[#0025cc] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#001fad]"
                         >
-                            Update Status
+                            Update status
                         </button>
                     </div>
                 </form>
@@ -1611,6 +1588,9 @@
         if (!form) return;
 
         const notes = form.querySelector('[id^="notes-section"]');
+        const remarksInput = form.querySelector('textarea[name="remarks"]');
+        const remarksBadge = form.querySelector('[id^="remarks-badge"]');
+        const startInfo = form.querySelector('[id^="start-info"]');
 
         const image = form.querySelector('[id^="image-section"]');
 
@@ -1622,6 +1602,18 @@
         if (notes) {
             notes.classList.add("hidden");
         }
+        if (remarksInput) {
+            remarksInput.required = false;
+            remarksInput.placeholder = "Findings, actions taken, or justification";
+        }
+        if (remarksBadge) {
+            remarksBadge.textContent = "(optional)";
+            remarksBadge.className = "font-normal text-slate-400";
+        }
+        if (startInfo) {
+            startInfo.classList.add("hidden");
+            startInfo.classList.remove("flex");
+        }
 
         if (image) {
             image.classList.add("hidden");
@@ -1631,8 +1623,16 @@
             replacementWarning.classList.add("hidden");
         }
 
+        // IN PROGRESS (PROCESSING)
+        if (selectElement.value === "Processing") {
+            if (startInfo) {
+                startInfo.classList.remove("hidden");
+                startInfo.classList.add("flex");
+            }
+        }
+
         // RESOLVED
-        if (selectElement.value === "Resolved") {
+        else if (selectElement.value === "Resolved") {
             if (notes) {
                 notes.classList.remove("hidden");
             }
@@ -1642,10 +1642,24 @@
             }
         }
 
-        // REJECTED
-        else if (selectElement.value === "Rejected") {
+        // REJECTED OR CLOSED / CANCELLED (remarks required)
+        else if (
+            selectElement.value === "Rejected" ||
+            selectElement.value === "Closed / Cancelled"
+        ) {
             if (notes) {
                 notes.classList.remove("hidden");
+            }
+            if (remarksInput) {
+                remarksInput.required = true;
+                remarksInput.placeholder =
+                    selectElement.value === "Rejected"
+                        ? "Provide the reason for rejecting this report..."
+                        : "Provide the reason for closing/cancelling this report...";
+            }
+            if (remarksBadge) {
+                remarksBadge.textContent = "*";
+                remarksBadge.className = "font-semibold text-rose-500";
             }
         }
 
@@ -1670,7 +1684,12 @@
     ========================================== */
 
     document.addEventListener("change", function (e) {
-        if (!e.target.matches('select[name="status"]')) return;
+        if (
+            !e.target.matches(
+                'select[name="status"], input[type="radio"][name="status"]',
+            )
+        )
+            return;
 
         toggleStatusFields(e.target);
     });

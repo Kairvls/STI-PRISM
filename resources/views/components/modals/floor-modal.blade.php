@@ -34,7 +34,7 @@
         </select>
 
         <button type="submit">
-            Save Floor
+            Save floor
         </button>
 
     </form>

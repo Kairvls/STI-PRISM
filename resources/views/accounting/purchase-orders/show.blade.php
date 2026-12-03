@@ -124,7 +124,7 @@
                 <div class="mt-3">
                     @include('admin.partials.revision-image-picker', ['pickerId' => 'poRevisionImages'])
                 </div>
-                <button type="submit" class="mt-3 rounded-lg bg-amber-600 px-3 py-2 text-sm font-semibold text-white hover:bg-amber-700">Send back</button>
+                <button type="submit" class="mt-3 rounded-lg bg-amber-600 px-3 py-2 text-sm font-semibold text-white hover:bg-amber-700">Return for revision</button>
             </form>
         </div>
     @endif

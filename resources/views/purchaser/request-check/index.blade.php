@@ -481,7 +481,7 @@
                     class="inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-4 py-2.5 text-[13px] font-medium text-gray-700 transition hover:bg-gray-50"
                 >
                     <i data-lucide="printer" class="h-4 w-4"></i>
-                    Print Empty RFC
+                    Print blank RFC
                 </button>
                 <button
                     type="button"
@@ -1859,7 +1859,7 @@
                                     onclick="this.form.querySelector('input[name=save_action]').value='draft'"
                                     class="rounded-lg border border-gray-300 bg-white px-5 py-2 text-sm font-medium text-gray-700 hover:bg-gray-100"
                                 >
-                                    Save Changes
+                                    Save changes
                                 </button>
                             </div>
                         </form>
@@ -1953,7 +1953,7 @@
                         class="flex items-center justify-center gap-2 rounded-lg bg-[#0025cc] px-4 py-2 text-[13px] font-medium text-white hover:bg-blue-800"
                     >
                         <i data-lucide="printer" class="h-4 w-4"></i>
-                        Print Empty RFC
+                        Print blank RFC
                     </button>
                 </div>
             </div>

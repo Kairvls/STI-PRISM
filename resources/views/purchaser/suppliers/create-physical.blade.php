@@ -53,7 +53,7 @@
 
         <div class="flex justify-end gap-2">
             <a href="{{ route(($pp ?? 'purchaser').'.suppliers.index') }}" class="pur-btn-secondary">Cancel</a>
-            <button type="submit" class="pur-btn-primary">Create Supplier</button>
+            <button type="submit" class="pur-btn-primary">Create supplier</button>
         </div>
     </form>
 </div>

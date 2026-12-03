@@ -64,28 +64,28 @@
         $archiveView = request('view') === 'archive';
 
         $statusClasses = [
-            'Pending' => 'bg-amber-100 text-amber-800',
-            'Approved' => 'bg-emerald-100 text-emerald-800',
-            'Rejected' => 'bg-rose-100 text-rose-800',
-            'Completed' => 'bg-slate-100 text-slate-700',
+            'Pending' => 'bg-amber-50 text-amber-700 ring-1 ring-amber-200',
+            'Approved' => 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200',
+            'Rejected' => 'bg-rose-50 text-rose-700 ring-1 ring-rose-200',
+            'Completed' => 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200',
         ];
 
         // =====================================================
         // RIS STATUS BADGE COLORS
         // =====================================================
         $risStatusClasses = [
-            'Draft' => 'border-gray-200 bg-gray-100 text-gray-700',
+            'Draft' => 'border-slate-200 bg-slate-100 text-slate-700',
             'Submitted' => 'border-amber-200 bg-amber-50 text-amber-700',
             'Under Review' => 'border-amber-200 bg-amber-50 text-amber-700',
             'Resubmitted' => 'border-amber-200 bg-amber-50 text-amber-700',
-            'Accepted' => 'border-sky-200 bg-sky-50 text-sky-700',
-            'Minor Revision' => 'border-yellow-300 bg-yellow-50 text-amber-600',
-            'Forwarded to President' => 'border-blue-200 bg-blue-50 text-blue-700',
-            'Directly Approved' => 'border-slate-200 bg-slate-50 text-slate-600',
-            'Approved' => 'border-green-200 bg-green-50 text-green-700',
-            'Approved by the President' => 'border-green-200 bg-green-50 text-green-700',
-            'Rejected' => 'border-red-200 bg-red-50 text-red-700',
-            'Rejected by the President' => 'border-slate-500 bg-slate-800 text-slate-100',
+            'Accepted' => 'border-purple-200 bg-purple-50 text-purple-700',
+            'Minor Revision' => 'border-orange-200 bg-orange-50 text-orange-700',
+            'Forwarded to President' => 'border-indigo-200 bg-indigo-50 text-indigo-700',
+            'Directly Approved' => 'border-emerald-200 bg-emerald-50 text-emerald-700',
+            'Approved' => 'border-emerald-200 bg-emerald-50 text-emerald-700',
+            'Approved by the President' => 'border-emerald-200 bg-emerald-50 text-emerald-700',
+            'Rejected' => 'border-rose-200 bg-rose-50 text-rose-700',
+            'Rejected by the President' => 'border-rose-200 bg-rose-50 text-rose-700',
         ];
 
         $totalRequests = method_exists($replacementRequests, 'total')
@@ -400,7 +400,7 @@
                                             aria-label="Reject"
                                             class="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-red-200 bg-white text-red-600 transition hover:bg-red-50"
                                         >
-                                            <i data-lucide="thumbs-down" class="h-3.5 w-3.5"></i>
+                                            <i data-lucide="x" class="h-3.5 w-3.5"></i>
                                         </button>
                                     @endif
 
@@ -409,9 +409,9 @@
                                             type="button"
                                             x-on:click="openCreateRis({{ $request->procurement_request_id }})"
                                             class="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-[#0025cc] text-white transition hover:bg-[#001db3]"
-                                            title="Start Canvass"
-                                            aria-label="Start Canvass"
-                                            data-tooltip="Start Canvass"
+                                            title="Start canvass"
+                                            aria-label="Start canvass"
+                                            data-tooltip="Start canvass"
                                         >
                                             <i data-lucide="scale" class="h-3.5 w-3.5"></i>
                                         </button>
@@ -805,7 +805,7 @@
                             x-bind:href="'{{ route(($pp ?? 'purchaser').'.canvass.create') }}?replacement_request=' + createRisModal"
                             class="rounded-lg bg-[#0025cc] px-4 py-2 text-sm font-semibold text-white transition hover:bg-blue-800"
                         >
-                            Start Canvass
+                            Start canvass
                         </a>
                     </div>
                 </div>
@@ -870,7 +870,7 @@
                             type="submit"
                             class="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-[#007a3f] transition hover:bg-slate-50"
                         >
-                            Confirm Archive
+                            Archive
                         </button>
                     </div>
                 </form>
@@ -935,7 +935,7 @@
                             type="submit"
                             class="rounded-lg bg-[#0025cc] px-4 py-2 text-sm font-semibold text-white transition hover:bg-blue-800"
                         >
-                            Confirm Approve
+                            Approve
                         </button>
                     </div>
                 </form>
@@ -1017,7 +1017,7 @@
                             type="submit"
                             class="rounded-lg border border-red-200 bg-red-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-red-700"
                         >
-                            Confirm Reject
+                            Reject
                         </button>
                     </div>
                 </form>

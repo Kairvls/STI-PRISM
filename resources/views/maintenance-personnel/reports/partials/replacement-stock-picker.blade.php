@@ -37,7 +37,7 @@
                 onclick="ReplacementStockPicker.proceedToProcurement()"
                 class="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
             >
-                Proceed to procurement request anyway
+                Request procurement
             </button>
             <div class="flex items-center justify-end gap-3">
                 <button
@@ -286,7 +286,9 @@
             if (!(form instanceof HTMLFormElement)) return;
 
             const match = (form.getAttribute("action") || "").match(ACTION_PATTERN);
-            const status = form.querySelector('[name="status"]');
+            const status =
+                form.querySelector('input[type="radio"][name="status"]:checked') ||
+                form.querySelector('select[name="status"], input[type="hidden"][name="status"]');
             if (!match || !status || status.value !== "For Replacement") return;
 
             if (form.dataset.stockChecked === "1") {

@@ -91,7 +91,7 @@
 
                 return [
                     'title' => $name,
-                    'meta' => trim(($row->room_name ?: 'No room').' · '.($row->report_current_status ?: 'Open')),
+                    'meta' => trim(($row->room_name ?: 'No room').' · '.($row->report_current_status ? \App\Support\ReportStatuses::label($row->report_current_status) : 'Open')),
                     'badge' => $age !== null ? ($age === 0 ? 'Today' : $age.'d open') : 'Urgent',
                     'url' => route('admin.operations.reports', ['filter' => 'urgent']),
                 ];

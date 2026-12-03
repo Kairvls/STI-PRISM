@@ -10,7 +10,7 @@
                 'subtitle' => ($pastReport->report_suggested_issue ?: 'Report')
                     .(! empty($pastReport->room_name) ? ' in '.$pastReport->room_name : ''),
                 'urgency' => $pastReport->report_urgency_level ?? null,
-                'status_label' => $pastReport->report_current_status,
+                'status_label' => \App\Support\ReportStatuses::label($pastReport->report_current_status),
                 'status_key' => $pastReport->report_current_status,
                 'meta' => trim(
                     ($pastReport->reporter_full_name ?? '')

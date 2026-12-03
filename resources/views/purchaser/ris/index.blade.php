@@ -2800,7 +2800,7 @@
                     class="inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-4 py-2.5 text-[13px] font-medium text-gray-700 transition hover:bg-gray-50"
                 >
                     <i data-lucide="printer" class="h-4 w-4"></i>
-                    Print Empty RIS
+                    Print blank RIS
                 </button>
         @endunless
         </div>
@@ -3127,7 +3127,7 @@
                         class="px-4 py-2 bg-[#0025cc] rounded-lg text-white text-[13px]  flex items-center justify-center gap-2 font-medium hover:bg-blue-800"
                     >
                         <i data-lucide="printer" class="h-4 w-4"></i>
-                        Print Empty RIS
+                        Print blank RIS
                     </button>
 
                 </div>
@@ -4522,7 +4522,7 @@
                 </p>
             </div>
             <div class="mt-2 flex items-center justify-end gap-2 border-t border-slate-100 bg-slate-50/70 px-5 py-3">
-                <button type="button" class="rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50" x-on:click="createDeleteSigModal = false">Keep it</button>
+                <button type="button" class="rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50" x-on:click="createDeleteSigModal = false">Keep signature</button>
                 <button type="button" class="rounded-xl bg-rose-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-rose-700" x-on:click="confirmCreateDeleteSig()">Remove</button>
             </div>
         </div>
@@ -6994,7 +6994,7 @@
                                 x-bind:disabled="risHasBlockingRowIssue(editItems)"
                                 class="rounded-lg border border-gray-300 bg-white px-5 py-2 text-sm font-medium text-gray-700 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-50"
                             >
-                                Save Changes
+                                Save changes
                             </button>
                             @php
                                 $editSubmitSignature = \App\Support\RisWorkflow::requestedByDrawnSignature($ris);

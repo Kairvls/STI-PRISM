@@ -495,7 +495,7 @@ class ReporterController extends Controller
             return response()->json([]);
         }
 
-        $query = ReportGrouping::applyLocationEquipmentFilters(
+        $query = ReportGrouping::applyLocationPickerEquipmentFilters(
             DB::table('equipment_table')
                 ->where('equipment_table.equipment_room_id', $roomId)
         );
@@ -515,9 +515,11 @@ class ReporterController extends Controller
             $select[] = 'equipment_categories_table.equipment_category_name';
         }
 
-        $equipment = ReportGrouping::enrichEquipmentWithOpenReports(
-            $query->select($select)->orderBy('equipment_table.equipment_name')->get(),
-            (int) $roomId
+        $equipment = ReportGrouping::annotatePickerReportability(
+            ReportGrouping::enrichEquipmentWithOpenReports(
+                $query->select($select)->orderBy('equipment_table.equipment_name')->get(),
+                (int) $roomId
+            )
         );
 
         $membership = ComputerSets::membershipMapForEquipmentIds(

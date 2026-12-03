@@ -487,7 +487,7 @@
                         x-bind:disabled="sending || !ready()"
                         x-bind:title="ready() ? '' : 'Sign the ATP first'"
                         class="inline-flex items-center gap-2 rounded-lg bg-[#0025cc] px-4 py-2.5 text-[13px] font-semibold text-white transition hover:bg-[#001db3] disabled:cursor-not-allowed disabled:opacity-50"
-                    >Yes, submit</button>
+                    >Submit</button>
                 </div>
             </form>
         </div>

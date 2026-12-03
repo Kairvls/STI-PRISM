@@ -463,7 +463,7 @@
                                                             @endforeach
                                                         </select>
                                                         <button type="submit" class="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-white">
-                                                            <i data-lucide="map-pin" class="h-3.5 w-3.5"></i>
+                                                            <i data-lucide="arrow-right-from-line" class="h-3.5 w-3.5"></i>
                                                             Deploy
                                                         </button>
                                                     </div>

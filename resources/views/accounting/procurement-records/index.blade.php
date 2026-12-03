@@ -22,10 +22,14 @@
             <div class="pr-list">
                 @foreach($packages as $pkg)
                     @php
-                        $status = str_replace('_', ' ', ucfirst($pkg->package_status));
+                        $status = match ($pkg->package_status) {
+                            'submitted_to_accounting' => 'Submitted to Accounting',
+                            'forwarded_to_president' => 'Forwarded to President',
+                            default => str_replace('_', ' ', ucfirst($pkg->package_status)),
+                        };
                         $statusClass = match ($pkg->package_status) {
                             'submitted_to_accounting' => 'pr-badge--amber',
-                            'forwarded_to_president' => 'pr-badge--green',
+                            'forwarded_to_president' => 'bg-indigo-50 text-indigo-700 border border-indigo-200',
                             default => '',
                         };
                         $pkgRef = ProcurementRecordCompiler::prDisplayNumber($pkg) ?: ($pkg->authority_purchase_form_number ?? '—');

@@ -212,7 +212,7 @@
             @click="openLayoutTransferModal()"
             class="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
         >
-            <i data-lucide="arrow-right-left" class="h-4 w-4 text-slate-500"></i>
+            <i data-lucide="map-pin-house" class="h-4 w-4 text-slate-500"></i>
             <span x-text="layoutComputerSetForAsset(selectedLayoutAsset()?.id) ? 'Transfer computer set' : 'Transfer to another room'"></span>
         </button>
         <a

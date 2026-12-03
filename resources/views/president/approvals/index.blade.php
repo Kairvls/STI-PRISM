@@ -181,8 +181,8 @@
                     onclick="openPresidentRevisionModal(window.currentRisId)"
                     style="background:#ea580c;border-color:#ea580c;"
                 >
-                    <i data-lucide="rotate-ccw" class="h-4 w-4"></i>
-                    Return for Revision
+                    <i data-lucide="undo-2" class="h-4 w-4"></i>
+                    Return for revision
                 </button>
                 <button type="button" class="btn-approve" data-tip="Sign and approve" onclick="submitRisApproval()">
                     <i data-lucide="check" class="h-4 w-4"></i>
@@ -374,8 +374,8 @@
             <div class="confirm-actions mt-5">
                 <button type="button" class="btn-ghost" onclick="closePresidentRevisionModal()">Cancel</button>
                 <button type="button" class="btn-approve" style="background:#b45309;" onclick="submitPresidentRevision()">
-                    <i data-lucide="rotate-ccw" class="h-4 w-4"></i>
-                    Return for Revision
+                    <i data-lucide="undo-2" class="h-4 w-4"></i>
+                    Return for revision
                 </button>
             </div>
         </form>

@@ -11,7 +11,7 @@
         // The Administrator adds, edits and disposes; Maintenance only transfers stock out and views the full register.
         $canManage = $inAdminPortal;
         $canEditStatus = $canMaintain && ! $inAdminPortal;
-        $canTransfer = $isStockPage && ($inAdminPortal || $canMaintain);
+        $canTransfer = ($isStockPage || $isInventoryHub) && ($inAdminPortal || $canMaintain);
         $equipmentActionBase = $inAdminPortal ? '/admin/inventory' : '/maintenance/equipment';
         $disposeAction = $inAdminPortal ? '/admin/inventory/dispose' : '/maintenance/disposal/store';
         $markReplacedAction = $inAdminPortal ? '/admin/inventory/mark-replaced' : '/maintenance/disposal/mark-replaced';
@@ -110,6 +110,18 @@
             </div>
 
             <div class="flex flex-wrap items-center gap-2">
+                @if ($selectable)
+                    <button
+                        type="button"
+                        id="inventoryInlineTransferBtn"
+                        onclick="openInventoryTransferSelectedModal()"
+                        class="hidden inline-flex h-9 items-center gap-1.5 rounded-lg border border-sky-200 bg-sky-50 px-3 text-xs font-semibold text-sky-800 transition hover:bg-sky-100"
+                    >
+                        <i data-lucide="map-pin-house" class="h-3.5 w-3.5 text-sky-600"></i>
+                        <span>{{ $isStockPage ? 'Deploy selected' : 'Deploy / Transfer selected' }}</span>
+                        <span id="inventoryInlineTransferCount" class="inline-flex min-w-[1.2rem] items-center justify-center rounded-full bg-sky-700 px-1.5 py-0.5 text-[10px] font-bold text-white">0</span>
+                    </button>
+                @endif
                 @if ($isStockPage)
                     <div class="relative">
                         <button
@@ -224,6 +236,46 @@
                             role="menu"
                             class="fixed z-[90] hidden w-60 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl shadow-slate-950/10"
                         >
+                            @if ($canTransfer && ! $showHistory && ! $showReplacementArrived)
+                                <button
+                                    type="button"
+                                    role="menuitem"
+                                    id="inventoryTransferSelectedBtn"
+                                    onclick="closeEqMenus(); openInventoryTransferSelectedModal()"
+                                    disabled
+                                    class="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-slate-700 transition hover:bg-slate-50 hover:text-slate-950 disabled:cursor-not-allowed disabled:opacity-45"
+                                >
+                                    <span class="inline-flex items-center gap-2">
+                                        <i data-lucide="map-pin-house" class="h-3.5 w-3.5 text-slate-400"></i>
+                                        Deploy / Transfer selected
+                                    </span>
+                                    <span id="inventoryTransferSelectedCount" class="inline-flex min-w-[1.2rem] items-center justify-center rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-700">0</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    role="menuitem"
+                                    onclick="closeEqMenus(); openInventoryTransferAllModal()"
+                                    @if (empty($stockTransferIds ?? [])) disabled @endif
+                                    class="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-slate-700 transition hover:bg-slate-50 hover:text-slate-950 disabled:cursor-not-allowed disabled:opacity-45"
+                                >
+                                    <i data-lucide="map-pin-house" class="h-3.5 w-3.5 text-sky-600"></i>
+                                    <span>Deploy / Transfer all filtered</span>
+                                </button>
+                                <a
+                                    href="{{ $transferRequestsUrl }}"
+                                    role="menuitem"
+                                    class="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 hover:text-slate-950"
+                                >
+                                    <span class="inline-flex items-center gap-2">
+                                        <i data-lucide="shield-check" class="h-3.5 w-3.5 text-slate-400"></i>
+                                        Transfer requests
+                                    </span>
+                                    @if ($pendingTransferCount > 0)
+                                        <span class="inline-flex min-w-[1.2rem] items-center justify-center rounded-full bg-amber-500 px-1.5 py-0.5 text-[10px] font-bold text-white">{{ $pendingTransferCount }}</span>
+                                    @endif
+                                </a>
+                                <div class="my-1 border-t border-slate-100"></div>
+                            @endif
                             @if ($showOpenBalanceBtn)
                                 <button
                                     type="button"
@@ -295,7 +347,7 @@
                             @if (!($defaultStorageRoomId ?? null)) disabled @endif
                         >
                             <i data-lucide="plus" class="h-4 w-4"></i>
-                            <span>Add Equipment</span>
+                            <span>Add equipment</span>
                         </button>
                     @endif
                 @endif
@@ -827,7 +879,7 @@
 
                 
 
-                <table class="w-full text-left" @if ($isStockPage) id="inventoryStockTable" @endif>
+                <table class="w-full text-left" @if ($selectable) id="inventoryStockTable" @endif>
                     <thead class="border-b border-slate-200 bg-slate-50/80">
                         <tr>
                             @if ($selectable)
@@ -875,14 +927,14 @@
                                     "Under Maintenance" => "bg-amber-50 text-amber-700 ring-amber-200/80",
                                     "Defective" => "bg-orange-50 text-orange-700 ring-orange-200/80",
                                     "Damaged" => "bg-rose-50 text-rose-700 ring-rose-200/80",
-                                    "Disposed" => "bg-slate-100 text-slate-600 ring-slate-200/80",
+                                    "Disposed" => "bg-rose-50 text-rose-700 ring-rose-200/80",
                                     default => "bg-slate-100 text-slate-600 ring-slate-200/80",
                                 };
                                 $conditionDotClass = match ($item->equipment_condition_status ?? "") {
                                     "Good" => "bg-emerald-500",
                                     "Under Maintenance" => "bg-amber-500",
                                     "Defective" => "bg-orange-500",
-                                    "Damaged" => "bg-rose-500",
+                                    "Damaged", "Disposed" => "bg-rose-500",
                                     default => "bg-slate-400",
                                 };
 
@@ -890,19 +942,19 @@
                                     "Active" => "bg-emerald-50 text-emerald-700 ring-emerald-200/80",
                                     "Borrowed" => "bg-sky-50 text-sky-700 ring-sky-200/80",
                                     "Under Maintenance" => "bg-amber-50 text-amber-700 ring-amber-200/80",
-                                    "For Replacement" => "bg-orange-50 text-orange-700 ring-orange-200/80",
+                                    "For Replacement" => "bg-violet-50 text-violet-700 ring-violet-200/80",
                                     "Replaced" => "bg-blue-50 text-blue-700 ring-blue-200/80",
-                                    "Pending Disposal" => "bg-rose-50 text-rose-700 ring-rose-200/80",
+                                    "Pending Disposal" => "bg-amber-50 text-amber-700 ring-amber-200/80",
                                     "Disposed" => "bg-rose-50 text-rose-700 ring-rose-200/80",
                                     default => "bg-slate-100 text-slate-600 ring-slate-200/80",
                                 };
                                 $inventoryDotClass = match ($item->equipment_inventory_status ?? "") {
                                     "Active" => "bg-emerald-500",
                                     "Borrowed" => "bg-sky-500",
-                                    "Under Maintenance" => "bg-amber-500",
-                                    "For Replacement" => "bg-orange-500",
+                                    "Under Maintenance", "Pending Disposal" => "bg-amber-500",
+                                    "For Replacement" => "bg-violet-500",
                                     "Replaced" => "bg-blue-500",
-                                    "Pending Disposal", "Disposed" => "bg-rose-500",
+                                    "Disposed" => "bg-rose-500",
                                     default => "bg-slate-400",
                                 };
 
@@ -912,7 +964,7 @@
                                     ?: ''
                                 ));
                                 $isStorageStock = \App\Support\RoomCategories::isStorageType($item->room_type ?? null);
-                                $placementLabel = $isStorageStock ? 'In storage' : 'Deployed';
+                                $placementLabel = $isStorageStock ? 'In Storage' : 'Deployed';
                                 $placementClass = $isStorageStock
                                     ? 'bg-amber-50 text-amber-700 ring-amber-200/80'
                                     : 'bg-sky-50 text-sky-700 ring-sky-200/80';
@@ -929,10 +981,23 @@
                                     ], true);
                                 $rowCondition = trim((string) ($item->equipment_condition_status ?? 'Good'));
                                 $rowInvStatus = trim((string) ($item->equipment_inventory_status ?? ''));
-                                $rowIsDeployable = ($rowCondition === '' || $rowCondition === 'Good')
-                                    && in_array($rowInvStatus, ['', \App\Support\EquipmentInventoryStatuses::ACTIVE, 'In Stock'], true);
                                 $rowPendingTransfer = $canTransfer && isset($pendingTransferIds[(int) $item->equipment_id]);
-                                $rowCanTransfer = $canTransfer && ! $rowPendingTransfer && $rowIsDeployable;
+                                $rowLockReason = null;
+                                if (! empty($item->grouped_bulk)) {
+                                    $rowLockReason = 'Grouped units — open View or Storage/Deployed to move individual units.';
+                                } elseif ($rowPendingTransfer) {
+                                    $rowLockReason = 'Awaiting transfer approval.';
+                                } else {
+                                    $rowLockReason = \App\Support\TransferLocks::reason($item, $openLoans ?? collect());
+                                }
+                                $rowIsDeployable = $rowLockReason === null;
+                                $rowCanTransfer = $canTransfer && $rowIsDeployable;
+                                $rowTransferLabel = $isStorageStock
+                                    ? ($transferNeedsApproval ? 'Request deployment' : 'Deploy')
+                                    : ($transferNeedsApproval ? 'Request transfer' : 'Transfer');
+                                $rowTransferShort = $isStorageStock
+                                    ? ($transferNeedsApproval ? 'Request' : 'Deploy')
+                                    : ($transferNeedsApproval ? 'Request' : 'Transfer');
                                 $rowCanEditStock = $canManage && $isInventoryHub && empty($item->grouped_bulk);
                                 $rowCanMarkReplaced = $canManage && $rowInvStatus === 'For Replacement';
                                 $rowCanAdminDispose = $canManage && $canDisposeRow;
@@ -965,13 +1030,14 @@
                             <tr class="align-middle transition-colors duration-150 hover:bg-slate-50/80">
                                 @if ($selectable)
                                     <td class="px-3 py-3 text-center align-middle">
-                                        @if (isset($pendingTransferIds[(int) $item->equipment_id]))
+                                        @if ($rowLockReason !== null)
                                             <input
                                                 type="checkbox"
                                                 class="h-4 w-4 cursor-not-allowed rounded border-slate-200 opacity-40"
                                                 disabled
-                                                aria-label="{{ $item->equipment_name }} is awaiting transfer approval"
-                                                data-tooltip="Awaiting transfer approval"
+                                                aria-label="{{ $rowLockReason }}"
+                                                title="{{ $rowLockReason }}"
+                                                data-tooltip="{{ $rowLockReason }}"
                                             />
                                         @else
                                         <input
@@ -1134,11 +1200,11 @@
                                                     {{ (int) ($item->equipment_quantity ?? 1) }}
                                                 )"
                                                 class="inline-flex h-8 items-center justify-center gap-1 rounded-md border border-sky-200 bg-sky-50/70 px-2.5 text-[13px] font-semibold text-sky-700 transition hover:border-sky-300 hover:bg-sky-100 hover:text-sky-900"
-                                                aria-label="Deploy {{ $item->equipment_name }}"
-                                                title="{{ $transferNeedsApproval ? 'Request deployment' : 'Deploy to a room' }}"
+                                                aria-label="{{ $rowTransferLabel }} {{ $item->equipment_name }}"
+                                                title="{{ $rowTransferLabel }}"
                                             >
-                                                <i data-lucide="arrow-right-from-line" class="h-3.5 w-3.5"></i>
-                                                <span>{{ $transferNeedsApproval ? 'Request' : 'Deploy' }}</span>
+                                                <i data-lucide="{{ $isStorageStock ? 'arrow-right-from-line' : 'map-pin-house' }}" class="h-3.5 w-3.5"></i>
+                                                <span>{{ $rowTransferShort }}</span>
                                             </button>
                                         @elseif ($rowOnlyDispose)
                                             <button
@@ -1200,8 +1266,8 @@
                                                         )"
                                                         class="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-50 hover:text-slate-950"
                                                     >
-                                                        <i data-lucide="arrow-right-from-line" class="h-3.5 w-3.5 text-sky-600"></i>
-                                                        <span>{{ $transferNeedsApproval ? 'Request deployment' : 'Deploy' }}</span>
+                                                        <i data-lucide="{{ $isStorageStock ? 'arrow-right-from-line' : 'map-pin-house' }}" class="h-3.5 w-3.5 text-sky-600"></i>
+                                                        <span>{{ $rowTransferLabel }}</span>
                                                     </button>
                                                 @endif
 
@@ -1232,7 +1298,7 @@
                                                         )"
                                                         class="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-50 hover:text-slate-950"
                                                     >
-                                                        <i data-lucide="edit-3" class="h-3.5 w-3.5 text-[#0025cc]"></i>
+                                                        <i data-lucide="pencil" class="h-3.5 w-3.5 text-[#0025cc]"></i>
                                                         <span>Edit equipment</span>
                                                     </button>
                                                 @endif
@@ -1248,7 +1314,7 @@
                                                         class="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-50 hover:text-slate-950"
                                                     >
                                                         <i data-lucide="replace" class="h-3.5 w-3.5 text-blue-600"></i>
-                                                        <span>Mark as Replaced</span>
+                                                        <span>Mark as replaced</span>
                                                     </button>
                                                 @endif
 
@@ -1264,7 +1330,7 @@
                                                         )"
                                                         class="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-50 hover:text-slate-950"
                                                     >
-                                                        <i data-lucide="edit-3" class="h-3.5 w-3.5 text-[#0025cc]"></i>
+                                                        <i data-lucide="pencil" class="h-3.5 w-3.5 text-[#0025cc]"></i>
                                                         <span>Edit status</span>
                                                     </button>
                                                 @endif
@@ -2925,6 +2991,11 @@
             if (countEl) countEl.textContent = String(selected.length);
             if (btn) btn.disabled = selected.length === 0;
 
+            const inlineBtn = document.getElementById('inventoryInlineTransferBtn');
+            const inlineCount = document.getElementById('inventoryInlineTransferCount');
+            if (inlineCount) inlineCount.textContent = String(selected.length);
+            if (inlineBtn) inlineBtn.classList.toggle('hidden', selected.length === 0);
+
             const disposeCount = document.getElementById('inventoryDisposeSelectedCount');
             const disposeBtn = document.getElementById('inventoryDisposeSelectedBtn');
             if (disposeCount) disposeCount.textContent = String(disposableSelected.length);
@@ -2994,7 +3065,7 @@
         });
     </script>
 
-    @if ($isStockPage)
+    @if ($canTransfer)
     <div
         id="inventoryTransferSelectedModal"
         class="fixed inset-0 z-50 hidden items-center justify-center bg-[#0b1220]/70 p-4"
@@ -3245,7 +3316,7 @@
                         Cancel
                     </button>
                     <button type="submit" class="h-10 rounded-xl bg-[#0025cc] px-5 text-sm font-medium text-white transition hover:bg-blue-800">
-                        Mark as Replaced
+                        Mark as replaced
                     </button>
                 </div>
             </form>

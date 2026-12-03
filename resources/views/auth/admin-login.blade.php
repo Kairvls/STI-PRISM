@@ -212,7 +212,7 @@
                     href="{{ route('oic.login') }}"
                     class="inline-block text-xs font-semibold text-slate-500 transition hover:text-[#0025cc]"
                 >
-                    Acting as Officer-in-Charge (OIC)? Sign in with Key Pass →
+                    Acting as Officer-in-Charge (OIC)? Sign in with Key Pass
                 </a>
             </div>
         </div>

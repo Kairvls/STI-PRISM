@@ -3903,8 +3903,21 @@ class MaintenanceController extends Controller
             'status' =>
                 'required|'.\App\Support\ReportStatuses::updateRuleIn(),
 
-            'remarks' =>
-                'nullable|string|'.\App\Support\InputLimits::notes(),
+            'remarks' => [
+                \Illuminate\Validation\Rule::requiredIf(
+                    in_array(
+                        $request->input('status'),
+                        [
+                            \App\Support\ReportStatuses::REJECTED,
+                            \App\Support\ReportStatuses::CLOSED_CANCELLED,
+                        ],
+                        true
+                    )
+                ),
+                'nullable',
+                'string',
+                \App\Support\InputLimits::notes(),
+            ],
 
             'proof_image' =>
                 'nullable|image|max:5120',
@@ -3921,6 +3934,8 @@ class MaintenanceController extends Controller
             'replacement_choice.*' =>
                 'nullable|string|max:20',
 
+        ], [
+            'remarks.required' => 'Please provide a reason when rejecting or closing/cancelling a report.',
         ]);
 
 
@@ -5566,15 +5581,28 @@ class MaintenanceController extends Controller
         |--------------------------------------------------------------------------
         */
 
-        $stockTransferIds = [];
-        if ($isStockPage) {
-            $stockTransferIds = (clone $query)
-                ->orderBy('equipment_table.equipment_id')
-                ->pluck('equipment_table.equipment_id')
-                ->map(fn ($id) => (int) $id)
-                ->values()
-                ->all();
-        }
+        $pendingTransferIds = TransferRequests::pendingEquipmentIds();
+        $pendingDisposalIds = DisposalRequests::pendingEquipmentIds();
+        $eligibleCandidates = (clone $query)
+            ->orderBy('equipment_table.equipment_id')
+            ->get([
+                'equipment_table.equipment_id',
+                'equipment_table.equipment_name',
+                'equipment_table.equipment_inventory_status',
+                'equipment_table.equipment_condition_status',
+            ]);
+        $eligibleCandidateIds = $eligibleCandidates->pluck('equipment_id')->map(fn ($id) => (int) $id)->all();
+        $allCandidateLoans = TransferLocks::openLoans($eligibleCandidateIds);
+        $stockTransferIds = $eligibleCandidates
+            ->filter(function ($row) use ($pendingTransferIds, $allCandidateLoans) {
+                $id = (int) $row->equipment_id;
+
+                return ! isset($pendingTransferIds[$id]) && TransferLocks::reason($row, $allCandidateLoans) === null;
+            })
+            ->pluck('equipment_id')
+            ->map(fn ($id) => (int) $id)
+            ->values()
+            ->all();
 
         if ($isStockPage) {
             if ($sort === 'updated_desc') {
@@ -5605,7 +5633,7 @@ class MaintenanceController extends Controller
                 (clone $query)->orderBy('equipment_table.equipment_asset_tag')->get(),
                 $sort !== '' ? $sort : 'created_desc'
             );
-            $perPage = 10;
+            $perPage = 8;
             $page = \Illuminate\Pagination\LengthAwarePaginator::resolveCurrentPage();
             $equipment = new \Illuminate\Pagination\LengthAwarePaginator(
                 $grouped->forPage($page, $perPage)->values(),
@@ -5615,6 +5643,14 @@ class MaintenanceController extends Controller
                 ['path' => $request->url(), 'query' => $request->query()]
             );
         }
+
+        $pageEquipmentIds = collect($equipment->items())
+            ->pluck('equipment_id')
+            ->map(fn ($id) => (int) $id)
+            ->filter()
+            ->values()
+            ->all();
+        $openLoans = TransferLocks::openLoans($pageEquipmentIds);
 
         $deployRooms = $allRooms
             ->reject(fn ($room) => RoomCategories::isStorageType($room->room_type ?? null))
@@ -5668,6 +5704,8 @@ class MaintenanceController extends Controller
                 'deployRooms',
                 'disposalRooms',
                 'stockTransferIds',
+                'openLoans',
+                'pendingDisposalIds',
                 'usedAssetTags',
                 'pendingReceivableCount',
                 'pendingReplacementReceivableCount',
@@ -5928,7 +5966,7 @@ class MaintenanceController extends Controller
             ? collect()
             : DB::table('equipment_table')
                 ->whereIn('equipment_id', $filteredDeployedIds)
-                ->get(['equipment_id', 'equipment_name', 'equipment_inventory_status']);
+                ->get(['equipment_id', 'equipment_name', 'equipment_inventory_status', 'equipment_condition_status']);
         $deployedTransferIds = $transferAllRows
             ->filter(function ($row) use ($pendingTransferIds, $transferAllLoans) {
                 $id = (int) $row->equipment_id;

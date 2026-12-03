@@ -413,7 +413,7 @@
                     class="print-button"
                     onclick="window.print()"
                 >
-                    Print QR Code{{ $labelCount === 1 ? '' : 's' }}
+                    Print QR code{{ $labelCount === 1 ? '' : 's' }}
                 </button>
             </div>
         </header>

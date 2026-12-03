@@ -102,7 +102,9 @@
                             $canProcess = $row->report_current_status === 'Pending';
                             $canClose = $row->report_current_status === 'Processing';
                             $status = (string) ($row->report_current_status ?: '—');
-                            $badgeClass = $statusClasses[$status] ?? 'border-gray-200 bg-gray-50 text-gray-600';
+                            $badgeClass = $status === 'Urgent'
+                                ? 'border-rose-200 bg-rose-50 text-rose-700'
+                                : \App\Support\ReportStatuses::pillClasses($status);
                             $priority = \App\Support\ReportSeverity::forReport($row);
                             $priorityPill = \App\Support\ReportSeverity::meta($priority)['pill'];
                         @endphp
@@ -120,7 +122,7 @@
                             </td>
                             <td>
                                 <span class="inline-flex rounded-full border px-2.5 py-1 text-xs font-medium {{ $badgeClass }}">
-                                    {{ $status }}
+                                    {{ \App\Support\ReportStatuses::label($status) }}
                                 </span>
                             </td>
                             <td class="text-sm text-gray-600">

@@ -2035,7 +2035,7 @@
                         class="rounded-lg px-4 py-2 text-xs font-semibold text-white transition hover:opacity-90"
                         style="background: #dc2626;"
                     >
-                        Leave anyway
+                        Leave page
                     </button>
                 </div>
             </div>

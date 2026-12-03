@@ -14,19 +14,21 @@
             px-4 py-2 rounded-xl text-sm font-semibold
 
             @if($report->report_current_status == 'Pending')
-                bg-yellow-500/20 text-yellow-400
+                bg-amber-500/20 text-amber-400
             @elseif($report->report_current_status == 'Processing')
                 bg-blue-500/20 text-blue-400
+            @elseif($report->report_current_status == 'For Replacement')
+                bg-violet-500/20 text-violet-400
             @elseif($report->report_current_status == 'Resolved')
-                bg-green-500/20 text-green-400
+                bg-emerald-500/20 text-emerald-400
             @elseif($report->report_current_status == 'Rejected')
-                bg-red-500/20 text-red-400
+                bg-rose-500/20 text-rose-400
             @else
-                bg-orange-500/20 text-orange-400
+                bg-slate-500/20 text-slate-300
             @endif
         "
                 >
-                    {{ $report->report_current_status }}
+                    {{ \App\Support\ReportStatuses::label($report->report_current_status) }}
                 </span>
             </div>
 

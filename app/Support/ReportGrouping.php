@@ -257,6 +257,106 @@ class ReportGrouping
     }
 
     /**
+     * Room equipment picker query: hides In Storage, Borrowed, Disposed, Pending Disposal,
+     * Replaced, and person-held equipment, while keeping Under Maintenance and For Replacement
+     * visible so the UI can render them disabled with a status pill (preventing unlisted duplicates).
+     */
+    public static function applyLocationPickerEquipmentFilters($query)
+    {
+        $filtered = $query
+            ->whereNotIn('equipment_table.equipment_inventory_status', [
+                'Disposed',
+                'Pending Disposal',
+                'Replaced',
+                'Borrowed',
+            ])
+            ->where(function ($q) {
+                $q->where(function ($active) {
+                    $active
+                        ->where('equipment_table.equipment_inventory_status', 'Active')
+                        ->where('equipment_table.equipment_condition_status', 'Good');
+                })
+                    ->orWhere('equipment_table.equipment_inventory_status', 'Under Maintenance')
+                    ->orWhere('equipment_table.equipment_condition_status', 'Under Maintenance')
+                    ->orWhere('equipment_table.equipment_inventory_status', 'For Replacement');
+            });
+
+        return self::excludePersonHeldEquipment(
+            self::excludeStorageRoomEquipment($filtered)
+        );
+    }
+
+    /**
+     * Annotate picker equipment rows with `reportable`, `unavailable_status`, and `unavailable_reason`.
+     * Reportable items are sorted first; disabled items appear below them.
+     *
+     * @return \Illuminate\Support\Collection<int, object>
+     */
+    public static function annotatePickerReportability(iterable $equipment)
+    {
+        $rows = collect($equipment);
+        $ids = $rows->pluck('equipment_id')->map(fn ($id) => (int) $id)->filter()->unique()->values()->all();
+
+        $replacementIds = [];
+        if ($ids !== []) {
+            $legacy = DB::table('reports_table')
+                ->whereIn('report_equipment_id', $ids)
+                ->where('report_current_status', 'For Replacement')
+                ->where('report_is_archived', false)
+                ->pluck('report_equipment_id')
+                ->all();
+            foreach ($legacy as $eqId) {
+                $replacementIds[(int) $eqId] = true;
+            }
+
+            if (ReportItems::tableExists()) {
+                $itemReps = DB::table('report_items_table')
+                    ->join('reports_table', 'reports_table.report_id', '=', 'report_items_table.report_id')
+                    ->whereIn('report_items_table.report_item_equipment_id', $ids)
+                    ->where('report_items_table.report_item_status', 'For Replacement')
+                    ->where('reports_table.report_is_archived', false)
+                    ->pluck('report_items_table.report_item_equipment_id')
+                    ->all();
+                foreach ($itemReps as $eqId) {
+                    $replacementIds[(int) $eqId] = true;
+                }
+            }
+        }
+
+        return $rows
+            ->map(function ($row) use ($replacementIds) {
+                $eqId = (int) ($row->equipment_id ?? 0);
+                $invStatus = (string) ($row->equipment_inventory_status ?? '');
+                $condStatus = (string) ($row->equipment_condition_status ?? '');
+
+                if ($invStatus === 'For Replacement' || isset($replacementIds[$eqId])) {
+                    $row->reportable = false;
+                    $row->unavailable_status = 'For Replacement';
+                    $row->unavailable_reason = 'Queued for replacement';
+                } elseif ($invStatus === 'Under Maintenance' || $condStatus === 'Under Maintenance') {
+                    $row->reportable = false;
+                    $row->unavailable_status = 'Under Maintenance';
+                    $row->unavailable_reason = 'Currently under maintenance';
+                } elseif ($invStatus === 'Active' && $condStatus === 'Good') {
+                    $row->reportable = true;
+                    $row->unavailable_status = null;
+                    $row->unavailable_reason = null;
+                } else {
+                    $row->reportable = false;
+                    $row->unavailable_status = $condStatus !== '' ? $condStatus : $invStatus;
+                    $row->unavailable_reason = 'Unavailable for reporting';
+                }
+
+                return $row;
+            })
+            ->sortBy([
+                fn ($row) => $row->reportable ? 0 : 1,
+                fn ($row) => strtolower((string) ($row->equipment_name ?? '')),
+            ])
+            ->values();
+    }
+
+    /**
      * @return \Illuminate\Support\Collection<int, object>
      */
     public static function openReportsByEquipmentInRoom(int $roomId)

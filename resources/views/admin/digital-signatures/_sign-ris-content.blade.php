@@ -241,13 +241,13 @@
                                                 type="button"
                                                 @click="budgetCloseConfirmOpen = false"
                                                 class="rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                                            >Continue editing</button>
+                                            >Keep editing</button>
                                             <button
                                                 type="button"
                                                 @click="confirmCloseBudgetModal()"
                                                 class="rounded-lg px-3.5 py-2 text-xs font-semibold text-white hover:opacity-95"
                                                 style="background:#dc2626;color:#ffffff;"
-                                            >Close anyway</button>
+                                            >Discard & close</button>
                                         </div>
                                     </div>
                                 </div>

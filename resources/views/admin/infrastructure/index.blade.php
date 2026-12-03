@@ -23,7 +23,7 @@
                     @click="$dispatch('open-wizard')"
                     class="rounded-xl bg-blue-600 px-5 py-3 font-semibold text-white"
                 >
-                    Configure Campus
+                    Configure campus
                 </button>
 
                 <button

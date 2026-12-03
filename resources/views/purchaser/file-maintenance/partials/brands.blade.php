@@ -39,7 +39,7 @@
             class="inline-flex items-center gap-2 rounded-lg bg-[#0025cc] px-4 py-2.5 text-[13px] font-semibold text-white shadow-sm transition hover:bg-blue-800"
         >
             <i data-lucide="plus" class="h-4 w-4"></i>
-            Add Brand
+            Add brand
         </button>
     </div>
 
@@ -330,7 +330,7 @@
                     <div class="flex justify-end gap-3 border-t border-gray-100 bg-gray-50 px-5 py-4">
                         <button type="button" @click="openModal = null" class="rounded-lg px-3 py-2 text-sm font-medium text-gray-600 transition hover:text-gray-950">Cancel</button>
                         <button type="submit" class="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-[13px] font-semibold text-red-700 transition hover:bg-slate-50">
-                            Yes, delete
+                            Delete
                         </button>
                     </div>
                 </form>

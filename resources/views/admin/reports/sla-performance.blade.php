@@ -166,7 +166,7 @@
                 href="{{ route('admin.reports.sla-performance.export-pdf', array_filter(array_merge(['rating' => $ratingFilter !== 'all' ? $ratingFilter : '', 'search' => $search], $dateQueryParams))) }}"
                 class="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
             >
-                <i data-lucide="download" class="h-3.5 w-3.5"></i>
+                <i data-lucide="file-down" class="h-3.5 w-3.5"></i>
                 <span>Export PDF</span>
             </a>
         </div>

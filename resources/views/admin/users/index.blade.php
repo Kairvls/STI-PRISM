@@ -1125,7 +1125,7 @@
                 </div>
                 <div class="pur-modal-footer">
                     <button type="button" class="pur-btn-secondary" onclick="closeEditRolesModal()">Cancel</button>
-                    <button type="submit" id="editRolesSaveBtn" class="pur-btn-primary">Save Roles</button>
+                    <button type="submit" id="editRolesSaveBtn" class="pur-btn-primary">Save roles</button>
                 </div>
             </form>
         </div>

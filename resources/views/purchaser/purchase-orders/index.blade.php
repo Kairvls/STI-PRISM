@@ -249,8 +249,8 @@
                                                 <button
                                                     type="submit"
                                                     class="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-amber-200 bg-amber-50 text-amber-700 transition hover:bg-amber-100"
-                                                    title="Take back from {{ $poHandover->to_name ?: 'co-worker' }}"
-                                                    aria-label="Take back from {{ $poHandover->to_name ?: 'co-worker' }}"
+                                                    title="Reclaim draft from {{ $poHandover->to_name ?: 'co-worker' }}"
+                                                    aria-label="Reclaim draft from {{ $poHandover->to_name ?: 'co-worker' }}"
                                                 >
                                                     <i data-lucide="undo-2" class="h-4 w-4"></i>
                                                 </button>
@@ -260,8 +260,8 @@
                                                 type="button"
                                                 x-on:click="window.dispatchEvent(new CustomEvent('open-draft-handover', { detail: { type: 'po', id: {{ (int) $order->purchase_order_id }}, label: @js($label.' · '.(int) ($order->atp_count ?? 0).' ATP(s)') } }))"
                                                 class="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-gray-200 bg-white text-gray-600 transition hover:bg-gray-50"
-                                                title="Pass to co-worker"
-                                                aria-label="Pass to"
+                                                title="Hand over draft"
+                                                aria-label="Hand over draft"
                                             >
                                                 <i data-lucide="user-round-plus" class="h-4 w-4"></i>
                                             </button>
@@ -311,7 +311,7 @@
                                                 type="submit"
                                                 class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-[#0025cc] transition hover:bg-slate-50"
                                             >
-                                                <i data-lucide="rotate-ccw" class="h-3.5 w-3.5"></i>
+                                                <i data-lucide="archive-restore" class="h-3.5 w-3.5"></i>
                                                 Restore
                                             </button>
                                         </form>
@@ -609,7 +609,7 @@
                                 title="{{ $linked->count() < $minAtps ? 'A Purchase Order needs at least '.$minAtps.' ATPs' : '' }}"
                             >
                                 <i data-lucide="send" class="h-4 w-4"></i>
-                                Submit to the School Administrator
+                                Submit to School Administrator
                             </button>
                         </div>
                     </div>
@@ -658,7 +658,7 @@
                 <div class="flex justify-end gap-3 border-t border-gray-100 bg-gray-50 px-5 py-4">
                     <button type="button" x-on:click="closeSubmit()" class="rounded-lg px-3 py-2 text-sm font-medium text-gray-600 transition hover:text-gray-950">Cancel</button>
                     <button type="submit" x-bind:disabled="submitSending" class="inline-flex items-center gap-2 rounded-lg bg-[#0025cc] px-4 py-2.5 text-[13px] font-semibold text-white shadow-sm transition hover:bg-blue-800 disabled:opacity-50">
-                        Yes, submit
+                        Submit
                     </button>
                 </div>
             </form>

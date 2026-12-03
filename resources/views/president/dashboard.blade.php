@@ -242,7 +242,7 @@
                             <span class="text-[11px] text-gray-500">{{ $date }}</span>
                         </span>
                         @if (!empty($ris->awaiting_notify))
-                            <span class="inline-flex shrink-0 items-center rounded-xl bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-700 ring-1 ring-inset ring-blue-100">Send back</span>
+                            <span class="inline-flex shrink-0 items-center rounded-xl bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-700 ring-1 ring-inset ring-blue-100">Return for revision</span>
                         @endif
                     </button>
                     <button type="button" class="icon-btn shrink-0" data-tip="Print RIS" aria-label="Print RIS" onclick="printRisDocument({{ $ris->ris_id }})">

@@ -264,8 +264,8 @@
                                                     <button
                                                         type="submit"
                                                         class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-rose-200 bg-rose-50 text-rose-700 transition hover:bg-rose-100"
-                                                        title="Deny request"
-                                                        aria-label="Deny request"
+                                                        title="Reject request"
+                                                        aria-label="Reject request"
                                                     >
                                                         <i data-lucide="x" class="h-4 w-4"></i>
                                                     </button>

@@ -132,7 +132,7 @@
                                             {{ $itemName }}@if ($brandModel !== '') <span class="font-normal text-slate-500">({{ $brandModel }})</span>@endif
                                         </p>
                                         @if ($isStorage)
-                                            <span class="inline-flex items-center rounded-md bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 ring-1 ring-amber-200/70">In storage</span>
+                                            <span class="inline-flex items-center rounded-md bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 ring-1 ring-amber-200/70">In Storage</span>
                                         @else
                                             <span class="inline-flex items-center rounded-md bg-sky-50 px-1.5 py-0.5 text-[10px] font-semibold text-sky-700 ring-1 ring-sky-200/70">Deployed</span>
                                         @endif

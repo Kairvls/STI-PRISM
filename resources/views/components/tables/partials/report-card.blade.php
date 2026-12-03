@@ -7,12 +7,12 @@ $severityLevel = \App\Support\ReportSeverity::forReport($report);
 $priorityPill = \App\Support\ReportSeverity::meta($severityLevel)["pill"];
 
 $statusMap = [
-    "Pending" => "bg-orange-50 text-orange-700",
-    "Processing" => "bg-sky-50 text-sky-700",
-    "For Replacement" => "bg-violet-50 text-violet-700",
-    "Resolved" => "bg-emerald-50 text-emerald-700",
-    "Rejected" => "bg-rose-50 text-rose-700",
-    "Closed / Cancelled" => "bg-slate-200 text-slate-700",
+    "Pending" => \App\Support\ReportStatuses::pillClasses("Pending"),
+    "Processing" => \App\Support\ReportStatuses::pillClasses("Processing"),
+    "For Replacement" => \App\Support\ReportStatuses::pillClasses("For Replacement"),
+    "Resolved" => \App\Support\ReportStatuses::pillClasses("Resolved"),
+    "Rejected" => \App\Support\ReportStatuses::pillClasses("Rejected"),
+    "Closed / Cancelled" => \App\Support\ReportStatuses::pillClasses("Closed / Cancelled"),
 ];
 
 $currentStatus = $report->report_current_status;
@@ -40,16 +40,14 @@ $relatedCount = (int) ($report->report_related_count ?? 1);
 
 if ($currentStatus === "Pending") {
     $nextOptions = [
-        ["label" => "Start processing", "value" => "Processing", "class" => "bg-neutral-50 text-slate-500 hover:bg-neutral-100"],
+        ["label" => "In Progress", "value" => "Processing", "class" => "bg-blue-50 text-blue-700 hover:bg-blue-100"],
         ["label" => "Reject", "value" => "Rejected", "class" => "text-rose-600 hover:bg-rose-50"],
-        ["label" => "Close / Cancel", "value" => "Closed / Cancelled", "class" => "text-slate-600 hover:bg-slate-50"],
+        ["label" => "Close / Cancel", "value" => "Closed / Cancelled", "class" => "text-slate-600 hover:bg-slate-100"],
     ];
 } elseif ($currentStatus === "Processing") {
     $nextOptions = [
-        ["label" => "For replacement", "value" => "For Replacement", "class" => "text-slate-600 hover:bg-slate-50"],
-        ["label" => "Resolve", "value" => "Resolved", "class" => "bg-neutral-50 text-slate-500 hover:bg-neutral-100"],
-        ["label" => "Reject", "value" => "Rejected", "class" => "text-rose-600 hover:bg-rose-50"],
-        ["label" => "Close / Cancel", "value" => "Closed / Cancelled", "class" => "text-slate-600 hover:bg-slate-50"],
+        ["label" => "Resolve", "value" => "Resolved", "class" => "bg-emerald-50 text-emerald-700 hover:bg-emerald-100"],
+        ["label" => "For replacement", "value" => "For Replacement", "class" => "bg-violet-50 text-violet-700 hover:bg-violet-100"],
     ];
 }
 
@@ -148,8 +146,8 @@ $issueParts = \App\Support\ReportItems::splitMoreLabel(
         </div>
 
         <div class="mt-4 flex items-center justify-between gap-3">
-            <span class="inline-flex items-center rounded-md px-2.5 py-1 text-[11px] font-medium {{ $statusPill }}">
-                {{ $currentStatus }}
+            <span class="inline-flex items-center rounded-md border px-2.5 py-1 text-[11px] font-medium {{ $statusPill }}">
+                {{ \App\Support\ReportStatuses::label($currentStatus) }}
             </span>
             <span class="text-sm text-slate-400">
                 {{ \Carbon\Carbon::parse($report->report_submitted_at)->format("M d, Y h:i A") }}
@@ -175,7 +173,7 @@ $issueParts = \App\Support\ReportItems::splitMoreLabel(
                         <form method="POST" action="{{ route('purchaser.reports.urgent.accept', $report->report_id) }}">
                             @csrf
                             <button type="submit" class="h-9 rounded-lg bg-rose-600 px-3.5 text-xs font-semibold text-white transition hover:bg-rose-700">
-                                Start Processing
+                                Start processing
                             </button>
                         </form>
                         <button type="button" onclick="openReportModal('purchaser-reject-modal-{{ $report->report_id }}')" class="h-9 rounded-lg border border-rose-200 bg-white px-3.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-50">
@@ -199,14 +197,12 @@ $issueParts = \App\Support\ReportItems::splitMoreLabel(
                         <button
                             type="button"
                             onclick="
-                                @if ($option['value'] === 'Rejected')
-                                    openReportModal('reject-modal-{{ $report->report_id }}');
-                                @else
-                                    openReportModal('update-modal-{{ $report->report_id }}');
-                                    const select = document.querySelector('#update-modal-{{ $report->report_id }} select[name=status]');
-                                    select.value='{{ $option['value'] }}';
-                                    toggleStatusFields(select);
-                                @endif
+                                openReportModal('update-modal-{{ $report->report_id }}');
+                                const radio = document.querySelector('#update-modal-{{ $report->report_id }} input[type=radio][name=status][value=\'{{ $option['value'] }}\']');
+                                if (radio) {
+                                    radio.checked = true;
+                                    toggleStatusFields(radio);
+                                }
                             "
                             class="h-9 rounded-lg px-3.5 text-xs font-medium transition {{ $option['class'] }}"
                         >

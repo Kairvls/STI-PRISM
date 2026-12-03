@@ -50,14 +50,14 @@
         'Under Maintenance' => 'bg-amber-50 text-amber-700 ring-amber-200/80',
         'Defective' => 'bg-orange-50 text-orange-700 ring-orange-200/80',
         'Damaged' => 'bg-rose-50 text-rose-700 ring-rose-200/80',
-        'Disposed' => 'bg-slate-100 text-slate-600 ring-slate-200/80',
+        'Disposed' => 'bg-rose-50 text-rose-700 ring-rose-200/80',
         default => 'bg-slate-100 text-slate-600 ring-slate-200/80',
     };
     $conditionDotClass = fn ($condition) => match ($condition) {
         'Good' => 'bg-emerald-500',
         'Under Maintenance' => 'bg-amber-500',
         'Defective' => 'bg-orange-500',
-        'Damaged' => 'bg-rose-500',
+        'Damaged', 'Disposed' => 'bg-rose-500',
         default => 'bg-slate-400',
     };
 
@@ -65,16 +65,19 @@
         'Active' => 'bg-emerald-50 text-emerald-700 ring-emerald-200/80',
         'Borrowed' => 'bg-sky-50 text-sky-700 ring-sky-200/80',
         'Under Maintenance' => 'bg-amber-50 text-amber-700 ring-amber-200/80',
-        'For Replacement' => 'bg-orange-50 text-orange-700 ring-orange-200/80',
+        'For Replacement' => 'bg-violet-50 text-violet-700 ring-violet-200/80',
         'Replaced' => 'bg-blue-50 text-blue-700 ring-blue-200/80',
+        'Pending Disposal' => 'bg-amber-50 text-amber-700 ring-amber-200/80',
+        'Disposed' => 'bg-rose-50 text-rose-700 ring-rose-200/80',
         default => 'bg-slate-100 text-slate-600 ring-slate-200/80',
     };
     $statusDotClass = fn ($status) => match ($status) {
         'Active' => 'bg-emerald-500',
         'Borrowed' => 'bg-sky-500',
-        'Under Maintenance' => 'bg-amber-500',
-        'For Replacement' => 'bg-orange-500',
+        'Under Maintenance', 'Pending Disposal' => 'bg-amber-500',
+        'For Replacement' => 'bg-violet-500',
         'Replaced' => 'bg-blue-500',
+        'Disposed' => 'bg-rose-500',
         default => 'bg-slate-400',
     };
 
@@ -137,7 +140,7 @@
                         class="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-slate-700 transition hover:bg-slate-50 hover:text-slate-950 disabled:cursor-not-allowed disabled:opacity-45"
                     >
                         <span class="inline-flex items-center gap-2">
-                            <i data-lucide="arrow-right-left" class="h-3.5 w-3.5 text-sky-600"></i>
+                            <i data-lucide="map-pin-house" class="h-3.5 w-3.5 text-sky-600"></i>
                             <span>Transfer selected</span>
                         </span>
                         <span id="deployedSelectedCount" class="hidden rounded-full bg-sky-600 px-1.5 py-0.5 text-[10px] font-bold text-white">0</span>
@@ -165,7 +168,7 @@
                         class="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-slate-700 transition hover:bg-slate-50 hover:text-slate-950 disabled:cursor-not-allowed disabled:opacity-45"
                     >
                         <span class="inline-flex items-center gap-2">
-                            <i data-lucide="boxes" class="h-3.5 w-3.5 text-slate-500"></i>
+                            <i data-lucide="map-pin-house" class="h-3.5 w-3.5 text-slate-500"></i>
                             <span>Transfer all filtered</span>
                         </span>
                         @if (! empty($deployedTransferIds ?? []))
@@ -538,7 +541,7 @@
                     disabled
                     class="inline-flex h-7 items-center gap-1.5 rounded-md border border-sky-200 bg-white px-2.5 text-xs font-semibold text-sky-800 transition hover:bg-sky-50 disabled:cursor-not-allowed disabled:opacity-45"
                 >
-                    <i data-lucide="arrow-right-left" class="h-3.5 w-3.5"></i>
+                    <i data-lucide="map-pin-house" class="h-3.5 w-3.5"></i>
                     <span>Transfer selected</span>
                 </button>
                 <button
@@ -601,7 +604,7 @@
                         @endphp
                         <tr class="align-middle transition-colors duration-150 hover:bg-slate-50/80">
                             <td class="px-3 py-3 text-center align-middle">
-                                @if ($canTransferRow || $canDisposeRow || $canMarkReplacedRow)
+                                @if ($canTransferRow)
                                     <input
                                         type="checkbox"
                                         class="deployed-unit-checkbox h-4 w-4 rounded border-slate-300 text-slate-900 focus:ring-slate-400"
@@ -611,14 +614,14 @@
                                         data-tag="{{ $item->equipment_asset_tag }}"
                                         data-category="{{ $item->equipment_category_name }}"
                                         data-qty="{{ (int) ($item->equipment_quantity ?? 1) }}"
-                                        data-transferable="{{ $canTransferRow ? '1' : '0' }}"
+                                        data-transferable="1"
                                         data-disposable="{{ $canDisposeRow ? '1' : '0' }}"
                                         aria-label="Select {{ $unitLabel }}"
                                     >
                                 @elseif ($item->transfer_pending)
-                                    <input type="checkbox" disabled class="h-4 w-4 cursor-not-allowed rounded border-slate-200 opacity-40" aria-label="{{ $unitLabel }} is awaiting transfer approval" title="Awaiting transfer approval">
+                                    <input type="checkbox" disabled class="h-4 w-4 cursor-not-allowed rounded border-slate-200 opacity-40" aria-label="{{ $unitLabel }} is awaiting transfer approval" title="Awaiting transfer approval" data-tooltip="Awaiting transfer approval">
                                 @else
-                                    <input type="checkbox" disabled class="h-4 w-4 cursor-not-allowed rounded border-slate-200 opacity-40" title="{{ $item->transfer_lock }}" aria-label="{{ $item->transfer_lock }}">
+                                    <input type="checkbox" disabled class="h-4 w-4 cursor-not-allowed rounded border-slate-200 opacity-40" title="{{ $item->transfer_lock }}" data-tooltip="{{ $item->transfer_lock }}" aria-label="{{ $item->transfer_lock }}">
                                 @endif
                             </td>
 
@@ -654,7 +657,7 @@
                                                 {{ $item->equipment_name }}
                                             </span>
                                             <span class="inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none ring-1 ring-inset {{ $inStorage ? 'bg-amber-50 text-amber-700 ring-amber-200/80' : 'bg-sky-50 text-sky-700 ring-sky-200/80' }}">
-                                                {{ $inStorage ? 'In storage' : 'Deployed' }}
+                                                {{ $inStorage ? 'In Storage' : 'Deployed' }}
                                             </span>
                                             @php $rowIsBorrowable = ! isset($item->equipment_is_borrowable) || (bool) $item->equipment_is_borrowable; @endphp
                                             <span class="inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none ring-1 ring-inset {{ $rowIsBorrowable ? 'bg-indigo-50 text-indigo-700 ring-indigo-200/80' : 'bg-slate-100 text-slate-600 ring-slate-200/80' }}">
@@ -816,7 +819,7 @@
                                                 data-qty="{{ (int) ($item->equipment_quantity ?? 1) }}"
                                                 class="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-slate-700 transition hover:bg-slate-50 hover:text-slate-950"
                                             >
-                                                <i data-lucide="arrow-right-left" class="h-3.5 w-3.5 text-sky-600"></i>
+                                                <i data-lucide="map-pin-house" class="h-3.5 w-3.5 text-sky-600"></i>
                                                 <span>{{ $transferLabel }}</span>
                                             </button>
                                         @endif
@@ -843,7 +846,7 @@
                                                 class="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-blue-700 transition hover:bg-blue-50"
                                             >
                                                 <i data-lucide="replace" class="h-3.5 w-3.5"></i>
-                                                <span>Mark as Replaced</span>
+                                                <span>Mark as replaced</span>
                                             </button>
                                         @elseif ($canDisposeRow)
                                             <div class="my-1 border-t border-slate-100"></div>
@@ -912,7 +915,7 @@
         <div class="flex shrink-0 items-start justify-between border-b border-slate-200 px-6 py-5">
             <div class="min-w-0">
                 <div class="mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-blue-50 text-[#0025cc]">
-                    <i data-lucide="arrow-right-left" class="h-4 w-4"></i>
+                    <i data-lucide="map-pin-house" class="h-4 w-4"></i>
                 </div>
                 <h2 class="text-lg font-semibold tracking-tight text-slate-950">Transfer equipment</h2>
             </div>
@@ -1168,7 +1171,7 @@
                     Cancel
                 </button>
                 <button type="submit" class="h-10 rounded-xl bg-[#0025cc] px-5 text-sm font-medium text-white transition hover:bg-blue-800">
-                    Mark as Replaced
+                    Mark as replaced
                 </button>
             </div>
         </form>

@@ -215,7 +215,7 @@
                                             severity: @js($issue->issue_template_severity ?? '')
                                         })"
                                     >
-                                        <i data-lucide="edit-3" class="h-3.5 w-3.5"></i>
+                                        <i data-lucide="pencil" class="h-3.5 w-3.5"></i>
                                     </button>
 
                                     <button

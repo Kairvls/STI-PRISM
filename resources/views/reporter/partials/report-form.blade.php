@@ -4514,7 +4514,7 @@
             <div class="rf-check-actions" id="rfCheckActions"></div>
             <div class="rf-check-foot">
                 <button type="button" class="rf-check-link" id="rfCheckBack">Back</button>
-                <button type="button" class="rf-check-link rf-check-skip" id="rfCheckSkip">Skip — just report</button>
+                <button type="button" class="rf-check-link rf-check-skip" id="rfCheckSkip">Skip and report</button>
             </div>
             <p class="rf-check-skip-hint">Close cancels. Skip adds this issue without the checks. Priority is still set automatically from the issue and details.</p>
         </div>
@@ -5729,6 +5729,15 @@ toggleRoomBtn.addEventListener('click', function () {
             const option = document.createElement("option");
             option.value = equipmentId;
             option.textContent = formatEquipmentPrimaryLabel(equipment);
+            const isReportable = equipment.reportable !== false;
+            option.disabled = !isReportable;
+            option.dataset.reportable = isReportable ? "1" : "0";
+            option.dataset.unavailableStatus = String(
+                equipment.unavailable_status || "",
+            );
+            option.dataset.unavailableReason = String(
+                equipment.unavailable_reason || "",
+            );
             option.dataset.openReport = String(
                 equipment.open_report_ticket_code || "",
             );
@@ -5826,8 +5835,28 @@ toggleRoomBtn.addEventListener('click', function () {
     }
 
     function equipmentOptionMarkup(option) {
-        const main = option.textContent.trim();
         const openReport = option.dataset.openReport || "";
+        const isUnavailable = option.dataset.reportable === "0";
+        const unavailableStatus = option.dataset.unavailableStatus || "";
+        const unavailableReason = option.dataset.unavailableReason || "";
+
+        if (isUnavailable) {
+            const isReplacement = unavailableStatus === "For Replacement";
+            const pillStyle = isReplacement
+                ? "background:#f5f3ff;color:#6d28d9;border:1px solid #ddd6fe;"
+                : "background:#fffbeb;color:#b45309;border:1px solid #fde68a;";
+            return (
+                '<span class="rf-equipment-option-main" style="display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;">' +
+                    '<span class="rf-equipment-option-title" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>' +
+                    '<span style="flex-shrink:0;border-radius:9999px;padding:2px 8px;font-size:10px;font-weight:700;line-height:1.2;' + pillStyle + '">' +
+                        unavailableStatus.replace(/</g, "&lt;") +
+                    "</span>" +
+                "</span>" +
+                '<span class="rf-equipment-option-sub" style="color:#64748b;">' +
+                    unavailableReason.replace(/</g, "&lt;") +
+                "</span>"
+            );
+        }
 
         if (!openReport) {
             return '<span class="rf-equipment-option-main"></span>';
@@ -5842,7 +5871,8 @@ toggleRoomBtn.addEventListener('click', function () {
     }
 
     function fillEquipmentOptionMarkup(container, option) {
-        const mainEl = container.querySelector(".rf-equipment-option-main");
+        const titleEl = container.querySelector(".rf-equipment-option-title");
+        const mainEl = titleEl || container.querySelector(".rf-equipment-option-main");
         if (mainEl) {
             mainEl.textContent = option.textContent.trim();
         }
@@ -7304,20 +7334,29 @@ toggleRoomBtn.addEventListener('click', function () {
 
             options.forEach(function (option) {
                 const text = option.textContent.trim();
+                const isUnavailable = selectIsEquipment(select) && option.dataset.reportable === "0";
                 const item = document.createElement("button");
                 item.type = "button";
+                item.disabled = isUnavailable;
                 item.className = "rf-picker-item" + (option.value === select.value ? " is-active" : "");
+                if (isUnavailable) {
+                    item.style.opacity = "0.68";
+                    item.style.cursor = "not-allowed";
+                    item.title = option.dataset.unavailableReason || "Unavailable for reporting";
+                }
                 if (selectIsEquipment(select)) {
                     renderEquipmentSheetItem(item, option);
                 } else {
                     item.innerHTML = "<span></span>";
                     item.querySelector("span").textContent = text;
                 }
-                if (selectIsEquipment(select)) {
+                if (selectIsEquipment(select) && !isUnavailable) {
                     item.dataset.showTip = "1";
                     bindUniquenessTip(item, text);
                 }
-                bindOptionClick(item, select, option, true);
+                if (!isUnavailable) {
+                    bindOptionClick(item, select, option, true);
+                }
                 listEl.appendChild(item);
             });
 
@@ -7343,21 +7382,30 @@ toggleRoomBtn.addEventListener('click', function () {
 
             options.forEach(function (option) {
                 const text = option.textContent.trim();
+                const isUnavailable = selectIsEquipment(select) && option.dataset.reportable === "0";
                 const item = document.createElement("button");
                 item.type = "button";
+                item.disabled = isUnavailable;
                 item.className = "rf-dropdown-item" + (option.value === select.value ? " is-active" : "");
+                if (isUnavailable) {
+                    item.style.opacity = "0.68";
+                    item.style.cursor = "not-allowed";
+                    item.title = option.dataset.unavailableReason || "Unavailable for reporting";
+                }
                 if (selectIsEquipment(select)) {
                     renderEquipmentPickerItem(item, option);
                 } else {
                     item.textContent = text;
                 }
-                if (selectIsEquipment(select)) {
+                if (selectIsEquipment(select) && !isUnavailable) {
                     item.dataset.showTip = "1";
                     bindUniquenessTip(item, text);
-                } else {
+                } else if (!selectIsEquipment(select)) {
                     item.title = text;
                 }
-                bindOptionClick(item, select, option, true);
+                if (!isUnavailable) {
+                    bindOptionClick(item, select, option, true);
+                }
                 dropdownList.appendChild(item);
             });
 

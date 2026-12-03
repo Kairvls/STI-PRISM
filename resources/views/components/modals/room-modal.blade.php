@@ -36,7 +36,7 @@
         >
 
         <button type="submit">
-            Save Room
+            Save room
         </button>
 
     </form>

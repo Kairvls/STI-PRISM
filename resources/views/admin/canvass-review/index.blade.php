@@ -531,7 +531,7 @@
                                         :disabled="busy"
                                         class="inline-flex h-8 w-8 items-center justify-center rounded-lg border transition hover:opacity-85 disabled:opacity-45"
                                         style="background:#fffbeb;border-color:#fcd34d;color:#b45309;"
-                                        title="Return for Revision"
+                                        title="Return for revision"
                                     >
                                         <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                                             <path stroke-linecap="round" stroke-linejoin="round" d="M9 15L3 9m0 0l6-6M3 9h12a6 6 0 010 12h-3"/>
@@ -2110,7 +2110,7 @@
                                                     class="rounded-lg px-4 py-2 text-xs font-semibold text-white transition hover:opacity-90"
                                                     style="background:#dc2626;"
                                                 >
-                                                    Close anyway
+                                                    Discard & close
                                                 </button>
                                             </div>
                                         </div>

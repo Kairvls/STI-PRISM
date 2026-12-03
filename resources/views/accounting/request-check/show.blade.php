@@ -38,7 +38,7 @@
             @if ($releasable && ! \App\Support\AdminPortal::isSchoolAdmin())
                 <button type="button" onclick="document.getElementById('releaseFundsModal').classList.remove('hidden')" class="acc-action-btn is-approve" data-tip="Release funds">
                     <i data-lucide="banknote" class="h-4 w-4"></i>
-                    <span>Release Funds</span>
+                    <span>Release check</span>
                 </button>
             @endif
             <button type="button" class="acc-action-btn" onclick="window.accountingPrintForm({ page: 'landscape', sheetId: 'acc-print-sheet' })" data-tip="Print request check">

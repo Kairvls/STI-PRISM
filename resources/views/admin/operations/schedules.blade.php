@@ -31,7 +31,7 @@
 <style>
     .sched-status { background: #f8fafc; color: #475569; }
     .sched-status-overdue { background: #fff1f2; color: #be123c; }
-    .sched-status-active { background: #f0f9ff; color: #0369a1; }
+    .sched-status-active { background: #eff6ff; color: #1d4ed8; }
     .sched-status-completed { background: #ecfdf5; color: #047857; }
     .sched-status-upcoming { background: #fffbeb; color: #b45309; }
 </style>

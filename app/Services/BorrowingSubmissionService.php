@@ -240,9 +240,17 @@ class BorrowingSubmissionService
             ];
         }
 
-        $equipmentId = (int) (DB::table('equipment_table')
+        $rawEquipment = DB::table('equipment_table')
             ->whereRaw('LOWER(equipment_qr_code) = ?', [mb_strtolower($qr)])
-            ->value('equipment_id') ?? 0);
+            ->first([
+                'equipment_id',
+                'equipment_name',
+                'equipment_inventory_status',
+                'equipment_condition_status',
+                'equipment_is_borrowable',
+            ]);
+
+        $equipmentId = (int) ($rawEquipment->equipment_id ?? 0);
 
         if ($equipmentId <= 0) {
             return [
@@ -257,10 +265,31 @@ class BorrowingSubmissionService
             ->firstWhere('id', $equipmentId);
 
         if (! is_array($row)) {
+            $name = trim((string) ($rawEquipment->equipment_name ?? '')) ?: 'This equipment';
+            $inv = trim((string) ($rawEquipment->equipment_inventory_status ?? ''));
+            $cond = trim((string) ($rawEquipment->equipment_condition_status ?? ''));
+            $isBorrowable = ! empty($rawEquipment->equipment_is_borrowable);
+
+            if ($inv === 'Under Maintenance' || $cond === 'Under Maintenance') {
+                $reason = "{$name} cannot be borrowed because it is currently under maintenance.";
+            } elseif (in_array($inv, ['For Replacement', 'Replaced'], true)) {
+                $reason = "{$name} cannot be borrowed because it is queued for replacement.";
+            } elseif (in_array($inv, ['Disposed', 'Pending Disposal'], true)) {
+                $reason = "{$name} is {$inv} and cannot be borrowed.";
+            } elseif (in_array($cond, ['Damaged', 'Defective', 'Destroyed'], true)) {
+                $reason = "{$name} cannot be borrowed because its condition is {$cond}.";
+            } elseif (in_array($inv, ['Borrowed', 'Ready for Pickup'], true)) {
+                $reason = "{$name} is currently borrowed or reserved for pickup.";
+            } elseif (! $isBorrowable) {
+                $reason = "{$name} is not marked as borrowable equipment.";
+            } else {
+                $reason = "{$name} is not available to borrow right now (it may be assigned to a person or all units are currently reserved).";
+            }
+
             return [
                 'success' => false,
                 'code' => 'not_borrowable',
-                'message' => 'This equipment is not available to borrow right now (it may be out, assigned, under maintenance, or not marked borrowable).',
+                'message' => $reason,
                 'status' => 422,
             ];
         }

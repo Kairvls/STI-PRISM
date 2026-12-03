@@ -24,7 +24,7 @@
         >
             <i data-lucide="plus" class="w-4 h-4"></i>
 
-            Dispose Equipment
+            Dispose equipment
         </button>
     </div>
     @endif
@@ -464,7 +464,7 @@
                                     "Under Maintenance" => "bg-amber-50 text-amber-700",
                                     "Defective" => "bg-orange-50 text-orange-700",
                                     "Damaged" => "bg-rose-50 text-rose-700",
-                                    "Disposed" => "bg-amber-900 text-amber-50",
+                                    "Disposed" => "bg-rose-50 text-rose-700",
                                     default => "bg-slate-100 text-slate-600",
                                 };
 
@@ -473,8 +473,7 @@
                                     "Good" => "bg-emerald-500",
                                     "Under Maintenance" => "bg-amber-500",
                                     "Defective" => "bg-orange-500",
-                                    "Damaged" => "bg-rose-500",
-                                    "Disposed" => "bg-amber-900",
+                                    "Damaged", "Disposed" => "bg-rose-500",
                                     default => "bg-slate-400",
                                 };
 
@@ -806,7 +805,7 @@
                                                 aria-label="Restore to Inventory"
                                                 title="Restore"
                                             >
-                                                <i data-lucide="rotate-ccw" class="pointer-events-none h-4 w-4"></i>
+                                                <i data-lucide="archive-restore" class="pointer-events-none h-4 w-4"></i>
                                             </button>
 
                                             <button
@@ -1423,7 +1422,7 @@
                         type="submit"
                         class="rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-[#0025cc] transition hover:bg-slate-50 focus:outline-none"
                     >
-                        Confirm restore
+                        Restore
                     </button>
                 </div>
             </form>
@@ -1494,7 +1493,7 @@
                         type="submit"
                         class="rounded-lg bg-red-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-red-700 focus:outline-none focus:ring-4 focus:ring-red-100"
                     >
-                        Confirm dispose
+                        Dispose
                     </button>
                 </div>
             </form>
@@ -1654,14 +1653,14 @@
             var conditionClasses = {
                 Good: "bg-emerald-50 text-emerald-700 ring-emerald-100",
                 Fair: "bg-sky-50 text-sky-700 ring-sky-100",
-                Damaged: "bg-amber-50 text-amber-700 ring-amber-100",
+                Damaged: "bg-rose-50 text-rose-700 ring-rose-100",
                 Critical: "bg-rose-50 text-rose-700 ring-rose-100",
                 "Under Maintenance": "bg-amber-50 text-amber-700 ring-amber-100",
             };
 
             var statusClasses = {
                 Disposed: "bg-rose-50 text-rose-700 ring-rose-100",
-                "For Replacement": "bg-orange-50 text-orange-700 ring-orange-100",
+                "For Replacement": "bg-violet-50 text-violet-700 ring-violet-100",
                 Replaced: "bg-blue-50 text-blue-700 ring-blue-100",
             };
 

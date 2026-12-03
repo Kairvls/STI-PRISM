@@ -157,7 +157,7 @@
                                 onclick="window.openAmendModal('{{ $ris->ris_id }}')"
                                 data-tip="Return for Revision"
                                 data-tip-place="above"
-                                aria-label="Return for Revision"
+                                aria-label="Return for revision"
                                 class="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-amber-200 bg-amber-50 text-amber-700 transition hover:border-amber-300 hover:bg-amber-100"
                             >
                                 <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">

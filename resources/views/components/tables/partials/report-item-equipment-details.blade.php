@@ -60,7 +60,11 @@
     $isStorageRoom = \App\Support\RoomCategories::isStorageType($item->room_type ?? null);
     $fullProfileRows[] = [
         'label' => 'Placement',
-        'value' => $isStorageRoom ? 'In storage' : 'Deployed',
+        'value' => $isStorageRoom ? 'In Storage' : 'Deployed',
+    ];
+    $fullProfileRows[] = [
+        'label' => 'Borrowing policy',
+        'value' => (! isset($item->equipment_is_borrowable) || (bool) $item->equipment_is_borrowable) ? 'Borrowable' : 'Not borrowable',
     ];
 @endphp
 
@@ -191,7 +195,7 @@
         </div>
 
         <div data-eq-panel="profile" class="hidden">
-            @if (!empty($item->equipment_image))
+            @if (!empty($item->equipment_image) && \Illuminate\Support\Facades\Storage::disk('public')->exists($item->equipment_image))
                 <button
                     type="button"
                     onclick="window.open('{{ asset('storage/'.$item->equipment_image) }}', '_blank')"
@@ -200,6 +204,7 @@
                     <img
                         src="{{ asset('storage/'.$item->equipment_image) }}"
                         alt="{{ \App\Support\ReportItems::displayName($item) }}"
+                        onerror="this.closest('button')?.remove()"
                         class="max-h-40 w-full object-cover"
                     />
                 </button>
@@ -231,11 +236,10 @@
 
             <a
                 href="{{ url('/maintenance/equipment/view/'.$equipmentId) }}"
-                target="_blank"
                 class="mt-4 inline-flex items-center gap-1 text-sm font-semibold text-[#0025cc] hover:underline"
             >
-                Open full equipment page
-                <i data-lucide="arrow-up-right" class="h-3.5 w-3.5"></i>
+                View full equipment profile
+                <i data-lucide="arrow-right" class="h-3.5 w-3.5"></i>
             </a>
         </div>
 
@@ -456,22 +460,25 @@
                         ? [link(p.replaced_by_id, "Replaced by"), true]
                         : ["—", false];
 
-                let html = section("Purchase & source", [
+                let html = section("Procurement", [
                     ["Purchased", date(p.purchase_date)],
                     ["Purchase cost", cost],
                     ["Supplier", joinParts([p.supplier_name, p.supplier_store_type])],
-                    ["Purchase order", joinParts([p.purchase_order_number, p.purchase_order_date ? date(p.purchase_order_date) : null])],
                     ["ATP", p.atp_number || "—"],
                     ["RIS", p.ris_number || "—"],
                 ]);
+
+                const qrDisplay = p.qr_code
+                    ? '<span class="font-mono text-xs font-semibold text-slate-900">' + esc(p.qr_code) + '</span>' + (p.qr_issued_at ? ' <span class="text-xs text-slate-400">· ' + esc(date(p.qr_issued_at)) + '</span>' : '')
+                    : "—";
 
                 html += section("Delivery & inventory", [
                     ["Receiving report", joinParts([p.receiving_report_number, p.receiving_report_date ? date(p.receiving_report_date) : null])],
                     ["Condition on delivery", p.receiving_condition || "—"],
                     ["Counted by", p.received_by || "—"],
-                    ["Added to inventory", joinParts([p.acquired_date ? date(p.acquired_date) : null, p.stocked_by_name ? "by " + p.stocked_by_name : null, p.stock_lot_code ? "Lot " + p.stock_lot_code : null])],
+                    ["Added / received", joinParts([p.acquired_date ? date(p.acquired_date) : null, p.stocked_by_name ? "by " + p.stocked_by_name : null, p.stock_lot_code ? "Lot " + p.stock_lot_code : null])],
                     ["Useful life", p.useful_life_years ? p.useful_life_years + " years" : "— (default 5 years)"],
-                    ["QR code", joinParts([p.qr_code, p.qr_issued_at ? "issued " + date(p.qr_issued_at) : null])],
+                    ["QR code", qrDisplay, Boolean(p.qr_code)],
                     ["Replacement link", replacement[0], replacement[1]],
                 ]);
 
@@ -598,9 +605,9 @@
             received: "bg-sky-50 text-sky-700",
             inventory: "bg-slate-100 text-slate-700",
             assigned: "bg-violet-50 text-violet-700",
-            borrowed: "bg-cyan-50 text-cyan-700",
+            borrowed: "bg-sky-50 text-sky-700",
             repair: "bg-amber-50 text-amber-700",
-            for_replacement: "bg-orange-50 text-orange-700",
+            for_replacement: "bg-violet-50 text-violet-700",
             replacement: "bg-emerald-50 text-emerald-700",
             disposal: "bg-rose-50 text-rose-700",
         };

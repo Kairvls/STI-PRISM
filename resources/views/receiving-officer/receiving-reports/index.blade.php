@@ -1094,7 +1094,7 @@
                     @click="cancelCloseSign()"
                     class="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
                 >
-                    Keep Editing
+                    Keep editing
                 </button>
                 <button
                     type="button"
@@ -1187,7 +1187,7 @@
                     type="submit"
                     class="rounded-lg bg-[#0025cc] px-4 py-2.5 text-sm font-medium text-white transition hover:bg-blue-800"
                 >
-                    Send back to Purchaser
+                    Return for revision
                 </button>
             </div>
         </form>

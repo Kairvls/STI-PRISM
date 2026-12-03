@@ -63,7 +63,7 @@
             class="inline-flex items-center gap-2 rounded-lg bg-[#0025cc] px-4 py-2.5 text-[13px] font-semibold text-white transition hover:bg-blue-800"
         >
             <i data-lucide="plus" class="h-4 w-4"></i>
-            Add Room
+            Add room
         </button>
     </div>
     @endif
@@ -224,13 +224,7 @@
                                     ?? $report->report_unlisted_equipment_name
                                     ?? 'No equipment';
                                 $status = $report->report_current_status ?: 'Pending';
-                                $statusClass = match ($status) {
-                                    'Resolved' => 'bg-emerald-50 text-emerald-700',
-                                    'For Replacement' => 'bg-amber-50 text-amber-700',
-                                    'Processing' => 'bg-sky-50 text-sky-700',
-                                    'Rejected' => 'bg-slate-100 text-slate-600',
-                                    default => 'bg-rose-50 text-rose-700',
-                                };
+                                $statusClass = \App\Support\ReportStatuses::pillClasses($status);
                             @endphp
                             <tr class="transition-colors hover:bg-slate-50/70">
                                 <td class="px-5 py-4 text-sm font-semibold text-slate-800">
@@ -253,8 +247,8 @@
                                     {{ $report->reporter_full_name ?: ($report->report_reporter_employee_id ?: '—') }}
                                 </td>
                                 <td class="px-5 py-4">
-                                    <span class="inline-flex rounded-full px-2.5 py-1 text-[11px] font-semibold {{ $statusClass }}">
-                                        {{ $status }}
+                                    <span class="inline-flex rounded-full border px-2.5 py-1 text-[11px] font-semibold {{ $statusClass }}">
+                                        {{ \App\Support\ReportStatuses::label($status) }}
                                     </span>
                                 </td>
                                 <td class="px-5 py-4 text-sm text-slate-500">
@@ -728,7 +722,7 @@
                                             type="button"
                                             onclick="openRoomPeek({{ $room->room_id }}, {{ json_encode($room->room_name) }})"
                                             class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-50 hover:text-slate-800"
-                                            title="Peek"
+                                            title="View"
                                         >
                                             <i data-lucide="eye" class="h-3.5 w-3.5"></i>
                                         </button>

@@ -28,7 +28,7 @@
                                 disabled
                             >
                                 <i data-lucide="bookmark" class="h-3.5 w-3.5"></i>
-                                Save View
+                                Save view
                             </button>-->
                             <button
                                 type="button"

@@ -419,7 +419,7 @@
                             class="inline-flex items-center gap-2 rounded-lg bg-[#0025cc] px-4 py-2.5 text-[13px] font-semibold text-white shadow-sm transition hover:bg-blue-800"
                         >
                             <i data-lucide="check" class="h-4 w-4"></i>
-                            Save Supplier
+                            Save supplier
                         </button>
                     </div>
                 </form>

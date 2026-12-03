@@ -15,15 +15,7 @@
 
 @foreach ($drawerReports as $report)
     @php
-        $statusMap = [
-            'Pending' => 'bg-amber-50 text-amber-700',
-            'Processing' => 'bg-sky-50 text-sky-700',
-            'For Replacement' => 'bg-violet-50 text-violet-700',
-            'Resolved' => 'bg-emerald-50 text-emerald-700',
-            'Rejected' => 'bg-rose-50 text-rose-700',
-            'Closed / Cancelled' => 'bg-slate-200 text-slate-700',
-        ];
-        $statusPill = $statusMap[$report->report_current_status] ?? 'bg-slate-100 text-slate-600';
+        $statusPill = \App\Support\ReportStatuses::pillClasses($report->report_current_status);
         $severityLevel = \App\Support\ReportSeverity::forReport($report);
         $priorityPill = \App\Support\ReportSeverity::meta($severityLevel)['pill'];
         $historyCount = collect($report->report_timeline ?? $report->equipment_report_history ?? [])->count();
@@ -81,7 +73,7 @@
                                 {{ $report->reporter_full_name ?? 'Unknown reporter' }}
                             </p>
                             <span class="inline-flex rounded-md px-2 py-0.5 text-xs font-medium {{ $statusPill }}">
-                                {{ $report->report_current_status }}
+                                {{ \App\Support\ReportStatuses::label($report->report_current_status) }}
                             </span>
                             <span class="inline-flex rounded-md px-2 py-0.5 text-xs font-medium {{ $priorityPill }}">
                                 {{ $severityLevel }} priority
@@ -140,7 +132,7 @@
                                 @foreach ($viewItems as $item)
                                     @php
                                         $itemStatus = (string) ($item->report_item_status ?? 'Pending');
-                                        $itemStatusPill = $statusMap[$itemStatus] ?? 'bg-slate-100 text-slate-600';
+                                        $itemStatusPill = \App\Support\ReportStatuses::pillClasses($itemStatus);
                                     @endphp
                                     <li class="rounded-xl border px-4 py-3 {{ ($item->repeat_state ?? null) === 'not_actioned' ? 'border-rose-300 bg-rose-50/40' : 'border-slate-200 bg-slate-50/80' }}">
                                         <div class="flex items-start justify-between gap-3">
@@ -161,8 +153,8 @@
                                                     </p>
                                                 @endif
                                             </div>
-                                            <span class="inline-flex shrink-0 rounded-md px-2 py-0.5 text-[13px] font-medium {{ $itemStatusPill }}">
-                                                {{ $itemStatus }}
+                                            <span class="inline-flex shrink-0 rounded-md border px-2 py-0.5 text-[13px] font-medium {{ $itemStatusPill }}">
+                                                {{ \App\Support\ReportStatuses::label($itemStatus) }}
                                             </span>
                                         </div>
                                         @include('components.tables.partials.report-item-repeat-badge', ['item' => $item, 'large' => true])
@@ -172,7 +164,7 @@
                                             'compact' => false,
                                         ])
                                         @if ($showItemPhotos)
-                                            @if (! empty($item->report_item_uploaded_image))
+                                            @if (! empty($item->report_item_uploaded_image) && \Illuminate\Support\Facades\Storage::disk('public')->exists($item->report_item_uploaded_image))
                                                 <button
                                                     type="button"
                                                     onclick="window.open('{{ asset('storage/'.$item->report_item_uploaded_image) }}', '_blank')"
@@ -182,6 +174,7 @@
                                                     <img
                                                         src="{{ asset('storage/'.$item->report_item_uploaded_image) }}"
                                                         alt="Photo of {{ \App\Support\ReportItems::displayName($item) }}"
+                                                        onerror="this.closest('button')?.remove()"
                                                         class="h-20 w-28 object-cover"
                                                     />
                                                 </button>
@@ -305,7 +298,7 @@
                         class="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-[#0025cc] px-4 text-sm font-semibold text-white transition hover:bg-[#001fad]"
                     >
                         <i data-lucide="external-link" class="h-4 w-4"></i>
-                        Open report details
+                        View full report details
                     </a>
                 </div>
             </div>

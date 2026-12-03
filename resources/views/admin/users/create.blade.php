@@ -158,7 +158,7 @@
     <button
         class="mt-6 bg-slate-800 text-white px-6 py-2 rounded">
 
-        Save Account
+        Save account
 
     </button>
 

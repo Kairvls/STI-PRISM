@@ -5,31 +5,45 @@
 --}}
 @php
     $statusRaw = trim((string) ($status ?? ''));
-    $statusText = \App\Support\ProcurementDraftLabel::status($statusRaw);
+    $statusText = \App\Support\ReportStatuses::label(
+        \App\Support\ProcurementDraftLabel::status($statusRaw)
+    );
     $statusKey = strtolower($statusRaw !== '' ? $statusRaw : $statusText);
 
     // Canonical semantic palette: [bg, fg, border, dot]
     $palette = match (true) {
-        $statusKey === '' || str_contains($statusKey, 'draft') || str_contains($statusKey, 'preparation') || $statusKey === 'inactive'
-            => ['#f1f5f9', '#475569', '#cbd5e1', '#64748b'], // Slate: Draft / Inactive / Neutral
-        str_contains($statusKey, 'reject') || str_contains($statusKey, 'cancel') || str_contains($statusKey, 'overdue')
+        $statusKey === '' || str_contains($statusKey, 'draft') || str_contains($statusKey, 'preparation')
+            || $statusKey === 'inactive' || $statusKey === 'expired' || $statusKey === 'closed / cancelled'
+            || $statusKey === 'closed' || $statusKey === 'cancelled' || $statusKey === 'replaced'
+            => ['#f1f5f9', '#475569', '#cbd5e1', '#64748b'], // Slate: Draft / Inactive / Closed / Cancelled
+        $statusKey === 'pending disposal' || str_contains($statusKey, 'pending') || str_contains($statusKey, 'awaiting')
+            || str_contains($statusKey, 'fair') || str_contains($statusKey, 'partial')
+            || str_contains($statusKey, 'incomplete') || str_contains($statusKey, 'maintenance')
+            || str_contains($statusKey, 'pickup') || $statusKey === 'in storage'
+            => ['#fffbeb', '#b45309', '#fde68a', '#d97706'], // Amber: Pending / Awaiting / Maintenance / In Storage
+        str_contains($statusKey, 'reject') || str_contains($statusKey, 'overdue') || str_contains($statusKey, 'revoked')
             || str_contains($statusKey, 'damage') || str_contains($statusKey, 'defect') || str_contains($statusKey, 'critical')
             || str_contains($statusKey, 'dispos') || str_contains($statusKey, 'lost') || str_contains($statusKey, 'fail')
             || str_contains($statusKey, 'denied') || $statusKey === 'urgent'
-            => ['#fef2f2', '#dc2626', '#fecaca', '#dc2626'], // Red: Rejected / Overdue / Damaged / Urgent
-        str_contains($statusKey, 'replacement') || str_contains($statusKey, 'revision') || str_contains($statusKey, 'return')
-            => ['#fff7ed', '#c2410c', '#fed7aa', '#ea580c'], // Orange: Returned / Revision / For Replacement
+            => ['#fff1f2', '#be123c', '#fecdd3', '#e11d48'], // Rose: Rejected / Overdue / Damaged / Disposed / Urgent
+        $statusKey === 'returned' || str_contains($statusKey, 'returned from borrow')
+            => ['#ecfdf5', '#047857', '#a7f3d0', '#059669'], // Emerald: Borrowed item returned
+        str_contains($statusKey, 'replacement')
+            => ['#f5f3ff', '#6d28d9', '#ddd6fe', '#7c3aed'], // Violet: For Replacement
+        str_contains($statusKey, 'revision') || str_contains($statusKey, 'return')
+            => ['#fff7ed', '#c2410c', '#fed7aa', '#ea580c'], // Orange: Returned for revision
         $statusKey === 'reviewed'
             => ['#f3e8ff', '#7e22ce', '#d8b4fe', '#9333ea'], // Purple: Reviewed
         str_contains($statusKey, 'forward') || str_contains($statusKey, 'president')
             => ['#eef2ff', '#4338ca', '#c7d2fe', '#4f46e5'], // Indigo: Forwarded / With President
-        str_contains($statusKey, 'pending') || str_contains($statusKey, 'review') || str_contains($statusKey, 'submitted')
-            || str_contains($statusKey, 'awaiting') || str_contains($statusKey, 'fair') || str_contains($statusKey, 'partial')
-            || str_contains($statusKey, 'incomplete') || str_contains($statusKey, 'maintenance') || str_contains($statusKey, 'pickup')
-            => ['#fffbeb', '#b45309', '#fde68a', '#d97706'], // Amber: Pending / Awaiting / Partial / Maintenance
-        str_contains($statusKey, 'process') || str_contains($statusKey, 'progress') || str_contains($statusKey, 'borrow')
+        str_contains($statusKey, 'review') || str_contains($statusKey, 'submitted')
+            => ['#fffbeb', '#b45309', '#fde68a', '#d97706'], // Amber: Under review / Submitted
+        str_contains($statusKey, 'borrow')
+            => ['#f0f9ff', '#0369a1', '#bae6fd', '#0284c7'], // Sky: Borrowed
+        str_contains($statusKey, 'process') || str_contains($statusKey, 'progress')
             || str_contains($statusKey, 'released') || str_contains($statusKey, 'receiving')
-            => ['#eff6ff', '#1d4ed8', '#bfdbfe', '#2563eb'], // Blue: Processing / Borrowed / Released
+            || $statusKey === 'deployed'
+            => ['#eff6ff', '#1d4ed8', '#bfdbfe', '#2563eb'], // Blue: In Progress / Released / Deployed
         str_contains($statusKey, 'resolv') || str_contains($statusKey, 'approv') || str_contains($statusKey, 'accept')
             || str_contains($statusKey, 'deliver') || str_contains($statusKey, 'complet') || str_contains($statusKey, 'receiv')
             || str_contains($statusKey, 'signed') || str_contains($statusKey, 'paid') || str_contains($statusKey, 'verif')

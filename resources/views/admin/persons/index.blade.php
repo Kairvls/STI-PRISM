@@ -34,7 +34,7 @@
                 class="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-[13px] font-semibold text-slate-700 transition hover:bg-slate-50"
             >
                 <i data-lucide="upload" class="h-4 w-4"></i>
-                Add Bulk Faculty/Staff
+                Import faculty & staff
             </button>
             <button
                 type="button"

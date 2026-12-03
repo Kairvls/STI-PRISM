@@ -136,7 +136,7 @@
             class="inline-flex items-center gap-2 rounded-xl bg-[#0025cc] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#001db3]"
         >
             <i data-lucide="plus" class="h-4 w-4"></i>
-            <span>New Canvass</span>
+            <span>New canvass</span>
         </a>
     </div>
 

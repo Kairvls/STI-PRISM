@@ -86,6 +86,14 @@ class TransferLocks
             return $name.' is under maintenance. Finish the maintenance before transferring it.';
         }
 
+        if (in_array($status, [EquipmentInventoryStatuses::FOR_REPLACEMENT, EquipmentInventoryStatuses::REPLACED], true)) {
+            return $name.' is marked '.$status.' and cannot be transferred.';
+        }
+
+        if (in_array($condition, [EquipmentConditions::DAMAGED, EquipmentConditions::DEFECTIVE], true)) {
+            return $name.' is '.$condition.'. Repair or dispose of it instead of transferring.';
+        }
+
         return null;
     }
 }

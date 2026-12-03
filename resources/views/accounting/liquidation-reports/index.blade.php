@@ -235,7 +235,7 @@
                 onmouseenter="this.style.background='#b91c1c'"
                 onmouseleave="this.style.background='#dc2626'"
             >
-                Close anyway
+                Discard & close
             </button>
         </div>
     </div>

@@ -1940,7 +1940,7 @@
                                 class="flex flex-col items-center gap-1.5 px-1 py-3.5 text-center transition hover:bg-slate-50"
                             >
                                 <i data-lucide="package-plus" class="h-4 w-4 text-[#005EA6]"></i>
-                                <span class="text-[11px] font-medium leading-4 text-slate-800">Add Equipment</span>
+                                <span class="text-[11px] font-medium leading-4 text-slate-800">Add equipment</span>
                             </button>
                             <button
                                 type="button"
@@ -1948,18 +1948,18 @@
                                 class="flex flex-col items-center gap-1.5 border-l border-slate-200 px-1 py-3.5 text-center transition hover:bg-slate-50"
                             >
                                 <i data-lucide="pencil" class="h-4 w-4 text-slate-700"></i>
-                                <span class="text-[11px] font-medium text-slate-800">Edit Room</span>
+                                <span class="text-[11px] font-medium text-slate-800">Edit room</span>
                             </button>
                             <button
                                 type="button"
                                 @click="openTransferModal()"
                                 class="flex flex-col items-center gap-1.5 border-l border-slate-200 px-1 py-3.5 text-center transition hover:bg-slate-50"
                             >
-                                <i data-lucide="arrow-right-left" class="h-4 w-4 text-slate-700"></i>
+                                <i data-lucide="map-pin-house" class="h-4 w-4 text-slate-700"></i>
                                 <span
                                     class="text-[11px] font-medium leading-4 text-slate-800"
-                                    title="Transfer Equipment"
-                                >Transfer Eqp...</span>
+                                    title="Transfer equipment"
+                                >Transfer</span>
                             </button>
                         </div>
                     </section>
@@ -2368,7 +2368,7 @@
                                             hover:text-slate-900
                                         "
                                     >
-                                        Discard Changes
+                                        Discard changes
                                     </button>
 
 
@@ -3070,7 +3070,7 @@
                                                         ></i>
 
                                                         <span class="flex-1">
-                                                            View Details
+                                                            View details
                                                         </span>
 
                                                     </button>
@@ -3103,12 +3103,12 @@
                                                     >
 
                                                         <i
-                                                            data-lucide="square-pen"
+                                                            data-lucide="pencil"
                                                             class="h-4 w-4 text-slate-400"
                                                         ></i>
 
                                                         <span class="flex-1">
-                                                            Edit Equipment
+                                                            Edit equipment
                                                         </span>
 
                                                     </button>
@@ -3145,7 +3145,7 @@
                                                     >
 
                                                         <i
-                                                            data-lucide="arrow-right-left"
+                                                            data-lucide="map-pin-house"
                                                             class="h-4 w-4 text-slate-400"
                                                         ></i>
 
@@ -3195,7 +3195,7 @@
                                                         ></i>
 
                                                         <span class="flex-1">
-                                                            Archive Equipment
+                                                            Archive equipment
                                                         </span>
 
                                                     </button>

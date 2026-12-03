@@ -51,7 +51,11 @@
         if ($pkgRef === '') {
             $pkgRef = preg_replace('/^ATP\b/i', 'PR', (string) ($pkg->authority_purchase_form_number ?? '—')) ?: '—';
         }
-        $status = str_replace('_', ' ', ucfirst((string) $pkg->package_status));
+        $status = match ($pkg->package_status) {
+            'submitted_to_accounting' => 'Submitted to Accounting',
+            'forwarded_to_president' => 'Forwarded to President',
+            default => str_replace('_', ' ', ucfirst((string) $pkg->package_status)),
+        };
         $pathLabel = ProcurementPaymentPath::label($pkg->package_payment_path);
         $risNo = (string) ($pkg->ris_form_number ?? '');
         $logRows[] = [
@@ -60,7 +64,7 @@
             'status' => $status,
             'statusClass' => match ($pkg->package_status) {
                 'submitted_to_accounting' => 'pr-badge--amber',
-                'forwarded_to_president' => 'pr-badge--green',
+                'forwarded_to_president' => 'bg-indigo-50 text-indigo-700 border border-indigo-200',
                 default => '',
             },
             'pathLabel' => $pathLabel,

@@ -40,6 +40,34 @@ class ReportStatuses
         return $val === self::PROCESSING ? 'In Progress' : $val;
     }
 
+    /** Canonical Tailwind pill classes for report statuses. */
+    public static function pillClasses(?string $status): string
+    {
+        return match (trim((string) $status)) {
+            self::PENDING => 'border-amber-200 bg-amber-50 text-amber-700',
+            self::PROCESSING => 'border-blue-200 bg-blue-50 text-blue-700',
+            self::FOR_REPLACEMENT => 'border-violet-200 bg-violet-50 text-violet-700',
+            self::RESOLVED => 'border-emerald-200 bg-emerald-50 text-emerald-700',
+            self::REJECTED => 'border-rose-200 bg-rose-50 text-rose-700',
+            self::CLOSED_CANCELLED => 'border-slate-200 bg-slate-100 text-slate-700',
+            default => 'border-slate-200 bg-slate-50 text-slate-700',
+        };
+    }
+
+    /** Canonical Tailwind dot classes for report statuses. */
+    public static function dotClasses(?string $status): string
+    {
+        return match (trim((string) $status)) {
+            self::PENDING => 'bg-amber-500',
+            self::PROCESSING => 'bg-blue-500',
+            self::FOR_REPLACEMENT => 'bg-violet-500',
+            self::RESOLVED => 'bg-emerald-500',
+            self::REJECTED => 'bg-rose-500',
+            self::CLOSED_CANCELLED => 'bg-slate-500',
+            default => 'bg-slate-400',
+        };
+    }
+
     /** Statuses still being worked (not terminal). */
     public static function open(): array
     {
@@ -77,8 +105,6 @@ class ReportStatuses
             self::PROCESSING => [
                 self::FOR_REPLACEMENT,
                 self::RESOLVED,
-                self::REJECTED,
-                self::CLOSED_CANCELLED,
             ],
             self::FOR_REPLACEMENT => [
                 self::RESOLVED,

@@ -100,7 +100,7 @@
                         </div>
                         <div class="flex shrink-0 justify-end gap-2 border-t border-slate-100 px-6 py-4">
                             <button type="button" onclick="closeReportModal('purchaser-resolve-modal-{{ $report->report_id }}')" class="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-50">Cancel</button>
-                            <button type="submit" class="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-emerald-700">Resolve Report</button>
+                            <button type="submit" class="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-emerald-700">Resolve report</button>
                         </div>
                     </form>
                 </div>
@@ -164,7 +164,7 @@
                         </div>
                         <div class="flex shrink-0 justify-end gap-2 border-t border-slate-100 px-6 py-4">
                             <button type="button" onclick="closeReportModal('purchaser-replacement-modal-{{ $report->report_id }}')" class="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-50">Cancel</button>
-                            <button type="submit" class="rounded-lg bg-[#0025cc] px-4 py-2 text-sm font-semibold text-white transition hover:bg-blue-800">Send for Replacement</button>
+                            <button type="submit" class="rounded-lg bg-[#0025cc] px-4 py-2 text-sm font-semibold text-white transition hover:bg-blue-800">Send for replacement</button>
                         </div>
                     </form>
                 </div>

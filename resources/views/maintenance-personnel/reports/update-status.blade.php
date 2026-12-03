@@ -21,19 +21,21 @@
                     <span
                         class="px-4 py-2 rounded-xl inline-block mt-2
                     @if($report->report_current_status == 'Pending')
-                        bg-yellow-500/20 text-yellow-400
+                        bg-amber-500/20 text-amber-400
                     @elseif($report->report_current_status == 'Processing')
                         bg-blue-500/20 text-blue-400
+                    @elseif($report->report_current_status == 'For Replacement')
+                        bg-violet-500/20 text-violet-400
                     @elseif($report->report_current_status == 'Resolved')
-                        bg-green-500/20 text-green-400
+                        bg-emerald-500/20 text-emerald-400
                     @elseif($report->report_current_status == 'Rejected')
-                        bg-red-500/20 text-red-400
+                        bg-rose-500/20 text-rose-400
                     @else
-                        bg-orange-500/20 text-orange-400
+                        bg-slate-500/20 text-slate-300
                     @endif
                 "
                     >
-                        {{ $report->report_current_status }}
+                        {{ \App\Support\ReportStatuses::label($report->report_current_status) }}
                     </span>
                 </div>
 
@@ -106,7 +108,7 @@
                                             {{ \App\Support\ReportItems::displayName($item) }}
                                         </span>
                                         <span class="block text-xs text-gray-400">
-                                            Current: {{ $item->report_item_status }}
+                                            Current: {{ \App\Support\ReportStatuses::label($item->report_item_status) }}
                                         </span>
                                         <div class="mt-1 text-gray-300 [&_dt]:text-gray-500 [&_dd]:text-gray-200">
                                             @include('components.tables.partials.report-item-equipment-details', [
@@ -128,33 +130,15 @@
                 @endif
 
                 <div class="mb-6">
-                    <label class="mb-3 block font-semibold text-white">
-                        Change Status <span class="text-red-500">*</span>
-                    </label>
+                    <p class="mb-3 font-semibold text-white">
+                        New Status <span class="text-red-500">*</span>
+                    </p>
 
-                    <select
-                        name="status"
-                        required
-                        class="w-full rounded-2xl border border-white/10 bg-[#0F172A] px-5 py-4 text-white focus:border-green-500 focus:outline-none"
-                    >
-                        @if ($report->report_current_status == "Pending")
-                            <option value="Processing">In Progress</option>
-                            <option value="Rejected">Rejected</option>
-                        @elseif ($report->report_current_status == "Processing" || $openItems->isNotEmpty())
-                            <option value="Resolved">Resolved</option>
-                            <option value="Rejected">Rejected</option>
-                            <option value="For Replacement">
-                                For Replacement
-                            </option>
-                        @else
-                            <option
-                                value="{{ $report->report_current_status }}"
-                                selected
-                            >
-                                {{ $report->report_current_status }}
-                            </option>
-                        @endif
-                    </select>
+                    @include('maintenance-personnel.reports.partials.status-choice-cards', [
+                        'currentStatus' => $report->report_current_status,
+                        'hasOpenItems' => $openItems->isNotEmpty(),
+                        'dark' => true,
+                    ])
                 </div>
 
                 <div class="mb-6">
@@ -186,7 +170,7 @@
                         type="submit"
                         class="rounded-2xl bg-green-600 px-8 py-4 font-bold transition hover:bg-green-700"
                     >
-                        Update Status
+                        Update status
                     </button>
 
                     <a

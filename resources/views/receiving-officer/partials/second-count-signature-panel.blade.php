@@ -182,7 +182,7 @@
                 </p>
             </div>
             <div class="mt-2 flex items-center justify-end gap-2 border-t border-slate-100 bg-slate-50/70 px-5 py-3">
-                <button type="button" id="roDeleteSigCancel" class="rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700">Keep it</button>
+                <button type="button" id="roDeleteSigCancel" class="rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700">Keep signature</button>
                 <button type="button" id="roDeleteSigConfirm" class="rounded-xl bg-rose-600 px-4 py-2 text-sm font-semibold text-white">Remove</button>
             </div>
         </div>

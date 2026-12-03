@@ -30,7 +30,7 @@
 <style>
     .borrow-status { background: #f8fafc; color: #475569; }
     .borrow-status-overdue { background: #fff1f2; color: #be123c; }
-    .borrow-status-borrowed { background: #fffbeb; color: #b45309; }
+    .borrow-status-borrowed { background: #f0f9ff; color: #0369a1; }
     .borrow-status-returned { background: #ecfdf5; color: #047857; }
 </style>
 

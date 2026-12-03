@@ -476,3 +476,10 @@ Purchase Order (PO) is the external order document sent to the supplier (locking
 In many schools (including STI's workflow), the ATP is the primary buying authority and is followed directly by payment (Request for Check / Cash Advance) and delivery (Receiving Report), without needing a separate PO.
 
 when its not 9,999 + excess dont show forward to president button right? we must strictly to direct approve only
+
+whats the correct method? or rule i mean like what equipment can be reported only? like what if for replacement or damaged or under maintenance, how do we deal with that right? or equipment that is being borrowed right? or the equipment that is still in storage right? should we not display it in the reporting page for selection of equipment to be report? or what
+
+Best-practice UX option (if you want to prevent manual duplicates):
+
+Keep completely hidden: In Storage, Borrowed, Disposed, Pending Disposal, Replaced, and other people's Property Assignments (they aren't physically in the room for public use).
+Show as disabled / non-selectable with a status pill: Under Maintenance ("Currently under maintenance") and For Replacement ("Queued for replacement") — so reporters immediately see "Oh, maintenance already knows about this projector" and don't file an unlisted duplicate.

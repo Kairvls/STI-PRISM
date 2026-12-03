@@ -190,14 +190,7 @@
                         $renderPersonReport = function ($report) use ($reporterHistoryUrl) {
                             $equipmentLabel = $report->equipment_name
                                 ?: ($report->report_unlisted_equipment_name ?: 'No equipment');
-                            $statusClass = match ($report->report_current_status) {
-                                'Pending' => 'bg-amber-50 text-amber-700 ring-amber-200',
-                                'Processing' => 'bg-blue-50 text-blue-700 ring-blue-200',
-                                'Resolved' => 'bg-emerald-50 text-emerald-700 ring-emerald-200',
-                                'For Replacement' => 'bg-violet-50 text-violet-700 ring-violet-200',
-                                'Rejected' => 'bg-rose-50 text-rose-700 ring-rose-200',
-                                default => 'bg-slate-100 text-slate-600 ring-slate-200',
-                            };
+                            $statusClass = \App\Support\ReportStatuses::pillClasses($report->report_current_status);
                             return compact('equipmentLabel', 'statusClass');
                         };
                     @endphp
@@ -225,8 +218,8 @@
                                             · {{ $report->report_urgency_level ?: '—' }}
                                         </p>
                                     </div>
-                                    <span class="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 {{ $statusClass }}">
-                                        {{ $report->report_current_status }}
+                                    <span class="shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-semibold {{ $statusClass }}">
+                                        {{ \App\Support\ReportStatuses::label($report->report_current_status) }}
                                     </span>
                                 </div>
                             </li>
@@ -263,8 +256,8 @@
                                                     · {{ $report->report_urgency_level ?: '—' }}
                                                 </p>
                                             </div>
-                                            <span class="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 {{ $statusClass }}">
-                                                {{ $report->report_current_status }}
+                                            <span class="shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-semibold {{ $statusClass }}">
+                                                {{ \App\Support\ReportStatuses::label($report->report_current_status) }}
                                             </span>
                                         </div>
                                     </li>

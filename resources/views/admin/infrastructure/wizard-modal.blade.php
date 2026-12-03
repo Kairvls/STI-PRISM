@@ -1323,7 +1323,7 @@
 
                     >
 
-                        Continue Editing
+                        Keep editing
 
                     </button>
 
@@ -1341,7 +1341,7 @@
 
                     >
 
-                        Discard Changes
+                        Discard changes
 
                     </button>
 
@@ -1408,14 +1408,14 @@
                         @click="blueprintLayoutModal.open=false"
                         class="rounded-xl border border-slate-500 hover:text-gray-900 hover:border-gray-800 px-5 py-2.5 text-gray-500"
                     >
-                        Continue Editing
+                        Keep editing
                     </button>
 
                     <button
                         @click="discardBlueprintChanges()"
                         class="rounded-xl bg-red-600 px-5 py-2.5 text-white hover:bg-red-700"
                     >
-                        Discard Changes
+                        Discard changes
                     </button>
 
                 </div>

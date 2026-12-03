@@ -227,7 +227,7 @@
                     class="inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-4 py-2.5 text-[13px] font-medium text-gray-700 transition hover:bg-gray-50"
                 >
                     <i data-lucide="printer" class="h-4 w-4"></i>
-                    Print Empty LR
+                    Print blank LR
                 </button>
                 <button
                     type="button"
@@ -444,14 +444,14 @@
                                             'bg' => '#fff7ed', 'fg' => '#c2410c', 'border' => '#fed7aa', 'dot' => '#ea580c',
                                         ],
                                         $liqRawStatus === 'Approved' => [
-                                            'pill' => 'Completed',
+                                            'pill' => 'Approved',
                                             'sub' => 'Liquidation approved',
                                             'bg' => '#ecfdf5', 'fg' => '#047857', 'border' => '#a7f3d0', 'dot' => '#059669',
                                         ],
                                         $liqRawStatus === 'Rejected' => [
                                             'pill' => 'Rejected',
-                                            'sub' => 'Not approved',
-                                            'bg' => '#fef2f2', 'fg' => '#b91c1c', 'border' => '#fecaca', 'dot' => '#dc2626',
+                                            'sub' => 'Declined',
+                                            'bg' => '#fef2f2', 'fg' => '#dc2626', 'border' => '#fecaca', 'dot' => '#dc2626',
                                         ],
                                         default => [
                                             'pill' => \App\Support\ProcurementStatus::label($liqRawStatus, 'liq'),
@@ -650,7 +650,7 @@
                         class="flex items-center justify-center gap-2 rounded-lg bg-[#0025cc] px-4 py-2 text-[13px] font-medium text-white hover:bg-blue-800"
                     >
                         <i data-lucide="printer" class="h-4 w-4"></i>
-                        Print Empty LR
+                        Print blank LR
                     </button>
                 </div>
             </div>
@@ -1090,7 +1090,7 @@
                                     onclick="this.form.save_action.value='draft'"
                                     class="rounded-lg border border-gray-300 bg-white px-5 py-2 text-sm font-medium text-gray-700 hover:bg-gray-100"
                                 >
-                                    Save Changes
+                                    Save changes
                                 </button>
                             </div>
                         </form>

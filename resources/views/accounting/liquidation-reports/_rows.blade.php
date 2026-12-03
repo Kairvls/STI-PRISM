@@ -115,7 +115,7 @@
                         onmouseleave="this.style.background='#fff7ed'"
                         data-tip="Return for Revision"
                         data-tip-place="above"
-                        aria-label="Return for Revision"
+                        aria-label="Return for revision"
                     >
                         <i data-lucide="undo-2" class="h-4 w-4"></i>
                     </button>

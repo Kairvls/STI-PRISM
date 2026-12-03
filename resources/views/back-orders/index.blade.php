@@ -387,7 +387,7 @@
                                         </button>
                                     @endif
                                     @if($canManage && $bo->can_refund)
-                                        <button type="button" @click="openRefund({{ $bo->back_order_id }})" class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 text-xs font-medium text-gray-700 transition hover:bg-gray-50" title="Supplier returned the money">
+                                        <button type="button" @click="openRefund({{ $bo->back_order_id }})" class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 text-xs font-medium text-gray-700 transition hover:bg-gray-50" title="Supplier issued refund">
                                             <i data-lucide="banknote" class="h-3.5 w-3.5"></i> Refund
                                         </button>
                                     @endif
@@ -405,7 +405,7 @@
                                     @if($canManage && $bo->can_undo)
                                         <form method="POST" action="{{ route($routePrefix.'.undo-replacement', $bo->back_order_id) }}" data-pur-confirm="Remove the replacement row from the RR? The back order will be open again." data-pur-confirm-title="Undo replacement" data-pur-confirm-ok="Undo">
                                             @csrf
-                                            <button type="submit" class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 text-xs font-medium text-gray-700 transition hover:bg-gray-50" title="Take back the replacement row before Receiving counts it">
+                                            <button type="submit" class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 text-xs font-medium text-gray-700 transition hover:bg-gray-50" title="Undo replacement entry before second count">
                                                 <i data-lucide="undo-2" class="h-3.5 w-3.5"></i> Undo
                                             </button>
                                         </form>

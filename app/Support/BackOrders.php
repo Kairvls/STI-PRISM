@@ -41,12 +41,12 @@ class BackOrders
     ];
 
     public const STATUSES = [
-        self::STATUS_OPEN => 'Needs action',
-        self::STATUS_WAITING_RESTOCK => 'Waiting for restock',
-        self::STATUS_REFUNDED => 'Refunded – buy replacement',
-        self::STATUS_RECEIVING => 'Replacement for second count',
+        self::STATUS_OPEN => 'Needs Action',
+        self::STATUS_WAITING_RESTOCK => 'Waiting Restock',
+        self::STATUS_REFUNDED => 'Refunded',
+        self::STATUS_RECEIVING => 'For Second Count',
         self::STATUS_FULFILLED => 'Delivered',
-        self::STATUS_FULFILLED_REPLACEMENT => 'Delivered – new supplier',
+        self::STATUS_FULFILLED_REPLACEMENT => 'Delivered – New Supplier',
     ];
 
     public const REASONS = [

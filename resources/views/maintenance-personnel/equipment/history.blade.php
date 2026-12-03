@@ -293,7 +293,7 @@
                                     :href="profileUrl()"
                                     class="inline-flex items-center gap-1.5 text-sm font-semibold text-[#0025cc] hover:underline"
                                 >
-                                    Open full equipment profile
+                                    View full equipment profile
                                     <i data-lucide="external-link" class="h-3.5 w-3.5"></i>
                                 </a>
                             </div>

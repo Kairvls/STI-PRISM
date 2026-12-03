@@ -925,9 +925,9 @@
                                                 <button
                                                     type="submit"
                                                     class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-rose-200 bg-rose-50 text-rose-700 transition hover:bg-rose-100"
-                                                    data-tooltip="Deny request"
-                                                    aria-label="Deny request"
-                                                    title="Deny request"
+                                                    data-tooltip="Reject request"
+                                                    aria-label="Reject request"
+                                                    title="Reject request"
                                                 >
                                                     <i data-lucide="x" class="h-4 w-4"></i>
                                                 </button>
@@ -1037,7 +1037,7 @@
                                                 class="inline"
                                                 data-pur-confirm="This record will return to the active borrowing list."
                                                 data-pur-confirm-title="Restore from archive?"
-                                                data-pur-confirm-ok="Unarchive"
+                                                data-pur-confirm-ok="Restore"
                                                 data-pur-confirm-kind="archive"
                                             >
                                                 @csrf
@@ -1995,7 +1995,7 @@
                     onclick="confirmDenyOnlineBorrow()"
                     class="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-rose-600 px-4 text-xs font-semibold text-white shadow-sm transition hover:bg-rose-700"
                 >
-                    Deny request
+                    Reject request
                 </button>
             </div>
         </div>

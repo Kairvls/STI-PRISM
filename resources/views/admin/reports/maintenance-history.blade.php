@@ -40,7 +40,7 @@
                 @endif
             </p>
             <p class="mt-1 text-xs text-gray-400">
-                Resolved, rejected, and replacement tickets. Pending {{ $pending }} · Processing {{ $processing }}
+                Resolved, rejected, and replacement tickets. Pending {{ $pending }} · In Progress {{ $processing }}
             </p>
         </div>
 
@@ -88,7 +88,7 @@
                             $priority = \App\Support\ReportSeverity::forReport($row);
                             $priorityPill = \App\Support\ReportSeverity::meta($priority)['pill'];
                             $status = (string) ($row->report_current_status ?: '');
-                            $statusClass = $statusClasses[$status] ?? 'border-gray-200 bg-gray-50 text-gray-600';
+                            $statusClass = \App\Support\ReportStatuses::pillClasses($status);
                         @endphp
                         <tr class="transition hover:bg-gray-50/70">
                             <td class="text-sm text-gray-500">{{ $row->report_id }}</td>
@@ -103,7 +103,7 @@
                             </td>
                             <td>
                                 @if($status !== '')
-                                    <span class="inline-flex rounded-full border px-2.5 py-1 text-xs font-medium {{ $statusClass }}">{{ $status }}</span>
+                                    <span class="inline-flex rounded-full border px-2.5 py-1 text-xs font-medium {{ $statusClass }}">{{ \App\Support\ReportStatuses::label($status) }}</span>
                                 @else
                                     <span class="text-sm text-gray-400">—</span>
                                 @endif

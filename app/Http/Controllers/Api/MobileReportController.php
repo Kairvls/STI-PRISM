@@ -98,7 +98,7 @@ class MobileReportController extends Controller
             return response()->json([]);
         }
 
-        $query = ReportGrouping::applyLocationEquipmentFilters(
+        $query = ReportGrouping::applyLocationPickerEquipmentFilters(
             DB::table('equipment_table')
                 ->where('equipment_table.equipment_room_id', $roomId)
         );
@@ -117,6 +117,8 @@ class MobileReportController extends Controller
             'equipment_table.equipment_name',
             'equipment_table.equipment_brand_name',
             'equipment_table.equipment_model',
+            'equipment_table.equipment_inventory_status',
+            'equipment_table.equipment_condition_status',
         ];
 
         foreach ([
@@ -141,6 +143,8 @@ class MobileReportController extends Controller
                 ->get(),
             (int) $roomId
         );
+
+        $equipment = ReportGrouping::annotatePickerReportability($equipment);
 
         $membership = ComputerSets::membershipMapForEquipmentIds(
             $equipment->pluck('equipment_id')->map(fn ($id) => (int) $id)->all()
@@ -364,7 +368,7 @@ class MobileReportController extends Controller
             return response()->json([
                 'success' => false,
                 'code' => 'not_reportable',
-                'message' => 'This equipment can\'t be reported right now (it may be in storage, disposed, for replacement, or its room is archived).',
+                'message' => $this->reportBlockMessage($raw),
             ], 422);
         }
 
@@ -373,6 +377,46 @@ class MobileReportController extends Controller
             'type' => 'equipment',
             'equipment' => $equipment,
         ]);
+    }
+
+    private function reportBlockMessage(object $raw): string
+    {
+        $name = trim((string) ($raw->equipment_name ?? '')) ?: 'This equipment';
+        $inv = trim((string) ($raw->equipment_inventory_status ?? ''));
+        $cond = trim((string) ($raw->equipment_condition_status ?? ''));
+
+        if ($inv === 'For Replacement') {
+            return "{$name} is already queued for replacement and cannot be reported again.";
+        }
+        if ($inv === 'Replaced') {
+            return "{$name} has already been replaced and cannot be reported.";
+        }
+        if ($inv === 'Under Maintenance' || $cond === 'Under Maintenance') {
+            return "{$name} is currently under maintenance and is already being handled.";
+        }
+        if ($inv === 'Borrowed') {
+            return "{$name} is currently borrowed. Damage during a loan is recorded upon return.";
+        }
+        if (in_array($inv, ['Disposed', 'Pending Disposal'], true)) {
+            return "{$name} is marked as {$inv} and cannot be reported.";
+        }
+        if (in_array($cond, ['Damaged', 'Defective', 'Destroyed'], true)) {
+            return "{$name} is already marked as {$cond} and awaiting maintenance action.";
+        }
+
+        if (! empty($raw->equipment_room_id) && Schema::hasTable('rooms_table')) {
+            $room = DB::table('rooms_table')
+                ->where('room_id', (int) $raw->equipment_room_id)
+                ->first(['room_type', 'room_is_archived']);
+            if ($room && RoomCategories::isStorageType($room->room_type ?? null)) {
+                return "{$name} is currently in storage and cannot be reported from the public form.";
+            }
+            if ($room && ! empty($room->room_is_archived)) {
+                return "{$name} belongs to an archived room and cannot be reported.";
+            }
+        }
+
+        return "{$name} can't be reported right now (it may already have an open replacement request).";
     }
 
     private function reporterForQrScan(Request $request): ?object

@@ -14,25 +14,8 @@
     $canManageReportProgress = \App\Support\RoleAccess::hasRole(\App\Support\RoleAccess::MAINTENANCE)
         && ! \App\Support\RoleAccess::adminShell();
 
-    $statusClasses = match ($report->report_current_status) {
-        'Pending' => 'border-amber-200 bg-amber-50 text-amber-700',
-        'Processing' => 'border-blue-200 bg-blue-50 text-blue-700',
-        'For Replacement' => 'border-violet-200 bg-violet-50 text-violet-700',
-        'Resolved' => 'border-emerald-200 bg-emerald-50 text-emerald-700',
-        'Rejected' => 'border-red-200 bg-red-50 text-red-700',
-        'Closed / Cancelled' => 'border-slate-200 bg-slate-100 text-slate-700',
-        default => 'border-gray-200 bg-gray-50 text-gray-700',
-    };
-
-    $statusDotClasses = match ($report->report_current_status) {
-        'Pending' => 'bg-amber-500',
-        'Processing' => 'bg-blue-500',
-        'For Replacement' => 'bg-violet-500',
-        'Resolved' => 'bg-emerald-500',
-        'Rejected' => 'bg-red-500',
-        'Closed / Cancelled' => 'bg-slate-500',
-        default => 'bg-gray-400',
-    };
+    $statusClasses = \App\Support\ReportStatuses::pillClasses($report->report_current_status);
+    $statusDotClasses = \App\Support\ReportStatuses::dotClasses($report->report_current_status);
 @endphp
 
     {{-- ===================================================== --}}
@@ -824,7 +807,7 @@
                                 class="h-1.5 w-1.5 rounded-full {{ $statusDotClasses }}"
                             ></span>
 
-                            {{ $report->report_current_status }}
+                            {{ \App\Support\ReportStatuses::label($report->report_current_status) }}
                         </span>
                     </div>
 
@@ -847,7 +830,7 @@
                                     class="h-4 w-4"
                                 ></i>
 
-                                Update Status
+                                Update status
 
                             </span>
 
@@ -1046,7 +1029,7 @@
                         <span
                             class="text-sm font-semibold text-gray-900"
                         >
-                            {{ $report->report_current_status }}
+                            {{ \App\Support\ReportStatuses::label($report->report_current_status) }}
                         </span>
 
                     </div>
@@ -1058,54 +1041,15 @@
                 {{-- ================================================= --}}
 
                 <div>
-                    <label
-                        for="reportStatus"
-                        class="mb-2 block text-sm font-semibold text-gray-700"
+                    <p
+                        class="mb-2.5 text-sm font-semibold text-gray-700"
                     >
-                        Change Status <span class="text-red-500">*</span>
-                    </label>
+                        New Status <span class="text-red-500">*</span>
+                    </p>
 
-                    <select
-                        id="reportStatus"
-                        name="status"
-                        required
-                        class="w-full rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm text-gray-900 outline-none transition focus:border-gray-400 focus:ring-4 focus:ring-gray-100"
-                    >
-
-                        <option value="" disabled selected>
-                            Select new status
-                        </option>
-
-                        {{-- ========================================= --}}
-                        {{-- PENDING --}}
-                        {{-- ========================================= --}}
-
-                        @if (
-                            $report->report_current_status ===
-                            "Pending"
-                        )
-
-                            <option value="Processing">In Progress</option>
-                            <option value="Rejected">Reject Report</option>
-                            <option value="Closed / Cancelled">Closed / Cancelled</option>
-
-                        {{-- ========================================= --}}
-                        {{-- PROCESSING --}}
-                        {{-- ========================================= --}}
-
-                        @elseif (
-                            $report->report_current_status ===
-                            "Processing"
-                        )
-
-                            <option value="For Replacement">Mark for Replacement</option>
-                            <option value="Resolved">Mark as Resolved</option>
-                            <option value="Rejected">Reject Report</option>
-                            <option value="Closed / Cancelled">Closed / Cancelled</option>
-
-                        @endif
-
-                    </select>
+                    @include('maintenance-personnel.reports.partials.status-choice-cards', [
+                        'currentStatus' => $report->report_current_status,
+                    ])
 
                     {{-- ================================================= --}}
                     {{-- WORKFLOW INFORMATION --}}
@@ -1117,7 +1061,8 @@
                     )
 
                         <div
-                            class="mt-3 flex items-start gap-2 rounded-xl bg-gray-50 px-3.5 py-3 text-xs leading-5 text-gray-500"
+                            id="detailStartInfo"
+                            class="mt-3 hidden items-start gap-2 rounded-xl bg-gray-50 px-3.5 py-3 text-xs leading-5 text-gray-500"
                         >
                             <i
                                 data-lucide="info"
@@ -1132,6 +1077,23 @@
 
                     @endif
 
+                </div>
+
+                <div id="detailRemarksSection" class="hidden">
+                    <label
+                        for="detailRemarksInput"
+                        class="mb-1.5 block text-sm font-medium text-gray-700"
+                    >
+                        Remarks <span id="detailRemarksBadge" class="font-normal text-gray-400">(optional)</span>
+                    </label>
+                    <textarea
+                        id="detailRemarksInput"
+                        name="remarks"
+                        rows="3"
+                        maxlength="{{ \App\Support\InputLimits::NOTES }}"
+                        placeholder="Findings, actions taken, or justification"
+                        class="w-full resize-none rounded-xl border border-gray-200 bg-white px-3.5 py-2.5 text-sm leading-6 text-gray-900 outline-none transition placeholder:text-gray-400 focus:border-gray-400"
+                    ></textarea>
                 </div>
 
             </div>
@@ -1167,7 +1129,7 @@
                         type="submit"
                         class="rounded-xl bg-[#0025cc] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#001fad]"
                     >
-                        Update Status
+                        Update status
                     </button>
 
                 @endif
@@ -1252,6 +1214,39 @@
 
         }
     );
+
+    (function () {
+        const modal = document.getElementById('updateStatusModal');
+        if (!modal) return;
+        const startInfo = document.getElementById('detailStartInfo');
+        const remarksSection = document.getElementById('detailRemarksSection');
+        const remarksInput = document.getElementById('detailRemarksInput');
+        const remarksBadge = document.getElementById('detailRemarksBadge');
+
+        modal.addEventListener('change', function (e) {
+            if (!e.target.matches('input[type="radio"][name="status"]')) return;
+            const val = e.target.value;
+
+            if (startInfo) {
+                startInfo.classList.toggle('hidden', val !== 'Processing');
+                startInfo.classList.toggle('flex', val === 'Processing');
+            }
+
+            if (remarksSection && remarksInput && remarksBadge) {
+                const showNotes = val !== 'Processing';
+                const requireNotes = val === 'Rejected' || val === 'Closed / Cancelled';
+                remarksSection.classList.toggle('hidden', !showNotes);
+                remarksInput.required = requireNotes;
+                remarksBadge.textContent = requireNotes ? '*' : '(optional)';
+                remarksBadge.className = requireNotes ? 'font-semibold text-rose-500' : 'font-normal text-gray-400';
+                remarksInput.placeholder = val === 'Rejected'
+                    ? 'Provide the reason for rejecting this report...'
+                    : (val === 'Closed / Cancelled'
+                        ? 'Provide the reason for closing/cancelling this report...'
+                        : 'Findings, actions taken, or justification');
+            }
+        });
+    })();
 </script>
 
 @include('maintenance-personnel.reports.partials.replacement-stock-picker')

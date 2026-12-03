@@ -154,7 +154,7 @@
                             ifNo: @js($check->issue_check_severity_if_no ?? '')
                         })"
                     >
-                        <i data-lucide="edit-3" class="h-3.5 w-3.5"></i>
+                        <i data-lucide="pencil" class="h-3.5 w-3.5"></i>
                     </button>
                     <button
                         type="button"

@@ -671,7 +671,7 @@
             <div id="pkgViewDots" class="flex flex-wrap items-center justify-center gap-2"></div>
             <form id="pkgCheckForm" method="POST" class="flex min-w-[8.5rem] justify-end">
                 @csrf
-                <button id="pkgCheckButton" type="button" class="inline-flex h-9 items-center whitespace-nowrap rounded-lg bg-[#0025cc] px-3.5 text-xs font-semibold text-white hover:bg-[#001db3]" style="background:#0025cc;color:#ffffff;">Release Check</button>
+                <button id="pkgCheckButton" type="button" class="inline-flex h-9 items-center whitespace-nowrap rounded-lg bg-[#0025cc] px-3.5 text-xs font-semibold text-white hover:bg-[#001db3]" style="background:#0025cc;color:#ffffff;">Release check</button>
             </form>
         </div>
     </div>
@@ -718,7 +718,7 @@
         </div>
         <div class="flex items-center justify-end gap-2 border-t border-slate-100 bg-slate-50 px-6 py-3.5">
             <button type="button" id="pkgCheckConfirmCancel" class="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100">Cancel</button>
-            <button type="button" id="pkgCheckConfirmProceed" class="rounded-xl px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:opacity-95" style="background:#0025cc;color:#ffffff;">Confirm Check Release</button>
+            <button type="button" id="pkgCheckConfirmProceed" class="rounded-xl px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:opacity-95" style="background:#0025cc;color:#ffffff;">Release check</button>
         </div>
     </div>
 </div>
@@ -794,7 +794,7 @@
             <div class="flex items-center gap-2">
                 <button type="button" id="pkgBatchConfirmCancel" class="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100">Cancel</button>
                 <button type="button" id="pkgBatchNextBtn" class="rounded-xl px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-45" style="background:#0025cc;color:#ffffff;">Review &amp; Confirm</button>
-                <button type="submit" id="pkgBatchConfirmProceed" class="hidden rounded-xl px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:opacity-95" style="background:#0025cc;color:#ffffff;">Confirm Release</button>
+                <button type="submit" id="pkgBatchConfirmProceed" class="hidden rounded-xl px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:opacity-95" style="background:#0025cc;color:#ffffff;">Release check</button>
             </div>
         </form>
     </div>

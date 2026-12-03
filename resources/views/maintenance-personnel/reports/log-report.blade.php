@@ -539,14 +539,7 @@
                             <tbody class="divide-y divide-slate-100">
                                 @foreach ($walkInReports as $report)
                                     @php
-                                        $statusClasses = match ($report->report_current_status) {
-                                            'Pending' => 'bg-orange-50 text-orange-700',
-                                            'Processing' => 'bg-sky-50 text-sky-700',
-                                            'Resolved' => 'bg-emerald-50 text-emerald-700',
-                                            'Rejected' => 'bg-rose-50 text-rose-700',
-                                            'For Replacement' => 'bg-amber-50 text-amber-700',
-                                            default => 'bg-slate-100 text-slate-600',
-                                        };
+                                        $statusClasses = \App\Support\ReportStatuses::pillClasses($report->report_current_status);
                                         $severityLevel = \App\Support\ReportSeverity::forReport($report);
                                         $urgencyClasses = \App\Support\ReportSeverity::meta($severityLevel)['pill'];
                                         $equipmentLabel = $report->equipment_display
@@ -1596,21 +1589,44 @@
                     if (!id || added.has(id)) return;
 
                     visibleCount += 1;
+                    const isUnavailable = equipment.reportable === false;
                     const item = document.createElement('button');
                     item.type = 'button';
+                    item.disabled = isUnavailable;
                     item.className = 'lr-equipment-item' + (equipmentSelect.value === id ? ' is-active' : '');
-                    item.innerHTML =
-                        '<span class="lr-equipment-item-main"></span>' +
-                        (equipment.open_report_ticket_code
-                            ? '<span class="lr-equipment-item-sub">Open report: ' + equipment.open_report_ticket_code + '</span>'
-                            : '');
-                    item.querySelector('.lr-equipment-item-main').textContent = formatEquipmentPrimaryLabel(equipment);
-                    item.addEventListener('click', function () {
-                        equipmentSelect.value = id;
-                        equipmentSelect.dispatchEvent(new Event('change', { bubbles: true }));
-                        syncEquipmentPickerLabel();
-                        closeEquipmentPicker();
-                    });
+                    if (isUnavailable) {
+                        item.style.opacity = '0.68';
+                        item.style.cursor = 'not-allowed';
+                        item.title = equipment.unavailable_reason || 'Unavailable for reporting';
+                        const isReplacement = equipment.unavailable_status === 'For Replacement';
+                        const pillStyle = isReplacement
+                            ? 'background:#f5f3ff;color:#6d28d9;border:1px solid #ddd6fe;'
+                            : 'background:#fffbeb;color:#b45309;border:1px solid #fde68a;';
+                        item.innerHTML =
+                            '<span class="lr-equipment-item-main" style="display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;">' +
+                                '<span class="lr-equipment-item-title" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>' +
+                                '<span style="flex-shrink:0;border-radius:9999px;padding:2px 8px;font-size:10px;font-weight:700;line-height:1.2;' + pillStyle + '">' +
+                                    String(equipment.unavailable_status || '').replace(/</g, '&lt;') +
+                                '</span>' +
+                            '</span>' +
+                            '<span class="lr-equipment-item-sub">' +
+                                String(equipment.unavailable_reason || '').replace(/</g, '&lt;') +
+                            '</span>';
+                        item.querySelector('.lr-equipment-item-title').textContent = formatEquipmentPrimaryLabel(equipment);
+                    } else {
+                        item.innerHTML =
+                            '<span class="lr-equipment-item-main"></span>' +
+                            (equipment.open_report_ticket_code
+                                ? '<span class="lr-equipment-item-sub">Open report: ' + equipment.open_report_ticket_code + '</span>'
+                                : '');
+                        item.querySelector('.lr-equipment-item-main').textContent = formatEquipmentPrimaryLabel(equipment);
+                        item.addEventListener('click', function () {
+                            equipmentSelect.value = id;
+                            equipmentSelect.dispatchEvent(new Event('change', { bubbles: true }));
+                            syncEquipmentPickerLabel();
+                            closeEquipmentPicker();
+                        });
+                    }
                     equipmentPickerList.appendChild(item);
                 });
 
@@ -1627,6 +1643,7 @@
                     if (!id || added.has(id)) return;
                     const option = document.createElement('option');
                     option.value = id;
+                    option.disabled = equipment.reportable === false;
                     option.textContent = formatEquipmentPrimaryLabel(equipment);
                     equipmentSelect.appendChild(option);
                 });
