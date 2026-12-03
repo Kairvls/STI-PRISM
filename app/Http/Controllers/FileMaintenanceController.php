@@ -46,7 +46,7 @@ class FileMaintenanceController extends Controller
             }
 
             // Shared catalog with Admin Equipment Catalog (same brands_table).
-            $brands = $query->orderBy('brand_name')->paginate(10)->withQueryString();
+            $brands = $query->orderBy('brand_name')->paginate(8)->withQueryString();
             $brands->setCollection(EquipmentBrands::attachUsageFlags($brands->getCollection()));
             $data['brands'] = $brands;
             $data['summary'] = [
@@ -82,7 +82,7 @@ class FileMaintenanceController extends Controller
                 $query->orderByDesc('usage_count');
             }
 
-            $data['items'] = $query->orderBy('item_id')->paginate(10)->withQueryString();
+            $data['items'] = $query->orderBy('item_id')->paginate(8)->withQueryString();
             $data['summary'] = [
                 'total' => Item::count(),
                 'active' => Item::where('item_status', 'Active')->count(),
@@ -100,7 +100,7 @@ class FileMaintenanceController extends Controller
                 });
             }
 
-            $data['uoms'] = $query->orderBy('uom_name')->paginate(10)->withQueryString();
+            $data['uoms'] = $query->orderBy('uom_name')->paginate(8)->withQueryString();
             $data['summary'] = [
                 'total' => Uom::count(),
             ];
@@ -120,7 +120,7 @@ class FileMaintenanceController extends Controller
                 $query->where('item_category_status', $request->status);
             }
 
-            $data['categories'] = $query->orderBy('item_category_name')->paginate(10)->withQueryString();
+            $data['categories'] = $query->orderBy('item_category_name')->paginate(8)->withQueryString();
             $data['summary'] = [
                 'total' => ItemCategory::count(),
                 'active' => ItemCategory::where('item_category_status', 'Active')->count(),
@@ -155,7 +155,7 @@ class FileMaintenanceController extends Controller
             $data['subcategories'] = $query
                 ->orderBy('item_categories_table.item_category_name')
                 ->orderBy('item_subcategories_table.item_subcategory_name')
-                ->paginate(10)
+                ->paginate(8)
                 ->withQueryString();
 
             $data['parentCategories'] = ItemCategory::orderBy('item_category_name')->get();

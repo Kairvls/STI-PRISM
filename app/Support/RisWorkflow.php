@@ -1173,6 +1173,15 @@ class RisWorkflow
         }
 
         try {
+            if (Schema::hasColumn('canvass_table', 'canvass_reviewed_by_name')) {
+                $oicOrNamed = DB::table('canvass_table')
+                    ->where('canvass_ris_id', $risId)
+                    ->value('canvass_reviewed_by_name');
+                if (trim((string) ($oicOrNamed ?? '')) !== '') {
+                    return trim((string) $oicOrNamed);
+                }
+            }
+
             $name = DB::table('canvass_table as c')
                 ->join('users_table as u', 'u.user_id', '=', 'c.canvass_reviewed_by')
                 ->where('c.canvass_ris_id', $risId)

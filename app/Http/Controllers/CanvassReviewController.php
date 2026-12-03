@@ -132,7 +132,7 @@ class CanvassReviewController extends Controller
             ->orderByRaw("CASE WHEN c.canvass_status IN ('Awaiting for review','Reviewing - Awaiting for approval') THEN 0 ELSE 1 END")
             ->orderByDesc('c.canvass_submitted_at')
             ->orderByDesc('c.canvass_id')
-            ->paginate(10)
+            ->paginate(8)
             ->withQueryString();
 
         $workspaces = [];
@@ -203,7 +203,22 @@ class CanvassReviewController extends Controller
         }
 
         $canAct = $this->canActOnCanvass($request);
-        $savedSignatures = $canAct ? UserSignatureLibrary::forUser((int) Auth::id()) : collect();
+        $activeOic = \App\Support\OicSession::active();
+        if (! $canAct) {
+            $savedSignatures = collect();
+        } elseif ($activeOic) {
+            $oicSig = trim((string) ($activeOic->oic_saved_signature ?? ''));
+            $savedSignatures = $oicSig !== ''
+                ? collect([(object) [
+                    'signature_id' => 'oic-'.$activeOic->oic_id,
+                    'label' => $activeOic->oic_full_name.' (OIC)',
+                    'preview_url' => $oicSig,
+                    'is_default' => true,
+                ]])
+                : collect();
+        } else {
+            $savedSignatures = UserSignatureLibrary::forUser((int) Auth::id());
+        }
 
         $pendingAcceptCount = (int) $counts['pending'];
         $readyToSignCount = 0;
@@ -491,7 +506,7 @@ class CanvassReviewController extends Controller
             ])
             ->orderByDesc('c.canvass_submitted_at')
             ->orderByDesc('c.canvass_id')
-            ->paginate(12)
+            ->paginate(8)
             ->withQueryString();
 
         $activeSummary = $period !== '' && isset($summaryReport[$period])
@@ -753,15 +768,18 @@ class CanvassReviewController extends Controller
             $note = 'Escalated to the President by the School Administrator for supplier selection (estimated total '.\App\Support\RisApprovalBudget::formatPeso($effectiveTotal).').';
         }
 
+        $forwardUpdate = [
+            'canvass_status' => CanvassWorkflow::STATUS_FORWARDED_PRESIDENT,
+            'canvass_reviewed_by' => $adminId,
+            'canvass_reviewed_at' => $now,
+            'canvass_review_note' => $note,
+            'canvass_updated_at' => $now,
+        ];
+        $this->attachOicReviewAudit($forwardUpdate);
+
         DB::table('canvass_table')
             ->where('canvass_id', $canvassId)
-            ->update([
-                'canvass_status' => CanvassWorkflow::STATUS_FORWARDED_PRESIDENT,
-                'canvass_reviewed_by' => $adminId,
-                'canvass_reviewed_at' => $now,
-                'canvass_review_note' => $note,
-                'canvass_updated_at' => $now,
-            ]);
+            ->update($forwardUpdate);
 
         WorkflowNotifier::toRole(
             WorkflowNotifier::ROLE_PRESIDENT,
@@ -967,6 +985,10 @@ class CanvassReviewController extends Controller
                 'canvass_reviewed_by' => $adminId,
                 'canvass_updated_at' => $now,
             ];
+            $this->attachOicReviewAudit($canvassUpdate);
+            if (\App\Support\OicSession::isActive() && $sig !== '') {
+                \App\Support\OicSession::saveSignature($sig);
+            }
             if (Schema::hasColumn('canvass_table', 'canvass_admin_signature')) {
                 $canvassUpdate['canvass_admin_signature'] = $sig;
             }
@@ -1028,7 +1050,7 @@ class CanvassReviewController extends Controller
             return response()->json(['ok' => false, 'message' => 'This canvass is no longer open for review.'], 422);
         }
 
-        DB::transaction(function () use ($canvassId, $itemId, $canvass, $note) {
+        DB::transaction(function () use ($canvassId, $itemId, $canvass, $note, $isPresident) {
             $now = now();
             if (Schema::hasTable('canvass_item_allocations_table')) {
                 DB::table('canvass_item_allocations_table')->where('canvass_item_id', $itemId)->delete();
@@ -1043,15 +1065,17 @@ class CanvassReviewController extends Controller
                     'canvass_item_updated_at' => $now,
                 ]);
 
+            $retUpdate = [
+                'canvass_status' => CanvassWorkflow::STATUS_RETURNED,
+                'canvass_reviewed_by' => (int) Auth::id(),
+                'canvass_reviewed_at' => $now,
+                'canvass_review_note' => $note,
+                'canvass_updated_at' => $now,
+            ];
+            $this->attachOicReviewAudit($retUpdate);
             DB::table('canvass_table')
                 ->where('canvass_id', $canvassId)
-                ->update([
-                    'canvass_status' => CanvassWorkflow::STATUS_RETURNED,
-                    'canvass_reviewed_by' => (int) Auth::id(),
-                    'canvass_reviewed_at' => $now,
-                    'canvass_review_note' => $note,
-                    'canvass_updated_at' => $now,
-                ]);
+                ->update($retUpdate);
 
             $this->notifyPurchaserReturned($canvass, $canvassId, $note, $isPresident);
         });
@@ -1098,14 +1122,16 @@ class CanvassReviewController extends Controller
                     'canvass_item_updated_at' => $now,
                 ]);
 
+            $rejUpdate = [
+                'canvass_status' => $isPresident ? CanvassWorkflow::STATUS_FORWARDED_PRESIDENT : CanvassWorkflow::STATUS_REVIEWING,
+                'canvass_reviewed_by' => $adminId,
+                'canvass_review_note' => $note,
+                'canvass_updated_at' => $now,
+            ];
+            $this->attachOicReviewAudit($rejUpdate);
             DB::table('canvass_table')
                 ->where('canvass_id', $canvassId)
-                ->update([
-                    'canvass_status' => $isPresident ? CanvassWorkflow::STATUS_FORWARDED_PRESIDENT : CanvassWorkflow::STATUS_REVIEWING,
-                    'canvass_reviewed_by' => $adminId,
-                    'canvass_review_note' => $note,
-                    'canvass_updated_at' => $now,
-                ]);
+                ->update($rejUpdate);
 
             return $this->finalizeCanvassIfComplete($canvassId, $canvass, $adminId, $now, $note, $isPresident, $canvass->canvass_admin_signature ?? null);
         });
@@ -1335,6 +1361,10 @@ class CanvassReviewController extends Controller
                 'canvass_reviewed_by' => $adminId,
                 'canvass_updated_at' => $now,
             ];
+            $this->attachOicReviewAudit($canvassUpdate);
+            if (\App\Support\OicSession::isActive() && $sig !== '') {
+                \App\Support\OicSession::saveSignature($sig);
+            }
             if (Schema::hasColumn('canvass_table', 'canvass_admin_signature')) {
                 $canvassUpdate['canvass_admin_signature'] = $sig;
             }
@@ -1406,7 +1436,7 @@ class CanvassReviewController extends Controller
         $itemIds = array_values(array_filter(array_map('intval', (array) $request->input('item_ids', []))));
         $returnAll = (bool) $request->input('all', false) || $itemIds === [];
 
-        $returnedIds = DB::transaction(function () use ($canvassId, $canvass, $itemIds, $returnAll, $note) {
+        $returnedIds = DB::transaction(function () use ($canvassId, $canvass, $itemIds, $returnAll, $note, $isPresident) {
             $now = now();
             $q = DB::table('canvass_items_table')->where('canvass_id', $canvassId);
             if (! $returnAll) {
@@ -1429,15 +1459,17 @@ class CanvassReviewController extends Controller
                     ]);
             }
 
+            $bulkRetUpdate = [
+                'canvass_status' => CanvassWorkflow::STATUS_RETURNED,
+                'canvass_reviewed_by' => (int) Auth::id(),
+                'canvass_reviewed_at' => $now,
+                'canvass_review_note' => $note,
+                'canvass_updated_at' => $now,
+            ];
+            $this->attachOicReviewAudit($bulkRetUpdate);
             DB::table('canvass_table')
                 ->where('canvass_id', $canvassId)
-                ->update([
-                    'canvass_status' => CanvassWorkflow::STATUS_RETURNED,
-                    'canvass_reviewed_by' => (int) Auth::id(),
-                    'canvass_reviewed_at' => $now,
-                    'canvass_review_note' => $note,
-                    'canvass_updated_at' => $now,
-                ]);
+                ->update($bulkRetUpdate);
 
             $this->notifyPurchaserReturned($canvass, $canvassId, $note, $isPresident);
 
@@ -1500,14 +1532,16 @@ class CanvassReviewController extends Controller
                     ]);
             }
 
+            $rejUpdate = [
+                'canvass_status' => $isPresident ? CanvassWorkflow::STATUS_FORWARDED_PRESIDENT : CanvassWorkflow::STATUS_REVIEWING,
+                'canvass_reviewed_by' => $adminId,
+                'canvass_review_note' => $note,
+                'canvass_updated_at' => $now,
+            ];
+            $this->attachOicReviewAudit($rejUpdate);
             DB::table('canvass_table')
                 ->where('canvass_id', $canvassId)
-                ->update([
-                    'canvass_status' => $isPresident ? CanvassWorkflow::STATUS_FORWARDED_PRESIDENT : CanvassWorkflow::STATUS_REVIEWING,
-                    'canvass_reviewed_by' => $adminId,
-                    'canvass_review_note' => $note,
-                    'canvass_updated_at' => $now,
-                ]);
+                ->update($rejUpdate);
 
             $fin = $this->finalizeCanvassIfComplete($canvassId, $canvass, $adminId, $now, $note, $isPresident, $canvass->canvass_admin_signature ?? null);
             $fin['rejected_item_ids'] = $targetIds;
@@ -1593,7 +1627,14 @@ class CanvassReviewController extends Controller
             $generated = CanvassWorkflow::createRisAndAtpsFromApprovedCanvass($canvassId, $adminId);
             $risId = (int) ($generated['ris_id'] ?? 0);
             $today = $now->toDateString();
-            $signerName = Auth::user()?->user_full_name ?? ($isPresident ? 'President' : 'School Administrator');
+            $oicId = \App\Support\OicSession::activeId();
+            $signerName = \App\Support\OicSession::actorNameOrAuth($isPresident ? 'President' : 'School Administrator');
+
+            $canvassAudit = ['canvass_updated_at' => $now];
+            $this->attachOicReviewAudit($canvassAudit);
+            if (count($canvassAudit) > 1) {
+                DB::table('canvass_table')->where('canvass_id', $canvassId)->update($canvassAudit);
+            }
 
             if ($risId > 0) {
                 if ($isPresident) {
@@ -1602,6 +1643,9 @@ class CanvassReviewController extends Controller
                         'ris_approved_by_date' => $today,
                         'ris_updated_at' => $now,
                     ];
+                    if ($oicId && Schema::hasColumn('requisition_issue_slip_table', 'ris_oic_delegation_id')) {
+                        $risUpdate['ris_oic_delegation_id'] = $oicId;
+                    }
                     if (Schema::hasColumn('requisition_issue_slip_table', 'ris_approved_by')) {
                         $risUpdate['ris_approved_by'] = $adminId;
                     }
@@ -1638,20 +1682,25 @@ class CanvassReviewController extends Controller
                     WorkflowNotifier::toRole(
                         WorkflowNotifier::ROLE_SCHOOL_ADMIN,
                         'President approved forwarded canvass',
-                        "{$number} was approved by the President. RIS {$generated['ris_number']}, linked ATP(s), and approved RFC(s) were sent directly to Accounting.",
+                        "{$number} was approved by {$signerName}. RIS {$generated['ris_number']}, linked ATP(s), and approved RFC(s) were sent directly to Accounting.",
                         'canvass_approved',
                         'Canvass',
                         $canvassId,
                         '/school-admin/canvass-review?filter=approved'
                     );
                 } else {
-                    $directReason = 'Directly approved within budget limit during Canvass Review.';
+                    $directReason = $oicId
+                        ? "Directly approved within budget limit during Canvass Review by {$signerName}."
+                        : 'Directly approved within budget limit during Canvass Review.';
                     $risUpdate = [
                         'ris_status' => \App\Support\RisWorkflow::DIRECTLY_APPROVED,
                         'ris_approved_by_date' => $today,
                         'ris_issued_by_date' => $today,
                         'ris_updated_at' => $now,
                     ];
+                    if ($oicId && Schema::hasColumn('requisition_issue_slip_table', 'ris_oic_delegation_id')) {
+                        $risUpdate['ris_oic_delegation_id'] = $oicId;
+                    }
                     if (Schema::hasColumn('requisition_issue_slip_table', 'ris_approved_by')) {
                         $risUpdate['ris_approved_by'] = $adminId;
                     }
@@ -1691,7 +1740,7 @@ class CanvassReviewController extends Controller
                         ]);
 
                     try {
-                        DB::table('approval_logs_table')->insert([
+                        $logRow = [
                             'approval_log_reference_type' => 'RIS',
                             'approval_log_reference_id' => $risId,
                             'approval_log_level' => 'Admin',
@@ -1699,7 +1748,14 @@ class CanvassReviewController extends Controller
                             'approval_log_approval_status' => 'Directly Approved',
                             'approval_log_approval_remarks' => $directReason,
                             'approval_log_approved_at' => $now,
-                        ]);
+                        ];
+                        if ($oicId && Schema::hasColumn('approval_logs_table', 'approval_log_oic_delegation_id')) {
+                            $logRow['approval_log_oic_delegation_id'] = $oicId;
+                        }
+                        if (Schema::hasColumn('approval_logs_table', 'approval_log_actor_name')) {
+                            $logRow['approval_log_actor_name'] = $signerName;
+                        }
+                        DB::table('approval_logs_table')->insert($logRow);
                     } catch (\Throwable $e) {
                         // ignore logging failures
                     }
@@ -1707,7 +1763,7 @@ class CanvassReviewController extends Controller
                     WorkflowNotifier::toRole(
                         WorkflowNotifier::ROLE_PRESIDENT,
                         AdminPortal::label().' direct approval recorded',
-                        "{$generated['ris_number']} ({$number}) was directly approved by the ".AdminPortal::label().' within the budget limit.',
+                        "{$generated['ris_number']} ({$number}) was directly approved by {$signerName} within the budget limit.",
                         'ris_direct_approved',
                         'RIS',
                         $risId,
@@ -1821,16 +1877,33 @@ class CanvassReviewController extends Controller
         return round($total, 2);
     }
 
+    private function attachOicReviewAudit(array &$update): void
+    {
+        $oic = \App\Support\OicSession::active();
+        if (! $oic) {
+            return;
+        }
+
+        if (Schema::hasColumn('canvass_table', 'canvass_reviewed_by_oic_id')) {
+            $update['canvass_reviewed_by_oic_id'] = (int) $oic->oic_id;
+        }
+        if (Schema::hasColumn('canvass_table', 'canvass_reviewed_by_name')) {
+            $update['canvass_reviewed_by_name'] = \App\Support\OicSession::signerDisplayName($oic);
+        }
+    }
+
     private function notifyPurchaserReturned(object $canvass, int $canvassId, string $note, bool $isPresident = false): void
     {
         $number = CanvassWorkflow::displayNumber($canvass);
-        $actorLabel = $isPresident ? 'President' : 'School Administrator';
+        $actorLabel = \App\Support\OicSession::isActive()
+            ? \App\Support\OicSession::signerDisplayName()
+            : ($isPresident ? 'the President' : 'the School Administrator');
         if (! empty($canvass->canvass_owner_user_id)) {
             WorkflowNotifier::toUser(
                 (int) $canvass->canvass_owner_user_id,
                 WorkflowNotifier::ROLE_PURCHASER,
                 'Canvass returned for revision',
-                "{$number} was returned by the {$actorLabel}: {$note}",
+                "{$number} was returned by {$actorLabel}: {$note}",
                 'canvass_returned',
                 'Canvass',
                 $canvassId,

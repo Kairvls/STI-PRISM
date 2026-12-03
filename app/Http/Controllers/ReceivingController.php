@@ -176,7 +176,7 @@ class ReceivingController extends Controller
                 $reports = $query
                     ->orderByDesc($sortColumn)
                     ->orderByDesc('receiving_reports_table.receiving_report_id')
-                    ->paginate(25)
+                    ->paginate(8)
                     ->withQueryString();
             } catch (\Throwable $e) {
                 $reports = $empty;
@@ -192,7 +192,7 @@ class ReceivingController extends Controller
                 $reports = $query
                     ->orderByDesc($sortColumn)
                     ->orderByDesc('receiving_reports_table.receiving_report_id')
-                    ->paginate(25)
+                    ->paginate(8)
                     ->withQueryString();
             } catch (\Throwable $e) {
                 $reports = $empty;
@@ -202,7 +202,7 @@ class ReceivingController extends Controller
                 $reports = $query
                     ->orderByDesc($sortColumn)
                     ->orderByDesc('receiving_reports_table.receiving_report_id')
-                    ->paginate(25)
+                    ->paginate(8)
                     ->withQueryString();
             } catch (\Throwable $e) {
                 $reports = $empty;

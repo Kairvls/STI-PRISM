@@ -1,23 +1,29 @@
+@php
+    $activePresOic = \App\Support\OicSession::active(\App\Support\OicSession::SCOPE_PRESIDENT);
+    $presActiveOicPass = ! $activePresOic ? \App\Support\OicSession::activePassForScope(\App\Support\OicSession::SCOPE_PRESIDENT) : null;
+@endphp
 <div id="sidebar">
     <div class="sidebar-header px-5 pt-5 pb-2">
         <div class="logo-icon">
             <img src="{{ asset('image/Paayo_Sidebar.png') }}" alt="" />
         </div>
-        <div>   
+        <div>
             <h2>PaAyo</h2>
-            <span>{{ \App\Support\RoleAccess::sidebarPortalLabel('president') }}</span>
+            <span>{{ $activePresOic ? 'Acting President' : \App\Support\RoleAccess::sidebarPortalLabel('president') }}</span>
         </div>
     </div>
 
     <div class="sidebar-content">
-        <div class="menu-title" id="dashboard-section">DASHBOARD</div>
-        <a
-            href="/president/dashboard"
-            class="menu-item {{ request()->is('president/dashboard') ? 'active' : '' }}"
-        >
-            <i class="h-5 w-5" data-lucide="layout-dashboard"></i>
-            <span>Overview</span>
-        </a>
+        @if (! $activePresOic)
+            <div class="menu-title" id="dashboard-section">DASHBOARD</div>
+            <a
+                href="/president/dashboard"
+                class="menu-item {{ request()->is('president/dashboard') ? 'active' : '' }}"
+            >
+                <i class="h-5 w-5" data-lucide="layout-dashboard"></i>
+                <span>Overview</span>
+            </a>
+        @endif
 
         <div class="menu-title" id="procurement-section">PROCUREMENT</div>
         @php
@@ -36,33 +42,57 @@
             @endif
         </a>
 
-        <a
-            href="/president/direct-approvals"
-            class="menu-item {{ request()->is('president/direct-approvals*') ? 'active' : '' }} mt-1"
-            id="direct-approvals-section"
-        >
-            <i class="h-5 w-5" data-lucide="shield-check"></i>
-            <span>Direct Approvals</span>
-            @if($presCounts['direct'] > 0)
-                <span class="{{ $navCount }}" title="{{ $presCounts['direct'] }} not viewed yet">{{ $presCounts['direct'] }}</span>
-            @endif
-        </a>
-        <a
-            href="/president/procurement-records"
-            class="menu-item {{ request()->is('president/procurement-records*') ? 'active' : '' }} mt-1"
-        >
-            <i class="h-5 w-5" data-lucide="folder-archive"></i>
-            <span>Compiled Records</span>
-        </a>
+        @if (! $activePresOic)
+            <a
+                href="/president/direct-approvals"
+                class="menu-item {{ request()->is('president/direct-approvals*') ? 'active' : '' }} mt-1"
+                id="direct-approvals-section"
+            >
+                <i class="h-5 w-5" data-lucide="shield-check"></i>
+                <span>Direct Approvals</span>
+                @if($presCounts['direct'] > 0)
+                    <span class="{{ $navCount }}" title="{{ $presCounts['direct'] }} not viewed yet">{{ $presCounts['direct'] }}</span>
+                @endif
+            </a>
+            <a
+                href="/president/procurement-records"
+                class="menu-item {{ request()->is('president/procurement-records*') ? 'active' : '' }} mt-1"
+            >
+                <i class="h-5 w-5" data-lucide="folder-archive"></i>
+                <span>Compiled Records</span>
+            </a>
 
-        <div class="menu-title" id="reports-section">ANALYTICS & INSIGHTS</div>
-        <a
-            href="{{ route('president.approvals.history') }}"
-            class="menu-item {{ request()->is('president/approvals/history*') || request()->is('president/reports*') ? 'active' : '' }}"
-        >
-            <i data-lucide="bar-chart-3"></i>
-            <span>Decision Reports</span>
-        </a>
+            <div class="menu-title" id="reports-section">ANALYTICS & INSIGHTS</div>
+            <a
+                href="{{ route('president.approvals.history') }}"
+                class="menu-item {{ request()->is('president/approvals/history*') || request()->is('president/reports*') ? 'active' : '' }}"
+            >
+                <i data-lucide="bar-chart-3"></i>
+                <span>Decision Reports</span>
+            </a>
+
+            <div class="menu-title" id="delegation-section">DELEGATION</div>
+            <a
+                href="{{ route('president.oic.index') }}"
+                class="menu-item {{ request()->is('president/oic*') ? 'active' : '' }}"
+            >
+                <i class="h-5 w-5" data-lucide="key-round"></i>
+                <span>Officer-in-Charge</span>
+                @if ($presActiveOicPass)
+                    <span class="ml-auto inline-flex h-2 w-2 rounded-full bg-emerald-400" title="Active OIC: {{ $presActiveOicPass->oic_full_name }}"></span>
+                @endif
+            </a>
+        @else
+            <div class="mt-6 rounded-xl border border-amber-400/25 bg-amber-400/10 p-3.5 text-[11px] leading-relaxed text-amber-200">
+                <div class="font-bold uppercase tracking-wider text-amber-300">OIC Mode Active</div>
+                <p class="mt-1 text-slate-300">
+                    Access is restricted strictly to procurement canvass approvals. Other modules are hidden for security.
+                </p>
+                <div class="mt-2 font-semibold text-amber-200">
+                    Expires: {{ \Carbon\Carbon::parse($activePresOic->oic_expires_at)->format('M d, Y h:i A') }}
+                </div>
+            </div>
+        @endif
 
         <!--<div class="menu-title" id="account-section">ACCOUNT</div>
         <a

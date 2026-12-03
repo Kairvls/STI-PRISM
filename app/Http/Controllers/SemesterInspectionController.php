@@ -112,7 +112,7 @@ class SemesterInspectionController extends Controller
             ->orderBy('campaign_semester')
             ->pluck('campaign_semester');
 
-        $campaigns = $query->paginate(12)->withQueryString();
+        $campaigns = $query->paginate(8)->withQueryString();
 
         $campaigns->getCollection()->transform(function ($campaign) {
             $campaign->progress = SemesterInspections::campaignProgress((int) $campaign->campaign_id);
@@ -411,7 +411,7 @@ class SemesterInspectionController extends Controller
             });
         }
 
-        $items = $itemsQuery->paginate(40)->withQueryString();
+        $items = $itemsQuery->paginate(8)->withQueryString();
 
         $rooms = DB::table('semester_inspection_items_table')
             ->join('equipment_table', 'equipment_table.equipment_id', '=', 'semester_inspection_items_table.item_equipment_id')

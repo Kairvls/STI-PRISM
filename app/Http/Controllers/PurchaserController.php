@@ -127,7 +127,7 @@ class PurchaserController extends Controller
         // Newest request first
         $replacementRequests = $query
             ->orderByDesc('procurement_requests_table.procurement_request_created_at')
-            ->paginate(10)
+            ->paginate(8)
             ->withQueryString();
 
         return view('purchaser.procurement.replacement-requests', compact('replacementRequests'));
@@ -147,7 +147,7 @@ class PurchaserController extends Controller
         }
 
         $reports = $reportsQuery
-            ->paginate(10)
+            ->paginate(8)
             ->withQueryString();
 
         $reports->getCollection()->transform(function ($report) {

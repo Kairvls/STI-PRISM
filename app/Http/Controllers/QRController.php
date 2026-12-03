@@ -258,7 +258,7 @@ class QRController extends Controller
                 'asc'
             )
 
-            ->paginate(10)
+            ->paginate(8)
 
             ->withQueryString();
 
@@ -394,7 +394,7 @@ class QRController extends Controller
 
             $computerSets = $setsQuery
                 ->orderByDesc('cs.computer_set_id')
-                ->paginate(10)
+                ->paginate(8)
                 ->withQueryString();
         }
 

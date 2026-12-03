@@ -160,7 +160,7 @@ class DisposalRequests
     /**
      * Requests with names resolved for the list page.
      */
-    public static function list(?string $status, int $perPage = 20)
+    public static function list(?string $status, int $perPage = 8)
     {
         $query = DB::table(self::TABLE.' as dr')
             ->leftJoin('users_table as requester', 'requester.user_id', '=', 'dr.disposal_request_requested_by')

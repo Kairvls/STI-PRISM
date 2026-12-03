@@ -197,7 +197,7 @@ class AuthorityToPurchaseController extends Controller
 
         $atps = $query
             ->orderByDesc('authority_to_purchase_table.authority_purchase_id')
-            ->paginate(10)
+            ->paginate(8)
             ->withQueryString();
 
         $selectedRisId = $request->query('selected_ris');

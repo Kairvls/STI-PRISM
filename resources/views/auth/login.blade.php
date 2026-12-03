@@ -26,6 +26,11 @@
                 Log in with Office 365
             </a>
 
+            <a href="{{ route('oic.login') }}"
+               class="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50/70 px-4 py-2.5 text-xs font-semibold text-amber-900 hover:bg-amber-100/70">
+                Acting as Officer-in-Charge (OIC)? Sign in with Key Pass
+            </a>
+
             <a href="{{ url('/') }}" class="mt-4 inline-block text-sm text-blue-700 hover:underline">
                 Back to home
             </a>

@@ -62,7 +62,7 @@
                 </div>
 
                 <div class="flex flex-wrap items-center gap-2">
-                    @if (! $isPresidentPortal && $canAct)
+                    @if (! $isPresidentPortal && $canAct && ! \App\Support\OicSession::isActive())
                         <button
                             type="button"
                             onclick="document.getElementById('canvassBudgetLimitModal')?.classList.remove('hidden'); document.getElementById('canvassBudgetLimitModal')?.classList.add('flex');"
@@ -259,6 +259,7 @@
                             \App\Support\CanvassWorkflow::STATUS_CONVERTED,
                         ], true);
 
+                        $activeOicRow = \App\Support\OicSession::active();
                         $wsBoot = [
                             'canvassId' => $cid,
                             'displayNo' => $displayNo,
@@ -266,9 +267,13 @@
                             'urgency' => $rowUrgency,
                             'ownerName' => (string) ($row->owner_name ?: 'Purchaser'),
                             'adminName' => (string) (
-                                $isFinalApproved && ! empty($row->reviewer_name)
-                                    ? $row->reviewer_name
-                                    : (auth()->user()->user_full_name ?? ($isPresidentPortal ? 'President' : \App\Support\AccountingSigner::SIGNATURE_TITLE))
+                                $isFinalApproved && ! empty($row->canvass_reviewed_by_name)
+                                    ? $row->canvass_reviewed_by_name
+                                    : ($isFinalApproved && ! empty($row->reviewer_name)
+                                        ? $row->reviewer_name
+                                        : ($activeOicRow
+                                            ? \App\Support\OicSession::signerDisplayName($activeOicRow)
+                                            : (auth()->user()->user_full_name ?? ($isPresidentPortal ? 'President' : \App\Support\AccountingSigner::SIGNATURE_TITLE))))
                             ),
                             'status' => \App\Support\CanvassWorkflow::resolveDisplayStatus((string) $row->canvass_status, $row->linked_ris_status ?? null),
                             'submittedAt' => $row->canvass_submitted_at ? \Carbon\Carbon::parse($row->canvass_submitted_at)->format('M d, Y h:i A') : '—',
@@ -277,7 +282,7 @@
                             'purpose' => (string) ($row->canvass_purpose ?? ''),
                             'purchaserSignature' => (string) ($row->canvass_purchaser_signature ?? ''),
                             'adminSignature' => (string) (
-                                ($isPresidentPortal && ! $isFinalApproved)
+                                (! $isFinalApproved && ($isPresidentPortal || $activeOicRow))
                                     ? ($savedSigList[0]['url'] ?? '')
                                     : ($row->canvass_admin_signature ?: ($savedSigList[0]['url'] ?? ''))
                             ),

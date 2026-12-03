@@ -63,6 +63,20 @@ use App\Http\Controllers\AccountSettingsController;
 
 Route::get('/dashboard', function () {
 
+    if (\App\Support\OicSession::hasSession()) {
+        $oic = \App\Support\OicSession::active();
+        if ($oic) {
+            return redirect(\App\Support\OicSession::scopeHomeUrl((string) $oic->oic_scope));
+        }
+        \App\Support\OicSession::clear();
+        \Illuminate\Support\Facades\Auth::guard('web')->logout();
+        request()->session()->invalidate();
+        request()->session()->regenerateToken();
+
+        return redirect()->route('oic.login')
+            ->with('error', 'Your Officer-in-Charge pass has expired or been revoked.');
+    }
+
     // Only authenticated users can reach this due to middleware('auth').
     $user = auth()->user();
     $path = \App\Support\RoleAccess::loginDestination($user);
@@ -430,6 +444,18 @@ $schoolAdminRisActionRoutes = function () {
 Route::get('/admin/login', [AuthenticatedSessionController::class, 'createAdmin'])
     ->middleware('throttle:20,1')
     ->name('admin.login');
+
+// =====================================================
+// OFFICER-IN-CHARGE (OIC) KEY PASS LOGIN (NO MFA)
+// =====================================================
+Route::get('/oic/login', [\App\Http\Controllers\OicAuthController::class, 'showLogin'])
+    ->name('oic.login');
+Route::post('/oic/login', [\App\Http\Controllers\OicAuthController::class, 'login'])
+    ->middleware('throttle:5,1')
+    ->name('oic.login.store');
+Route::post('/oic/signature', [\App\Http\Controllers\OicAuthController::class, 'saveSignature'])
+    ->middleware('auth')
+    ->name('oic.signature.save');
 
 $requestExplorerRoute = function (string $name) {
     Route::get('/requests/{requestNo}', [\App\Http\Controllers\RequestExplorerController::class, 'show'])
@@ -1051,6 +1077,12 @@ Route::middleware(['auth', 'school_admin'])
             '/dashboard',
             [\App\Http\Controllers\SchoolAdminController::class, 'dashboard']
         )->name('dashboard');
+
+        // Officer-in-Charge (OIC) Delegation Management
+        Route::get('/oic', [\App\Http\Controllers\OicManagementController::class, 'index'])->name('oic.index');
+        Route::post('/oic', [\App\Http\Controllers\OicManagementController::class, 'store'])->name('oic.store');
+        Route::post('/oic/{oicId}/extend', [\App\Http\Controllers\OicManagementController::class, 'extend'])->whereNumber('oicId')->name('oic.extend');
+        Route::post('/oic/{oicId}/revoke', [\App\Http\Controllers\OicManagementController::class, 'revoke'])->whereNumber('oicId')->name('oic.revoke');
 
         Route::get(
             '/notifications',
@@ -2604,6 +2636,12 @@ Route::middleware([
             '/dashboard',
             [PresidentController::class, 'dashboard']
         )->name('dashboard');
+
+        // Officer-in-Charge (OIC) Delegation Management
+        Route::get('/oic', [\App\Http\Controllers\OicManagementController::class, 'index'])->name('oic.index');
+        Route::post('/oic', [\App\Http\Controllers\OicManagementController::class, 'store'])->name('oic.store');
+        Route::post('/oic/{oicId}/extend', [\App\Http\Controllers\OicManagementController::class, 'extend'])->whereNumber('oicId')->name('oic.extend');
+        Route::post('/oic/{oicId}/revoke', [\App\Http\Controllers\OicManagementController::class, 'revoke'])->whereNumber('oicId')->name('oic.revoke');
 
         Route::get('/dashboard/preview/{type}/{id}', [PresidentController::class, 'dashboardPreview'])
             ->where('type', 'atp')

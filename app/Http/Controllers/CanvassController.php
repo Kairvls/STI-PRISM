@@ -72,7 +72,7 @@ class CanvassController extends Controller
             ->orderByDesc('c.canvass_submitted_at')
             ->orderByDesc('c.canvass_updated_at')
             ->orderByDesc('c.canvass_id')
-            ->paginate(15)
+            ->paginate(8)
             ->withQueryString();
 
         $canvassIds = $canvasses->getCollection()->pluck('canvass_id')->all();

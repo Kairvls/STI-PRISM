@@ -665,7 +665,7 @@ class AdminController extends Controller
 
     $risRecords = $risRecords
         // Exactly 10 RIS requests per page.
-        ->paginate(10)
+        ->paginate(8)
 
         // Preserve filter and search when changing pages.
         ->appends(array_filter([
@@ -1108,7 +1108,7 @@ class AdminController extends Controller
         : $this->applyRisLatestActivityOrder($signableRisRecords);
 
     $signableRisRecords = $signableRisRecords
-        ->paginate(10)
+        ->paginate(8)
 
         ->appends(array_filter([
             'filter' => $filter,
@@ -1413,7 +1413,7 @@ class AdminController extends Controller
 
         $signatureHistory = $this->applyRisLatestActivityOrder($query)
 
-            ->paginate(10)
+            ->paginate(8)
 
             ->appends(array_filter([
                 'search' => $search,
@@ -3106,7 +3106,7 @@ class AdminController extends Controller
         $walkInReports = collect();
         if (\App\Support\ReportGrouping::hasLoggedByColumn()) {
             $walkInReports = $this->adminLoggedReportsQuery((int) $user->user_id)
-                ->paginate(10)
+                ->paginate(8)
                 ->withQueryString();
             \App\Support\ReportItems::attachToReports($walkInReports->getCollection());
         }
@@ -3363,7 +3363,7 @@ class AdminController extends Controller
                 });
             }
 
-            $rows = $query->orderByDesc('approval_logs_table.approval_log_approved_at')->paginate(10)->withQueryString();
+            $rows = $query->orderByDesc('approval_logs_table.approval_log_approved_at')->paginate(8)->withQueryString();
         }
 
         return view('admin.reports.approval-logs', [
@@ -3446,7 +3446,7 @@ class AdminController extends Controller
                     'technicians.user_full_name as technician_name'
                 )
                 ->orderByDesc('reports_table.report_submitted_at')
-                ->paginate(10)
+                ->paginate(8)
                 ->withQueryString();
         }
 
@@ -3531,7 +3531,7 @@ class AdminController extends Controller
             $withOr = (clone $query)->whereNotNull('receiving_reports_table.receiving_report_invoice_no')
                 ->where('receiving_reports_table.receiving_report_invoice_no', '!=', '')
                 ->count();
-            $rows = $query->orderByDesc('receiving_reports_table.receiving_report_id')->paginate(10)->withQueryString();
+            $rows = $query->orderByDesc('receiving_reports_table.receiving_report_id')->paginate(8)->withQueryString();
         }
 
         if (Schema::hasTable('receiving_report_items_table') && Schema::hasTable('receiving_reports_table')) {
@@ -3601,7 +3601,7 @@ class AdminController extends Controller
                 });
             }
 
-            $users = $query->orderBy('users_table.user_full_name')->paginate(10)->withQueryString();
+            $users = $query->orderBy('users_table.user_full_name')->paginate(8)->withQueryString();
         }
 
         if (Schema::hasTable('sessions')) {
@@ -3627,7 +3627,7 @@ class AdminController extends Controller
                 $sessionQuery->where('sessions.last_activity', '<=', \Carbon\Carbon::parse($filters['to'])->endOfDay()->timestamp);
             }
 
-            $sessions = $sessionQuery->paginate(10, ['*'], 'sessions_page')->withQueryString();
+            $sessions = $sessionQuery->paginate(8, ['*'], 'sessions_page')->withQueryString();
         }
 
         return view('admin.reports.user-login-logs', [
@@ -5025,7 +5025,7 @@ public function rejectRis(Request $request, $risId)
             $rfcs = $query
                 ->orderByDesc($sortColumn)
                 ->orderByDesc('request_check_table.request_check_id')
-                ->paginate(10)
+                ->paginate(8)
                 ->withQueryString();
         } catch (\Throwable $e) {
             $rfcs = $empty;
@@ -5241,7 +5241,7 @@ public function rejectRis(Request $request, $risId)
         try {
             $reports = $query
                 ->orderByDesc('liquidation_reports_table.liquidation_report_id')
-                ->paginate(10)
+                ->paginate(8)
                 ->withQueryString();
         } catch (\Throwable $e) {
             $reports = $empty;
@@ -6182,7 +6182,7 @@ public function rejectRis(Request $request, $risId)
                 $select[] = DB::raw('NULL as last_active_at');
             }
 
-            $users = $query->select($select)->orderBy('users_table.user_id')->paginate(15);
+            $users = $query->select($select)->orderBy('users_table.user_id')->paginate(8);
         } catch (\Throwable $e) {
             $users = $this->emptyReportPager($request);
         }

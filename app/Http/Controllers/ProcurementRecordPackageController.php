@@ -219,7 +219,7 @@ class ProcurementRecordPackageController extends Controller
                     : null,
             ])))
             ->orderByDesc('procurement_record_packages_table.package_id')
-            ->paginate(15);
+            ->paginate(8);
 
         return view('accounting.procurement-records.index', compact('packages'));
     }
@@ -304,7 +304,7 @@ class ProcurementRecordPackageController extends Controller
                 'requisition_issue_slip_table.ris_form_number'
             )
             ->orderByDesc('procurement_record_packages_table.package_forwarded_to_president_at')
-            ->paginate(15);
+            ->paginate(8);
 
         return view('president.procurement-records.index', compact('packages'));
     }

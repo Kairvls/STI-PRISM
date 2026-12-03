@@ -24,7 +24,16 @@
         </div>
     </div>
 
+    @php
+        $presTopbarOic = \App\Support\OicSession::active();
+    @endphp
     <div class="flex items-center gap-2">
+        @if ($presTopbarOic)
+            <span class="hidden items-center gap-1.5 rounded-full border border-amber-300 bg-amber-50 px-3 py-1 text-[11px] font-bold text-amber-800 sm:inline-flex">
+                <span class="h-1.5 w-1.5 rounded-full bg-amber-500"></span>
+                <span>OIC Pass · {{ \App\Support\OicSession::remainingLabel($presTopbarOic) }}</span>
+            </span>
+        @else
         <div class="dashboard-toolbar-search hidden md:flex">
             <i data-lucide="search" class="dashboard-toolbar-search-icon"></i>
             <input
@@ -205,6 +214,7 @@
         </div>
 
         @include('partials.portal-switcher')
+        @endif
 
         <div class="relative">
             <button
@@ -213,16 +223,24 @@
                 onclick="event.stopPropagation(); toggleProfileDropdown()"
                 class="flex items-center gap-3 rounded-xl px-2 py-1.5 text-left transition hover:bg-slate-100"
             >
-                @include('partials.user-avatar', ['avatarUser' => Auth::user(), 'avatarSize' => 'sm'])
+                @if ($presTopbarOic)
+                    <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-amber-600 text-sm font-medium text-white">
+                        {{ strtoupper(substr(trim((string) $presTopbarOic->oic_full_name), 0, 1)) ?: 'O' }}
+                    </div>
+                @else
+                    @include('partials.user-avatar', ['avatarUser' => Auth::user(), 'avatarSize' => 'sm'])
+                @endif
 
                 {{-- Do not use Tailwind "hidden sm:block" here.
                      global CSS may force .hidden { display:none !important }
                      which permanently hides the name/role/chevron. --}}
                 <div class="pm-topbar-profile-meta min-w-0">
                     <p class="max-w-[150px] truncate text-sm font-medium text-slate-900">
-                        {{ Auth::user()->user_full_name }}
+                        {{ $presTopbarOic ? $presTopbarOic->oic_full_name : Auth::user()->user_full_name }}
                     </p>
-                    <p class="mt-0.5 max-w-[150px] truncate text-xs text-slate-500">{{ \App\Support\RoleAccess::primaryRoleLabel() }}</p>
+                    <p class="mt-0.5 max-w-[150px] truncate text-xs {{ $presTopbarOic ? 'font-semibold text-amber-700' : 'text-slate-500' }}">
+                        {{ $presTopbarOic ? \App\Support\OicSession::shortRoleLabel($presTopbarOic) : \App\Support\RoleAccess::primaryRoleLabel() }}
+                    </p>
                 </div>
 
                 <i
@@ -237,14 +255,21 @@
             >
                 <div class="border-b border-slate-100 px-4 py-4">
                     <div class="flex items-center gap-3">
-                        @include('partials.user-avatar', ['avatarUser' => Auth::user(), 'avatarSize' => 'md'])
+                        @if ($presTopbarOic)
+                            <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-amber-600 text-sm font-medium text-white">
+                                {{ strtoupper(substr(trim((string) $presTopbarOic->oic_full_name), 0, 1)) ?: 'O' }}
+                            </div>
+                        @else
+                            @include('partials.user-avatar', ['avatarUser' => Auth::user(), 'avatarSize' => 'md'])
+                        @endif
                         <div class="min-w-0">
-                            <p class="truncate text-sm font-medium text-slate-950">{{ Auth::user()->user_full_name }}</p>
-                            <p class="mt-0.5 truncate text-xs text-slate-500">{{ Auth::user()->user_email_address }}</p>
+                            <p class="truncate text-sm font-medium text-slate-950">{{ $presTopbarOic ? $presTopbarOic->oic_full_name : Auth::user()->user_full_name }}</p>
+                            <p class="mt-0.5 truncate text-xs text-slate-500">{{ $presTopbarOic ? ('Acting for '.Auth::user()->user_full_name) : Auth::user()->user_email_address }}</p>
                         </div>
                     </div>
                 </div>
 
+                @if (! $presTopbarOic)
                 <div class="p-2">
                     <a
                         href="{{ route('president.profile') }}"
@@ -261,6 +286,7 @@
                         Security settings
                     </a>
                 </div>
+                @endif
 
                 <div class="border-t border-slate-100 p-2">
                     <form method="POST" action="{{ route('logout') }}">

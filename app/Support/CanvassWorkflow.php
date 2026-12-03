@@ -1220,8 +1220,10 @@ class CanvassWorkflow
         $hasAuthSig = Schema::hasColumn('authority_to_purchase_table', 'authority_purchase_authorized_by_signature');
         $hasAuthName = Schema::hasColumn('authority_to_purchase_table', 'authority_purchase_authorized_by_name');
         $hasAuthBy = Schema::hasColumn('authority_to_purchase_table', 'authority_purchase_authorized_by');
+        $hasAtpOic = Schema::hasColumn('authority_to_purchase_table', 'authority_purchase_oic_delegation_id');
         $hasReleasedAt = Schema::hasColumn('authority_to_purchase_table', 'authority_purchase_released_to_purchaser_at');
         $hasLogs = Schema::hasTable('approval_logs_table');
+        $oicId = OicSession::activeId();
         $existingRows = DB::table('authority_to_purchase_table')
             ->whereIn('authority_purchase_id', $atpIds)
             ->get();
@@ -1249,13 +1251,16 @@ class CanvassWorkflow
             if ($hasAuthBy && $adminUserId !== null && $adminUserId > 0) {
                 $update['authority_purchase_authorized_by'] = $adminUserId;
             }
+            if ($hasAtpOic && $oicId) {
+                $update['authority_purchase_oic_delegation_id'] = $oicId;
+            }
             DB::table('authority_to_purchase_table')
                 ->where('authority_purchase_id', $row->authority_purchase_id)
                 ->update($update);
 
             if ($hasLogs && $adminUserId !== null && $adminUserId > 0) {
                 try {
-                    DB::table('approval_logs_table')->insert([
+                    $logPayload = [
                         'approval_log_reference_type' => 'ATP',
                         'approval_log_reference_id' => (int) $row->authority_purchase_id,
                         'approval_log_level' => 'School Administrator',
@@ -1263,7 +1268,14 @@ class CanvassWorkflow
                         'approval_log_approval_status' => 'Approved',
                         'approval_log_approval_remarks' => 'Authorized alongside RIS approval by '.($adminName ? trim($adminName) : 'School Administrator').'.',
                         'approval_log_approved_at' => $now,
-                    ]);
+                    ];
+                    if ($oicId && Schema::hasColumn('approval_logs_table', 'approval_log_oic_delegation_id')) {
+                        $logPayload['approval_log_oic_delegation_id'] = $oicId;
+                    }
+                    if ($adminName && Schema::hasColumn('approval_logs_table', 'approval_log_actor_name')) {
+                        $logPayload['approval_log_actor_name'] = trim($adminName);
+                    }
+                    DB::table('approval_logs_table')->insert($logPayload);
                 } catch (\Throwable $e) {
                     // ignore logging failures
                 }
@@ -1402,6 +1414,7 @@ class CanvassWorkflow
                 'request_check_approved_by_user_id' => $signerUserId,
                 'request_check_approved_by_admin' => $cleanSignerName,
                 'request_check_approved_by_signature' => $cleanSignerSig,
+                'request_check_oic_delegation_id' => OicSession::activeId(),
                 'request_check_approved_at' => $now,
                 'request_check_request_no' => $requestNo ?: ProcurementRequestNumber::resolveFromAtp($atpId),
                 'request_check_form_number' => RfcFormNumber::next(),

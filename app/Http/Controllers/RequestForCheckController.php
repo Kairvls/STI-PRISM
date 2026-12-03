@@ -131,7 +131,7 @@ class RequestForCheckController extends Controller
 
         $rfcs = $query
             ->orderByDesc('request_check_table.request_check_id')
-            ->paginate(10)
+            ->paginate(8)
             ->withQueryString();
 
         $viewRfcId = (int) ($request->query('view_rfc') ?: 0);

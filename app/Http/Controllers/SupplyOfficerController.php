@@ -302,7 +302,7 @@ class SupplyOfficerController extends Controller
 
             $records = $query
                 ->orderByDesc('requisition_issue_slip_table.ris_sent_to_supply_at')
-                ->paginate(15)
+                ->paginate(8)
                 ->withQueryString();
         }
 

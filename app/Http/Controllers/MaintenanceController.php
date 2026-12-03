@@ -2949,7 +2949,7 @@ class MaintenanceController extends Controller
     public function allReports()
     {
         $reports = $this->reportsQuery()
-            ->paginate(10)
+            ->paginate(8)
             ->withQueryString();
 
         return $this->reportsView($reports, true);
@@ -2969,7 +2969,7 @@ class MaintenanceController extends Controller
 
             ->when($attentionFocus, fn ($query) => MaintenanceAttentionSummary::scopeNonUrgentPending($query))
 
-            ->paginate(10)
+            ->paginate(8)
 
             ->withQueryString();
 
@@ -3016,7 +3016,7 @@ class MaintenanceController extends Controller
 
             ->when($attentionFocus, fn ($query) => MaintenanceAttentionSummary::scopeUrgentAction($query, (int) Auth::id()))
 
-            ->paginate(10)
+            ->paginate(8)
 
             ->withQueryString();
 
@@ -3040,7 +3040,7 @@ class MaintenanceController extends Controller
                 [today()->toDateString()]
             )
 
-            ->paginate(10)
+            ->paginate(8)
 
             ->withQueryString();
 
@@ -3248,7 +3248,7 @@ class MaintenanceController extends Controller
                 'Pending'
             )
 
-            ->paginate(10)
+            ->paginate(8)
 
             ->withQueryString();
 
@@ -3270,7 +3270,7 @@ class MaintenanceController extends Controller
                 'Processing'
             )
 
-            ->paginate(10)
+            ->paginate(8)
 
             ->withQueryString();
 
@@ -3292,7 +3292,7 @@ class MaintenanceController extends Controller
                 'Resolved'
             )
 
-            ->paginate(10)
+            ->paginate(8)
 
             ->withQueryString();
 
@@ -3314,7 +3314,7 @@ class MaintenanceController extends Controller
                 'For Replacement'
             )
 
-            ->paginate(10)
+            ->paginate(8)
 
             ->withQueryString();
 
@@ -3336,7 +3336,7 @@ class MaintenanceController extends Controller
                 'Rejected'
             )
 
-            ->paginate(10)
+            ->paginate(8)
 
             ->withQueryString();
 
@@ -4595,7 +4595,7 @@ class MaintenanceController extends Controller
                     'from_room.room_name as from_room_name',
                     'to_room.room_name as to_room_name'
                 )
-                ->paginate(20)
+                ->paginate(8)
                 ->withQueryString()
             : new \Illuminate\Pagination\LengthAwarePaginator([], 0, 20);
 
@@ -5598,7 +5598,7 @@ class MaintenanceController extends Controller
             }
 
             $equipment = $query
-                ->paginate(10)
+                ->paginate(8)
                 ->withQueryString();
         } else {
             $grouped = \App\Support\EquipmentIdentity::presentAllEquipment(
@@ -5900,7 +5900,7 @@ class MaintenanceController extends Controller
         }
 
         $equipment = $unitQuery
-            ->paginate(15)
+            ->paginate(8)
             ->withQueryString();
 
         $pendingTransferIds = TransferRequests::pendingEquipmentIds();
@@ -6398,7 +6398,7 @@ class MaintenanceController extends Controller
 
         $rooms = $query
             ->orderBy($orderBy, $dir)
-            ->paginate(10)
+            ->paginate(8)
             ->withQueryString();
 
         $departmentsByRoom = RoomDepartments::forRooms($rooms->getCollection()->pluck('room_id'));
@@ -6716,7 +6716,7 @@ class MaintenanceController extends Controller
 
             $reportHistory = $historyQuery
                 ->orderByDesc('reports_table.report_submitted_at')
-                ->paginate(10, ['*'], 'history_page')
+                ->paginate(8, ['*'], 'history_page')
                 ->withQueryString();
 
             ReportItems::attachToReports($reportHistory->getCollection());
@@ -7353,7 +7353,7 @@ class MaintenanceController extends Controller
                 'asc'
             )
 
-            ->paginate(10)
+            ->paginate(8)
 
             ->withQueryString();
 
@@ -8258,7 +8258,7 @@ class MaintenanceController extends Controller
                 fn ($q) => $q->orderBy('issue_templates_table.issue_template_component')
             )
             ->orderBy('issue_templates_table.issue_template_name')
-            ->paginate(12)
+            ->paginate(8)
             ->withQueryString();
 
         $categories = DB::table('equipment_categories_table')
@@ -8553,7 +8553,7 @@ class MaintenanceController extends Controller
         $equipment = $query
             ->orderByDesc(DB::raw('COALESCE(MAX(reports_table.report_submitted_at), equipment_table.equipment_created_at)'))
             ->orderBy('equipment_table.equipment_name')
-            ->paginate(12)
+            ->paginate(8)
             ->withQueryString();
 
         $equipment->getCollection()->transform(function ($item) {
@@ -11960,7 +11960,7 @@ class MaintenanceController extends Controller
             ])
             ->orderByDesc(DB::raw($dateExpr))
             ->orderByDesc('e.equipment_id')
-            ->paginate(12)
+            ->paginate(8)
             ->withQueryString();
 
         return view('admin.equipment.summary', compact(
@@ -12258,7 +12258,7 @@ class MaintenanceController extends Controller
             ])
             ->orderByDesc('b.borrowing_actual_return_date')
             ->orderByDesc('b.borrowing_record_id')
-            ->paginate(12)
+            ->paginate(8)
             ->withQueryString();
 
         return view('admin.borrowing.summary', compact(
@@ -12801,7 +12801,7 @@ class MaintenanceController extends Controller
                 'desc'
             )
 
-            ->paginate(10)
+            ->paginate(8)
 
             ->withQueryString();
 
@@ -15888,7 +15888,7 @@ class MaintenanceController extends Controller
                 'asc'
             )
 
-            ->paginate(12)
+            ->paginate(8)
 
             ->withQueryString();
 
@@ -16990,7 +16990,7 @@ class MaintenanceController extends Controller
                 'desc'
             )
 
-            ->paginate(10)
+            ->paginate(8)
 
             ->withQueryString();
 
@@ -18852,7 +18852,7 @@ class MaintenanceController extends Controller
                 )
 
                 ->paginate(
-                    10,
+                    8,
                     ['*'],
                     'history_page'
                 )
@@ -19018,7 +19018,7 @@ class MaintenanceController extends Controller
                 ->orderByDesc('reporters_table.reporter_created_at')
                 ->orderByDesc('reporters_table.reporter_id')
                 ->paginate(
-                    10,
+                    8,
                     ['*'],
                     'page'
                 )
@@ -19267,7 +19267,7 @@ class MaintenanceController extends Controller
     public function createWalkInReport()
     {
         $walkInReports = ReportGrouping::hasLoggedByColumn()
-            ? $this->walkInReportsQuery()->paginate(10)->withQueryString()
+            ? $this->walkInReportsQuery()->paginate(8)->withQueryString()
             : collect();
 
         if ($walkInReports instanceof \Illuminate\Contracts\Pagination\LengthAwarePaginator) {
@@ -19867,7 +19867,7 @@ class MaintenanceController extends Controller
                 'notifications_table.notification_created_at'
             )
 
-            ->paginate(10)
+            ->paginate(8)
 
             ->withQueryString();
 
@@ -20596,7 +20596,7 @@ class MaintenanceController extends Controller
                 'audit_log_created_at'
             )
 
-            ->paginate(15)
+            ->paginate(8)
 
             ->withQueryString();
 

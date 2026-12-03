@@ -90,7 +90,7 @@ class PurchaserHistory
     /**
      * @param  array{search?: ?string, from?: ?string, to?: ?string, status?: ?string}  $filters
      */
-    public static function purchasedItems(int $userId, array $filters, int $perPage = 15): LengthAwarePaginator
+    public static function purchasedItems(int $userId, array $filters, int $perPage = 8): LengthAwarePaginator
     {
         $query = DB::table('authority_to_purchase_items_table as item')
             ->join('authority_to_purchase_table as atp', 'atp.authority_purchase_id', '=', 'item.authority_purchase_id')
@@ -342,7 +342,7 @@ class PurchaserHistory
     // DOCUMENT TIMELINE (everything the person authored)
     // =====================================================
 
-    public static function documents(int $userId, array $filters, int $perPage = 15): LengthAwarePaginator
+    public static function documents(int $userId, array $filters, int $perPage = 8): LengthAwarePaginator
     {
         $type = $filters['type'] ?? null;
         $docs = self::allDocuments($userId, $type && isset(self::DOCUMENT_TYPES[$type]) ? [$type] : null);

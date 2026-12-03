@@ -90,7 +90,7 @@ class BackOrderController extends Controller
             $backOrders = $query
                 ->orderByRaw("CASE WHEN bo.back_order_status IN ('".implode("','", BackOrders::UNRESOLVED)."') THEN 0 ELSE 1 END")
                 ->orderByDesc('bo.back_order_id')
-                ->paginate(15)
+                ->paginate(8)
                 ->withQueryString();
 
             $rowCounts = $this->rowCounts($backOrders->getCollection()->pluck('back_order_root_receiving_report_id')->unique()->all());

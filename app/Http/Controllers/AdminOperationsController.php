@@ -445,7 +445,7 @@ class AdminOperationsController extends Controller
                 });
             }
 
-            $rows = $query->orderBy('equipment_table.equipment_name')->paginate(15)->withQueryString();
+            $rows = $query->orderBy('equipment_table.equipment_name')->paginate(8)->withQueryString();
 
             $lifecycleAlerts = $this->lifecycleAlertsQuery()
                 ->orderBy('years_remaining')
@@ -640,7 +640,7 @@ class AdminOperationsController extends Controller
             $rows = $query
                 ->orderByRaw("CASE WHEN maintenance_schedule_status = 'Overdue' THEN 0 WHEN maintenance_schedule_next_date < CURDATE() THEN 1 ELSE 2 END")
                 ->orderBy('maintenance_schedule_next_date')
-                ->paginate(15)
+                ->paginate(8)
                 ->withQueryString();
         }
 
@@ -703,7 +703,7 @@ class AdminOperationsController extends Controller
                 });
             }
 
-            $rows = $query->orderByDesc('reports_table.report_submitted_at')->paginate(15)->withQueryString();
+            $rows = $query->orderByDesc('reports_table.report_submitted_at')->paginate(8)->withQueryString();
         }
 
         return view('admin.operations.reports', compact('rows', 'filter', 'q'));
@@ -841,7 +841,7 @@ class AdminOperationsController extends Controller
                         'query' => $request->query(),
                     ]);
                 } else {
-                    $rows = $query->orderByDesc('ris.ris_id')->paginate(15)->withQueryString();
+                    $rows = $query->orderByDesc('ris.ris_id')->paginate(8)->withQueryString();
                     $rows->getCollection()->transform(function ($row) {
                         $row->pipeline = $this->buildAdminPipeline((int) $row->ris_id);
 
@@ -1034,7 +1034,7 @@ class AdminOperationsController extends Controller
                 });
             }
 
-            $rows = $query->orderByDesc('equipment_transfer_history_table.created_at')->paginate(15)->withQueryString();
+            $rows = $query->orderByDesc('equipment_transfer_history_table.created_at')->paginate(8)->withQueryString();
         } elseif ($tab === 'disposal' && Schema::hasTable('disposal_records_table')) {
             $query = DB::table('disposal_records_table')
                 ->leftJoin('equipment_table', 'equipment_table.equipment_id', '=', 'disposal_records_table.disposal_equipment_id')
@@ -1057,7 +1057,7 @@ class AdminOperationsController extends Controller
                 });
             }
 
-            $rows = $query->orderByDesc('disposal_records_table.disposal_record_id')->paginate(15)->withQueryString();
+            $rows = $query->orderByDesc('disposal_records_table.disposal_record_id')->paginate(8)->withQueryString();
         }
 
         return view('admin.operations.movements', [
@@ -1160,7 +1160,7 @@ class AdminOperationsController extends Controller
                 $rows = $query
                     ->orderByDesc('borrowing_records_table.borrowing_created_at')
                     ->orderByDesc('borrowing_records_table.borrowing_record_id')
-                    ->paginate(15)
+                    ->paginate(8)
                     ->withQueryString();
             } catch (\Throwable $e) {
                 // keep empty pager

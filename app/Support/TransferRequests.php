@@ -174,7 +174,7 @@ class TransferRequests
     /**
      * Requests with names resolved for the list page.
      */
-    public static function list(?string $status, int $perPage = 20)
+    public static function list(?string $status, int $perPage = 8)
     {
         $query = DB::table(self::TABLE.' as tr')
             ->leftJoin('rooms_table as room', 'room.room_id', '=', 'tr.transfer_request_room_id')

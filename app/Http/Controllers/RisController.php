@@ -202,7 +202,7 @@ class RisController extends Controller
         $risRecords = RisWorkflow::orderUrgentFirst($risQuery)
             ->orderByDesc('requisition_issue_slip_table.ris_created_at')
             ->orderByDesc('requisition_issue_slip_table.ris_id')
-            ->paginate(10)
+            ->paginate(8)
             ->withQueryString();
 
         $viewRisId = (int) ($request->query('view_ris') ?: $request->query('ris_id') ?: 0);

@@ -2,6 +2,11 @@
 @include('layouts.partials.admin-design')
 @include('layouts.partials.admin-grayscale-theme', ['keepColors' => true])
 
+@php
+    $activeOicSession = \App\Support\OicSession::active(\App\Support\OicSession::SCOPE_SCHOOL_ADMIN);
+    $saActiveOicPass = ! $activeOicSession ? \App\Support\OicSession::activePassForScope(\App\Support\OicSession::SCOPE_SCHOOL_ADMIN) : null;
+@endphp
+
 <div id="sidebar">
 
     {{-- ====================================== --}}
@@ -20,7 +25,7 @@
 
             <h2>PaAyo</h2>
 
-            <span>{{ \App\Support\RoleAccess::sidebarPortalLabel('school-admin') }}</span>
+            <span>{{ $activeOicSession ? 'Acting School Admin' : \App\Support\RoleAccess::sidebarPortalLabel('school-admin') }}</span>
 
         </div>
 
@@ -132,22 +137,24 @@
         {{-- DASHBOARD --}}
         {{-- ====================================== --}}
 
-        <div class="menu-title" id="dashboard-section">
+        @if (! $activeOicSession)
+            <div class="menu-title" id="dashboard-section">
 
-            DASHBOARD
+                DASHBOARD
 
-        </div>
+            </div>
 
-        <a
-            href="{{ route('school-admin.dashboard') }}"
-            class="menu-item {{ request()->is('school-admin/dashboard') ? 'active' : '' }}"
-        >
+            <a
+                href="{{ route('school-admin.dashboard') }}"
+                class="menu-item {{ request()->is('school-admin/dashboard') ? 'active' : '' }}"
+            >
 
-            <i data-lucide="layout-dashboard"></i>
+                <i data-lucide="layout-dashboard"></i>
 
-            <span>Overview</span>
+                <span>Overview</span>
 
-        </a>
+            </a>
+        @endif
 
         {{-- ====================================== --}}
         {{-- PROCUREMENT --}}
@@ -179,80 +186,107 @@
             @endif
         </a>
 
-        {{-- Request for Check Approvals retired from sidebar: RFCs are now auto-generated, signed, and sent to Accounting during Canvass Approval --}}
+        @if (! $activeOicSession)
+            {{-- Request for Check Approvals retired from sidebar: RFCs are now auto-generated, signed, and sent to Accounting during Canvass Approval --}}
 
-        <a
-            href="{{ route('school-admin.digital-signatures.history') }}"
-            class="menu-item {{ request()->is('school-admin/digital-signatures/history*') ? 'active' : '' }}"
-        >
-            <i data-lucide="history"></i>
-            <span>Signature History</span>
-        </a>
-
-        <a
-            href="{{ route('school-admin.approval-summary.index') }}"
-            class="menu-item {{ request()->is('school-admin/approval-summary*') ? 'active' : '' }}"
-        >
-            <i data-lucide="bar-chart-3"></i>
-            <span>Approval Summary</span>
-        </a>
-
-        {{-- ====================================== --}}
-        {{-- MONITORING --}}
-        {{-- ====================================== --}}
-
-        <div class="menu-title" id="monitoring-section">
-
-            MONITORING
-
-        </div>
-
-        <a
-            href="{{ route('school-admin.operations.procurement') }}"
-            class="menu-item {{ request()->is('school-admin/operations/procurement*') || request()->is('school-admin/operations/documents*') ? 'active' : '' }}"
-        >
-            <i data-lucide="git-branch"></i>
-            <span>Procurement</span>
-        </a>
-
-        <a
-            href="{{ route('school-admin.departments.index') }}"
-            class="menu-item {{ request()->is('school-admin/departments*') ? 'active' : '' }}"
-        >
-            <i data-lucide="building-2"></i>
-            <span>Departments</span>
-        </a>
-
-        @php
-            $equipmentLinks = [
-                ['url' => route('school-admin.operations.equipment'), 'active' => request()->is('school-admin/operations/equipment*'), 'icon' => 'monitor', 'label' => 'Equipment Inventory'],
-                ['url' => route('school-admin.operations.borrowing'), 'active' => request()->is('school-admin/operations/borrowing*'), 'icon' => 'hand-helping', 'label' => 'Borrowed Equipment'],
-                ['url' => route('school-admin.operations.schedules', ['filter' => 'overdue']), 'active' => request()->is('school-admin/operations/schedules*'), 'icon' => 'calendar-clock', 'label' => 'Overdue Schedules'],
-                ['url' => route('school-admin.disposal.index'), 'active' => request()->is('school-admin/disposal*'), 'icon' => 'trash-2', 'label' => 'Disposed Equipment'],
-            ];
-            $equipmentGroupActive = collect($equipmentLinks)->contains('active', true);
-        @endphp
-
-        <div class="menu-group {{ $equipmentGroupActive ? 'is-open' : '' }}" data-menu-group>
-            <button
-                type="button"
-                class="menu-item menu-group-toggle {{ $equipmentGroupActive ? 'active-parent' : '' }}"
-                data-menu-group-toggle
-                aria-expanded="{{ $equipmentGroupActive ? 'true' : 'false' }}"
+            <a
+                href="{{ route('school-admin.digital-signatures.history') }}"
+                class="menu-item {{ request()->is('school-admin/digital-signatures/history*') ? 'active' : '' }}"
             >
-                <i data-lucide="radar"></i>
-                <span>Equipment</span>
-                <i data-lucide="chevron-down" class="menu-group-chevron"></i>
-            </button>
-            <div class="menu-sub" @if(! $equipmentGroupActive) hidden @endif>
-                @foreach($equipmentLinks as $link)
-                    <a href="{{ $link['url'] }}" class="menu-sub-item {{ $link['active'] ? 'active' : '' }}">
-                        <i data-lucide="{{ $link['icon'] }}"></i>
-                        <span>{{ $link['label'] }}</span>
-                    </a>
-                @endforeach
+                <i data-lucide="history"></i>
+                <span>Signature History</span>
+            </a>
+
+            <a
+                href="{{ route('school-admin.approval-summary.index') }}"
+                class="menu-item {{ request()->is('school-admin/approval-summary*') ? 'active' : '' }}"
+            >
+                <i data-lucide="bar-chart-3"></i>
+                <span>Approval Summary</span>
+            </a>
+
+            {{-- ====================================== --}}
+            {{-- MONITORING --}}
+            {{-- ====================================== --}}
+
+            <div class="menu-title" id="monitoring-section">
+
+                MONITORING
+
             </div>
-        </div>
+
+            <a
+                href="{{ route('school-admin.operations.procurement') }}"
+                class="menu-item {{ request()->is('school-admin/operations/procurement*') || request()->is('school-admin/operations/documents*') ? 'active' : '' }}"
+            >
+                <i data-lucide="git-branch"></i>
+                <span>Procurement</span>
+            </a>
+
+            <a
+                href="{{ route('school-admin.departments.index') }}"
+                class="menu-item {{ request()->is('school-admin/departments*') ? 'active' : '' }}"
+            >
+                <i data-lucide="building-2"></i>
+                <span>Departments</span>
+            </a>
+
+            @php
+                $equipmentLinks = [
+                    ['url' => route('school-admin.operations.equipment'), 'active' => request()->is('school-admin/operations/equipment*'), 'icon' => 'monitor', 'label' => 'Equipment Inventory'],
+                    ['url' => route('school-admin.operations.borrowing'), 'active' => request()->is('school-admin/operations/borrowing*'), 'icon' => 'hand-helping', 'label' => 'Borrowed Equipment'],
+                    ['url' => route('school-admin.operations.schedules', ['filter' => 'overdue']), 'active' => request()->is('school-admin/operations/schedules*'), 'icon' => 'calendar-clock', 'label' => 'Overdue Schedules'],
+                    ['url' => route('school-admin.disposal.index'), 'active' => request()->is('school-admin/disposal*'), 'icon' => 'trash-2', 'label' => 'Disposed Equipment'],
+                ];
+                $equipmentGroupActive = collect($equipmentLinks)->contains('active', true);
+            @endphp
+
+            <div class="menu-group {{ $equipmentGroupActive ? 'is-open' : '' }}" data-menu-group>
+                <button
+                    type="button"
+                    class="menu-item menu-group-toggle {{ $equipmentGroupActive ? 'active-parent' : '' }}"
+                    data-menu-group-toggle
+                    aria-expanded="{{ $equipmentGroupActive ? 'true' : 'false' }}"
+                >
+                    <i data-lucide="radar"></i>
+                    <span>Equipment</span>
+                    <i data-lucide="chevron-down" class="menu-group-chevron"></i>
+                </button>
+                <div class="menu-sub" @if(! $equipmentGroupActive) hidden @endif>
+                    @foreach($equipmentLinks as $link)
+                        <a href="{{ $link['url'] }}" class="menu-sub-item {{ $link['active'] ? 'active' : '' }}">
+                            <i data-lucide="{{ $link['icon'] }}"></i>
+                            <span>{{ $link['label'] }}</span>
+                        </a>
+                    @endforeach
+                </div>
+            </div>
+
+            <div class="menu-title" id="delegation-section">
+                DELEGATION
+            </div>
+
+            <a
+                href="{{ route('school-admin.oic.index') }}"
+                class="menu-item {{ request()->is('school-admin/oic*') ? 'active' : '' }}"
+            >
+                <i data-lucide="key-round"></i>
+                <span>Officer-in-Charge</span>
+                @if ($saActiveOicPass)
+                    <span class="ml-auto inline-flex h-2 w-2 rounded-full bg-emerald-400" title="Active OIC: {{ $saActiveOicPass->oic_full_name }}"></span>
+                @endif
+            </a>
+        @else
+            <div class="mt-6 rounded-xl border border-amber-400/25 bg-amber-400/10 p-3.5 text-[11px] leading-relaxed text-amber-200">
+                <div class="font-bold uppercase tracking-wider text-amber-300">OIC Mode Active</div>
+                <p class="mt-1 text-slate-300">
+                    Access is restricted strictly to procurement approvals. Other modules are hidden for security.
+                </p>
+                <div class="mt-2 font-semibold text-amber-200">
+                    Expires: {{ \Carbon\Carbon::parse($activeOicSession->oic_expires_at)->format('M d, Y h:i A') }}
+                </div>
+            </div>
+        @endif
 
         {{-- ====================================== --}} 
         {{-- ACCOUNT --}}

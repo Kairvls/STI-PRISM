@@ -81,7 +81,7 @@ class RoomInspectionController extends Controller
             ->orderByRaw("CASE s.room_inspection_schedule_status WHEN 'Overdue' THEN 0 WHEN 'Active' THEN 1 ELSE 2 END")
             ->orderBy('s.room_inspection_schedule_next_date')
             ->orderBy('rooms_table.room_name')
-            ->paginate(12)
+            ->paginate(8)
             ->withQueryString();
 
         $schedules->getCollection()->transform(function ($row) {

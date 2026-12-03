@@ -105,7 +105,7 @@ class ReceivingReportController extends Controller
         $reports = $query
             ->orderByDesc('receiving_reports_table.receiving_report_created_at')
             ->orderByDesc('receiving_reports_table.receiving_report_id')
-            ->paginate(10)
+            ->paginate(8)
             ->withQueryString();
 
         $viewRrId = (int) ($request->query('view_rr') ?: 0);

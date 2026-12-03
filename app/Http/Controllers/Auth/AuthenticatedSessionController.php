@@ -60,10 +60,17 @@ class AuthenticatedSessionController extends Controller
      */
     public function destroy(Request $request): RedirectResponse
     {
+        $wasOic = \App\Support\OicSession::hasSession();
+        \App\Support\OicSession::clear();
         Auth::guard('web')->logout();
         $request->session()->invalidate();
         $request->session()->regenerateToken();
         AdminLoginGate::clearIntent();
+
+        if ($wasOic) {
+            return redirect()->route('oic.login')
+                ->with('status', 'You have signed out of Officer-in-Charge mode.');
+        }
 
         return redirect('/');
     }

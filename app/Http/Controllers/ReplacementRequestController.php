@@ -182,7 +182,7 @@ class ReplacementRequestController extends Controller
             ")
             ->orderByDesc('procurement_requests_table.procurement_request_created_at')
             ->orderByDesc('procurement_requests_table.procurement_request_id')
-            ->paginate(10)
+            ->paginate(8)
             ->withQueryString();
 
         ReplacementRequestBasket::attachToRequests($replacementRequests);

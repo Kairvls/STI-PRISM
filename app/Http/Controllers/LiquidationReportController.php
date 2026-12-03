@@ -72,7 +72,7 @@ class LiquidationReportController extends Controller
             'liquidation_reports_table.liquidation_report_status'
         )
             ->orderByDesc('liquidation_reports_table.liquidation_report_created_at')
-            ->paginate(10)
+            ->paginate(8)
             ->withQueryString();
 
         $viewLiqId = (int) ($request->query('view_liq') ?: 0);

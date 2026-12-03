@@ -68,7 +68,7 @@ class PurchaseOrderController extends Controller
             ->orderByRaw("CASE purchase_order_status WHEN 'Submitted' THEN 0 ELSE 1 END")
             ->orderByDesc('purchase_order_updated_at')
             ->orderByDesc('purchase_order_id')
-            ->paginate(15)
+            ->paginate(8)
             ->withQueryString();
 
         PurchaseOrderBasket::attachToOrders($orders->getCollection());

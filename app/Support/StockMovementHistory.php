@@ -26,7 +26,7 @@ class StockMovementHistory
         return Schema::hasTable('equipment_transfer_history_table');
     }
 
-    public static function paginate(Request $request, int $perPage = 10): ?LengthAwarePaginator
+    public static function paginate(Request $request, int $perPage = 8): ?LengthAwarePaginator
     {
         if (! self::available()) {
             return null;

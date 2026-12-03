@@ -1000,6 +1000,7 @@
     <link rel="stylesheet" href="{{ asset('css/list-soft-nav.css') }}?v=3">
     <link rel="stylesheet" href="{{ asset('css/sidebar-nav-fast.css') }}?v=3">
     <link rel="stylesheet" href="{{ asset('css/modal-backdrop-unified.css') }}?v=1">
+    <link rel="stylesheet" href="{{ asset('css/table-max-rows.css') }}?v=2">
     <script src="{{ asset('js/auto-filter.js') }}" defer></script>
     <script src="{{ asset('js/list-soft-nav.js') }}?v=3" defer></script>
     <script src="{{ asset('js/sidebar-nav-fast.js') }}?v=3" defer></script>
@@ -1007,6 +1008,7 @@
     <script src="{{ asset('js/signature-image.js') }}?v=2" defer></script>
     <script src="{{ asset('js/modal-backdrop-close.js') }}?v=2" defer></script>
     <script src="{{ asset('js/collapsible-signature-panels.js') }}?v=2" defer></script>
+    <script src="{{ asset('js/table-max-rows.js') }}?v=2" defer></script>
 
     @include('layouts.partials.floating-tip')
 

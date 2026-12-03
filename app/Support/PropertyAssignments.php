@@ -206,7 +206,7 @@ class PropertyAssignments
     /**
      * The people directory with each person's active item count.
      */
-    public static function peopleSummary(string $search = '', string $filter = 'all', ?int $departmentId = null, int $perPage = 20)
+    public static function peopleSummary(string $search = '', string $filter = 'all', ?int $departmentId = null, int $perPage = 8)
     {
         $departmentsReady = Departments::tableReady();
 
@@ -301,7 +301,7 @@ class PropertyAssignments
     /**
      * Office-type rooms plus any room that holds assigned property.
      */
-    public static function roomsSummary(string $search = '', int $perPage = 20)
+    public static function roomsSummary(string $search = '', int $perPage = 8)
     {
         $assigned = DB::table('property_assignments_table as pa')
             ->join('equipment_table as e', 'e.equipment_id', '=', 'pa.assignment_equipment_id')

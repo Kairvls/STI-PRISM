@@ -81,7 +81,7 @@ class EquipmentBrands
      *
      * @return \Illuminate\Contracts\Pagination\LengthAwarePaginator
      */
-    public static function manageList(?string $search = null, int $perPage = 15)
+    public static function manageList(?string $search = null, int $perPage = 8)
     {
         if (! self::tableReady()) {
             return new \Illuminate\Pagination\LengthAwarePaginator([], 0, $perPage);

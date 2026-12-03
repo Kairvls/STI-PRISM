@@ -206,6 +206,15 @@
                 <img src="https://upload.wikimedia.org/wikipedia/commons/4/44/Microsoft_logo.svg" alt="">
                 Log in with Office 365
             </a>
+
+            <div class="mt-4">
+                <a
+                    href="{{ route('oic.login') }}"
+                    class="inline-block text-xs font-semibold text-slate-500 transition hover:text-[#0025cc]"
+                >
+                    Acting as Officer-in-Charge (OIC)? Sign in with Key Pass →
+                </a>
+            </div>
         </div>
     </div>
 </body>

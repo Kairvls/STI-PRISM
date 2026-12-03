@@ -151,7 +151,7 @@ class Persons
         string $filter = 'active',
         ?int $departmentId = null,
         ?string $type = null,
-        int $perPage = 15
+        int $perPage = 8
     ): LengthAwarePaginator {
         $query = self::listQuery($search, $filter, $departmentId, $type);
 

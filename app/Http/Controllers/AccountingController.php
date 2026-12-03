@@ -357,11 +357,11 @@ class AccountingController extends Controller
             $records = $query
                 ->orderByRaw('IFNULL(authority_to_purchase_table.authority_purchase_submitted_at, authority_to_purchase_table.authority_purchase_updated_at) DESC')
                 ->orderByDesc('authority_to_purchase_table.authority_purchase_id')
-                ->paginate(15)
+                ->paginate(8)
                 ->withQueryString();
         } else {
             $records = $query->orderByDesc('authority_to_purchase_table.authority_purchase_updated_at')
-                ->paginate(15)
+                ->paginate(8)
                 ->withQueryString();
         }
 
@@ -998,7 +998,7 @@ class AccountingController extends Controller
         $records = $query
             ->orderByDesc('purchase_order_updated_at')
             ->orderByDesc('purchase_order_id')
-            ->paginate(15)
+            ->paginate(8)
             ->withQueryString();
 
         PurchaseOrderBasket::attachToOrders($records->getCollection());
@@ -1205,9 +1205,9 @@ class AccountingController extends Controller
         if (in_array($filter, ['incoming', 'funds'], true)) {
             DocumentUrgency::orderUrgentFirst($query, 'RFC');
             // Urgent first, then oldest waiting.
-            $records = $query->orderBy($this->rfcSortColumn())->paginate(15)->withQueryString();
+            $records = $query->orderBy($this->rfcSortColumn())->paginate(8)->withQueryString();
         } else {
-            $records = $query->orderByDesc($this->rfcSortColumn())->paginate(15)->withQueryString();
+            $records = $query->orderByDesc($this->rfcSortColumn())->paginate(8)->withQueryString();
         }
         $counts = [
             'all' => $this->countRfcAll(),
@@ -1692,7 +1692,7 @@ class AccountingController extends Controller
                 ELSE 2
             END', [now()->toDateString(), now()->toDateString()]);
         }
-        $records = $query->orderByDesc($this->liqSortColumn())->paginate(15)->withQueryString();
+        $records = $query->orderByDesc($this->liqSortColumn())->paginate(8)->withQueryString();
 
         // Preload items & attachments for reviewable records on this page so the Verify modal opens instantly (0ms)
         $reviewableIds = $records->getCollection()
@@ -2150,7 +2150,7 @@ class AccountingController extends Controller
 
             $items = $query
                 ->orderByDesc('notification_created_at')
-                ->paginate(15)
+                ->paginate(8)
                 ->withQueryString();
         } catch (\Throwable $e) {
             $items = new LengthAwarePaginator(collect(), 0, 15);

@@ -49,7 +49,7 @@ class SupplierController extends Controller
             $query->where('suppliers_table.supplier_is_blacklisted', $request->blacklisted === 'Yes' ? 1 : 0);
         }
 
-        $suppliers = $query->orderByDesc('suppliers_table.supplier_id')->paginate(10)->withQueryString();
+        $suppliers = $query->orderByDesc('suppliers_table.supplier_id')->paginate(8)->withQueryString();
 
         $supplierSummary = [
             'total' => (int) DB::table('suppliers_table')->count(),

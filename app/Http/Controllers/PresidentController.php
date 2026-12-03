@@ -376,7 +376,7 @@ class PresidentController extends Controller
         $pendingRis = $query
             ->orderByDesc('ris.ris_created_at')
             ->orderByDesc('ris.ris_id')
-            ->paginate(10)
+            ->paginate(8)
             ->withQueryString();
 
         // ================================
@@ -744,7 +744,7 @@ class PresidentController extends Controller
         $approvalHistoryRecords = $listQuery
             ->orderByDesc(DB::raw('COALESCE(log.approval_log_approved_at, ris.ris_approved_by_date)'))
             ->orderByDesc('ris.ris_id')
-            ->paginate(10)
+            ->paginate(8)
             ->withQueryString();
 
         $summary = $this->decisionReportsSummary($period, $dateFilter);
@@ -894,7 +894,7 @@ class PresidentController extends Controller
         $records = $query
             ->orderByDesc(DB::raw($orderExpr))
             ->orderByDesc('ris.ris_id')
-            ->paginate(10)
+            ->paginate(8)
             ->withQueryString();
 
         $this->attachDirectApprovalSupportingDocuments($records);

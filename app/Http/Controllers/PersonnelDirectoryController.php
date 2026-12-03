@@ -69,7 +69,7 @@ class PersonnelDirectoryController extends Controller
             ->orderByDesc(DB::raw('COALESCE(rc.reports_total, 0)'))
             ->orderByDesc('r.reporter_created_at')
             ->orderByDesc('r.reporter_id')
-            ->paginate(10)
+            ->paginate(8)
             ->withQueryString();
 
         if ($hasDepartment) {
@@ -130,7 +130,7 @@ class PersonnelDirectoryController extends Controller
                 'rooms_table.room_name'
             )
             ->orderByDesc('reports_table.report_submitted_at')
-            ->paginate(10, ['*'], 'records_page')
+            ->paginate(8, ['*'], 'records_page')
             ->withQueryString();
 
         return view('maintenance-personnel.personnel-directory.records', [

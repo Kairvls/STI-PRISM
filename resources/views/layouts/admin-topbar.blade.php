@@ -151,7 +151,16 @@
         </div>
     </div>
 
+    @php
+        $topbarOic = \App\Support\OicSession::active();
+    @endphp
     <div class="flex items-center gap-2">
+        @if ($topbarOic)
+            <span class="hidden items-center gap-1.5 rounded-full border border-amber-300 bg-amber-50 px-3 py-1 text-[11px] font-bold text-amber-800 sm:inline-flex">
+                <span class="h-1.5 w-1.5 rounded-full bg-amber-500"></span>
+                <span>OIC Pass · {{ \App\Support\OicSession::remainingLabel($topbarOic) }}</span>
+            </span>
+        @else
         @include('partials.handover-inbox-chip')
 
         <a
@@ -345,6 +354,7 @@
         </div>
 
         @include('partials.portal-switcher')
+        @endif
 
         <div class="relative">
             <button
@@ -355,9 +365,11 @@
             >
                 <div
                     data-user-avatar
-                    class="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-slate-900 text-sm font-medium text-white"
+                    class="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full {{ $topbarOic ? 'bg-amber-600' : 'bg-slate-900' }} text-sm font-medium text-white"
                 >
-                    @if ($topbarPictureUrl)
+                    @if ($topbarOic)
+                        {{ strtoupper(substr(trim((string) $topbarOic->oic_full_name), 0, 1)) ?: 'O' }}
+                    @elseif ($topbarPictureUrl)
                         <img
                             src="{{ $topbarPictureUrl }}?v={{ time() }}"
                             alt="{{ $topbarUser->user_full_name }}"
@@ -374,10 +386,10 @@
                      hides the name/role/chevron on ATP & RFC pages. --}}
                 <div class="admin-topbar-profile-meta min-w-0">
                     <p class="max-w-[180px] truncate text-sm font-medium text-slate-900">
-                        {{ $topbarUser->user_full_name }}
+                        {{ $topbarOic ? $topbarOic->oic_full_name : $topbarUser->user_full_name }}
                     </p>
-                    <p class="mt-0.5 max-w-[180px] truncate text-xs text-slate-500">
-                        {{ \App\Support\RoleAccess::primaryRoleLabel($topbarUser) }}
+                    <p class="mt-0.5 max-w-[180px] truncate text-xs {{ $topbarOic ? 'font-semibold text-amber-700' : 'text-slate-500' }}">
+                        {{ $topbarOic ? \App\Support\OicSession::shortRoleLabel($topbarOic) : \App\Support\RoleAccess::primaryRoleLabel($topbarUser) }}
                     </p>
                 </div>
 
@@ -395,9 +407,11 @@
                     <div class="flex items-center gap-3">
                         <div
                             data-user-avatar
-                            class="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-slate-900 text-sm font-medium text-white"
+                            class="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full {{ $topbarOic ? 'bg-amber-600' : 'bg-slate-900' }} text-sm font-medium text-white"
                         >
-                            @if ($topbarPictureUrl)
+                            @if ($topbarOic)
+                                {{ strtoupper(substr(trim((string) $topbarOic->oic_full_name), 0, 1)) ?: 'O' }}
+                            @elseif ($topbarPictureUrl)
                                 <img
                                     src="{{ $topbarPictureUrl }}?v={{ time() }}"
                                     alt="{{ $topbarUser->user_full_name }}"
@@ -410,15 +424,16 @@
 
                         <div class="min-w-0">
                             <p class="truncate text-sm font-medium text-slate-950">
-                                {{ $topbarUser->user_full_name }}
+                                {{ $topbarOic ? $topbarOic->oic_full_name : $topbarUser->user_full_name }}
                             </p>
                             <p class="mt-0.5 truncate text-xs text-slate-500">
-                                {{ $topbarUser->user_email_address }}
+                                {{ $topbarOic ? ('Acting for '.$topbarUser->user_full_name) : $topbarUser->user_email_address }}
                             </p>
                         </div>
                     </div>
                 </div>
 
+                @if (! $topbarOic)
                 <div class="p-2">
                     <a
                         href="{{ \App\Support\AdminPortal::route('profile') }}"
@@ -442,6 +457,7 @@
                         Campus Setup
                     </a>
                 </div>
+                @endif
 
                 <div class="border-t border-slate-100 p-2">
                     <form method="POST" action="{{ route('logout') }}">
