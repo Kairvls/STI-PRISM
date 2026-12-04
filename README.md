@@ -485,3 +485,5 @@ Keep completely hidden: In Storage, Borrowed, Disposed, Pending Disposal, Replac
 Show as disabled / non-selectable with a status pill: Under Maintenance ("Currently under maintenance") and For Replacement ("Queued for replacement") — so reporters immediately see "Oh, maintenance already knows about this projector" and don't file an unlisted duplicate.
 
 do we need to add a contingency funds? like on the canvassing we can add a amount about contingency funds then it will be in the ris like before the total amount like image 4 right? and that contingency amount will be added calculate in the total amount value or what then that amount will be fetch also in the rest like atp, rfc, then in rfc theres also a indicator like how much is the contingency fund right? or new rfc for contingency funds? or what
+
+should we make the pr handles everything? even when having multiple atps, rfc, rr right? in just one pr right? then remove the dv text on the pipeline arrow

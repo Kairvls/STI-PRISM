@@ -377,6 +377,7 @@
                         <th class="px-5 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">Request No.</th>
                         <th class="px-5 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">RR</th>
                         <th class="px-5 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">Employee</th>
+                        <th class="px-5 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">Date</th>
                         <th class="px-5 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">Status</th>
                         <th class="px-5 py-3 text-center text-xs font-medium uppercase tracking-wide text-gray-500">Actions</th>
                     </tr>
@@ -414,6 +415,15 @@
                             </td>
                             <td class="px-5 py-4 text-gray-600">{{ $liq->receiving_report_form_number ?? '-' }}</td>
                             <td class="px-5 py-4 text-gray-600">{{ $liq->liquidation_report_employee_name ?: '-' }}</td>
+                            <td class="whitespace-nowrap px-5 py-4 text-gray-600">
+                                @php
+                                    $liqDateVal = $liq->liquidation_report_date
+                                        ?? $liq->liquidation_report_submitted_at
+                                        ?? $liq->liquidation_report_created_at
+                                        ?? null;
+                                @endphp
+                                {{ $liqDateVal ? \Carbon\Carbon::parse($liqDateVal)->format('M d, Y') : '—' }}
+                            </td>
                             <td class="px-5 py-4">
                                 @php
                                     $liqRawStatus = trim((string) ($liq->liquidation_report_status ?? ''));

@@ -121,9 +121,11 @@
         @elseif($paper === 'rr' && !empty($rr))
             @include('partials.receiving-report-paper', [
                 'editable' => false,
+                'allowMultiSupplier' => true,
+                'paymentPath' => $paymentPath ?? null,
                 'rr' => $rr,
                 'rows' => collect($rows ?? [])->values(),
-                'showOrCard' => false,
+                'showOrCard' => true,
                 'showItemPhotos' => false,
                 'printId' => 'shared-rr-'.$rr->receiving_report_id,
             ])

@@ -8,6 +8,29 @@
         openRrGroups: {},
         toggleRrGroup(key) { this.openRrGroups[key] = !this.openRrGroups[key]; },
         isRrGroupOpen(key) { return !!this.openRrGroups[key]; },
+        groupViewOpen: false,
+        groupViewPr: '',
+        groupViewItems: [],
+        groupViewIdx: 0,
+        openGroupView(prLabel, items) {
+            this.groupViewPr = prLabel || 'Receiving Reports';
+            this.groupViewItems = (Array.isArray(items) ? items : []).map((it) => ({
+                id: Number(it.id),
+                rr: String(it.rr || ''),
+                supplier: String(it.supplier || 'Supplier'),
+                url: String(it.url || ''),
+            })).filter((it) => it.url !== '');
+            if (!this.groupViewItems.length) return;
+            this.groupViewIdx = 0;
+            this.groupViewOpen = true;
+            this.$nextTick(() => {
+                if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
+            });
+        },
+        selectGroupViewSlide(idx) {
+            if (!this.groupViewItems.length) return;
+            this.groupViewIdx = Math.max(0, Math.min(this.groupViewItems.length - 1, idx));
+        },
         batchScOpen: false,
         batchScPr: '',
         batchScItems: [],
@@ -131,6 +154,8 @@
             } else if (sharedName && !String(sharedName.value || '').trim()) {
                 sharedName.value = @js(auth()->user()->user_full_name ?? 'Receiving Officer');
             }
+            const retInput = form.querySelector('[data-ro-return-url]');
+            if (retInput) retInput.value = window.location.href;
             this.batchScSubmitting = true;
             form.submit();
         },
@@ -143,6 +168,72 @@
         signRr: null,
         signDirty: false,
         closeSignConfirm: false,
+        singleScConfirmOpen: false,
+        singleScConfirmSubmitting: false,
+        singleScConfirmMeta: { id: null, rr: '', supplier: '', payment: '', purchaser: 'Purchaser', needsLiq: false, good: 0, missing: 0, damaged: 0 },
+        openSingleScConfirm(id, rrLabel, supplier, payment, purchaser, needsLiq) {
+            const hidden = document.getElementById('scSigImage-' + id);
+            const hasSig = hidden && String(hidden.value || '').indexOf('data:image/') === 0;
+            if (!hasSig) {
+                if (typeof window.showMpToast === 'function') {
+                    showMpToast('Please add a signature (draw, upload, or pick a saved one) before confirming.', {
+                        title: 'Signature required',
+                        type: 'warning',
+                        timer: 3600
+                    });
+                } else {
+                    alert('Please add a signature before confirming Second Count.');
+                }
+                return;
+            }
+            let good = 0, missing = 0, damaged = 0;
+            const form = document.querySelector('[data-second-count-form=' + JSON.stringify(String(id)) + ']');
+            if (form) {
+                form.querySelectorAll('[data-single-inspect-row]').forEach((tr) => {
+                    const ordAttr = tr.getAttribute('data-ordered');
+                    const recInput = tr.querySelector('input[name^=received]');
+                    const dmgInput = tr.querySelector('input[name^=damaged]');
+                    const rec = Math.max(0, Number(recInput ? recInput.value : 0) || 0);
+                    const dmg = Math.max(0, Math.min(rec, Number(dmgInput ? dmgInput.value : 0) || 0));
+                    good += Math.max(0, rec - dmg);
+                    damaged += dmg;
+                    if (ordAttr !== null && ordAttr !== '') {
+                        const ord = Math.max(0, Number(ordAttr) || 0);
+                        if (rec < ord) missing += (ord - rec);
+                    }
+                });
+            }
+            this.singleScConfirmMeta = {
+                id: id,
+                rr: rrLabel || ('RR-' + id),
+                supplier: supplier || 'Supplier',
+                payment: payment || '',
+                purchaser: purchaser || 'Purchaser',
+                needsLiq: !!needsLiq,
+                good: good,
+                missing: missing,
+                damaged: damaged,
+            };
+            this.singleScConfirmSubmitting = false;
+            this.singleScConfirmOpen = true;
+            this.$nextTick(() => {
+                if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
+            });
+        },
+        submitSingleScConfirm() {
+            const id = this.singleScConfirmMeta && this.singleScConfirmMeta.id;
+            if (!id || this.singleScConfirmSubmitting) return;
+            const form = document.querySelector('[data-second-count-form=' + JSON.stringify(String(id)) + ']');
+            if (!form) return;
+            const nameInput = document.getElementById('scName-' + id);
+            if (nameInput && !String(nameInput.value || '').trim()) {
+                nameInput.value = @js(auth()->user()->user_full_name ?? auth()->user()->user_username ?? 'Receiving Officer');
+            }
+            const retInput = form.querySelector('[data-ro-return-url]');
+            if (retInput) retInput.value = window.location.href;
+            this.singleScConfirmSubmitting = true;
+            form.submit();
+        },
         requestCloseSign() {
             if (!this.signDirty) {
                 this.signOpen = false;
@@ -404,10 +495,21 @@
                                             <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-blue-200 bg-blue-50 text-[#0025cc]">
                                                 <i data-lucide="layers" class="h-4 w-4"></i>
                                             </div>
+                                            @php
+                                                $roGrpReqNorm = \App\Support\RequestExplorer::normalize((string) ($roGroup['request_no'] ?? ''));
+                                                $roGrpPrSummary = ($prSummaries ?? [])[$roGrpReqNorm] ?? null;
+                                                $roGrpTotalLegs = (int) ($roGrpPrSummary['total_legs'] ?? 0);
+                                                $roGrpDoneLegs = (int) ($roGrpPrSummary['completed_legs'] ?? 0);
+                                            @endphp
                                             <div>
                                                 <div class="flex flex-wrap items-center gap-2">
                                                     <p class="font-semibold text-slate-950">{{ $roGroup['request_no'] }}</p>
                                                     <span class="inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-[#0025cc]">{{ $roGroupCount }} RRs</span>
+                                                    @if($roGrpTotalLegs > 0)
+                                                        <span class="inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold {{ !empty($roGrpPrSummary['is_complete']) ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-slate-200 bg-white text-slate-700' }}" title="Overall PR completion across all supplier legs">
+                                                            PR: {{ $roGrpDoneLegs }}/{{ $roGrpTotalLegs }} done
+                                                        </span>
+                                                    @endif
                                                     @include('partials.ris-urgency-badge', ['urgent' => $roGroupUrgent, 'size' => 'sm'])
                                                 </div>
                                                 <p class="mt-0.5 text-[11px] text-slate-400">Click to expand individual RRs</p>
@@ -489,6 +591,24 @@
                                                     <span class="absolute -right-1.5 -top-1.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-bold leading-none text-white ring-2 ring-white">{{ $roGrpRevCount }}</span>
                                                 </button>
                                             @endif
+                                            @php
+                                                $roGrpViewItems = $roGroupRows->map(fn ($x) => [
+                                                    'id' => (int) $x->receiving_report_id,
+                                                    'rr' => (string) ($x->receiving_report_form_number ?: ('RR #'.$x->receiving_report_id)),
+                                                    'supplier' => (string) ($x->receiving_report_received_from ?: 'Supplier'),
+                                                    'url' => url('/receiving/reports/'.$x->receiving_report_id.'/print'),
+                                                ])->values()->all();
+                                            @endphp
+                                            <button
+                                                type="button"
+                                                @click.stop='openGroupView(@json($roGroup["request_no"] ?: "Receiving Reports"), @json($roGrpViewItems))'
+                                                class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 hover:text-slate-900"
+                                                data-tip="View RRs in this group"
+                                                data-tip-place="above"
+                                                aria-label="View RRs in this group"
+                                            >
+                                                <i data-lucide="eye" class="h-4 w-4"></i>
+                                            </button>
                                             <button
                                                 type="button"
                                                 @click.stop="toggleRrGroup('{{ $roGroupKey }}')"
@@ -716,6 +836,9 @@
                             @endphp
                             <div class="flex flex-wrap items-center gap-2">
                                 <h3 class="text-xl font-semibold">{{ $rr->receiving_report_form_number }}</h3>
+                                @if(filled($rr->receiving_report_request_no ?? null))
+                                    @include('partials.procurement-request-no', ['requestNo' => $rr->receiving_report_request_no, 'inline' => true, 'showLabel' => false])
+                                @endif
                                 @include('partials.ris-urgency-badge', [
                                     'urgent' => \App\Support\DocumentUrgency::isUrgent('RR', $rr),
                                     'title' => 'Inherited from linked RIS',
@@ -739,7 +862,7 @@
                         'statusHint' => \App\Support\DocumentLineage::reviewHint($rr->receiving_report_status ?? null, null, 'rr'),
                     ])
                     <div class="bg-gray-100 p-6">
-                        @include('partials.receiving-report-paper', ['editable' => false, 'rr' => $rr, 'rows' => $rrItems, 'printId' => 'rr-print-'.$rr->receiving_report_id])
+                        @include('partials.receiving-report-paper', ['editable' => false, 'allowMultiSupplier' => true, 'rr' => $rr, 'rows' => $rrItems, 'printId' => 'rr-print-'.$rr->receiving_report_id])
                     </div>
                 </div>
             </div>
@@ -767,17 +890,63 @@
                         data-second-count-form="{{ $rr->receiving_report_id }}"
                     >
                         @csrf
+                        <input type="hidden" name="return_url" data-ro-return-url value="{{ request()->fullUrl() }}">
                         <input type="hidden" name="signature_image" id="scSigImage-{{ $rr->receiving_report_id }}" value="">
 
-                        <div class="flex items-center justify-between gap-3 border-b px-6 py-5">
+                        @php
+                            $scFundPath = \App\Support\ProcurementPaymentPath::normalize(
+                                $rr->authority_purchase_payment_path ?? ($rr->request_check_funding_type ?? null)
+                            );
+                            $scFundLabel = \App\Support\ProcurementPaymentPath::label($scFundPath);
+                            $scIsCa = \App\Support\ProcurementPaymentPath::requiresLiquidation($scFundPath);
+                            $scOrPath = $rr->receiving_report_or_attachment_path ?? null;
+                            $scOrName = $rr->receiving_report_or_attachment_name ?? null;
+                            $scRemarks = trim((string) ($rr->receiving_report_remarks ?? ''));
+                        @endphp
+                        <div class="flex items-start justify-between gap-3 border-b px-6 py-5">
                             <div>
-                                <h3 class="text-xl font-semibold">Confirm Second Count</h3>
-                                <p class="text-sm text-gray-500">{{ $rr->receiving_report_form_number }} · Sign Second Count on the document below</p>
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <h3 class="text-xl font-semibold">Confirm Second Count</h3>
+                                    @if(filled($rr->receiving_report_request_no ?? null))
+                                        @include('partials.procurement-request-no', ['requestNo' => $rr->receiving_report_request_no, 'inline' => true, 'showLabel' => false])
+                                    @endif
+                                    @include('partials.ris-urgency-badge', [
+                                        'urgent' => \App\Support\DocumentUrgency::isUrgent('RR', $rr),
+                                        'size' => 'sm',
+                                        'title' => 'Inherited from linked RIS',
+                                    ])
+                                    @if($scFundLabel && $scFundLabel !== 'Not chosen')
+                                        <span class="inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold ring-1 ring-inset {{ $scIsCa ? 'bg-violet-50 text-violet-800 ring-violet-200' : 'bg-blue-50 text-[#0025cc] ring-blue-200' }}">{{ $scFundLabel }} RR</span>
+                                    @endif
+                                    @if($scOrPath)
+                                        <a
+                                            href="{{ asset('storage/'.$scOrPath) }}"
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            class="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 transition hover:bg-emerald-100"
+                                            title="{{ $scOrName ?: 'View Official Receipt' }}"
+                                        >
+                                            <i data-lucide="file-check-2" class="h-3 w-3"></i>
+                                            View OR
+                                        </a>
+                                    @else
+                                        <span class="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-700">
+                                            No OR attached
+                                        </span>
+                                    @endif
+                                </div>
+                                <p class="mt-1 text-sm text-gray-500">{{ $rr->receiving_report_form_number }} · {{ $rr->receiving_report_received_from ?: 'Supplier' }} · Sign Second Count on the document below</p>
                             </div>
-                            <button type="button" @click="requestCloseSign()" class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-gray-200 bg-gray-50 text-gray-600 hover:bg-gray-100" title="Close" aria-label="Close">
+                            <button type="button" @click="requestCloseSign()" class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-gray-200 bg-gray-50 text-gray-600 hover:bg-gray-100" title="Close" aria-label="Close">
                                 <i data-lucide="x" class="h-4 w-4"></i>
                             </button>
                         </div>
+
+                        @include('partials.document-lineage', [
+                            'lineage' => \App\Support\DocumentLineage::forRr((int) $rr->receiving_report_id),
+                            'currentType' => 'RR',
+                            'statusHint' => \App\Support\DocumentLineage::reviewHint($rr->receiving_report_status ?? null, null, 'rr'),
+                        ])
 
                         <div class="bg-gray-100 p-6">
                             <div class="mx-auto mb-4 w-full max-w-[1095px]">
@@ -884,11 +1053,23 @@
                                             $ord = $line->receiving_report_item_ordered_qty !== null ? (int) $line->receiving_report_item_ordered_qty : null;
                                             $qty = (int) ($line->receiving_report_item_quantity ?? 0);
                                             $dmg = \App\Support\BackOrders::damagedQty($line);
+                                            $lineSerials = trim((string) ($line->receiving_report_item_serial_number ?? '')) !== ''
+                                                ? array_values(array_filter(array_map('trim', preg_split('/[\r\n,;]+/', (string) $line->receiving_report_item_serial_number) ?: []), fn ($s) => $s !== ''))
+                                                : [];
+                                            $dmgUnits = [];
+                                            if ($dmg > 0 && preg_match_all('/#(\d+)/', (string) ($line->receiving_report_item_condition_remarks ?? ''), $mDmg)) {
+                                                $dmgUnits = collect($mDmg[1])->map(fn ($n) => (int) $n)->filter(fn ($n) => $n >= 1 && $n <= $qty)->unique()->sort()->values()->all();
+                                            }
+                                            if ($dmg > 0 && count($dmgUnits) !== $dmg) {
+                                                $dmgUnits = range(1, min($dmg, max(1, $qty)));
+                                            }
                                             return [
                                                 'id' => (int) $line->receiving_report_item_id,
                                                 'ordered' => $ord,
                                                 'delivered' => $qty,
                                                 'damaged' => $dmg,
+                                                'serials' => $lineSerials,
+                                                'damagedUnits' => $dmgUnits,
                                             ];
                                         })->values()->all();
                                     @endphp
@@ -896,6 +1077,44 @@
                                         class="mt-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm shadow-slate-900/5"
                                         x-data="{
                                             rows: @js($inspectInitRows),
+                                            maxOrderedOf(r) {
+                                                if (r.ordered === null || r.ordered === '' || typeof r.ordered === 'undefined') return 999999;
+                                                return Math.max(0, Math.floor(Number(r.ordered) || 0));
+                                            },
+                                            clampDelivered(r, el, finalize = false) {
+                                                const raw = el ? String(el.value ?? '').trim() : String(r.delivered ?? '').trim();
+                                                if (raw === '' && !finalize) {
+                                                    r.delivered = 0;
+                                                    if (Number(r.damaged) > 0) r.damaged = 0;
+                                                    this.syncUnitsFromCount(r);
+                                                    return;
+                                                }
+                                                const maxOrd = this.maxOrderedOf(r);
+                                                let val = Math.floor(Number(raw));
+                                                if (!Number.isFinite(val) || val < 0) val = 0;
+                                                if (val > maxOrd) val = maxOrd;
+                                                r.delivered = val;
+                                                if (el && el.value !== String(val)) el.value = String(val);
+                                                let dmg = Math.floor(Number(r.damaged) || 0);
+                                                if (dmg < 0) dmg = 0;
+                                                if (dmg > val) r.damaged = val;
+                                                this.syncUnitsFromCount(r);
+                                            },
+                                            clampDamaged(r, el, finalize = false) {
+                                                const raw = el ? String(el.value ?? '').trim() : String(r.damaged ?? '').trim();
+                                                if (raw === '' && !finalize) {
+                                                    r.damaged = 0;
+                                                    this.syncUnitsFromCount(r);
+                                                    return;
+                                                }
+                                                const maxDmg = Math.min(this.maxOrderedOf(r), Math.max(0, Math.floor(Number(r.delivered) || 0)));
+                                                let val = Math.floor(Number(raw));
+                                                if (!Number.isFinite(val) || val < 0) val = 0;
+                                                if (val > maxDmg) val = maxDmg;
+                                                r.damaged = val;
+                                                if (el && el.value !== String(val)) el.value = String(val);
+                                                this.syncUnitsFromCount(r);
+                                            },
                                             goodOf(r) {
                                                 const d = Math.max(0, Number(r.delivered) || 0);
                                                 const b = Math.max(0, Math.min(d, Number(r.damaged) || 0));
@@ -910,6 +1129,32 @@
                                             damagedOf(r) {
                                                 const d = Math.max(0, Number(r.delivered) || 0);
                                                 return Math.max(0, Math.min(d, Number(r.damaged) || 0));
+                                            },
+                                            isUnitDamaged(r, unitNum) {
+                                                return Array.isArray(r.damagedUnits) && r.damagedUnits.includes(unitNum);
+                                            },
+                                            toggleUnitDamaged(r, unitNum) {
+                                                if (!Array.isArray(r.damagedUnits)) r.damagedUnits = [];
+                                                const idx = r.damagedUnits.indexOf(unitNum);
+                                                if (idx >= 0) r.damagedUnits.splice(idx, 1);
+                                                else r.damagedUnits.push(unitNum);
+                                                r.damagedUnits.sort((a, b) => a - b);
+                                                r.damaged = r.damagedUnits.length;
+                                            },
+                                            syncUnitsFromCount(r) {
+                                                const d = Math.max(0, Number(r.delivered) || 0);
+                                                const target = Math.max(0, Math.min(d, Number(r.damaged) || 0));
+                                                if (!Array.isArray(r.damagedUnits)) r.damagedUnits = [];
+                                                r.damagedUnits = r.damagedUnits.filter((n) => n >= 1 && n <= d).sort((a, b) => a - b);
+                                                while (r.damagedUnits.length > target) r.damagedUnits.pop();
+                                                for (let u = 1; u <= d && r.damagedUnits.length < target; u++) {
+                                                    if (!r.damagedUnits.includes(u)) r.damagedUnits.push(u);
+                                                }
+                                                r.damagedUnits.sort((a, b) => a - b);
+                                            },
+                                            unitIndices(r) {
+                                                const d = Math.max(0, Math.min(10, Number(r.delivered) || 0));
+                                                return Array.from({ length: d }, (_, i) => i + 1);
                                             },
                                             get totalGood() { return this.rows.reduce((s, r) => s + this.goodOf(r), 0); },
                                             get totalMissing() { return this.rows.reduce((s, r) => s + this.missingOf(r), 0); },
@@ -971,7 +1216,7 @@
                                                             $lineDamaged = \App\Support\BackOrders::damagedQty($line);
                                                             $lineLabel = $inspectLabels[(int) ($line->receiving_report_item_back_order_id ?? 0)] ?? null;
                                                         @endphp
-                                                        <tr class="{{ $lineLabel ? 'bg-sky-50/50' : '' }}">
+                                                        <tr data-single-inspect-row data-ordered="{{ $lineOrdered !== null ? (int) $lineOrdered : '' }}" class="{{ $lineLabel ? 'bg-sky-50/50' : '' }}">
                                                             <td class="py-2 pr-3 text-gray-800">
                                                                 {{ $line->receiving_report_item_article ?: 'Item' }}
                                                                 @if($lineLabel)
@@ -986,8 +1231,12 @@
                                                                     min="0"
                                                                     @if($lineOrdered !== null) max="{{ (int) $lineOrdered }}" @endif
                                                                     step="1"
+                                                                    inputmode="numeric"
                                                                     name="received[{{ $line->receiving_report_item_id }}]"
                                                                     x-model.number="rows[{{ $idx }}].delivered"
+                                                                    @keydown="if (['e','E','+','-','.'].includes($event.key)) $event.preventDefault()"
+                                                                    @input="clampDelivered(rows[{{ $idx }}], $event.target, false)"
+                                                                    @blur="clampDelivered(rows[{{ $idx }}], $event.target, true)"
                                                                     value="{{ $lineQty }}"
                                                                     class="h-9 w-full rounded-lg border border-gray-300 px-2 text-center text-sm"
                                                                 >
@@ -996,13 +1245,18 @@
                                                                 <input
                                                                     type="number"
                                                                     min="0"
-                                                                    :max="Math.max(0, Number(rows[{{ $idx }}].delivered) || 0)"
+                                                                    :max="Math.min(maxOrderedOf(rows[{{ $idx }}]), Math.max(0, Number(rows[{{ $idx }}].delivered) || 0))"
                                                                     step="1"
+                                                                    inputmode="numeric"
                                                                     name="damaged[{{ $line->receiving_report_item_id }}]"
                                                                     x-model.number="rows[{{ $idx }}].damaged"
+                                                                    @keydown="if (['e','E','+','-','.'].includes($event.key)) $event.preventDefault()"
+                                                                    @input="clampDamaged(rows[{{ $idx }}], $event.target, false)"
+                                                                    @blur="clampDamaged(rows[{{ $idx }}], $event.target, true)"
                                                                     value="{{ $lineDamaged }}"
                                                                     class="h-9 w-full rounded-lg border border-gray-300 px-2 text-center text-sm"
                                                                 >
+                                                                <input type="hidden" name="damaged_units[{{ $line->receiving_report_item_id }}]" :value="(rows[{{ $idx }}].damagedUnits || []).join(',')">
                                                             </td>
                                                             <td class="py-2 pr-3 text-center">
                                                                 <span
@@ -1035,6 +1289,29 @@
                                                                 >
                                                             </td>
                                                         </tr>
+                                                        <tr x-show="rows[{{ $idx }}].delivered > 0 && rows[{{ $idx }}].delivered <= 10 && (rows[{{ $idx }}].delivered > 1 || (rows[{{ $idx }}].serials && rows[{{ $idx }}].serials.length > 0))" class="bg-slate-50/70">
+                                                            <td colspan="8" class="px-3 py-2">
+                                                                <div class="flex flex-wrap items-center gap-2 text-xs">
+                                                                    <span class="font-semibold text-slate-500">Per-unit condition:</span>
+                                                                    <template x-for="uNum in unitIndices(rows[{{ $idx }}])" :key="'u-' + {{ $line->receiving_report_item_id }} + '-' + uNum">
+                                                                        <button
+                                                                            type="button"
+                                                                            @click="toggleUnitDamaged(rows[{{ $idx }}], uNum)"
+                                                                            class="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition"
+                                                                            :class="isUnitDamaged(rows[{{ $idx }}], uNum) ? 'border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100' : 'border-emerald-200 bg-white text-slate-700 hover:bg-emerald-50'"
+                                                                            title="Click to toggle Good / Damaged"
+                                                                        >
+                                                                            <span class="font-mono text-[11px]" x-text="(rows[{{ $idx }}].serials && rows[{{ $idx }}].serials[uNum - 1]) ? rows[{{ $idx }}].serials[uNum - 1] : ('Unit #' + uNum)"></span>
+                                                                            <span
+                                                                                class="rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none"
+                                                                                :class="isUnitDamaged(rows[{{ $idx }}], uNum) ? 'bg-rose-200/80 text-rose-800' : 'bg-emerald-100 text-emerald-700'"
+                                                                                x-text="isUnitDamaged(rows[{{ $idx }}], uNum) ? 'Damaged' : 'Good'"
+                                                                            ></span>
+                                                                        </button>
+                                                                    </template>
+                                                                </div>
+                                                            </td>
+                                                        </tr>
                                                     @endforeach
                                                 </tbody>
                                             </table>
@@ -1045,7 +1322,9 @@
 
                             @include('partials.receiving-report-paper', [
                                 'editable' => false,
+                                'allowMultiSupplier' => true,
                                 'signSecondCount' => true,
+                                'hideInlineRemarks' => true,
                                 'rr' => $rr,
                                 'rows' => $rrItems,
                                 'officerName' => auth()->user()->user_full_name ?? 'Receiving Officer',
@@ -1054,18 +1333,255 @@
                                 'printClass' => '',
                             ])
 
+                            <div class="mx-auto mt-4 w-full max-w-[1095px] rounded-xl border border-slate-200 bg-white px-4 py-3.5 shadow-sm shadow-slate-900/5">
+                                <div class="flex items-center justify-between gap-2">
+                                    <p class="text-xs font-semibold text-slate-700">Remarks <span class="font-normal text-slate-400">(from Purchaser)</span></p>
+                                </div>
+                                @if($scRemarks !== '')
+                                    <div class="mt-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2 text-sm leading-relaxed text-slate-800 whitespace-pre-wrap break-words">{{ $scRemarks }}</div>
+                                @else
+                                    <div class="mt-2 rounded-lg border border-slate-200 bg-slate-50/60 px-3 py-2 text-sm text-slate-400">No remarks provided.</div>
+                                @endif
+                            </div>
+
                             <div id="roSigSlot-{{ $rr->receiving_report_id }}" class="mx-auto mt-4 w-full max-w-[1095px] min-w-0"></div>
                         </div>
 
                         <div class="flex items-center justify-end gap-2 border-t border-gray-200 bg-white px-6 py-4">
                             <button type="button" @click="requestCloseSign()" class="rounded-lg px-4 py-2.5 text-sm font-medium text-gray-700 transition hover:text-gray-900">Cancel</button>
-                            <button type="submit" class="rounded-lg bg-[#0025cc] px-4 py-2.5 text-sm font-medium text-white transition hover:bg-blue-800">Confirm Second Count</button>
+                            <button
+                                type="button"
+                                @click="openSingleScConfirm({{ $rr->receiving_report_id }}, @js($rr->receiving_report_form_number ?: 'RR-'.$rr->receiving_report_id), @js($rr->receiving_report_received_from ?: ($rr->supplier_name ?: 'Supplier')), @js($scFundLabel && $scFundLabel !== 'Not chosen' ? $scFundLabel : ''), @js(\App\Support\WorkflowNotifier::recipientName($rr->receiving_report_submitted_by ?? null, 'the Purchaser')), {{ $scIsCa ? 'true' : 'false' }})"
+                                class="rounded-lg bg-[#0025cc] px-4 py-2.5 text-sm font-medium text-white transition hover:bg-blue-800"
+                            >
+                                Confirm Second Count
+                            </button>
                         </div>
                     </form>
                 </div>
             </div>
         @endif
     @endforeach
+
+    {{-- SINGLE SECOND COUNT CONFIRMATION MODAL --}}
+    <div
+        x-show="singleScConfirmOpen"
+        x-cloak
+        class="fixed inset-0 flex items-center justify-center bg-black/55 p-4"
+        style="z-index: 99999;"
+        @keydown.escape.window="if (singleScConfirmOpen && !singleScConfirmSubmitting) singleScConfirmOpen = false"
+        @click.self="if (!singleScConfirmSubmitting) singleScConfirmOpen = false"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="single-sc-confirm-title"
+    >
+        <div @click.stop class="w-full max-w-lg overflow-hidden rounded-2xl bg-white shadow-2xl">
+            <div class="flex items-start justify-between gap-4 border-b border-slate-100 px-6 py-5">
+                <div class="flex items-center gap-3.5">
+                    <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-blue-200 bg-blue-50 text-[#0025cc]">
+                        <i data-lucide="clipboard-check" class="h-5 w-5"></i>
+                    </div>
+                    <div>
+                        <h3 id="single-sc-confirm-title" class="text-base font-bold text-slate-900">Confirm Second Count?</h3>
+                        <p class="mt-0.5 text-xs text-slate-500">
+                            <span class="font-semibold text-slate-700" x-text="singleScConfirmMeta.rr"></span>
+                            <span> · </span>
+                            <span x-text="singleScConfirmMeta.supplier"></span>
+                        </p>
+                    </div>
+                </div>
+                <button
+                    type="button"
+                    @click="if (!singleScConfirmSubmitting) singleScConfirmOpen = false"
+                    class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
+                    aria-label="Close confirmation"
+                >
+                    <i data-lucide="x" class="h-4 w-4"></i>
+                </button>
+            </div>
+
+            <div class="space-y-4 px-6 py-5">
+                {{-- Prominent Inspection Result Banner --}}
+                <div
+                    class="rounded-xl border-2 p-4"
+                    :style="(singleScConfirmMeta.missing + singleScConfirmMeta.damaged) > 0
+                        ? 'background:#fffbeb;border-color:#f59e0b;'
+                        : 'background:#ecfdf5;border-color:#10b981;'"
+                >
+                    <div class="flex items-center justify-between gap-3">
+                        <div class="flex items-center gap-2.5">
+                            <span
+                                class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-white shadow-sm"
+                                :style="(singleScConfirmMeta.missing + singleScConfirmMeta.damaged) > 0 ? 'background:#d97706;' : 'background:#059669;'"
+                            >
+                                <i data-lucide="check" class="h-4 w-4" x-show="(singleScConfirmMeta.missing + singleScConfirmMeta.damaged) === 0"></i>
+                                <i data-lucide="alert-triangle" class="h-4 w-4" x-show="(singleScConfirmMeta.missing + singleScConfirmMeta.damaged) > 0"></i>
+                            </span>
+                            <div>
+                                <p
+                                    class="text-[10px] font-bold uppercase tracking-wider"
+                                    :style="(singleScConfirmMeta.missing + singleScConfirmMeta.damaged) > 0 ? 'color:#b45309;' : 'color:#047857;'"
+                                >Inspection Result</p>
+                                <p
+                                    class="text-base font-extrabold leading-tight"
+                                    :style="(singleScConfirmMeta.missing + singleScConfirmMeta.damaged) > 0 ? 'color:#92400e;' : 'color:#065f46;'"
+                                    x-text="(singleScConfirmMeta.missing + singleScConfirmMeta.damaged) > 0 ? 'Partial Receive (Back Order)' : 'Completed'"
+                                ></p>
+                            </div>
+                        </div>
+                        <span
+                            class="inline-flex items-center rounded-full px-3 py-1 text-xs font-bold text-white shadow-sm"
+                            :style="(singleScConfirmMeta.missing + singleScConfirmMeta.damaged) > 0 ? 'background:#d97706;' : 'background:#059669;'"
+                            x-text="(singleScConfirmMeta.missing + singleScConfirmMeta.damaged) > 0 ? 'Incomplete' : 'All Good'"
+                        ></span>
+                    </div>
+                    <div class="mt-3 flex flex-wrap items-center gap-2 text-xs">
+                        <span class="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-white px-2.5 py-1 font-semibold text-emerald-800">
+                            Good to inventory: <span class="tabular-nums font-bold" x-text="singleScConfirmMeta.good"></span>
+                        </span>
+                        <template x-if="singleScConfirmMeta.missing > 0">
+                            <span class="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-white px-2.5 py-1 font-semibold text-amber-800">
+                                Missing: <span class="tabular-nums font-bold" x-text="singleScConfirmMeta.missing"></span>
+                            </span>
+                        </template>
+                        <template x-if="singleScConfirmMeta.damaged > 0">
+                            <span class="inline-flex items-center gap-1 rounded-lg border border-rose-300 bg-white px-2.5 py-1 font-semibold text-rose-700">
+                                Damaged: <span class="tabular-nums font-bold" x-text="singleScConfirmMeta.damaged"></span>
+                            </span>
+                        </template>
+                    </div>
+                </div>
+
+                {{-- Where this RR will be sent next --}}
+                <div class="rounded-xl border border-slate-200 bg-slate-50/80 p-3.5 text-xs">
+                    <p class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Where it will be sent</p>
+                    <ul class="mt-2 space-y-1.5 text-slate-700">
+                        <li class="flex items-start gap-2">
+                            <i data-lucide="send" class="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#0025cc]"></i>
+                            <span>
+                                <span class="font-semibold text-slate-900">Purchaser (<span x-text="singleScConfirmMeta.purchaser"></span>):</span>
+                                <span
+                                    x-text="(singleScConfirmMeta.missing + singleScConfirmMeta.damaged) > 0
+                                        ? 'Sent back as Incomplete with open Back Order(s) for replacement delivery.'
+                                        : (singleScConfirmMeta.needsLiq
+                                            ? 'Sent back as Completed so the Purchaser can prepare the Liquidation Report.'
+                                            : 'Marked Completed and returned to Purchaser records (no Liquidation required).')"
+                                ></span>
+                            </span>
+                        </li>
+                        <template x-if="singleScConfirmMeta.good > 0">
+                            <li class="flex items-start gap-2">
+                                <i data-lucide="package-check" class="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600"></i>
+                                <span>
+                                    <span class="font-semibold text-slate-900">System Administrator (Inventory):</span>
+                                    <span><span class="font-semibold tabular-nums" x-text="singleScConfirmMeta.good"></span> verified good unit(s) queued to Add to Inventory.</span>
+                                </span>
+                            </li>
+                        </template>
+                    </ul>
+                </div>
+            </div>
+
+            <div class="flex items-center justify-end gap-2.5 border-t border-slate-100 bg-slate-50/70 px-6 py-4">
+                <button
+                    type="button"
+                    @click="singleScConfirmOpen = false"
+                    :disabled="singleScConfirmSubmitting"
+                    class="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
+                >
+                    Cancel
+                </button>
+                <button
+                    type="button"
+                    @click="submitSingleScConfirm()"
+                    :disabled="singleScConfirmSubmitting"
+                    class="inline-flex items-center gap-2 rounded-lg bg-[#0025cc] px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800 disabled:opacity-60"
+                >
+                    <span x-text="singleScConfirmSubmitting ? 'Confirming...' : 'Yes, Confirm Second Count'"></span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    {{-- GROUP VIEW RRS CAROUSEL MODAL --}}
+    <div
+        x-show="groupViewOpen"
+        x-cloak
+        class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+        @keydown.escape.window="if (groupViewOpen) groupViewOpen = false"
+        @click="groupViewOpen = false"
+    >
+        <div @click.stop class="flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-xl bg-white shadow-2xl">
+            <div class="flex items-center justify-between gap-3 border-b border-slate-200 px-5 py-3.5">
+                <div class="min-w-0">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <h3 class="truncate text-base font-semibold text-slate-900" x-text="groupViewPr"></h3>
+                        <span
+                            class="inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-xs font-bold text-[#0025cc]"
+                            x-text="groupViewItems.length + (groupViewItems.length === 1 ? ' RR' : ' RRs')"
+                        ></span>
+                    </div>
+                    <p
+                        class="mt-0.5 truncate text-xs text-slate-500"
+                        x-text="groupViewItems[groupViewIdx] ? (groupViewItems[groupViewIdx].rr + ' · ' + groupViewItems[groupViewIdx].supplier) : ''"
+                    ></p>
+                </div>
+                <div class="flex shrink-0 items-center gap-2">
+                    <button
+                        type="button"
+                        @click="selectGroupViewSlide(groupViewIdx - 1)"
+                        :disabled="groupViewIdx <= 0"
+                        class="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+                        aria-label="Previous RR"
+                    >
+                        <i data-lucide="chevron-left" class="h-4 w-4"></i>
+                    </button>
+                    <span
+                        class="inline-flex h-9 min-w-[3.75rem] items-center justify-center rounded-lg border border-blue-200 bg-blue-50 px-2.5 text-xs font-bold tabular-nums text-[#0025cc]"
+                        x-text="(groupViewIdx + 1) + ' of ' + groupViewItems.length"
+                    ></span>
+                    <button
+                        type="button"
+                        @click="selectGroupViewSlide(groupViewIdx + 1)"
+                        :disabled="groupViewIdx >= groupViewItems.length - 1"
+                        class="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+                        aria-label="Next RR"
+                    >
+                        <i data-lucide="chevron-right" class="h-4 w-4"></i>
+                    </button>
+                    <button
+                        type="button"
+                        @click="groupViewOpen = false"
+                        class="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 text-slate-700 transition hover:bg-slate-50"
+                        aria-label="Close"
+                    >
+                        <i data-lucide="x" class="h-4 w-4"></i>
+                    </button>
+                </div>
+            </div>
+            <div class="relative min-h-0 flex-1 bg-slate-100">
+                <template x-if="groupViewOpen && groupViewItems[groupViewIdx]">
+                    <iframe
+                        :key="groupViewItems[groupViewIdx].id"
+                        :src="groupViewItems[groupViewIdx].url"
+                        :title="groupViewItems[groupViewIdx].rr"
+                        class="h-[72vh] w-full border-0 bg-white"
+                    ></iframe>
+                </template>
+            </div>
+            <div class="flex flex-wrap items-center justify-center gap-2 border-t border-slate-200 px-4 py-3">
+                <template x-for="(item, idx) in groupViewItems" :key="'gv-' + item.id">
+                    <button
+                        type="button"
+                        @click="selectGroupViewSlide(idx)"
+                        class="rounded-full px-3 py-1 text-xs font-semibold transition"
+                        :class="groupViewIdx === idx ? 'bg-[#0025cc] text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'"
+                        x-text="'RR ' + (idx + 1)"
+                    ></button>
+                </template>
+            </div>
+        </div>
+    </div>
 
     {{-- Close confirmation dialog for Confirm Second Count modal --}}
     <div
@@ -1354,6 +1870,7 @@
                     @change="setTimeout(() => syncBatchScSignatures(), 60)"
                 >
                     @csrf
+                    <input type="hidden" name="return_url" data-ro-return-url value="{{ request()->fullUrl() }}">
                     <input type="hidden" name="signature_image" id="scSigImage-batch" value="">
                     <input type="hidden" name="second_count_by" id="scName-batch" value="{{ auth()->user()->user_full_name ?? 'Receiving Officer' }}">
                     <img id="scSigOverlay-batch" alt="" class="hidden" style="display:none;">
@@ -1455,21 +1972,122 @@
                                                     $ord = $line->receiving_report_item_ordered_qty !== null ? (int) $line->receiving_report_item_ordered_qty : null;
                                                     $qty = (int) ($line->receiving_report_item_quantity ?? 0);
                                                     $dmg = \App\Support\BackOrders::damagedQty($line);
+                                                    $bSerials = trim((string) ($line->receiving_report_item_serial_number ?? '')) !== ''
+                                                        ? array_values(array_filter(array_map('trim', preg_split('/[\r\n,;]+/', (string) $line->receiving_report_item_serial_number) ?: []), fn ($s) => $s !== ''))
+                                                        : [];
+                                                    $bDmgUnits = [];
+                                                    if ($dmg > 0 && preg_match_all('/#(\d+)/', (string) ($line->receiving_report_item_condition_remarks ?? ''), $mBDmg)) {
+                                                        $bDmgUnits = collect($mBDmg[1])->map(fn ($n) => (int) $n)->filter(fn ($n) => $n >= 1 && $n <= $qty)->unique()->sort()->values()->all();
+                                                    }
+                                                    if ($dmg > 0 && count($bDmgUnits) !== $dmg) {
+                                                        $bDmgUnits = range(1, min($dmg, max(1, $qty)));
+                                                    }
                                                     return [
                                                         'id' => (int) $line->receiving_report_item_id,
                                                         'ordered' => $ord,
                                                         'delivered' => $qty,
                                                         'damaged' => $dmg,
+                                                        'serials' => $bSerials,
+                                                        'damagedUnits' => $bDmgUnits,
                                                     ];
                                                 })->values()->all();
                                             @endphp
+                                            @php
+                                                $bOrPath = $batchRr->receiving_report_or_attachment_path ?? null;
+                                                $bOrName = $batchRr->receiving_report_or_attachment_name ?? null;
+                                                $bRemarks = trim((string) ($batchRr->receiving_report_remarks ?? ''));
+                                            @endphp
+                                            <div class="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs">
+                                                <div class="flex flex-wrap items-center gap-2">
+                                                    @if(filled($batchRr->receiving_report_request_no ?? null))
+                                                        @include('partials.procurement-request-no', ['requestNo' => $batchRr->receiving_report_request_no, 'inline' => true, 'showLabel' => false])
+                                                    @endif
+                                                    <span class="font-semibold text-slate-900">{{ $batchRr->receiving_report_form_number }}</span>
+                                                    <span class="text-slate-500">· {{ $batchRr->receiving_report_received_from ?: 'Supplier' }}</span>
+                                                </div>
+                                                @if($bOrPath)
+                                                    <a
+                                                        href="{{ asset('storage/'.$bOrPath) }}"
+                                                        target="_blank"
+                                                        rel="noopener noreferrer"
+                                                        class="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 transition hover:bg-emerald-100"
+                                                        title="{{ $bOrName ?: 'View Official Receipt' }}"
+                                                    >
+                                                        <i data-lucide="file-check-2" class="h-3 w-3"></i>
+                                                        View OR
+                                                    </a>
+                                                @else
+                                                    <span class="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-700">
+                                                        No OR attached
+                                                    </span>
+                                                @endif
+                                            </div>
                                             <div
                                                 class="mt-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm shadow-slate-900/5"
                                                 x-data="{
                                                     rows: @js($bInspectInitRows),
+                                                    maxOrderedOf(r) {
+                                                        if (r.ordered === null || r.ordered === '' || typeof r.ordered === 'undefined') return 999999;
+                                                        return Math.max(0, Math.floor(Number(r.ordered) || 0));
+                                                    },
+                                                    clampDelivered(r, el, finalize = false) {
+                                                        const raw = el ? String(el.value ?? '').trim() : String(r.delivered ?? '').trim();
+                                                        if (raw === '' && !finalize) {
+                                                            r.delivered = 0;
+                                                            if (Number(r.damaged) > 0) r.damaged = 0;
+                                                            this.syncUnitsFromCount(r);
+                                                            return;
+                                                        }
+                                                        const maxOrd = this.maxOrderedOf(r);
+                                                        let val = Math.floor(Number(raw));
+                                                        if (!Number.isFinite(val) || val < 0) val = 0;
+                                                        if (val > maxOrd) val = maxOrd;
+                                                        r.delivered = val;
+                                                        if (el && el.value !== String(val)) el.value = String(val);
+                                                        let dmg = Math.floor(Number(r.damaged) || 0);
+                                                        if (dmg < 0) dmg = 0;
+                                                        if (dmg > val) r.damaged = val;
+                                                        this.syncUnitsFromCount(r);
+                                                    },
+                                                    clampDamaged(r, el, finalize = false) {
+                                                        const raw = el ? String(el.value ?? '').trim() : String(r.damaged ?? '').trim();
+                                                        if (raw === '' && !finalize) {
+                                                            r.damaged = 0;
+                                                            this.syncUnitsFromCount(r);
+                                                            return;
+                                                        }
+                                                        const maxDmg = Math.min(this.maxOrderedOf(r), Math.max(0, Math.floor(Number(r.delivered) || 0)));
+                                                        let val = Math.floor(Number(raw));
+                                                        if (!Number.isFinite(val) || val < 0) val = 0;
+                                                        if (val > maxDmg) val = maxDmg;
+                                                        r.damaged = val;
+                                                        if (el && el.value !== String(val)) el.value = String(val);
+                                                        this.syncUnitsFromCount(r);
+                                                    },
                                                     goodOf(r) { const d = Math.max(0, Number(r.delivered) || 0); const b = Math.max(0, Math.min(d, Number(r.damaged) || 0)); return Math.max(0, d - b); },
                                                     missingOf(r) { if (r.ordered === null || r.ordered === '') return 0; return Math.max(0, (Math.max(0, Number(r.ordered) || 0)) - (Math.max(0, Number(r.delivered) || 0))); },
                                                     damagedOf(r) { const d = Math.max(0, Number(r.delivered) || 0); return Math.max(0, Math.min(d, Number(r.damaged) || 0)); },
+                                                    isUnitDamaged(r, unitNum) { return Array.isArray(r.damagedUnits) && r.damagedUnits.includes(unitNum); },
+                                                    toggleUnitDamaged(r, unitNum) {
+                                                        if (!Array.isArray(r.damagedUnits)) r.damagedUnits = [];
+                                                        const idx = r.damagedUnits.indexOf(unitNum);
+                                                        if (idx >= 0) r.damagedUnits.splice(idx, 1);
+                                                        else r.damagedUnits.push(unitNum);
+                                                        r.damagedUnits.sort((a, b) => a - b);
+                                                        r.damaged = r.damagedUnits.length;
+                                                    },
+                                                    syncUnitsFromCount(r) {
+                                                        const d = Math.max(0, Number(r.delivered) || 0);
+                                                        const target = Math.max(0, Math.min(d, Number(r.damaged) || 0));
+                                                        if (!Array.isArray(r.damagedUnits)) r.damagedUnits = [];
+                                                        r.damagedUnits = r.damagedUnits.filter((n) => n >= 1 && n <= d).sort((a, b) => a - b);
+                                                        while (r.damagedUnits.length > target) r.damagedUnits.pop();
+                                                        for (let u = 1; u <= d && r.damagedUnits.length < target; u++) {
+                                                            if (!r.damagedUnits.includes(u)) r.damagedUnits.push(u);
+                                                        }
+                                                        r.damagedUnits.sort((a, b) => a - b);
+                                                    },
+                                                    unitIndices(r) { const d = Math.max(0, Math.min(10, Number(r.delivered) || 0)); return Array.from({ length: d }, (_, i) => i + 1); },
                                                     get totalBackOrder() { return this.rows.reduce((s, r) => s + this.missingOf(r) + this.damagedOf(r), 0); }
                                                 }"
                                             >
@@ -1523,19 +2141,53 @@
                                                                     <td class="py-2 pr-3 text-center font-medium text-gray-700">{{ $bLineOrd ?? '-' }}</td>
                                                                     <td class="py-2 pr-3 text-center text-xs text-gray-500">{{ $bLineQty }} delivered{{ $bLineDmg > 0 ? ' · '.$bLineDmg.' damaged' : '' }}</td>
                                                                     <td class="py-2 pr-3">
-                                                                        <input type="number" min="0" @if($bLineOrd !== null) max="{{ (int) $bLineOrd }}" @endif step="1" name="received[{{ $bLine->receiving_report_item_id }}]" x-model.number="rows[{{ $bIdx }}].delivered" value="{{ $bLineQty }}" class="h-9 w-full rounded-lg border border-gray-300 px-2 text-center text-sm">
+                                                                        <input type="number" min="0" @if($bLineOrd !== null) max="{{ (int) $bLineOrd }}" @endif step="1" inputmode="numeric" name="received[{{ $bLine->receiving_report_item_id }}]" x-model.number="rows[{{ $bIdx }}].delivered" @keydown="if (['e','E','+','-','.'].includes($event.key)) $event.preventDefault()" @input="clampDelivered(rows[{{ $bIdx }}], $event.target, false)" @blur="clampDelivered(rows[{{ $bIdx }}], $event.target, true)" value="{{ $bLineQty }}" class="h-9 w-full rounded-lg border border-gray-300 px-2 text-center text-sm">
                                                                     </td>
                                                                     <td class="py-2 pr-3">
-                                                                        <input type="number" min="0" :max="Math.max(0, Number(rows[{{ $bIdx }}].delivered) || 0)" step="1" name="damaged[{{ $bLine->receiving_report_item_id }}]" x-model.number="rows[{{ $bIdx }}].damaged" value="{{ $bLineDmg }}" class="h-9 w-full rounded-lg border border-gray-300 px-2 text-center text-sm">
+                                                                        <input type="number" min="0" :max="Math.min(maxOrderedOf(rows[{{ $bIdx }}]), Math.max(0, Number(rows[{{ $bIdx }}].delivered) || 0))" step="1" inputmode="numeric" name="damaged[{{ $bLine->receiving_report_item_id }}]" x-model.number="rows[{{ $bIdx }}].damaged" @keydown="if (['e','E','+','-','.'].includes($event.key)) $event.preventDefault()" @input="clampDamaged(rows[{{ $bIdx }}], $event.target, false)" @blur="clampDamaged(rows[{{ $bIdx }}], $event.target, true)" value="{{ $bLineDmg }}" class="h-9 w-full rounded-lg border border-gray-300 px-2 text-center text-sm">
+                                                                        <input type="hidden" name="damaged_units[{{ $bLine->receiving_report_item_id }}]" :value="(rows[{{ $bIdx }}].damagedUnits || []).join(',')">
                                                                     </td>
                                                                     <td class="py-2 pr-3 text-center">
                                                                         <span class="inline-flex min-w-[2.25rem] items-center justify-center rounded-full border px-2 py-0.5 text-xs font-bold tabular-nums" :style="goodOf(rows[{{ $bIdx }}]) > 0 ? 'background:#ecfdf5;color:#047857;border-color:#a7f3d0;' : 'background:#f1f5f9;color:#64748b;border-color:#cbd5e1;'" x-text="goodOf(rows[{{ $bIdx }}])"></span>
                                                                     </td>
                                                                     <td class="py-2 pr-3 text-center">
-                                                                        <span class="inline-flex items-center justify-center rounded-full border px-2 py-0.5 text-[11px] font-bold" :style="(missingOf(rows[{{ $bIdx }}]) + damagedOf(rows[{{ $bIdx }}])) > 0 ? 'background:#fffbeb;color:#b45309;border-color:#fde68a;' : 'background:#ecfdf5;color:#047857;border-color:#a7f3d0;'" x-text="(missingOf(rows[{{ $bIdx }}]) + damagedOf(rows[{{ $bIdx }}])) > 0 ? ((missingOf(rows[{{ $bIdx }}]) + damagedOf(rows[{{ $bIdx }}])) + ' back order') : 'None'"></span>
+                                                                        <div class="inline-flex flex-wrap items-center justify-center gap-1">
+                                                                            <template x-if="missingOf(rows[{{ $bIdx }}]) > 0">
+                                                                                <span class="inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold" style="background:#fffbeb;color:#b45309;border-color:#fde68a;" x-text="missingOf(rows[{{ $bIdx }}]) + ' missing'"></span>
+                                                                            </template>
+                                                                            <template x-if="damagedOf(rows[{{ $bIdx }}]) > 0">
+                                                                                <span class="inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold" style="background:#fef2f2;color:#b91c1c;border-color:#fecaca;" x-text="damagedOf(rows[{{ $bIdx }}]) + ' damaged'"></span>
+                                                                            </template>
+                                                                            <template x-if="missingOf(rows[{{ $bIdx }}]) === 0 && damagedOf(rows[{{ $bIdx }}]) === 0">
+                                                                                <span class="inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold" style="background:#ecfdf5;color:#047857;border-color:#a7f3d0;">None</span>
+                                                                            </template>
+                                                                        </div>
                                                                     </td>
                                                                     <td class="py-2">
                                                                         <input type="text" maxlength="500" name="damaged_remarks[{{ $bLine->receiving_report_item_id }}]" value="{{ $bLine->receiving_report_item_damage_remarks ?? '' }}" placeholder="e.g. cracked casing" class="h-9 w-full rounded-lg border border-gray-300 px-3 text-sm">
+                                                                    </td>
+                                                                </tr>
+                                                                <tr x-show="rows[{{ $bIdx }}].delivered > 0 && rows[{{ $bIdx }}].delivered <= 10 && (rows[{{ $bIdx }}].delivered > 1 || (rows[{{ $bIdx }}].serials && rows[{{ $bIdx }}].serials.length > 0))" class="bg-slate-50/70">
+                                                                    <td colspan="8" class="px-3 py-2">
+                                                                        <div class="flex flex-wrap items-center gap-2 text-xs">
+                                                                            <span class="font-semibold text-slate-500">Per-unit condition:</span>
+                                                                            <template x-for="uNum in unitIndices(rows[{{ $bIdx }}])" :key="'bu-' + {{ $bLine->receiving_report_item_id }} + '-' + uNum">
+                                                                                <button
+                                                                                    type="button"
+                                                                                    @click="toggleUnitDamaged(rows[{{ $bIdx }}], uNum)"
+                                                                                    class="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition"
+                                                                                    :class="isUnitDamaged(rows[{{ $bIdx }}], uNum) ? 'border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100' : 'border-emerald-200 bg-white text-slate-700 hover:bg-emerald-50'"
+                                                                                    title="Click to toggle Good / Damaged"
+                                                                                >
+                                                                                    <span class="font-mono text-[11px]" x-text="(rows[{{ $bIdx }}].serials && rows[{{ $bIdx }}].serials[uNum - 1]) ? rows[{{ $bIdx }}].serials[uNum - 1] : ('Unit #' + uNum)"></span>
+                                                                                    <span
+                                                                                        class="rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none"
+                                                                                        :class="isUnitDamaged(rows[{{ $bIdx }}], uNum) ? 'bg-rose-200/80 text-rose-800' : 'bg-emerald-100 text-emerald-700'"
+                                                                                        x-text="isUnitDamaged(rows[{{ $bIdx }}], uNum) ? 'Damaged' : 'Good'"
+                                                                                    ></span>
+                                                                                </button>
+                                                                            </template>
+                                                                        </div>
                                                                     </td>
                                                                 </tr>
                                                             @endforeach
@@ -1548,7 +2200,9 @@
 
                                     @include('partials.receiving-report-paper', [
                                         'editable' => false,
+                                        'allowMultiSupplier' => true,
                                         'signSecondCount' => true,
+                                        'hideInlineRemarks' => true,
                                         'rr' => $batchRr,
                                         'rows' => $batchRrItems,
                                         'officerName' => auth()->user()->user_full_name ?? 'Receiving Officer',
@@ -1556,6 +2210,17 @@
                                         'printId' => null,
                                         'printClass' => '',
                                     ])
+
+                                    <div class="mx-auto mt-4 w-full max-w-[1095px] rounded-xl border border-slate-200 bg-white px-4 py-3.5 shadow-sm shadow-slate-900/5">
+                                        <div class="flex items-center justify-between gap-2">
+                                            <p class="text-xs font-semibold text-slate-700">Remarks <span class="font-normal text-slate-400">(from Purchaser)</span></p>
+                                        </div>
+                                        @if($bRemarks !== '')
+                                            <div class="mt-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2 text-sm leading-relaxed text-slate-800 whitespace-pre-wrap break-words">{{ $bRemarks }}</div>
+                                        @else
+                                            <div class="mt-2 rounded-lg border border-slate-200 bg-slate-50/60 px-3 py-2 text-sm text-slate-400">No remarks provided.</div>
+                                        @endif
+                                    </div>
                                 </div>
                             @endif
                         @endforeach
@@ -1787,6 +2452,8 @@ document.addEventListener('DOMContentLoaded', function () {
             if (nameInput && !String(nameInput.value || '').trim()) {
                 nameInput.value = @json(auth()->user()->user_full_name ?? auth()->user()->user_username ?? 'Receiving Officer');
             }
+            var retInput = form.querySelector('[data-ro-return-url]');
+            if (retInput) retInput.value = window.location.href;
         });
     });
 });

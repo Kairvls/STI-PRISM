@@ -245,18 +245,15 @@
             const replaceGroup = opts.replaceGroup
                 ? String(opts.replaceGroup)
                 : '';
-            // Messaging / chat toasts keep their own duration; everything else stays ~5–6s.
+            // Messaging / chat toasts keep their own duration; procurement/module toasts stay 10s.
             const isMessageToast = replaceGroup === 'incoming-message'
                 || opts.source === 'messaging'
                 || opts.channel === 'message';
             let timer = opts.timer == null
-                ? (isMessageToast ? 8000 : 5500)
+                ? (isMessageToast ? 8000 : 10000)
                 : Number(opts.timer);
-            if (! isMessageToast && Number.isFinite(timer) && timer > 0 && timer < 5000) {
-                timer = 5500;
-            }
-            if (! isMessageToast && Number.isFinite(timer) && timer > 6000) {
-                timer = 6000;
+            if (! isMessageToast && Number.isFinite(timer) && timer > 0) {
+                timer = 10000;
             }
             const title = formatTitle(opts.title || rawMessage, type);
             const subtitle = opts.title
@@ -382,7 +379,7 @@
                     window.showMpToast(subtitle, {
                         title: options.title || '',
                         type: type,
-                        timer: options.timer == null ? 5500 : options.timer,
+                        timer: options.timer == null ? 10000 : options.timer,
                     });
 
                     return Promise.resolve({ isConfirmed: false, isDenied: false, isDismissed: true });
@@ -410,10 +407,10 @@
                 window.showMpToast(flashSuccess, { title: 'Success', type: 'success' });
             }
             if (flashError) {
-                window.showMpToast(flashError, { title: 'Unable to complete', type: 'error', timer: 4200 });
+                window.showMpToast(flashError, { title: 'Unable to complete', type: 'error', timer: 10000 });
             }
             if (flashStatus && !flashSuccess) {
-                window.showMpToast(flashStatus, { title: 'Update', type: 'info' });
+                window.showMpToast(flashStatus, { title: 'Update', type: 'info', timer: 10000 });
             }
             if (Array.isArray(flashValidation) && flashValidation.length && !flashSuccess) {
                 const first = String(flashValidation[0] || 'Please check the form.');
@@ -423,7 +420,7 @@
                 window.showMpToast(first + extra, {
                     title: 'Could not save',
                     type: 'error',
-                    timer: 5200,
+                    timer: 10000,
                 });
             }
         });

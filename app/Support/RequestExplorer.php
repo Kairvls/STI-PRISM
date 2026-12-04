@@ -138,6 +138,8 @@ class RequestExplorer
             ->values()
             ->all();
 
+        $prTracker = ProcurementPrTracker::summaryForRis($risId);
+
         return [
             'request_no' => $requestNo,
             'ris_id' => $risId,
@@ -151,6 +153,7 @@ class RequestExplorer
                 : (string) ($paymentPath ?: 'Not chosen'),
             'funds' => $funds,
             'atp_siblings' => $siblings,
+            'pr_tracker' => $prTracker,
         ];
     }
 

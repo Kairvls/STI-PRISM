@@ -754,6 +754,16 @@ class CanvassReviewController extends Controller
         $ceiling = \App\Support\RisApprovalBudget::maxDirectLimit($budgetLimit, $budgetExcess);
         $effectiveTotal = max($lowestTotal, $selectedTotal);
 
+        if (
+            ! \App\Support\RisApprovalBudget::requiresPresident($effectiveTotal, $budgetLimit, $budgetExcess)
+            && ! \App\Support\RisApprovalBudget::isWithinExcess($effectiveTotal, $budgetLimit, $budgetExcess)
+        ) {
+            return response()->json([
+                'ok' => false,
+                'message' => 'This canvass ('.\App\Support\RisApprovalBudget::formatPeso($effectiveTotal).') is within the '.\App\Support\RisApprovalBudget::formatPeso($budgetLimit).' direct-approval limit and does not need to be forwarded to the President.',
+            ], 422);
+        }
+
         $remarks = trim((string) $request->input('remarks', ''));
         $now = now();
         $adminId = (int) Auth::id();

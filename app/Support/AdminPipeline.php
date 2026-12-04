@@ -212,6 +212,8 @@ class AdminPipeline
             $requestNo = filled($requestNo) ? (string) $requestNo : null;
         }
 
+        $prTracker = ProcurementPrTracker::summaryForRis($risId);
+
         return [
             'ris_id' => $risId,
             'request_no' => $requestNo,
@@ -222,6 +224,7 @@ class AdminPipeline
             'current_stage' => $currentStage,
             'current_hint' => $stages[$currentStage]['hint'] ?? null,
             'logs' => $logs,
+            'pr_tracker' => $prTracker,
         ];
     }
 }

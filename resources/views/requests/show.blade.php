@@ -163,7 +163,174 @@
             </ul>
         </div>
 
-        @if(! empty($explorer['atp_siblings']))
+        @php
+            $prTracker = is_array($explorer['pr_tracker'] ?? null) ? $explorer['pr_tracker'] : null;
+            $prLegs = is_array($prTracker['legs'] ?? null) ? $prTracker['legs'] : [];
+            $prTotalLegs = (int) ($prTracker['total_legs'] ?? 0);
+            $prDoneLegs = (int) ($prTracker['completed_legs'] ?? 0);
+            $prPct = (int) ($prTracker['percent'] ?? 0);
+            $prComplete = ! empty($prTracker['is_complete']);
+            $prCounts = is_array($prTracker['counts'] ?? null) ? $prTracker['counts'] : [];
+            $prPayBreakdown = is_array($prTracker['payment_breakdown'] ?? null) ? $prTracker['payment_breakdown'] : [];
+        @endphp
+
+        @if($prTotalLegs > 0)
+            <div class="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+                <div class="border-b border-gray-100 px-5 py-4">
+                    <div class="flex flex-wrap items-start justify-between gap-3">
+                        <div>
+                            <div class="flex flex-wrap items-center gap-2">
+                                <h2 class="text-base font-semibold text-slate-950">PR Completion Tracker</h2>
+                                <span class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-bold {{ $prComplete ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-blue-200 bg-blue-50 text-[#0025cc]' }}">
+                                    <span class="h-1.5 w-1.5 rounded-full {{ $prComplete ? 'bg-emerald-600' : 'bg-[#0025cc]' }}"></span>
+                                    {{ $prTracker['overall_status'] ?? 'In Progress' }} · {{ $prDoneLegs }} of {{ $prTotalLegs }} {{ $prTotalLegs === 1 ? 'supplier leg' : 'supplier legs' }} completed ({{ $prPct }}%)
+                                </span>
+                            </div>
+                            <p class="mt-1 text-xs text-slate-500">
+                                Every supplier ATP under this PR is tracked independently by its payment method. This PR is marked <strong>Completed</strong> only once all {{ $prTotalLegs }} {{ $prTotalLegs === 1 ? 'leg finishes' : 'legs finish' }}.
+                            </p>
+                        </div>
+                        @if($prPayBreakdown !== [])
+                            <div class="flex flex-wrap items-center gap-1.5">
+                                @foreach($prPayBreakdown as $payLabel => $payCount)
+                                    <span class="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[11px] font-semibold text-slate-700">
+                                        {{ $payLabel }}: {{ $payCount }}
+                                    </span>
+                                @endforeach
+                            </div>
+                        @endif
+                    </div>
+
+                    <div class="mt-3 h-2 w-full overflow-hidden rounded-full bg-slate-100">
+                        <div
+                            class="h-full rounded-full transition-all duration-300 {{ $prComplete ? 'bg-emerald-500' : 'bg-[#0025cc]' }}"
+                            style="width: {{ $prPct }}%;"
+                        ></div>
+                    </div>
+
+                    <div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500">
+                        <span>ATPs approved: <strong class="text-slate-800">{{ $prCounts['atps_approved'] ?? 0 }}/{{ $prTotalLegs }}</strong></span>
+                        <span>RFCs released: <strong class="text-slate-800">{{ $prCounts['rfcs_released'] ?? 0 }}/{{ $prTotalLegs }}</strong></span>
+                        <span>RRs verified: <strong class="text-slate-800">{{ $prCounts['rrs_completed'] ?? 0 }}/{{ $prTotalLegs }}</strong></span>
+                        @if(($prCounts['back_orders_open'] ?? 0) > 0)
+                            <span class="font-semibold text-amber-700">Open Back Orders: {{ $prCounts['back_orders_open'] }}</span>
+                        @endif
+                        @if(($prCounts['liquidations_required'] ?? 0) > 0)
+                            <span>Cash Advance Liquidated: <strong class="text-slate-800">{{ $prCounts['liquidations_approved'] ?? 0 }}/{{ $prCounts['liquidations_required'] }}</strong></span>
+                        @endif
+                    </div>
+                </div>
+
+                <div class="overflow-x-auto">
+                    <table class="min-w-full divide-y divide-gray-100 text-left text-xs">
+                        <thead class="bg-slate-50/80 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                            <tr>
+                                <th class="px-4 py-2.5">Supplier &amp; Payment</th>
+                                <th class="px-3 py-2.5">ATP</th>
+                                <th class="px-3 py-2.5">RFC / Funds</th>
+                                <th class="px-3 py-2.5">Receiving Report</th>
+                                <th class="px-3 py-2.5">Liquidation</th>
+                                <th class="px-3 py-2.5">Status</th>
+                                <th class="px-4 py-2.5">Next Action</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-gray-100 bg-white">
+                            @foreach($prLegs as $leg)
+                                @php
+                                    $legBadgeClass = match ($leg['leg_status'] ?? '') {
+                                        'done' => 'border-emerald-200 bg-emerald-50 text-emerald-700',
+                                        'waiting_back_order' => 'border-amber-200 bg-amber-50 text-amber-700',
+                                        'waiting_liquidation' => 'border-indigo-200 bg-indigo-50 text-indigo-700',
+                                        'waiting_rr', 'waiting_second_count' => 'border-sky-200 bg-sky-50 text-sky-700',
+                                        default => 'border-slate-200 bg-slate-50 text-slate-700',
+                                    };
+                                @endphp
+                                <tr class="hover:bg-slate-50/60">
+                                    <td class="px-4 py-3">
+                                        <p class="font-semibold text-slate-900">{{ $leg['supplier_name'] }}</p>
+                                        <div class="mt-1">
+                                            @include('partials.payment-method-badge', [
+                                                'path' => $leg['payment_path'] ?? null,
+                                                'size' => 'sm',
+                                            ])
+                                        </div>
+                                    </td>
+                                    <td class="px-3 py-3 whitespace-nowrap">
+                                        @if(! empty($leg['atp_url']))
+                                            <a href="{{ $leg['atp_url'] }}" target="_blank" rel="noopener noreferrer" class="font-semibold tabular-nums text-[#0025cc] hover:underline">{{ $leg['atp_number'] }}</a>
+                                        @else
+                                            <span class="font-semibold tabular-nums text-slate-800">{{ $leg['atp_number'] }}</span>
+                                        @endif
+                                        <p class="mt-0.5 text-[11px] text-slate-500">{{ $leg['atp_status'] ?: '—' }}</p>
+                                    </td>
+                                    <td class="px-3 py-3 whitespace-nowrap">
+                                        @if(! empty($leg['rfc_id']))
+                                            @if(! empty($leg['rfc_url']))
+                                                <a href="{{ $leg['rfc_url'] }}" target="_blank" rel="noopener noreferrer" class="font-semibold tabular-nums text-[#0025cc] hover:underline">{{ $leg['rfc_number'] }}</a>
+                                            @else
+                                                <span class="font-semibold tabular-nums text-slate-800">{{ $leg['rfc_number'] }}</span>
+                                            @endif
+                                            @if(($leg['rfc_count'] ?? 1) > 1)
+                                                <span class="text-[10px] text-slate-400">(+{{ $leg['rfc_count'] - 1 }})</span>
+                                            @endif
+                                            <p class="mt-0.5 text-[11px] {{ ! empty($leg['rfc_any_released']) ? 'font-medium text-emerald-700' : 'text-slate-500' }}">
+                                                {{ ! empty($leg['rfc_any_released']) ? 'Funds released' : 'Pending release' }}
+                                            </p>
+                                        @else
+                                            <span class="text-slate-400">Not created</span>
+                                        @endif
+                                    </td>
+                                    <td class="px-3 py-3 whitespace-nowrap">
+                                        @if(! empty($leg['rr_id']))
+                                            @if(! empty($leg['rr_url']))
+                                                <a href="{{ $leg['rr_url'] }}" target="_blank" rel="noopener noreferrer" class="font-semibold tabular-nums text-[#0025cc] hover:underline">{{ $leg['rr_number'] }}</a>
+                                            @else
+                                                <span class="font-semibold tabular-nums text-slate-800">{{ $leg['rr_number'] }}</span>
+                                            @endif
+                                            <p class="mt-0.5 text-[11px] {{ ($leg['open_back_orders'] ?? 0) > 0 ? 'font-semibold text-amber-700' : (! empty($leg['rr_completed']) ? 'font-medium text-emerald-700' : 'text-slate-500') }}">
+                                                {{ $leg['rr_status'] ?: '—' }}
+                                                @if(($leg['open_back_orders'] ?? 0) > 0)
+                                                    · {{ $leg['open_back_orders'] }} BO
+                                                @endif
+                                            </p>
+                                        @else
+                                            <span class="text-slate-400">Not created</span>
+                                        @endif
+                                    </td>
+                                    <td class="px-3 py-3 whitespace-nowrap">
+                                        @if(empty($leg['requires_liquidation']))
+                                            <span class="text-slate-400">N/A</span>
+                                        @elseif(! empty($leg['liq_id']))
+                                            @if(! empty($leg['liq_url']))
+                                                <a href="{{ $leg['liq_url'] }}" target="_blank" rel="noopener noreferrer" class="font-semibold tabular-nums text-[#0025cc] hover:underline">{{ $leg['liq_number'] }}</a>
+                                            @else
+                                                <span class="font-semibold tabular-nums text-slate-800">{{ $leg['liq_number'] }}</span>
+                                            @endif
+                                            <p class="mt-0.5 text-[11px] {{ ! empty($leg['liq_approved']) ? 'font-medium text-emerald-700' : 'text-slate-500' }}">
+                                                {{ $leg['liq_status'] ?: '—' }}
+                                            </p>
+                                        @else
+                                            <span class="font-medium text-indigo-600">Required</span>
+                                        @endif
+                                    </td>
+                                    <td class="px-3 py-3 whitespace-nowrap">
+                                        <span class="inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold {{ $legBadgeClass }}">
+                                            {{ $leg['leg_badge'] }}
+                                        </span>
+                                    </td>
+                                    <td class="px-4 py-3">
+                                        <p class="font-medium text-slate-800">{{ $leg['next_action'] }}</p>
+                                        @if(! empty($leg['next_owner']))
+                                            <p class="text-[11px] text-slate-400">{{ $leg['next_owner'] }}</p>
+                                        @endif
+                                    </td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        @elseif(! empty($explorer['atp_siblings']))
             <div class="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
                 <h2 class="text-base font-semibold text-slate-950">Other ATPs on this RIS</h2>
                 <p class="mt-0.5 text-xs text-slate-500">Multi-supplier RIS creates one ATP per supplier.</p>

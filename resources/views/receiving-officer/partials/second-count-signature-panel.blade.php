@@ -263,6 +263,18 @@
             }
         }
         if (nameInput) nameInput.style.display = '';
+        if (boundRrId === 'batch') {
+            var batchHasSig = !!(url && String(url).indexOf('data:image/') === 0);
+            document.querySelectorAll('img[id^="scSigOverlay-batch-"]').forEach(function (img) {
+                if (batchHasSig) {
+                    img.src = url;
+                    img.style.display = 'block';
+                } else {
+                    img.removeAttribute('src');
+                    img.style.display = 'none';
+                }
+            });
+        }
     }
 
     function applySignature(dataUrl) {
@@ -277,6 +289,10 @@
             updateSaveAvailability(savedList ? savedList.querySelectorAll('[data-saved-sig-id]').length : 0);
         }
         if (openPadLabel) openPadLabel.textContent = hasSig ? 'Redraw signature' : 'Draw signature';
+        var panelEl = document.getElementById('roSignaturePanel');
+        if (panelEl) {
+            panelEl.dispatchEvent(new CustomEvent('prism:sig-sync', { detail: { url: url } }));
+        }
     }
 
     function clearSignature() {
@@ -632,12 +648,33 @@
             });
             boundRrId = rrId ? String(rrId) : null;
             sigHidden = boundRrId ? document.getElementById('scSigImage-' + boundRrId) : null;
-            var existing = sigHidden ? String(sigHidden.value || '') : '';
-            applySignature(existing.indexOf('data:image/') === 0 ? existing : '');
             var slot = boundRrId ? document.getElementById('roSigSlot-' + boundRrId) : null;
             var panel = document.getElementById('roSignaturePanel');
             if (slot && panel && panel.parentElement !== slot) {
                 slot.appendChild(panel);
+            }
+            var existing = sigHidden ? String(sigHidden.value || '') : '';
+            if (existing.indexOf('data:image/') === 0) {
+                applySignature(existing);
+                return;
+            }
+            var firstSavedImg = savedList ? savedList.querySelector('.ro-use-saved .ro-saved-preview') : null;
+            var firstSavedSrc = firstSavedImg ? String(firstSavedImg.getAttribute('src') || '') : '';
+            if (firstSavedSrc) {
+                var targetRrId = boundRrId;
+                var finishAutoApply = function (resolvedUrl) {
+                    if (boundRrId !== targetRrId) return;
+                    applySignature(resolvedUrl || '');
+                };
+                if (window.PrismSignatureImage && window.PrismSignatureImage.cleanForOverlay) {
+                    window.PrismSignatureImage.cleanForOverlay(firstSavedSrc).then(finishAutoApply).catch(function () {
+                        finishAutoApply(firstSavedSrc);
+                    });
+                } else {
+                    finishAutoApply(firstSavedSrc);
+                }
+            } else {
+                applySignature('');
             }
         },
         hasSignature: function () {

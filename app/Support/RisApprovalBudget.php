@@ -128,7 +128,7 @@ class RisApprovalBudget
     /**
      * Strictly above (limit + excess) => must forward to President (Direct Approve disabled).
      * Between limit and (limit + excess) => flexible zone (Direct Approve OR Forward to President).
-     * At or below limit => Direct Approve (with optional Forward to President).
+     * At or below limit => Direct Approve only (Forward to President hidden & blocked).
      */
     public static function requiresPresident(float $total, ?float $limit = null, ?float $excess = null): bool
     {

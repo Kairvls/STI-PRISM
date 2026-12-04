@@ -157,26 +157,23 @@
             @endif
         </div>
 
-        {{-- Per-unit photos (count = received qty, capped at 50) — collapsed by default to save space --}}
-        <div
+        {{-- Per-unit photos (count = received qty, capped at 50) — collapsed by default; native details/summary works with or without Alpine --}}
+        <details
             data-rr-unit-photos
             class="{{ $receivedCount > 0 || $unitPhotosByIndex !== [] ? '' : 'hidden' }}"
-            x-data="{ open: @js($unitPhotosByIndex !== []) }"
+            @if($unitPhotosByIndex !== []) open @endif
         >
-            <button
-                type="button"
-                class="mb-1.5 flex w-full items-center justify-between gap-2 rounded-md px-0.5 py-0.5 text-left transition hover:bg-slate-50"
-                x-on:click="open = !open"
-                x-bind:aria-expanded="open.toString()"
+            <summary
+                class="mb-1.5 flex w-full cursor-pointer list-none items-center justify-between gap-2 rounded-md px-0.5 py-0.5 text-left transition hover:bg-slate-50"
             >
                 <span class="flex min-w-0 items-center gap-1.5">
                     <svg
-                        class="h-3.5 w-3.5 shrink-0 text-slate-400 transition-transform"
+                        data-rr-chevron
+                        class="h-3.5 w-3.5 shrink-0 text-slate-400 transition-transform duration-150"
                         fill="none"
                         stroke="currentColor"
                         viewBox="0 0 24 24"
                         aria-hidden="true"
-                        x-bind:class="open ? 'rotate-90' : ''"
                     >
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m9 5 7 7-7 7"/>
                     </svg>
@@ -187,8 +184,8 @@
                         {{ $receivedCount }} slot{{ $receivedCount === 1 ? '' : 's' }} from received qty
                     @endif
                 </span>
-            </button>
-            <div x-show="open" x-cloak class="space-y-1">
+            </summary>
+            <div class="space-y-1">
             <div data-rr-unit-list class="grid gap-2 sm:grid-cols-2">
                 @for($u = 0; $u < max($receivedCount, $unitPhotosByIndex === [] ? 0 : max(array_keys($unitPhotosByIndex)) + 1); $u++)
                     @if($u >= 50)
@@ -328,6 +325,6 @@
             </template>
             <p data-rr-unit-empty class="mt-1 hidden text-[10px] text-slate-400">Enter received quantity to add per-unit photo slots.</p>
             </div>
-        </div>
+        </details>
     </div>
 </div>

@@ -192,27 +192,27 @@
             </div>
         </div>
         <div class="overflow-x-auto">
-            <table class="w-full min-w-[1050px] table-fixed text-sm">
+            <table class="w-full table-fixed text-sm">
                 <colgroup>
-                    <col style="width:21%">
+                    <col style="width:19%">
                     <col style="width:11%">
                     <col style="width:12%">
-                    <col style="width:13%">
-                    <col style="width:11%">
+                    <col style="width:12%">
+                    <col style="width:10%">
                     <col style="width:9%">
                     <col style="width:13%">
-                    <col style="width:10%">
+                    <col style="width:14%">
                 </colgroup>
                 <thead class="bg-gray-50/70">
                     <tr class="border-b border-gray-100">
-                        <th class="px-5 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">RFC / Group</th>
-                        <th class="px-5 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">Request No.</th>
-                        <th class="px-5 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">ATP</th>
-                        <th class="px-5 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">Payee</th>
-                        <th class="px-5 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">Requested By</th>
-                        <th class="px-5 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">Date</th>
-                        <th class="px-5 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">Status</th>
-                        <th class="px-5 py-3 text-center text-xs font-medium uppercase tracking-wide text-gray-500">Actions</th>
+                        <th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">RFC / Group</th>
+                        <th class="px-3 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">Request No.</th>
+                        <th class="px-3 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">ATP</th>
+                        <th class="px-3 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">Payee</th>
+                        <th class="px-3 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">Requested By</th>
+                        <th class="px-3 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">Date</th>
+                        <th class="px-3 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">Status</th>
+                        <th class="px-3 py-3 text-center text-xs font-medium uppercase tracking-wide text-gray-500">Actions</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-gray-100 bg-white">
@@ -424,12 +424,12 @@
                                         </div>
                                     @endif
                                 </td>
-                                <td class="px-5 py-4">
-                                    <div class="flex items-center justify-center gap-1.5">
+                                <td class="px-3 py-4">
+                                    <div class="flex items-center justify-center gap-1">
                                         @if($entry->pending_ready_count > 0)
                                             <button
                                                 type="button"
-                                                class="relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-white shadow-xs transition hover:opacity-90"
+                                                class="relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-white shadow-xs transition hover:opacity-90"
                                                 style="background:#0025cc;color:#ffffff;"
                                                 data-tip="Release All Checks ({{ $entry->pending_ready_count }})"
                                                 data-tip-place="above"
@@ -442,14 +442,14 @@
                                             >
                                                 <i data-lucide="banknote" class="h-4 w-4"></i>
                                                 <span
-                                                    class="pointer-events-none absolute -right-1.5 -top-1.5 inline-flex h-5 min-w-[20px] items-center justify-center rounded-full px-1 text-[10px] font-bold text-white ring-2 ring-white"
+                                                    class="pointer-events-none absolute -right-1.5 -top-1.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[10px] font-bold text-white ring-2 ring-white"
                                                     style="background:#f59e0b;"
                                                 >{{ $entry->pending_ready_count }}</span>
                                             </button>
                                         @elseif($entry->ready_count > 0)
                                             <button
                                                 type="button"
-                                                class="relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-white shadow-xs transition hover:opacity-90"
+                                                class="relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-white shadow-xs transition hover:opacity-90"
                                                 style="background:#059669;color:#ffffff;"
                                                 data-tip="Mark All as Released ({{ $entry->ready_count }})"
                                                 data-tip-place="above"
@@ -462,14 +462,26 @@
                                             >
                                                 <i data-lucide="check-circle-2" class="h-4 w-4"></i>
                                                 <span
-                                                    class="pointer-events-none absolute -right-1.5 -top-1.5 inline-flex h-5 min-w-[20px] items-center justify-center rounded-full px-1 text-[10px] font-bold text-white ring-2 ring-white"
+                                                    class="pointer-events-none absolute -right-1.5 -top-1.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[10px] font-bold text-white ring-2 ring-white"
                                                     style="background:#f59e0b;"
                                                 >{{ $entry->ready_count }}</span>
                                             </button>
                                         @endif
                                         <button
                                             type="button"
-                                            class="relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 hover:text-slate-900"
+                                            class="relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 hover:text-slate-900"
+                                            data-tip="View RFCs in this group"
+                                            data-tip-place="above"
+                                            aria-label="View RFCs in this group"
+                                            data-pkg-group-view-btn
+                                            data-group-key="{{ $entry->key }}"
+                                            data-group-label="{{ $entry->label }}"
+                                        >
+                                            <i data-lucide="eye" class="h-4 w-4"></i>
+                                        </button>
+                                        <button
+                                            type="button"
+                                            class="relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 hover:text-slate-900"
                                             data-tip="Expand individual RFCs"
                                             data-tip-place="above"
                                             aria-label="Toggle grouped RFCs"
@@ -484,14 +496,14 @@
                                     <div class="max-h-[412px] overflow-y-auto">
                                         <table class="w-full table-fixed text-sm">
                                             <colgroup>
-                                                <col style="width:21%">
+                                                <col style="width:19%">
                                                 <col style="width:11%">
                                                 <col style="width:12%">
-                                                <col style="width:13%">
-                                                <col style="width:11%">
+                                                <col style="width:12%">
+                                                <col style="width:10%">
                                                 <col style="width:9%">
                                                 <col style="width:13%">
-                                                <col style="width:10%">
+                                                <col style="width:14%">
                                             </colgroup>
                                             <tbody class="divide-y divide-gray-100 bg-white">
                                                 @foreach($entry->members as $item)
@@ -651,6 +663,7 @@
                 <button type="button" id="pkgViewPrev" class="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-gray-200 text-gray-700 hover:bg-gray-50" aria-label="Previous document">
                     <i data-lucide="chevron-left" class="h-4 w-4"></i>
                 </button>
+                <span id="pkgViewCounter" class="inline-flex h-9 min-w-[3.75rem] items-center justify-center rounded-lg border border-blue-200 bg-blue-50 px-2.5 text-xs font-bold tabular-nums text-[#0025cc]">1 / 1</span>
                 <button type="button" id="pkgViewNext" class="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-gray-200 text-gray-700 hover:bg-gray-50" aria-label="Next document">
                     <i data-lucide="chevron-right" class="h-4 w-4"></i>
                 </button>
@@ -667,9 +680,9 @@
             <div id="pkgViewTrack" class="flex h-[72vh] transition-transform duration-300"></div>
         </div>
         <div class="flex items-center justify-between gap-3 border-t border-gray-200 px-4 py-3">
-            <span class="w-[8.5rem]"></span>
-            <div id="pkgViewDots" class="flex flex-wrap items-center justify-center gap-2"></div>
-            <form id="pkgCheckForm" method="POST" class="flex min-w-[8.5rem] justify-end">
+            <span id="pkgViewLeftSpacer" class="w-[8.5rem] shrink-0"></span>
+            <div id="pkgViewDots" class="flex flex-1 flex-wrap items-center justify-center gap-2"></div>
+            <form id="pkgCheckForm" method="POST" class="flex min-w-[8.5rem] shrink-0 justify-end">
                 @csrf
                 <button id="pkgCheckButton" type="button" class="inline-flex h-9 items-center whitespace-nowrap rounded-lg bg-[#0025cc] px-3.5 text-xs font-semibold text-white hover:bg-[#001db3]" style="background:#0025cc;color:#ffffff;">Release check</button>
             </form>
@@ -787,7 +800,7 @@
 
         <form id="pkgBatchConfirmForm" method="POST" class="flex items-center justify-between gap-2 border-t border-slate-100 bg-slate-50/80 px-6 py-3.5">
             @csrf
-            <div id="pkgBatchHiddenInputs"></div>
+            <div id="pkgBatchHiddenInputs" class="hidden"></div>
             <div>
                 <button type="button" id="pkgBatchBackBtn" class="hidden rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100">Back</button>
             </div>
@@ -807,6 +820,8 @@
         var title = document.getElementById('pkgViewTitle');
         var fund = document.getElementById('pkgViewFund');
         var slideLabel = document.getElementById('pkgViewSlideLabel');
+        var viewCounter = document.getElementById('pkgViewCounter');
+        var leftSpacer = document.getElementById('pkgViewLeftSpacer');
         var dotsWrap = document.getElementById('pkgViewDots');
         var checkForm = document.getElementById('pkgCheckForm');
         var checkButton = document.getElementById('pkgCheckButton');
@@ -836,7 +851,10 @@
             var pct = 100 / count;
             track.style.transform = 'translateX(' + (-index * pct) + '%)';
             var active = slides[index] || { label: 'Document' };
-            slideLabel.textContent = active.label + ' · ' + (index + 1) + ' of ' + count;
+            slideLabel.textContent = active.label;
+            if (viewCounter) {
+                viewCounter.textContent = (index + 1) + ' of ' + count;
+            }
             document.querySelectorAll('.pkg-dot').forEach(function (dot) {
                 var on = Number(dot.getAttribute('data-pkg-dot')) === index;
                 dot.className = 'pkg-dot rounded-full px-3 py-1 text-xs font-semibold transition ' + (on
@@ -916,6 +934,9 @@
             if (checkForm) {
                 checkForm.classList.toggle('hidden', released);
             }
+            if (leftSpacer) {
+                leftSpacer.classList.toggle('hidden', released);
+            }
             checkForm.action = '/accounting/approved-packages/' + rfcId + (ready ? '/check-released' : '/check-release');
             checkButton.textContent = ready ? 'Mark as Released' : 'Release Check';
             checkButton.className = 'inline-flex h-9 items-center whitespace-nowrap rounded-lg px-3.5 text-xs font-semibold text-white transition hover:opacity-95';
@@ -961,6 +982,83 @@
             paint();
             if (window.lucide) window.lucide.createIcons();
         }
+
+        function openGroupViewModal(button) {
+            var key = button.getAttribute('data-group-key') || '';
+            var label = button.getAttribute('data-group-label') || 'Grouped RFCs';
+            if (!key) return;
+
+            var childRows = Array.prototype.slice.call(
+                document.querySelectorAll('tr[data-pkg-child-row="' + key + '"]:not(.hidden)')
+            );
+            if (!childRows.length) {
+                childRows = Array.prototype.slice.call(
+                    document.querySelectorAll('tr[data-pkg-child-row="' + key + '"]')
+                );
+            }
+
+            slides = [];
+            childRows.forEach(function (row, idx) {
+                var openBtn = row.querySelector('[data-pkg-view]');
+                if (!openBtn) return;
+                var rfcUrl = openBtn.getAttribute('data-rfc-url') || '';
+                if (!rfcUrl) return;
+                var rfcTitle = openBtn.getAttribute('data-title') || ('RFC #' + (idx + 1));
+                var payee = openBtn.getAttribute('data-payee') || '';
+                slides.push({
+                    pill: String(idx + 1),
+                    label: rfcTitle + (payee ? (' · ' + payee) : ''),
+                    url: rfcUrl,
+                });
+            });
+
+            if (!slides.length) return;
+
+            index = 0;
+            title.textContent = label;
+            fund.textContent = slides.length + (slides.length === 1 ? ' RFC' : ' RFCs');
+            fund.setAttribute('style', 'background:#eff6ff;color:#0025cc;border:1.5px solid #bfdbfe;');
+            fund.hidden = false;
+            if (readyBanner) readyBanner.classList.add('hidden');
+            if (checkForm) checkForm.classList.add('hidden');
+            if (leftSpacer) leftSpacer.classList.add('hidden');
+
+            var count = slides.length;
+            track.style.width = (count * 100) + '%';
+            track.innerHTML = '';
+            if (dotsWrap) dotsWrap.innerHTML = '';
+            slides.forEach(function (s, idx) {
+                var iframe = document.createElement('iframe');
+                iframe.title = s.label;
+                iframe.src = s.url;
+                iframe.className = 'h-full shrink-0 border-0 bg-white';
+                iframe.style.width = (100 / count) + '%';
+                track.appendChild(iframe);
+
+                if (dotsWrap) {
+                    var dot = document.createElement('button');
+                    dot.type = 'button';
+                    dot.setAttribute('data-pkg-dot', String(idx));
+                    dot.className = 'pkg-dot rounded-full px-3 py-1 text-xs font-semibold';
+                    dot.textContent = 'RFC ' + s.pill;
+                    dotsWrap.appendChild(dot);
+                }
+            });
+
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            paint();
+            if (window.lucide) window.lucide.createIcons();
+        }
+
+        document.addEventListener('click', function (event) {
+            var grpBtn = event.target.closest('[data-pkg-group-view-btn]');
+            if (grpBtn) {
+                event.preventDefault();
+                event.stopPropagation();
+                openGroupViewModal(grpBtn);
+            }
+        });
 
         function closeModal() {
             closeConfirmModal();
@@ -1432,7 +1530,7 @@
 
         groupHeaders.forEach(function (header) {
             header.addEventListener('click', function (event) {
-                if (event.target.closest('[data-pkg-batch-btn]')) return;
+                if (event.target.closest('[data-pkg-batch-btn], [data-pkg-group-view-btn]')) return;
                 var key = header.getAttribute('data-pkg-group-toggle');
                 if (!key) return;
                 openGroups[key] = !openGroups[key];
@@ -1499,6 +1597,9 @@
 
             if (noMatchRow) {
                 noMatchRow.classList.toggle('hidden', allPkgRows.length === 0 || visible > 0);
+            }
+            if (typeof window.paayoRefreshTablePagination === 'function') {
+                window.paayoRefreshTablePagination();
             }
             if (dateClear && dateClearText) {
                 if (d !== '') {

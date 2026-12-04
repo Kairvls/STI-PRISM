@@ -865,10 +865,23 @@ class MessageController extends Controller
                 ->get()
             : collect();
 
+        $paymentPath = null;
+        if (! empty($rr->receiving_report_atp_id) && Schema::hasTable('authority_to_purchase_table')) {
+            $paymentPath = DB::table('authority_to_purchase_table')
+                ->where('authority_purchase_id', $rr->receiving_report_atp_id)
+                ->value('authority_purchase_payment_path');
+        }
+        if (! $paymentPath && ! empty($rr->receiving_report_request_check_id) && Schema::hasTable('request_check_table')) {
+            $paymentPath = DB::table('request_check_table')
+                ->where('request_check_id', $rr->receiving_report_request_check_id)
+                ->value('request_check_funding_type');
+        }
+
         return [
             'paper' => 'rr',
             'rr' => $rr,
             'rows' => $rows,
+            'paymentPath' => \App\Support\ProcurementPaymentPath::normalize($paymentPath),
         ];
     }
 

@@ -6,6 +6,14 @@
 @section('content')
 
 <script type="application/json" id="rr-rfc-prefill">{!! json_encode($rfcPrefill ?? []) !!}</script>
+<script type="application/json" id="rr-db-serials">{!! json_encode($existingSerialsMap ?? []) !!}</script>
+<script>
+    try {
+        window.__rrDbSerials = JSON.parse(document.getElementById('rr-db-serials')?.textContent || '{}');
+    } catch (e) {
+        window.__rrDbSerials = {};
+    }
+</script>
 
 <div
     x-data="{
@@ -18,6 +26,7 @@
         selectedFundingKey: @js((string) old('receiving_report_funding_key', $selectedFundingKey ?? '')),
         batchRrQueue: @js($batchRrQueue ?? []),
         batchDrafts: {},
+        batchOrFiles: {},
         snapshotCurrentBatchDraft() {
             const key = String(this.selectedFundingKey || '');
             const form = this.$refs.createForm;
@@ -48,6 +57,10 @@
                     supplier_name: rVal('supplier_name'),
                 });
             });
+            const orInput = form.querySelector('input[type=file][name=or_attachment]');
+            if (orInput) {
+                this.batchOrFiles[key] = (orInput.files && orInput.files[0]) ? orInput.files[0] : null;
+            }
             this.batchDrafts[key] = {
                 receiving_report_date: val('receiving_report_date'),
                 receiving_report_delivery_date: val('receiving_report_delivery_date'),
@@ -55,38 +68,80 @@
                 receiving_report_supplier_address_override: val('receiving_report_supplier_address_override'),
                 receiving_report_invoice_no: val('receiving_report_invoice_no'),
                 receiving_report_dr_no: val('receiving_report_dr_no'),
+                receiving_report_remarks: val('receiving_report_remarks'),
+                receiving_report_or_number: val('receiving_report_or_number'),
+                receiving_report_or_amount: val('receiving_report_or_amount'),
                 items,
             };
         },
         restoreBatchDraft(fundingKey) {
             const key = String(fundingKey || '');
-            const draft = this.batchDrafts[key];
+            const draft = this.batchDrafts[key] || null;
             const form = this.$refs.createForm;
-            if (!draft || !form) return;
+            if (!form) return;
             const formInputs = Array.from(form.querySelectorAll('input,select,textarea'));
-            [
-                'receiving_report_date',
-                'receiving_report_delivery_date',
-                'receiving_report_received_from',
-                'receiving_report_supplier_address_override',
-                'receiving_report_invoice_no',
-                'receiving_report_dr_no',
-            ].forEach((name) => {
+            const setField = (name, value) => {
                 const el = formInputs.find((n) => n.getAttribute('name') === name);
-                if (el && draft[name] !== undefined) el.value = draft[name];
-            });
-            const rows = Array.from(form.querySelectorAll('[data-rr-row]'));
-            (draft.items || []).forEach((it, idx) => {
-                const row = rows[idx];
-                if (!row) return;
-                const rowInputs = Array.from(row.querySelectorAll('input,select,textarea'));
-                ['quantity', 'damaged_qty', 'brand', 'serial_number', 'unit_price', 'condition', 'condition_remarks'].forEach((field) => {
-                    const el = rowInputs.find((n) => String(n.getAttribute('name') || '').endsWith('[' + field + ']'));
-                    if (el && it[field] !== undefined) el.value = it[field];
+                if (el) el.value = value;
+            };
+            // Always clear per-RR fields first so nothing from the previous RR leaks into a fresh RR.
+            setField('receiving_report_invoice_no', draft ? (draft.receiving_report_invoice_no ?? '') : '');
+            setField('receiving_report_dr_no', draft ? (draft.receiving_report_dr_no ?? '') : '');
+            setField('receiving_report_remarks', draft ? (draft.receiving_report_remarks ?? '') : '');
+            setField('receiving_report_or_number', draft ? (draft.receiving_report_or_number ?? '') : '');
+            setField('receiving_report_or_amount', draft ? (draft.receiving_report_or_amount ?? '') : '');
+            if (draft) {
+                [
+                    'receiving_report_date',
+                    'receiving_report_delivery_date',
+                    'receiving_report_received_from',
+                    'receiving_report_supplier_address_override',
+                ].forEach((name) => {
+                    if (draft[name] !== undefined && draft[name] !== '') setField(name, draft[name]);
                 });
-            });
+                const rows = Array.from(form.querySelectorAll('[data-rr-row]'));
+                (draft.items || []).forEach((it, idx) => {
+                    const row = rows[idx];
+                    if (!row) return;
+                    const rowInputs = Array.from(row.querySelectorAll('input,select,textarea'));
+                    ['quantity', 'damaged_qty', 'brand', 'serial_number', 'unit_price', 'condition', 'condition_remarks'].forEach((field) => {
+                        const el = rowInputs.find((n) => String(n.getAttribute('name') || '').endsWith('[' + field + ']'));
+                        if (el && it[field] !== undefined) el.value = it[field];
+                    });
+                });
+            }
+            window.dispatchEvent(new CustomEvent('rr-or-sync', {
+                detail: {
+                    file: this.batchOrFiles[key] || null,
+                    orNo: draft ? (draft.receiving_report_or_number ?? '') : '',
+                    orAmt: draft ? (draft.receiving_report_or_amount ?? '') : '',
+                },
+            }));
+            this.syncExternalBatchSerials(key);
             if (typeof window.rrRefreshConditions === 'function') window.rrRefreshConditions(form);
             if (typeof window.rrSyncItemPhotos === 'function') window.rrSyncItemPhotos(form);
+        },
+        syncExternalBatchSerials(activeKey) {
+            const ext = {};
+            const current = String(activeKey || this.selectedFundingKey || '');
+            Object.keys(this.batchDrafts || {}).forEach((k) => {
+                if (String(k) === current) return;
+                const d = this.batchDrafts[k];
+                if (!d || !Array.isArray(d.items)) return;
+                const qItem = (this.batchRrQueue || []).find((q) => String(q.funding_key) === String(k));
+                const owner = String((d.receiving_report_received_from || (qItem && qItem.supplier_name) || 'another RR')).trim();
+                d.items.forEach((it) => {
+                    String(it.serial_number || '')
+                        .split(/[\r\n,;]+/)
+                        .map((s) => s.trim())
+                        .filter(Boolean)
+                        .forEach((sn) => {
+                            const norm = sn.toUpperCase();
+                            if (!ext[norm]) ext[norm] = owner;
+                        });
+                });
+            });
+            window.__rrExternalSerials = ext;
         },
         batchDraftCondition(fundingKey) {
             const draft = this.batchDrafts[String(fundingKey || '')];
@@ -174,6 +229,16 @@
             return (data && Array.isArray(data.references)) ? data.references : [];
         },
 
+        requestNoFor(fundingKey) {
+            const data = this.rfcPrefill[String(fundingKey || '')];
+            return (data && data.request_no) ? String(data.request_no) : '';
+        },
+
+        requestUrlFor(fundingKey) {
+            const data = this.rfcPrefill[String(fundingKey || '')];
+            return (data && data.request_url) ? String(data.request_url) : '';
+        },
+
         fundingLabel(fundingKey) {
             const data = this.rfcPrefill[String(fundingKey || '')];
             if (!data) return '';
@@ -245,11 +310,80 @@
         batchCreateSubmitItems: [],
         batchCreateSubmitSubmitting: false,
 
+        batchItemMissingReasons(item) {
+            const fKey = String(item.funding_key || '');
+            const draft = this.batchDrafts[fKey] || null;
+            const prefill = this.rfcPrefill[fKey] || null;
+            const isCa = this.isCashAdvance(fKey);
+            const reasons = [];
+
+            if (!this.batchOrFiles[fKey]) {
+                reasons.push('Missing OR');
+            }
+
+            const receivedFrom = String((draft && draft.receiving_report_received_from) || (prefill && prefill.received_from) || item.supplier_name || '').trim();
+            if (!receivedFrom) {
+                reasons.push('Missing supplier');
+            }
+
+            if (isCa) {
+                const orNo = String((draft && draft.receiving_report_or_number) || '').trim();
+                const orAmtRaw = String((draft && draft.receiving_report_or_amount) || '').replace(/,/g, '').trim();
+                if (!orNo) reasons.push('Missing OR No.');
+                if (!orAmtRaw || !(Number(orAmtRaw) > 0)) reasons.push('Missing OR Amount');
+            }
+
+            const rows = (draft && Array.isArray(draft.items) && draft.items.length)
+                ? draft.items
+                : ((prefill && Array.isArray(prefill.items)) ? prefill.items : []);
+            const activeRows = rows.filter((r) => String(r.article || '').trim() !== '');
+            if (!activeRows.length) {
+                reasons.push('Missing items');
+            } else {
+                let missingUnit = false;
+                let invalidQty = false;
+                let dupeSn = false;
+                const seenSn = {};
+                const existingMap = window.rrExistingSerials || {};
+                for (let i = 0; i < activeRows.length; i++) {
+                    const r = activeRows[i];
+                    if (String(r.unit || '').trim() === '') missingUnit = true;
+                    const rec = Number(r.quantity);
+                    const dmg = Number(r.damaged_qty || 0);
+                    const ord = (r.ordered_qty !== '' && r.ordered_qty !== null && r.ordered_qty !== undefined) ? Number(r.ordered_qty) : null;
+                    if (!Number.isFinite(rec) || rec < 0 || !Number.isFinite(dmg) || dmg < 0 || dmg > rec || (ord !== null && Number.isFinite(ord) && rec > ord)) {
+                        invalidQty = true;
+                    }
+                    const sns = String(r.serial_number || '')
+                        .split(/[\r\n,;]+/)
+                        .map((s) => s.trim())
+                        .filter(Boolean);
+                    for (let j = 0; j < sns.length; j++) {
+                        const norm = sns[j].toUpperCase();
+                        if (seenSn[norm] || existingMap[norm]) {
+                            dupeSn = true;
+                            break;
+                        }
+                        seenSn[norm] = true;
+                    }
+                }
+                if (missingUnit) reasons.push('Missing unit');
+                if (invalidQty) reasons.push('Invalid qty');
+                if (dupeSn) reasons.push('Duplicate SN');
+            }
+
+            return reasons;
+        },
         batchCreateSubmitSelected() {
-            return (this.batchCreateSubmitItems || []).filter((it) => it.selected);
+            return (this.batchCreateSubmitItems || []).filter((it) => it.selected && it.can_submit);
+        },
+        batchCreateSubmitReadyCount() {
+            return (this.batchCreateSubmitItems || []).filter((it) => it.can_submit).length;
         },
         batchCreateSubmitSelectAll(val) {
-            (this.batchCreateSubmitItems || []).forEach((it) => { it.selected = !!val; });
+            (this.batchCreateSubmitItems || []).forEach((it) => {
+                it.selected = val ? !!it.can_submit : false;
+            });
         },
         confirmBatchCreateSubmit() {
             const selected = this.batchCreateSubmitSelected();
@@ -258,6 +392,57 @@
             if (!form) return;
 
             this.snapshotCurrentBatchDraft();
+
+            // Check for duplicate serial numbers across all selected RRs in the batch
+            const seenBatchSerials = {};
+            let crossDupeMsg = '';
+            for (let sIdx = 0; sIdx < selected.length; sIdx++) {
+                const it = selected[sIdx];
+                const fKey = String(it.funding_key || '');
+                const d = this.batchDrafts[fKey];
+                const owner = String((d && d.receiving_report_received_from) || it.supplier_name || it.rfc_number || 'RR');
+                if (!d || !Array.isArray(d.items)) continue;
+                for (let rIdx = 0; rIdx < d.items.length; rIdx++) {
+                    const sns = String(d.items[rIdx].serial_number || '')
+                        .split(/[\r\n,;]+/)
+                        .map((s) => s.trim())
+                        .filter(Boolean);
+                    for (let j = 0; j < sns.length; j++) {
+                        const norm = sns[j].toUpperCase();
+                        if (seenBatchSerials[norm]) {
+                            crossDupeMsg = 'Duplicate serial number ' + sns[j] + ' found on ' + seenBatchSerials[norm] + ' and ' + owner + '. Each unit must have a unique serial number.';
+                            break;
+                        }
+                        seenBatchSerials[norm] = owner;
+                    }
+                    if (crossDupeMsg) break;
+                }
+                if (crossDupeMsg) break;
+            }
+            if (crossDupeMsg) {
+                if (typeof paayoSwal === 'function') {
+                    paayoSwal({ tone: 'warning', title: 'Duplicate serial number', text: crossDupeMsg });
+                } else {
+                    alert(crossDupeMsg);
+                }
+                return;
+            }
+
+            // Verify every selected RR has its own Official Receipt attached
+            const missingOr = selected.filter((it) => !this.batchOrFiles[String(it.funding_key || '')]);
+            if (missingOr.length > 0) {
+                const names = missingOr.map((it) => it.supplier_name || it.rfc_number).join(', ');
+                if (typeof paayoSwal === 'function') {
+                    paayoSwal({
+                        tone: 'warning',
+                        title: 'Official Receipt required per RR',
+                        text: 'Attach a separate Official Receipt file for: ' + names + '.',
+                    });
+                } else {
+                    alert('Attach a separate Official Receipt file for: ' + names + '.');
+                }
+                return;
+            }
 
             // If user skipped the currently displayed RR, switch to the first selected RR first.
             const currentKey = String(this.selectedFundingKey || '');
@@ -271,6 +456,27 @@
                     this.applyRfcPrefill(this.selectedFundingKey);
                     this.restoreBatchDraft(this.selectedFundingKey);
                 }
+            }
+
+            // Attach per-RR OR files for all other selected RRs in the batch
+            const activeKey = String(this.selectedFundingKey || '');
+            const filesHost = form.querySelector('#batchOrFilesHost');
+            if (filesHost) {
+                filesHost.innerHTML = '';
+                selected.forEach((it) => {
+                    const fKey = String(it.funding_key || '');
+                    if (!fKey || fKey === activeKey) return;
+                    const file = this.batchOrFiles[fKey];
+                    if (!file || typeof DataTransfer === 'undefined') return;
+                    const inp = document.createElement('input');
+                    inp.type = 'file';
+                    inp.name = 'batch_or_attachments[' + fKey + ']';
+                    inp.className = 'hidden';
+                    const dt = new DataTransfer();
+                    dt.items.add(file);
+                    inp.files = dt.files;
+                    filesHost.appendChild(inp);
+                });
             }
 
             this.batchCreateSubmitSubmitting = true;
@@ -298,6 +504,8 @@
                 this.batchCreateSubmitItems = this.batchRrQueue.map((item) => {
                     const fKey = String(item.funding_key || '');
                     const cond = this.batchDraftCondition(fKey);
+                    const reasons = this.batchItemMissingReasons(item);
+                    const canSubmit = reasons.length === 0;
                     return {
                         rfc_id: Number(item.rfc_id),
                         funding_key: fKey,
@@ -308,8 +516,11 @@
                         supplier_name: String(item.supplier_name || 'Supplier'),
                         condition_label: cond.label,
                         condition_warn: cond.warn,
+                        has_or: !!this.batchOrFiles[fKey],
+                        missing_reasons: reasons,
+                        can_submit: canSubmit,
                         is_current: fKey === currentKey,
-                        selected: true,
+                        selected: canSubmit,
                     };
                 });
                 this.batchCreateSubmitStep = 'select';
@@ -339,7 +550,7 @@
             }
 
             const fromVal = (form.querySelector('[name=receiving_report_received_from]')?.value || '').trim();
-            const articles = Array.from(form.querySelectorAll('input[name]'))
+            const articles = Array.from(form.querySelectorAll('input[name], textarea[name]'))
                 .filter(el => String(el.getAttribute('name') || '').endsWith('[article]'))
                 .map(el => String(el.value || '').trim())
                 .filter(Boolean);
@@ -370,11 +581,64 @@
         applyRfcPrefill(fundingKey) {
             this.selectedFundingKey = String(fundingKey || '');
             const data = this.rfcPrefill[String(fundingKey)];
-            if (data && data.check_amount != null) {
+            const form = this.$refs.createForm;
+            if (!form) return;
+
+            if (!data) {
+                window.dispatchEvent(new CustomEvent('rr-check-amount', { detail: { amount: null } }));
+                const from = form.querySelector('[name=receiving_report_received_from]');
+                const address = form.querySelector('[name=receiving_report_supplier_address_override]');
+                const checkAmt = form.querySelector('[name=receiving_report_check_amount]');
+                const invoice = form.querySelector('[name=receiving_report_invoice_no]');
+                const dr = form.querySelector('[name=receiving_report_dr_no]');
+                const remarks = form.querySelector('[name=receiving_report_remarks]');
+                if (from) from.value = '';
+                if (address) address.value = '';
+                if (invoice) invoice.value = '';
+                if (dr) dr.value = '';
+                if (remarks) remarks.value = '';
+                if (checkAmt) {
+                    checkAmt.value = '';
+                    checkAmt.dispatchEvent(new Event('input', { bubbles: true }));
+                }
+                const rowsRoot = form.querySelector('[data-doc-rows]');
+                if (rowsRoot && window.docRows) {
+                    window.docRows.fit(rowsRoot, 1);
+                }
+                form.querySelectorAll('[data-rr-missing-row]').forEach((el) => el.remove());
+                form.querySelectorAll('[data-rr-row]').forEach((row) => {
+                    row._rrBrandVals = null;
+                    row._rrUnitVals = null;
+                    row._rrDamagedMap = {};
+                    row.dataset.rrSerialMode = '';
+                    row.setAttribute('data-rr-standalone', '1');
+                    row.querySelectorAll('input, textarea, select').forEach((el) => {
+                        const nm = String(el.getAttribute('name') || '');
+                        if (nm.endsWith('[condition]')) {
+                            el.value = 'ok';
+                        } else if (el.type !== 'hidden' || nm.endsWith('[serial_number]') || nm.endsWith('[ordered_qty]') || nm.endsWith('[unit]') || nm.endsWith('[condition_remarks]')) {
+                            el.value = '';
+                        }
+                    });
+                    const ordEl = row.querySelector('[data-rr-ordered-input]');
+                    if (ordEl && window.rrUnlockOrderedCell) window.rrUnlockOrderedCell(ordEl);
+                    const unitEl = Array.from(row.querySelectorAll('input')).find((el) => String(el.getAttribute('name') || '').endsWith('[unit]'));
+                    if (unitEl) {
+                        unitEl.dispatchEvent(new Event('input', { bubbles: true }));
+                        if (window.rrUnlockUnitCell) window.rrUnlockUnitCell(unitEl);
+                    }
+                });
+                if (window.rrSetHeaderSupplierLocked) window.rrSetHeaderSupplierLocked(form, false);
+                if (window.rrSetSupplierEditable) window.rrSetSupplierEditable(form, false);
+                if (window.rrApplyProcurementFieldLocks) window.rrApplyProcurementFieldLocks(form, 'standalone');
+                if (window.rrRefreshConditions) window.rrRefreshConditions(form);
+                if (window.rrSyncItemPhotos) window.rrSyncItemPhotos(form);
+                return;
+            }
+
+            if (data.check_amount != null) {
                 window.dispatchEvent(new CustomEvent('rr-check-amount', { detail: { amount: Number(data.check_amount) } }));
             }
-            const form = this.$refs.createForm;
-            if (!form || !data) return;
             const from = form.querySelector('[name=receiving_report_received_from]');
             const address = form.querySelector('[name=receiving_report_supplier_address_override]');
             const checkAmt = form.querySelector('[name=receiving_report_check_amount]');
@@ -440,8 +704,15 @@
                 if (supplierHidden && item.supplier_id) supplierHidden.value = item.supplier_id;
                 if (supplierNameInput && item.supplier_name) supplierNameInput.value = item.supplier_name;
             }
+            const isCa = this.isCashAdvance(this.selectedFundingKey);
+            if (window.rrSetHeaderSupplierLocked) {
+                window.rrSetHeaderSupplierLocked(form, !isCa);
+            }
             if (window.rrSetSupplierEditable) {
-                window.rrSetSupplierEditable(form, this.isCashAdvance(this.selectedFundingKey));
+                window.rrSetSupplierEditable(form, isCa);
+            }
+            if (window.rrApplyProcurementFieldLocks) {
+                window.rrApplyProcurementFieldLocks(form, isCa ? 'cash_advance' : 'direct');
             }
             if (window.rrRefreshConditions) window.rrRefreshConditions(form);
         },
@@ -711,13 +982,32 @@
                                         <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-blue-200 bg-blue-50 text-[#0025cc]">
                                             <i data-lucide="layers" class="h-4 w-4"></i>
                                         </div>
+                                        @php
+                                            $rrGrpReqNorm = \App\Support\RequestExplorer::normalize((string) ($rrGroup['request_no'] ?? ''));
+                                            $rrGrpPrSummary = ($prSummaries ?? [])[$rrGrpReqNorm] ?? null;
+                                            $rrGrpTotalLegs = (int) ($rrGrpPrSummary['total_legs'] ?? 0);
+                                            $rrGrpDoneLegs = (int) ($rrGrpPrSummary['completed_legs'] ?? 0);
+                                            $rrGrpReadyRfcs = is_array($rrGrpPrSummary['ready_for_rr_rfc_ids'] ?? null)
+                                                ? $rrGrpPrSummary['ready_for_rr_rfc_ids']
+                                                : [];
+                                        @endphp
                                         <div>
                                             <div class="flex flex-wrap items-center gap-2">
                                                 <p class="font-semibold text-gray-900">{{ $rrGroup['request_no'] }}</p>
                                                 <span class="inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-[#0025cc]">{{ $rrGroupCount }} RRs</span>
+                                                @if($rrGrpTotalLegs > 0)
+                                                    <span class="inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold {{ !empty($rrGrpPrSummary['is_complete']) ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-slate-200 bg-white text-slate-700' }}" title="Overall PR completion across all supplier legs">
+                                                        PR: {{ $rrGrpDoneLegs }}/{{ $rrGrpTotalLegs }} done
+                                                    </span>
+                                                @endif
                                                 @include('partials.ris-urgency-badge', ['urgent' => $rrGroupUrgent, 'size' => 'sm'])
                                             </div>
-                                            <p class="mt-0.5 text-[11px] text-gray-400">Click to expand individual RRs</p>
+                                            <p class="mt-0.5 text-[11px] text-gray-400">
+                                                Click to expand individual RRs
+                                                @if(!$archiveView && count($rrGrpReadyRfcs) > 0)
+                                                    · <a href="{{ route(($pp ?? 'purchaser').'.rr.index', ['batch_rfcs' => implode(',', $rrGrpReadyRfcs)]) }}" @click.stop class="font-semibold text-[#0025cc] hover:underline">Create {{ count($rrGrpReadyRfcs) }} remaining {{ count($rrGrpReadyRfcs) === 1 ? 'RR' : 'RRs' }}</a>
+                                                @endif
+                                            </p>
                                         </div>
                                     </div>
                                 </td>
@@ -1137,25 +1427,44 @@
                         <input type="hidden" name="batch_rfcs" :value="batchRrQueue.map((x) => x.rfc_id).join(',')">
                         <input type="hidden" name="batch_selected_rfcs" value="">
                         <input type="hidden" name="batch_drafts_json" value="">
+                        <div id="batchOrFilesHost" class="hidden"></div>
                         <div x-show="batchRrQueue.length > 1" x-cloak class="border-b border-blue-100 bg-blue-50/70 px-5 py-3 md:px-6">
                             <div class="mx-auto flex w-full max-w-[1095px] flex-wrap items-center justify-between gap-2">
-                                <div class="flex flex-wrap items-center gap-2">
-                                    <span class="inline-flex items-center rounded-full bg-[#0025cc] px-2.5 py-0.5 text-[11px] font-bold text-white" x-text="'RR ' + (batchRrIndex() + 1) + ' of ' + batchRrQueue.length"></span>
-                                    <div class="flex flex-wrap items-center gap-1.5">
-                                        <template x-for="(item, idx) in batchRrQueue" :key="item.funding_key">
-                                            <button
-                                                type="button"
-                                                @click="selectBatchRr(idx)"
-                                                class="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition"
-                                                :class="batchRrIndex() === idx ? 'border-[#0025cc] bg-white text-[#0025cc] shadow-sm' : 'border-blue-200/80 bg-white/60 text-slate-600 hover:bg-white'"
-                                            >
-                                                <span class="font-semibold" x-text="(idx + 1) + '.'"></span>
-                                                <span class="max-w-[160px] truncate" x-text="item.supplier_name"></span>
-                                            </button>
-                                        </template>
-                                    </div>
+                                <div class="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                                    <span class="inline-flex shrink-0 items-center rounded-full bg-[#0025cc] px-2.5 py-0.5 text-[11px] font-bold text-white" x-text="'RR ' + (batchRrIndex() + 1) + ' of ' + batchRrQueue.length"></span>
+                                    <template x-if="batchRrQueue.length <= 3">
+                                        <div class="flex flex-wrap items-center gap-1.5">
+                                            <template x-for="(item, idx) in batchRrQueue" :key="item.funding_key">
+                                                <button
+                                                    type="button"
+                                                    @click="selectBatchRr(idx)"
+                                                    class="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition"
+                                                    :class="batchRrIndex() === idx ? 'border-[#0025cc] bg-white text-[#0025cc] shadow-sm' : 'border-blue-200/80 bg-white/60 text-slate-600 hover:bg-white'"
+                                                >
+                                                    <span class="font-semibold" x-text="(idx + 1) + '.'"></span>
+                                                    <span class="max-w-[160px] truncate" x-text="item.supplier_name"></span>
+                                                </button>
+                                            </template>
+                                        </div>
+                                    </template>
+                                    <template x-if="batchRrQueue.length >= 4">
+                                        <select
+                                            aria-label="Switch queued Receiving Report"
+                                            :value="batchRrIndex()"
+                                            @change="selectBatchRr(Number($event.target.value))"
+                                            class="h-8 min-w-[220px] max-w-[380px] flex-1 rounded-lg border border-blue-200 bg-white px-2.5 text-xs font-semibold text-slate-800 shadow-sm outline-none focus:border-[#0025cc]"
+                                        >
+                                            <template x-for="(item, idx) in batchRrQueue" :key="'opt-' + item.funding_key">
+                                                <option
+                                                    :value="idx"
+                                                    :selected="batchRrIndex() === idx"
+                                                    x-text="(idx + 1) + '. ' + item.supplier_name + (item.rfc_number ? (' · ' + item.rfc_number) : '')"
+                                                ></option>
+                                            </template>
+                                        </select>
+                                    </template>
                                 </div>
-                                <div class="flex items-center gap-1.5">
+                                <div class="flex shrink-0 items-center gap-1.5">
                                     <button
                                         type="button"
                                         @click="prevBatchRr()"
@@ -1179,30 +1488,69 @@
                         </div>
                         <div class="bg-slate-100 p-3 md:p-5">
                             <div class="mx-auto mb-4 w-full max-w-[1095px]">
-                                <label class="text-xs font-medium text-gray-500">Approved funding request · ATP <span class="text-red-500">*</span> <span class="font-normal text-gray-400">(required to create)</span></label>
                                 @php $createFundingKey = (string) old('receiving_report_funding_key', $selectedFundingKey ?? ''); @endphp
-                                <select name="receiving_report_funding_key" required x-on:change="applyRfcPrefill($event.target.value)" class="mt-1 h-10 w-full rounded-lg border px-3 text-sm">
-                                    <option value="">Select funding request and ATP</option>
-                                    @foreach($eligibleRfcs as $rfc)
-                                        @php
-                                            $rfcFundLabel = \App\Support\ProcurementPaymentPath::label(
-                                                $rfc->authority_purchase_payment_path
-                                                    ?? ($rfc->request_check_funding_type ?? null)
-                                            );
-                                        @endphp
-                                        <option value="{{ $rfc->funding_key }}" {{ $createFundingKey === $rfc->funding_key ? 'selected' : '' }}>
-                                            {{ $rfc->request_check_form_number }} @if($rfc->authority_purchase_form_number)· {{ $rfc->authority_purchase_form_number }}@endif
-                                            @if($rfcFundLabel && $rfcFundLabel !== 'Not chosen') · {{ $rfcFundLabel }}@endif
-                                            @if(!empty($rfc->is_multi_atp)) (one RR per ATP) @endif
-                                        </option>
-                                    @endforeach
-                                </select>
-                                <div class="mt-3" x-show="referencesFor(selectedFundingKey).length" x-cloak>
+                                <div x-show="batchRrQueue.length <= 1">
+                                    <label class="text-xs font-medium text-gray-500">Approved funding request · ATP <span class="text-red-500">*</span> <span class="font-normal text-gray-400">(required to create)</span></label>
+                                    <select name="receiving_report_funding_key" required x-on:change="applyRfcPrefill($event.target.value)" class="mt-1 h-10 w-full rounded-lg border px-3 text-sm">
+                                        <option value="">Select funding request and ATP</option>
+                                        @foreach($eligibleRfcs as $rfc)
+                                            @php
+                                                $rfcFundLabel = \App\Support\ProcurementPaymentPath::label(
+                                                    $rfc->authority_purchase_payment_path
+                                                        ?? ($rfc->request_check_funding_type ?? null)
+                                                );
+                                            @endphp
+                                            <option value="{{ $rfc->funding_key }}" {{ $createFundingKey === $rfc->funding_key ? 'selected' : '' }}>
+                                                {{ $rfc->request_check_form_number }} @if($rfc->authority_purchase_form_number)· {{ $rfc->authority_purchase_form_number }}@endif
+                                                @if($rfcFundLabel && $rfcFundLabel !== 'Not chosen') · {{ $rfcFundLabel }}@endif
+                                                @if(!empty($rfc->is_multi_atp)) (one RR per ATP) @endif
+                                            </option>
+                                        @endforeach
+                                    </select>
+                                </div>
+                                <div
+                                    x-show="batchRrQueue.length > 1"
+                                    x-cloak
+                                    class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-xs"
+                                >
+                                    <div class="flex flex-wrap items-center gap-2">
+                                        <template x-if="requestNoFor(selectedFundingKey)">
+                                            <a
+                                                :href="requestUrlFor(selectedFundingKey) || '#'"
+                                                target="_blank"
+                                                rel="noopener"
+                                                class="inline-flex items-center rounded-md border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-bold tabular-nums text-indigo-800 transition hover:bg-indigo-100 hover:underline"
+                                                title="Open full PR Completion Tracker"
+                                                x-text="requestNoFor(selectedFundingKey)"
+                                            ></a>
+                                        </template>
+                                        <span class="font-medium text-slate-500">Funding request · ATP:</span>
+                                        <span
+                                            class="font-semibold text-slate-900"
+                                            x-text="[batchRrQueue[batchRrIndex()]?.rfc_number, batchRrQueue[batchRrIndex()]?.atp_number].filter(Boolean).join(' · ')"
+                                        ></span>
+                                    </div>
+                                    <span
+                                        x-show="batchRrQueue[batchRrIndex()]?.payment_label"
+                                        class="inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-[11px] font-semibold text-[#0025cc]"
+                                        x-text="batchRrQueue[batchRrIndex()]?.payment_label"
+                                    ></span>
+                                </div>
+                                <div class="mt-3" x-show="referencesFor(selectedFundingKey).length || requestNoFor(selectedFundingKey)" x-cloak>
                                     <p class="text-xs font-medium text-slate-700">Approved reference</p>
-                                    <!--<p class="mt-0.5 text-[11px] text-slate-500">Canvass, RIS, ATP, and RFC already approved. Open them while you create this Receiving Report.</p>-->
-                                    <div class="mt-2 flex flex-wrap gap-2">
+                                    <div class="mt-2 flex flex-wrap items-center gap-2">
+                                        <template x-if="batchRrQueue.length <= 1 && requestNoFor(selectedFundingKey)">
+                                            <a
+                                                :href="requestUrlFor(selectedFundingKey) || '#'"
+                                                target="_blank"
+                                                rel="noopener"
+                                                class="inline-flex items-center rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-bold tabular-nums text-indigo-800 hover:bg-indigo-100 hover:underline"
+                                                title="Open full PR Completion Tracker"
+                                                x-text="requestNoFor(selectedFundingKey)"
+                                            ></a>
+                                        </template>
                                         <template x-for="ref in referencesFor(selectedFundingKey)" :key="ref.url">
-                                            <a :href="ref.url" target="_blank" rel="noopener" class="inline-flex items-center rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#0025cc] hover:bg-slate-50" x-text="ref.label"></a>
+                                            <a :href="ref.url" target="_blank" rel="noopener" class="inline-flex items-center rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold tabular-nums text-[#0025cc] hover:bg-slate-50" x-text="ref.label"></a>
                                         </template>
                                     </div>
                                 </div>
@@ -1222,6 +1570,18 @@
                                 'orCardAlpine' => 'isCashAdvance(selectedFundingKey)',
                                 'fundingBadgeAlpine' => '!!selectedFundingKey',
                             ])
+                            <div class="mx-auto mt-4 w-full max-w-[1095px] rounded-xl border border-slate-200 bg-white px-5 py-4 shadow-sm">
+                                <label class="mb-1.5 block text-xs font-semibold text-slate-700">
+                                    Remarks <span class="font-normal text-slate-400">(optional)</span>
+                                </label>
+                                <textarea
+                                    name="receiving_report_remarks"
+                                    rows="2"
+                                    maxlength="{{ \App\Support\InputLimits::NOTES }}"
+                                    placeholder="e.g. Missing units to be delivered next week, unit #2 screen cracked on arrival"
+                                    class="w-full resize-y rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-slate-400"
+                                >{{ old('receiving_report_remarks', '') }}</textarea>
+                            </div>
                             <div id="purSigSlot-rr-create" class="mx-auto mt-4 w-full max-w-[1095px]"></div>
                         </div>
                         <div class="flex flex-wrap items-center justify-end gap-3 border-t border-gray-100 bg-gray-50 px-5 py-4 md:px-6">
@@ -1361,6 +1721,9 @@
                                             @endphp
                                             <span class="inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold" style="{{ $viewFundStyle }}">{{ $viewFundLabel }} RR</span>
                                         @endif
+                                        @if(filled($rr->receiving_report_request_no ?? null))
+                                            @include('partials.procurement-request-no', ['requestNo' => $rr->receiving_report_request_no, 'inline' => true, 'showLabel' => false])
+                                        @endif
                                     </div>
                                     <p class="mt-0.5 text-sm text-gray-500">RFC: {{ $rr->request_check_form_number ?? '—' }}</p>
                                 </div>
@@ -1434,7 +1797,7 @@
                         'statusHint' => $rrHint,
                     ])
                     <div class="bg-slate-100 p-3 md:p-5">
-                        @include('partials.receiving-report-paper', ['editable' => false, 'rr' => $rr, 'rows' => $rrItems, 'printId' => 'rr-print-'.$rr->receiving_report_id])
+                        @include('partials.receiving-report-paper', ['editable' => false, 'allowMultiSupplier' => true, 'rr' => $rr, 'rows' => $rrItems, 'printId' => 'rr-print-'.$rr->receiving_report_id])
                     </div>
                     <div class="flex flex-wrap items-center justify-end gap-3 border-t border-gray-200 bg-gray-50 px-6 py-4">
                         <button
@@ -1506,6 +1869,9 @@
                                 <div>
                                     <div class="flex flex-wrap items-center gap-2">
                                         <h3 id="rr-edit-title-{{ $rr->receiving_report_id }}" class="text-lg font-semibold tracking-tight text-slate-900">Edit {{ $rr->receiving_report_form_number }}</h3>
+                                        @if(filled($rr->receiving_report_request_no ?? null))
+                                            @include('partials.procurement-request-no', ['requestNo' => $rr->receiving_report_request_no, 'inline' => true, 'showLabel' => false])
+                                        @endif
                                         @php
                                             $editFundLabel = $rr->funding_type_label ?? \App\Support\ProcurementPaymentPath::label(
                                                 $rr->authority_purchase_payment_path ?? ($rr->request_check_funding_type ?? null)
@@ -1539,6 +1905,11 @@
                                 </button>
                             </div>
                         </div>
+                        @include('partials.document-lineage', [
+                            'lineage' => $rrLineage,
+                            'currentType' => 'RR',
+                            'statusHint' => $rrHint,
+                        ])
                         <form
                             method="POST"
                             action="{{ route(($pp ?? 'purchaser').'.rr.update', $rr->receiving_report_id) }}"
@@ -1553,6 +1924,18 @@
                             <input type="hidden" name="receiving_report_request_check_id" value="{{ $rr->receiving_report_request_check_id }}">
                             <div class="bg-slate-100 p-3 md:p-5">
                                 @include('partials.receiving-report-paper', ['editable' => true, 'rr' => $rr, 'rows' => $rrItems, 'allowMultiSupplier' => true, 'suppliers' => $suppliers ?? collect(), 'signKey' => 'rr-'.$rr->receiving_report_id])
+                                <div class="mx-auto mt-4 w-full max-w-[1095px] rounded-xl border border-slate-200 bg-white px-5 py-4 shadow-sm">
+                                    <label class="mb-1.5 block text-xs font-semibold text-slate-700">
+                                        Remarks <span class="font-normal text-slate-400">(optional)</span>
+                                    </label>
+                                    <textarea
+                                        name="receiving_report_remarks"
+                                        rows="2"
+                                        maxlength="{{ \App\Support\InputLimits::NOTES }}"
+                                        placeholder="e.g. Missing units to be delivered next week, unit #2 screen cracked on arrival"
+                                        class="w-full resize-y rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-slate-400"
+                                    >{{ old('receiving_report_remarks', $rr->receiving_report_remarks ?? '') }}</textarea>
+                                </div>
                                 <div id="purSigSlot-rr-{{ $rr->receiving_report_id }}" class="mx-auto mt-4 w-full max-w-[1095px]"></div>
                             </div>
                             <div class="flex flex-wrap items-center justify-end gap-3 border-t border-gray-200 bg-gray-50 px-6 py-4">
@@ -1934,6 +2317,16 @@
                                             <span class="text-sm font-bold text-slate-900" x-text="item.rfc_number"></span>
                                             <span class="inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-[#0025cc]" x-text="item.payment_label"></span>
                                             <span
+                                                x-show="item.can_submit"
+                                                class="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700"
+                                            >OR attached</span>
+                                            <template x-for="reason in (item.missing_reasons || [])" :key="item.rfc_id + '-' + reason">
+                                                <span
+                                                    class="inline-flex items-center rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-700"
+                                                    x-text="reason"
+                                                ></span>
+                                            </template>
+                                            <span
                                                 x-show="item.condition_warn"
                                                 class="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700"
                                                 x-text="item.condition_label"
@@ -1945,9 +2338,11 @@
                                 <div class="inline-flex shrink-0 items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5">
                                     <button
                                         type="button"
-                                        @click="item.selected = true"
-                                        class="rounded-md px-3 py-1 text-xs font-semibold transition"
-                                        :class="item.selected ? 'bg-white text-[#0025cc] shadow-sm' : 'text-slate-500 hover:text-slate-800'"
+                                        :disabled="!item.can_submit"
+                                        :title="!item.can_submit ? ('Complete required fields first: ' + (item.missing_reasons || []).join(', ')) : 'Submit this RR'"
+                                        @click="if (item.can_submit) item.selected = true"
+                                        class="rounded-md px-3 py-1 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-40"
+                                        :class="item.selected && item.can_submit ? 'bg-white text-[#0025cc] shadow-sm' : 'text-slate-500 hover:text-slate-800'"
                                     >
                                         Submit
                                     </button>
@@ -1955,7 +2350,7 @@
                                         type="button"
                                         @click="item.selected = false"
                                         class="rounded-md px-3 py-1 text-xs font-semibold transition"
-                                        :class="!item.selected ? 'bg-white text-slate-700 shadow-sm' : 'text-slate-500 hover:text-slate-800'"
+                                        :class="(!item.selected || !item.can_submit) ? 'bg-white text-slate-700 shadow-sm' : 'text-slate-500 hover:text-slate-800'"
                                     >
                                         Skip
                                     </button>
@@ -1969,9 +2364,10 @@
                             <span class="text-slate-500">Quick action:</span>
                             <button
                                 type="button"
+                                :disabled="batchCreateSubmitReadyCount() === 0"
                                 @click="batchCreateSubmitSelectAll(true)"
-                                class="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-semibold text-slate-700 transition hover:bg-slate-50"
-                                x-text="'Submit all (' + batchCreateSubmitItems.length + ')'"
+                                class="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+                                x-text="'Submit all ready (' + batchCreateSubmitReadyCount() + ')'"
                             ></button>
                             <button
                                 type="button"

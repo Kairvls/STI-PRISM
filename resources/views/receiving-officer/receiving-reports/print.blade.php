@@ -125,8 +125,10 @@
     <div class="print-stage">
         @include('partials.receiving-report-paper', [
             'editable' => false,
+            'allowMultiSupplier' => true,
             'rr' => $rr,
             'rows' => $rows,
+            'paymentPath' => $paymentPath ?? null,
             'officerName' => $officerName,
             'printId' => 'rr-print-'.($rr->receiving_report_id ?? 'sheet'),
             'printClass' => 'shadow-none',

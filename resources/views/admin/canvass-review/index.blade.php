@@ -234,6 +234,7 @@
                         <th class="px-4 py-3.5">Request No.</th>
                         <th class="px-4 py-3.5">Items &amp; Attachments</th>
                         <th class="px-4 py-3.5">Requested By</th>
+                        <th class="px-4 py-3.5">Date</th>
                         <th class="px-4 py-3.5">Status</th>
                         <th class="px-5 py-3.5 text-center">Actions</th>
                     </tr>
@@ -420,12 +421,17 @@
                             {{-- 4. REQUESTED BY --}}
                             <td class="px-4 py-4 align-top">
                                 <div class="font-semibold text-slate-900">{{ $row->owner_name ?: 'Purchaser' }}</div>
-                                <div class="mt-0.5 text-[11px] text-slate-500">
-                                    Submitted {{ $row->canvass_submitted_at ? \Carbon\Carbon::parse($row->canvass_submitted_at)->format('M d, Y') : '—' }}
-                                </div>
                             </td>
 
-                            {{-- 5. STATUS --}}
+                            {{-- 5. DATE --}}
+                            <td class="whitespace-nowrap px-4 py-4 align-top text-slate-600">
+                                @php
+                                    $cvsDateVal = $row->canvass_submitted_at ?? $row->canvass_created_at ?? null;
+                                @endphp
+                                {{ $cvsDateVal ? \Carbon\Carbon::parse($cvsDateVal)->format('M d, Y') : '—' }}
+                            </td>
+
+                            {{-- 6. STATUS --}}
                             <td class="px-4 py-4 align-top">
                                 <div class="flex flex-wrap items-center gap-1.5">
                                     <span
@@ -510,7 +516,7 @@
                                     <button
                                         type="button"
                                         x-cloak
-                                        x-show="!isPresidentPortal && canAct && isReviewable() && forwardToPresidentUrl"
+                                        x-show="canForwardToPresident()"
                                         @click="openForwardPresidentModal()"
                                         :disabled="busy"
                                         :data-tip="isLockedForPresident() ? 'Forward to President (Above budget)' : (isWithinExcess() ? 'Forward to President (Within excess)' : 'Forward to President (Optional)')"
@@ -1261,18 +1267,19 @@
                                                                                 x-text="'(' + (pendingItems().length - readyPendingItems().length) + ' unselected item' + ((pendingItems().length - readyPendingItems().length) === 1 ? '' : 's') + ' will be rejected)'"
                                                                             ></span>
                                                                         </div>
-                                                                        <button
-                                                                            x-show="!isPresidentPortal && canAct && isReviewable() && forwardToPresidentUrl"
-                                                                            type="button"
-                                                                            @click="openForwardPresidentModal()"
-                                                                            :disabled="busy"
-                                                                            class="inline-flex items-center gap-1.5 rounded-md px-4 py-2.5 text-xs font-bold shadow-sm transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-65"
-                                                                            :style="isLockedForPresident()
-                                                                                ? 'background-color:#4f46e5;color:#ffffff;'
-                                                                                : 'background-color:#eef2ff;color:#4338ca;border:1px solid #c7d2fe;'"
-                                                                        >
-                                                                            <span>Forward to President</span>
-                                                                        </button>
+                                                                        <template x-if="canForwardToPresident()">
+                                                                            <button
+                                                                                type="button"
+                                                                                @click="openForwardPresidentModal()"
+                                                                                :disabled="busy"
+                                                                                class="inline-flex items-center gap-1.5 rounded-md px-4 py-2.5 text-xs font-bold shadow-sm transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-65"
+                                                                                :style="isLockedForPresident()
+                                                                                    ? 'background-color:#4f46e5;color:#ffffff;'
+                                                                                    : 'background-color:#eef2ff;color:#4338ca;border:1px solid #c7d2fe;'"
+                                                                            >
+                                                                                <span>Forward to President</span>
+                                                                            </button>
+                                                                        </template>
                                                                         <button
                                                                             x-show="!isLockedForPresident()"
                                                                             type="button"
@@ -2178,7 +2185,7 @@
                 @empty
                     <tbody>
                         <tr>
-                            <td colspan="6" class="px-6 py-12 text-center text-sm text-slate-500">
+                            <td colspan="7" class="px-6 py-12 text-center text-sm text-slate-500">
                                 No canvass requests found in this filter.
                             </td>
                         </tr>
@@ -2311,7 +2318,7 @@
                     <div class="space-y-1.5 rounded-xl border border-slate-200/80 bg-slate-50 px-3.5 py-2.5 text-[11px]">
                         <div class="flex items-center justify-between gap-2">
                             <span class="font-semibold text-emerald-700" x-text="'≤ ' + peso(limitNum)"></span>
-                            <span class="text-slate-600">Direct approval (optional forward)</span>
+                            <span class="text-slate-600">Direct approval only</span>
                         </div>
                         <div x-show="excessNum > 0" class="flex items-center justify-between gap-2">
                             <span class="font-semibold text-amber-700" x-text="peso(limitNum + 0.01) + ' – ' + peso(ceilingNum)"></span>
@@ -2580,6 +2587,14 @@ function canvassReviewCard(boot) {
 
         isLockedForPresident() {
             return !this.isPresidentPortal && this.canAct && this.isReviewable() && this.exceedsBudget();
+        },
+
+        canForwardToPresident() {
+            return !this.isPresidentPortal
+                && this.canAct
+                && this.isReviewable()
+                && Boolean(this.forwardToPresidentUrl)
+                && (this.isLockedForPresident() || this.isWithinExcess());
         },
 
         showSignerOnDocuments() {

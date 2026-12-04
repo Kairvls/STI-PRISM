@@ -28,15 +28,19 @@
         $pathLabel = ProcurementPaymentPath::label($atp->authority_purchase_payment_path);
         $risNo = (string) ($atp->ris_form_number ?? '');
         $statusKey = $complete ? 'completed' : 'incomplete';
+        $reqNorm = \App\Support\RequestExplorer::normalize($compileRef);
+        $prSummary = ($prSummaries ?? [])[$reqNorm] ?? null;
         $compileRows[] = [
             'atp' => $atp,
             'atpId' => $atpId,
+            'atpNo' => (string) ($atp->authority_purchase_form_number ?? ''),
             'items' => $items,
             'complete' => $complete,
             'readyCount' => $readyCount,
             'totalCount' => $totalCount,
             'progress' => $totalCount > 0 ? round(($readyCount / $totalCount) * 100) : 0,
             'compileRef' => $compileRef,
+            'prSummary' => $prSummary,
             'pathLabel' => $pathLabel,
             'risNo' => $risNo,
             'statusKey' => $statusKey,
@@ -197,8 +201,16 @@
                                     >
                                         <i data-lucide="chevron-down" class="pr-compile-chevron" :class="open ? 'is-open' : ''"></i>
                                         <span class="pr-compile-toggle-main">
-                                            <span class="pr-compile-ref">{{ $row['compileRef'] }}</span>
+                                            <span class="pr-compile-ref">
+                                                {{ $row['compileRef'] }}
+                                                @if(!empty($row['prSummary']) && (int) ($row['prSummary']['total_legs'] ?? 0) > 1)
+                                                    <span class="ml-1.5 inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold {{ !empty($row['prSummary']['is_complete']) ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-slate-200 bg-slate-50 text-slate-600' }}">
+                                                        PR: {{ $row['prSummary']['completed_legs'] }}/{{ $row['prSummary']['total_legs'] }} legs done
+                                                    </span>
+                                                @endif
+                                            </span>
                                             <span class="pr-compile-meta">
+                                                @if(!empty($row['atpNo'])){{ $row['atpNo'] }} · @endif
                                                 RIS {{ $row['risNo'] !== '' ? $row['risNo'] : '—' }}
                                                 · {{ $row['pathLabel'] }}
                                             </span>

@@ -848,7 +848,7 @@ class LiquidationReportController extends Controller
             })
             ->select($select)
             ->orderByDesc('receiving_reports_table.receiving_report_id')
-            ->limit(50);
+            ->limit(300);
     }
 
     private function buildRrPrefill($eligibleRrs): array

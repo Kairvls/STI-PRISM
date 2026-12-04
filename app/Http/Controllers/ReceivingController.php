@@ -10,6 +10,8 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\View\View;
 use Barryvdh\DomPDF\Facade\Pdf;
+use App\Support\ProcurementPaymentPath;
+use App\Support\ProcurementPrTracker;
 use App\Support\WorkflowNotifier;
 use App\Support\ReceivingAttentionSummary;
 use App\Support\ReceivingDashboard;
@@ -50,6 +52,7 @@ class ReceivingController extends Controller
             'rr' => $rr,
             'rows' => $rows,
             'officerName' => $rr->receiving_report_second_count_by ?? 'Receiving Officer',
+            'paymentPath' => $this->resolveRrPaymentPath($rr),
         ]);
     }
 
@@ -239,9 +242,17 @@ class ReceivingController extends Controller
             $attentionFocus = \App\Support\RecordFocus::receivingReport($recordRrId, route('receiving.rr.index'));
         }
 
+        $prSummaries = ProcurementPrTracker::summariesForRequestNos(
+            $reports->getCollection()
+                ->pluck('receiving_report_request_no')
+                ->filter()
+                ->all()
+        );
+
         return view('receiving-officer.receiving-reports.index', compact(
             'reports',
             'items',
+            'prSummaries',
             'filter',
             'counts',
             'dateFilter',
@@ -549,6 +560,7 @@ class ReceivingController extends Controller
                 );
             }
 
+            $needsLiq = false;
             if ($finalStatus === 'Incomplete') {
                 $this->notifyPurchaserRr(
                     $rr,
@@ -584,15 +596,34 @@ class ReceivingController extends Controller
             $purchaserName = WorkflowNotifier::recipientName($rr->receiving_report_submitted_by ?? null, 'the Purchaser');
             $sentTo = $finalStatus === 'Incomplete'
                 ? 'Verified and sent to '.$purchaserName.' as Incomplete ('.$openBackOrders.' back order'.($openBackOrders === 1 ? '' : 's').' open).'
-                : 'Successfully sent to '.$purchaserName.' for Liquidation.';
+                : ($needsLiq
+                    ? 'Successfully verified and sent to '.$purchaserName.' for Liquidation.'
+                    : 'Receiving Report verified and completed.');
 
-            return back()->with(
+            return $this->redirectToCurrentTab($request)->with(
                 'success',
                 $pendingLines > 0
                     ? $sentTo.' The Administrator can now Add to inventory from this RR.'
                     : $sentTo
             );
         });
+    }
+
+    private function redirectToCurrentTab(Request $request): RedirectResponse
+    {
+        $returnUrl = trim((string) $request->input('return_url', ''));
+        if ($returnUrl !== '') {
+            $parsed = parse_url($returnUrl);
+            $path = (string) ($parsed['path'] ?? '');
+            $host = $parsed['host'] ?? null;
+            $sameHost = $host === null || strcasecmp((string) $host, (string) $request->getHost()) === 0;
+            if ($sameHost && str_starts_with($path, '/receiving/reports')) {
+                $target = $path.(isset($parsed['query']) && $parsed['query'] !== '' ? '?'.$parsed['query'] : '');
+                return redirect()->to($target);
+            }
+        }
+
+        return back();
     }
 
     public function batchSecondCount(Request $request)
@@ -733,7 +764,8 @@ class ReceivingController extends Controller
                     );
                 }
 
-                if ($finalStatus === 'Incomplete') {
+                $needsLiq = false;
+            if ($finalStatus === 'Incomplete') {
                     $incomplete++;
                     $this->notifyPurchaserRr(
                         $rr,
@@ -785,7 +817,7 @@ class ReceivingController extends Controller
             $msg .= ' Skipped: '.implode(' · ', $skipped);
         }
 
-        return back()->with('success', $msg);
+        return $this->redirectToCurrentTab($request)->with('success', $msg);
     }
 
     public function returnRr(Request $request, $id)
@@ -1037,18 +1069,20 @@ class ReceivingController extends Controller
             $row->receiving_report_second_count_signature = $officerSig;
         }
 
+        $paymentPath = $this->resolveRrPaymentPath($row);
         $stamp = (string) ($row->updated_at ?? $row->receiving_report_status ?? $reportId);
-        $html = \App\Support\CachedFormPreview::html('rr-print:'.$reportId.':'.(int) Auth::id().':'.$stamp, function () use ($row, $items, $officerName) {
+        $html = \App\Support\CachedFormPreview::html('rr-print:v2:'.$reportId.':'.(int) Auth::id().':'.$stamp, function () use ($row, $items, $officerName, $paymentPath) {
             return view('receiving-officer.receiving-reports.print', [
                 'rr' => $row,
                 'rows' => $items->values(),
                 'officerName' => $officerName,
+                'paymentPath' => $paymentPath,
             ])->render();
         });
 
         return response($html)
             ->header('Content-Type', 'text/html; charset=UTF-8')
-            ->header('Cache-Control', 'private, max-age=300');
+            ->header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
     }
 
     public function printRis($risId)
@@ -1364,6 +1398,7 @@ class ReceivingController extends Controller
             'receiving_report_or_attachment_path',
             'receiving_report_or_attachment_name',
             'receiving_report_or_attachment_mime',
+            'receiving_report_remarks',
         ] as $orCol) {
             if (Schema::hasColumn('receiving_reports_table', $orCol)) {
                 $select[] = 'receiving_reports_table.'.$orCol;
@@ -1978,8 +2013,10 @@ class ReceivingController extends Controller
         }
 
         $hasVerified = Schema::hasColumn($table, 'receiving_report_item_verified');
+        $hasConditionRemarks = Schema::hasColumn($table, 'receiving_report_item_condition_remarks');
         $received = (array) $request->input('received', []);
         $damaged = (array) $request->input('damaged', []);
+        $damagedUnits = (array) $request->input('damaged_units', []);
         $remarks = (array) $request->input('damaged_remarks', []);
         $items = DB::table($table)->where('receiving_report_id', $rrId)->orderBy('receiving_report_item_id')->get();
         $parentQty = BackOrders::supported()
@@ -2022,6 +2059,54 @@ class ReceivingController extends Controller
             if (Schema::hasColumn($table, 'receiving_report_item_condition')) {
                 $row['receiving_report_item_condition'] = $limit !== null && $qty < (int) $limit ? 'short' : 'ok';
             }
+            if ($hasConditionRemarks) {
+                if ($count === 0) {
+                    $row['receiving_report_item_condition_remarks'] = null;
+                } elseif (array_key_exists($itemId, $damagedUnits)) {
+                    $rawUnits = $damagedUnits[$itemId];
+                    $unitNums = is_array($rawUnits)
+                        ? $rawUnits
+                        : preg_split('/[\s,;]+/', (string) $rawUnits, -1, PREG_SPLIT_NO_EMPTY);
+                    $unitNums = collect($unitNums ?: [])
+                        ->map(fn ($v) => (int) preg_replace('/[^\d]/', '', (string) $v))
+                        ->filter(fn ($n) => $n >= 1 && $n <= $qty)
+                        ->unique()
+                        ->sort()
+                        ->values()
+                        ->all();
+                    $row['receiving_report_item_condition_remarks'] = $unitNums !== []
+                        ? ('Damaged units: '.implode(', ', array_map(fn ($n) => '#'.$n, $unitNums)))
+                        : null;
+                } else {
+                    // Reconcile existing #N tags if damaged count changed without explicit unit toggles
+                    $existingRemarks = (string) ($item->receiving_report_item_condition_remarks ?? '');
+                    $existingNums = [];
+                    if (preg_match_all('/#(\d+)/', $existingRemarks, $m)) {
+                        $existingNums = collect($m[1])
+                            ->map(fn ($n) => (int) $n)
+                            ->filter(fn ($n) => $n >= 1 && $n <= $qty)
+                            ->unique()
+                            ->sort()
+                            ->values()
+                            ->all();
+                    }
+                    if (count($existingNums) !== $count) {
+                        if (count($existingNums) > $count) {
+                            $existingNums = array_slice($existingNums, 0, $count);
+                        } else {
+                            for ($u = 1; $u <= $qty && count($existingNums) < $count; $u++) {
+                                if (! in_array($u, $existingNums, true)) {
+                                    $existingNums[] = $u;
+                                }
+                            }
+                            sort($existingNums);
+                        }
+                    }
+                    $row['receiving_report_item_condition_remarks'] = $existingNums !== []
+                        ? ('Damaged units: '.implode(', ', array_map(fn ($n) => '#'.$n, $existingNums)))
+                        : null;
+                }
+            }
             if ($hasVerified) {
                 $row['receiving_report_item_verified'] = 1;
             }
@@ -2029,6 +2114,23 @@ class ReceivingController extends Controller
         }
 
         return $updates;
+    }
+
+    private function resolveRrPaymentPath(object $rr): ?string
+    {
+        $raw = $rr->authority_purchase_payment_path ?? ($rr->request_check_funding_type ?? null);
+        if (! $raw && ! empty($rr->receiving_report_atp_id) && Schema::hasTable('authority_to_purchase_table')) {
+            $raw = DB::table('authority_to_purchase_table')
+                ->where('authority_purchase_id', $rr->receiving_report_atp_id)
+                ->value('authority_purchase_payment_path');
+        }
+        if (! $raw && ! empty($rr->receiving_report_request_check_id) && Schema::hasTable('request_check_table')) {
+            $raw = DB::table('request_check_table')
+                ->where('request_check_id', $rr->receiving_report_request_check_id)
+                ->value('request_check_funding_type');
+        }
+
+        return ProcurementPaymentPath::normalize($raw);
     }
 
     /**

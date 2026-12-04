@@ -40,7 +40,8 @@
             '#accSigPreview',
             '#accPaperSigOverlay',
             'img[id^="purSigOverlay-"]',
-            'img[id^="roSigOverlay-"]'
+            'img[id^="roSigOverlay-"]',
+            'img[id^="scSigOverlay-"]'
         ];
         for (var j = 0; j < overlayCandidates.length; j++) {
             var img = form.querySelector(overlayCandidates[j]);
@@ -241,6 +242,15 @@
             lastUrl = initial;
             updateUi(lastUrl, !lastUrl);
         }, 60);
+
+        // Allow relocated panels (e.g. Receiving Officer Second Count) to push updates directly
+        panel.addEventListener('prism:sig-sync', function (ev) {
+            var pushed = ev && ev.detail && typeof ev.detail.url === 'string'
+                ? ev.detail.url.trim()
+                : findPanelSignatureUrl(panel);
+            lastUrl = pushed;
+            updateUi(lastUrl, !lastUrl);
+        });
 
         // Light observer on the parent form for draw-pad / file-upload signature updates
         var observeRoot = panel.closest('form') || panel.parentElement;

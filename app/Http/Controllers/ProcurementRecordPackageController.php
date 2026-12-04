@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Support\ProcurementPaymentPath;
+use App\Support\ProcurementPrTracker;
 use App\Support\ProcurementRecordCompiler;
 use App\Support\PurchaserDocumentAccess;
 use App\Support\RisWorkflow;
@@ -61,7 +62,7 @@ class ProcurementRecordPackageController extends Controller
 
         PurchaserDocumentAccess::scopeOwned($atpQuery, 'atp', 'authority_to_purchase_table');
 
-        $eligibleAtps = $atpQuery->limit(100)->get();
+        $eligibleAtps = $atpQuery->limit(300)->get();
 
         $packages = collect();
         $existingAtpIds = [];
@@ -115,10 +116,20 @@ class ProcurementRecordPackageController extends Controller
             $checklists[(int) $atp->authority_purchase_id] = ProcurementRecordCompiler::checklistForAtp((int) $atp->authority_purchase_id);
         }
 
+        $prSummaries = ProcurementPrTracker::summariesForRequestNos(
+            $eligibleAtps->pluck('authority_purchase_request_no')
+                ->merge($eligibleAtps->pluck('ris_request_no'))
+                ->merge($packages->pluck('authority_purchase_request_no'))
+                ->merge($packages->pluck('ris_request_no'))
+                ->filter()
+                ->all()
+        );
+
         return view('purchaser.procurement-records.index', [
             'packages' => $packages,
             'eligibleAtps' => $eligibleAtps,
             'checklists' => $checklists,
+            'prSummaries' => $prSummaries,
             'existingAtpIds' => $existingAtpIds,
             'archiveView' => $archiveView,
             'viewAtpId' => (int) $request->query('view_atp', 0) ?: null,
@@ -617,11 +628,28 @@ class ProcurementRecordPackageController extends Controller
             ->orderBy('receiving_report_item_id')
             ->get();
 
+        $paymentPath = ProcurementPaymentPath::normalize($package->package_payment_path ?? null);
+        if (! $paymentPath && ! empty($rr->receiving_report_atp_id) && Schema::hasTable('authority_to_purchase_table')) {
+            $paymentPath = ProcurementPaymentPath::normalize(
+                DB::table('authority_to_purchase_table')
+                    ->where('authority_purchase_id', $rr->receiving_report_atp_id)
+                    ->value('authority_purchase_payment_path')
+            );
+        }
+        if (! $paymentPath && ! empty($rr->receiving_report_request_check_id) && Schema::hasTable('request_check_table')) {
+            $paymentPath = ProcurementPaymentPath::normalize(
+                DB::table('request_check_table')
+                    ->where('request_check_id', $rr->receiving_report_request_check_id)
+                    ->value('request_check_funding_type')
+            );
+        }
+
         return [
             'title' => 'RR ' . ($rr->receiving_report_form_number ?? $rrId),
             'rr' => $rr,
             'rows' => $rows,
-            'allowMultiSupplier' => ProcurementPaymentPath::allowsMultiSupplier($package->package_payment_path ?? null),
+            'paymentPath' => $paymentPath,
+            'allowMultiSupplier' => true,
         ];
     }
 

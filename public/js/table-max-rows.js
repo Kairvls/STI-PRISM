@@ -42,10 +42,16 @@
                 const tr = trs[i];
                 if (tr.nodeName !== 'TR') continue;
                 // Ignore rows hidden by Alpine/app filters (not by our paginator)
+                // and ignore expandable group-detail rows tied to a group header.
+                if (tr.hasAttribute('data-pkg-group-body') || tr.id === 'pkgNoMatchRow') continue;
                 const hiddenByApp =
-                    !tr.classList.contains('paayo-pg-hidden') &&
-                    (tr.hidden || tr.style.display === 'none');
-                if (hiddenByApp) continue;
+                    tr.hidden ||
+                    tr.style.display === 'none' ||
+                    tr.classList.contains('hidden');
+                if (hiddenByApp) {
+                    tr.classList.remove('paayo-pg-hidden');
+                    continue;
+                }
                 rows.push(tr);
             }
         }
@@ -89,6 +95,11 @@
         if (rows.length <= PER_PAGE) {
             for (let i = 0; i < rows.length; i++) {
                 rows[i].classList.remove('paayo-pg-hidden');
+                const gKey = rows[i].getAttribute('data-pkg-group-header');
+                if (gKey) {
+                    const gBody = table.querySelector('tr[data-pkg-group-body="' + gKey + '"]');
+                    if (gBody) gBody.classList.remove('paayo-pg-hidden');
+                }
             }
             if (st && st.bar && st.bar.parentNode) {
                 st.bar.parentNode.removeChild(st.bar);
@@ -114,10 +125,12 @@
         const endIdx = Math.min(startIdx + PER_PAGE, rows.length);
 
         for (let i = 0; i < rows.length; i++) {
-            if (i >= startIdx && i < endIdx) {
-                rows[i].classList.remove('paayo-pg-hidden');
-            } else {
-                rows[i].classList.add('paayo-pg-hidden');
+            const onPage = i >= startIdx && i < endIdx;
+            rows[i].classList.toggle('paayo-pg-hidden', !onPage);
+            const gKey = rows[i].getAttribute('data-pkg-group-header');
+            if (gKey) {
+                const gBody = table.querySelector('tr[data-pkg-group-body="' + gKey + '"]');
+                if (gBody) gBody.classList.toggle('paayo-pg-hidden', !onPage);
             }
         }
 
@@ -200,6 +213,7 @@
             renderTable(tables[i]);
         }
     }
+    window.paayoRefreshTablePagination = scanAllTables;
 
     let timer = null;
     function scheduleScan(delay) {

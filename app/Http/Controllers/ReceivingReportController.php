@@ -12,6 +12,7 @@ use Illuminate\Validation\ValidationException;
 use App\Support\BackOrders;
 use App\Support\ProcurementDraftLabel;
 use App\Support\ProcurementPaymentPath;
+use App\Support\ProcurementPrTracker;
 use App\Support\PurchaserAttentionSummary;
 use App\Support\PurchaserDocumentAccess;
 use App\Support\ReviewerAssignment;
@@ -206,6 +207,15 @@ class ReceivingReportController extends Controller
             $rr->is_incomplete = $rr->receiving_report_status === 'Incomplete' || $rr->open_back_orders > 0;
         }
 
+        $prSummaries = ProcurementPrTracker::summariesForRequestNos(
+            $reports->getCollection()
+                ->pluck('receiving_report_request_no')
+                ->filter()
+                ->all()
+        );
+
+        $existingSerialsMap = $this->existingSerialsLookup();
+
         return view('purchaser.receiving-reports.index', [
             'attentionFocus' => $attentionFocus,
             'reports' => $reports,
@@ -215,6 +225,8 @@ class ReceivingReportController extends Controller
             'rfcPrefill' => $rfcPrefill,
             'suppliers' => $suppliers,
             'items' => $items,
+            'prSummaries' => $prSummaries,
+            'existingSerialsMap' => $existingSerialsMap,
             'selectedRfcId' => $selectedRfcId ?: null,
             'selectedFundingKey' => $selectedFundingKey !== '' ? $selectedFundingKey : null,
             'batchRrQueue' => $batchRrQueue,
@@ -290,6 +302,11 @@ class ReceivingReportController extends Controller
             if (Schema::hasColumn('receiving_reports_table', 'receiving_report_or_number')) {
                 $payload['receiving_report_or_number'] = $validated['receiving_report_or_number'] ?? null;
             }
+            if (Schema::hasColumn('receiving_reports_table', 'receiving_report_remarks')) {
+                $payload['receiving_report_remarks'] = filled($validated['receiving_report_remarks'] ?? null)
+                    ? trim((string) $validated['receiving_report_remarks'])
+                    : null;
+            }
             if (Schema::hasColumn('receiving_reports_table', 'receiving_report_or_amount')) {
                 $payload['receiving_report_or_amount'] = $orMoney['orAmount'];
                 $payload['receiving_report_check_amount'] = $orMoney['checkAmount'];
@@ -302,6 +319,11 @@ class ReceivingReportController extends Controller
             }
             if (Schema::hasColumn('receiving_reports_table', 'receiving_report_received_by_name')) {
                 $payload['receiving_report_received_by_name'] = $receivedName !== '' ? $receivedName : null;
+            }
+            if (Schema::hasColumn('receiving_reports_table', 'receiving_report_remarks')) {
+                $payload['receiving_report_remarks'] = filled($validated['receiving_report_remarks'] ?? null)
+                    ? trim((string) $validated['receiving_report_remarks'])
+                    : null;
             }
             if (! $isDraft && Schema::hasColumn('receiving_reports_table', 'receiving_report_assigned_reviewer_id')) {
                 $payload['receiving_report_assigned_reviewer_id'] = $reviewerId;
@@ -343,7 +365,12 @@ class ReceivingReportController extends Controller
                     ->all();
 
                 $extraSubmitted = 0;
+                $submittedRfcIds = $rfcId ? [(int) $rfcId] : [];
                 $needOrRfcs = [];
+                $batchUsedSerials = [];
+                foreach ($this->extractNormalizedSerials($validated['items'] ?? []) as $normSn => $origSn) {
+                    $batchUsedSerials[$normSn] = $origSn;
+                }
 
                 if ($selectedOtherIds !== []) {
                     $batchDraftsMap = json_decode((string) $request->input('batch_drafts_json', '{}'), true);
@@ -355,14 +382,27 @@ class ReceivingReportController extends Controller
                         ->values();
                     $otherPrefills = $this->buildRfcPrefill($otherTargets);
 
+                    $batchOrUploads = (array) $request->file('batch_or_attachments', []);
+                    $hasOrPathCol = Schema::hasColumn('receiving_reports_table', 'receiving_report_or_attachment_path');
+                    $hasRemarksCol = Schema::hasColumn('receiving_reports_table', 'receiving_report_remarks');
+
                     foreach ($otherTargets as $target) {
                         $tRfcId = (int) $target->request_check_id;
                         $tAtpId = !empty($target->authority_purchase_id) ? (int) $target->authority_purchase_id : null;
                         $tFk = (string) ($target->funding_key ?? '');
                         $tPrefill = $otherPrefills[$tFk] ?? [];
                         $tDraft = is_array($batchDraftsMap[$tFk] ?? null) ? $batchDraftsMap[$tFk] : null;
+                        $tOrFile = $batchOrUploads[$tFk] ?? null;
 
-                        if ($this->requiresOfficialReceipt($tRfcId, $tAtpId)) {
+                        if ($hasOrPathCol && (! $tOrFile || ! $tOrFile->isValid())) {
+                            $needOrRfcs[] = $tRfcId;
+                            continue;
+                        }
+
+                        $tIsCashAdvance = $this->requiresOfficialReceipt($tRfcId, $tAtpId);
+                        $tOrNo = trim((string) ($tDraft['receiving_report_or_number'] ?? ''));
+                        $tOrAmtRaw = $tDraft['receiving_report_or_amount'] ?? null;
+                        if ($tIsCashAdvance && ($tOrNo === '' || $tOrAmtRaw === null || trim((string) $tOrAmtRaw) === '')) {
                             $needOrRfcs[] = $tRfcId;
                             continue;
                         }
@@ -397,10 +437,10 @@ class ReceivingReportController extends Controller
                         if ($tItems === []) {
                             continue;
                         }
-                        if ($this->rrItemRowsError($tItems, $tAtpId, null)) {
+                        if ($this->rrItemRowsError($tItems, $tAtpId, null, $batchUsedSerials)) {
                             continue;
                         }
-                        if ($this->validateRrItemsForFunding($tItems, $tRfcId, $tAtpId) !== null) {
+                        if ($this->validateRrItemsForFunding($tRfcId, $tAtpId, $tItems) !== null) {
                             continue;
                         }
 
@@ -422,6 +462,32 @@ class ReceivingReportController extends Controller
                             'receiving_report_created_at' => now(),
                             'receiving_report_updated_at' => now(),
                         ];
+                        if ($hasRemarksCol) {
+                            $tRemarks = trim((string) ($tDraft['receiving_report_remarks'] ?? ''));
+                            $tPayload['receiving_report_remarks'] = $tRemarks !== '' ? mb_substr($tRemarks, 0, 2000) : null;
+                        }
+                        if ($hasOrPathCol && $tOrFile && $tOrFile->isValid()) {
+                            $storedOrPath = $tOrFile->store('receiving-reports/or', 'public');
+                            $tPayload['receiving_report_or_attachment_path'] = $storedOrPath;
+                            $tPayload['receiving_report_or_attachment_name'] = $tOrFile->getClientOriginalName();
+                            $tPayload['receiving_report_or_attachment_mime'] = $tOrFile->getClientMimeType();
+                        }
+                        if ($tIsCashAdvance && Schema::hasColumn('receiving_reports_table', 'receiving_report_or_number')) {
+                            $tPayload['receiving_report_or_number'] = $tOrNo !== '' ? mb_substr($tOrNo, 0, 100) : null;
+                            $tOrAmtVal = is_numeric(str_replace(',', '', (string) $tOrAmtRaw)) ? round((float) str_replace(',', '', (string) $tOrAmtRaw), 2) : null;
+                            $tChkAmtVal = isset($tPrefill['check_amount']) ? round((float) $tPrefill['check_amount'], 2) : null;
+                            if (Schema::hasColumn('receiving_reports_table', 'receiving_report_or_amount')) {
+                                $tPayload['receiving_report_or_amount'] = $tOrAmtVal;
+                            }
+                            if (Schema::hasColumn('receiving_reports_table', 'receiving_report_check_amount')) {
+                                $tPayload['receiving_report_check_amount'] = $tChkAmtVal;
+                            }
+                            if (Schema::hasColumn('receiving_reports_table', 'receiving_report_change_amount')) {
+                                $tPayload['receiving_report_change_amount'] = ($tChkAmtVal !== null && $tOrAmtVal !== null)
+                                    ? max(0.0, round($tChkAmtVal - $tOrAmtVal, 2))
+                                    : null;
+                            }
+                        }
                         if (Schema::hasColumn('receiving_reports_table', 'receiving_report_received_by_name')) {
                             $tPayload['receiving_report_received_by_name'] = $payload['receiving_report_received_by_name'] ?? null;
                         }
@@ -444,6 +510,10 @@ class ReceivingReportController extends Controller
                         $this->attachRelatedDocuments($tId, $tRfcId, $tAtpId);
                         $backOrders += $this->syncBackOrders($tId);
                         $this->notifyReceiving($tId, $reviewerId);
+                        foreach ($this->extractNormalizedSerials($tItems) as $normSn => $origSn) {
+                            $batchUsedSerials[$normSn] = $origSn;
+                        }
+                        $submittedRfcIds[] = $tRfcId;
                         $extraSubmitted++;
                     }
                 }
@@ -453,9 +523,20 @@ class ReceivingReportController extends Controller
                 if ($backOrders > 0) {
                     $batchMsg .= ' '.$backOrders.' back '.($backOrders === 1 ? 'order' : 'orders').' recorded.';
                 }
-                if ($needOrRfcs !== []) {
-                    return ProcurementPortal::redirect('rr.index', ['batch_rfcs' => implode(',', $needOrRfcs)])
-                        ->with('success', $batchMsg.' Attach the Official Receipt to submit the remaining Cash Advance RR(s).');
+
+                $remainingAfterBatch = collect(explode(',', (string) $request->input('batch_rfcs', '')))
+                    ->map(fn ($v) => (int) trim($v))
+                    ->merge($needOrRfcs)
+                    ->filter(fn ($v) => $v > 0 && ! in_array($v, $submittedRfcIds, true))
+                    ->unique()
+                    ->values()
+                    ->all();
+
+                if ($remainingAfterBatch !== []) {
+                    $remCount = count($remainingAfterBatch);
+
+                    return ProcurementPortal::redirect('rr.index', ['batch_rfcs' => implode(',', $remainingAfterBatch)])
+                        ->with('success', $batchMsg.' '.$remCount.' '.($remCount === 1 ? 'RR' : 'RRs').' remaining — continue completing below.');
                 }
 
                 return ProcurementPortal::redirect('rr.index')->with('success', $batchMsg);
@@ -554,6 +635,11 @@ class ReceivingReportController extends Controller
             if (Schema::hasColumn('receiving_reports_table', 'receiving_report_or_number')) {
                 $payload['receiving_report_or_number'] = $validated['receiving_report_or_number'] ?? null;
             }
+            if (Schema::hasColumn('receiving_reports_table', 'receiving_report_remarks')) {
+                $payload['receiving_report_remarks'] = filled($validated['receiving_report_remarks'] ?? null)
+                    ? trim((string) $validated['receiving_report_remarks'])
+                    : null;
+            }
             if (Schema::hasColumn('receiving_reports_table', 'receiving_report_or_amount')) {
                 $payload['receiving_report_or_amount'] = $orMoney['orAmount'];
                 $payload['receiving_report_check_amount'] = $orMoney['checkAmount'];
@@ -566,6 +652,11 @@ class ReceivingReportController extends Controller
             }
             if (Schema::hasColumn('receiving_reports_table', 'receiving_report_received_by_name')) {
                 $payload['receiving_report_received_by_name'] = $receivedName !== '' ? $receivedName : null;
+            }
+            if (Schema::hasColumn('receiving_reports_table', 'receiving_report_remarks')) {
+                $payload['receiving_report_remarks'] = filled($validated['receiving_report_remarks'] ?? null)
+                    ? trim((string) $validated['receiving_report_remarks'])
+                    : null;
             }
             if (! $isDraft && Schema::hasColumn('receiving_reports_table', 'receiving_report_assigned_reviewer_id')) {
                 $payload['receiving_report_assigned_reviewer_id'] = $reviewerId;
@@ -622,7 +713,7 @@ class ReceivingReportController extends Controller
             if ($itemError = $this->rrItemRowsError($storedRows, $atpId, (int) $id)) {
                 return back()->with('error', $itemError);
             }
-            if ($fundingError = $this->validateRrItemsForFunding($storedRows, $rfcId, $atpId)) {
+            if ($fundingError = $this->validateRrItemsForFunding($rfcId, $atpId, $storedRows, (int) $id)) {
                 return back()->with('error', $fundingError);
             }
 
@@ -726,7 +817,7 @@ class ReceivingReportController extends Controller
                     $skipped[] = $label.': '.$itemError;
                     continue;
                 }
-                if ($fundingError = $this->validateRrItemsForFunding($storedRows, $rfcId, $atpId)) {
+                if ($fundingError = $this->validateRrItemsForFunding($rfcId, $atpId, $storedRows, (int) $id)) {
                     $skipped[] = $label.': '.$fundingError;
                     continue;
                 }
@@ -935,11 +1026,19 @@ class ReceivingReportController extends Controller
                 $isDraft ? 'nullable' : 'nullable',
                 'file',
                 'max:10240',
-                'mimes:pdf,jpg,jpeg,png',
+                'mimes:pdf,jpg,jpeg,png,doc,docx,xls,xlsx',
+            ],
+            'batch_or_attachments' => ['nullable', 'array'],
+            'batch_or_attachments.*' => [
+                'nullable',
+                'file',
+                'max:10240',
+                'mimes:pdf,jpg,jpeg,png,doc,docx,xls,xlsx',
             ],
             'receiving_report_delivery_date' => ['nullable', 'date'],
             'receiving_report_received_by_name' => [$isDraft ? 'nullable' : 'required', 'string', 'max:255'],
             'receiving_report_received_by_signature' => [$isDraft ? 'nullable' : 'required', 'string', 'max:2000000'],
+            'receiving_report_remarks' => ['nullable', 'string', 'max:'.\App\Support\InputLimits::NOTES],
             'items' => ['nullable', 'array', 'max:50'],
             'items.*.quantity' => ['nullable', 'integer', 'min:0', 'max:9999999'],
             'items.*.ordered_qty' => ['nullable', 'integer', 'min:0', 'max:9999999'],
@@ -947,7 +1046,34 @@ class ReceivingReportController extends Controller
             'items.*.condition_remarks' => ['nullable', 'string', 'max:500'],
             'items.*.unit' => ['nullable', 'string', 'max:50'],
             'items.*.article' => ['nullable', 'string', 'max:2000'],
-            'items.*.serial_number' => ['nullable', 'string', 'max:1000'],
+            'items.*.serial_number' => [
+                'nullable',
+                'string',
+                'max:1000',
+                function (string $attribute, mixed $value, \Closure $fail): void {
+                    $raw = trim((string) ($value ?? ''));
+                    if ($raw === '') {
+                        return;
+                    }
+                    $seen = [];
+                    foreach (preg_split('/[\r\n,;]+/', $raw) ?: [] as $part) {
+                        $sn = trim($part);
+                        if ($sn === '') {
+                            continue;
+                        }
+                        if (mb_strlen($sn) > 20) {
+                            $fail('Each serial number must not exceed 20 characters.');
+                            return;
+                        }
+                        $key = mb_strtoupper($sn);
+                        if (isset($seen[$key])) {
+                            $fail('Duplicate serial number "' . $sn . '". Each unit must have a unique serial number.');
+                            return;
+                        }
+                        $seen[$key] = true;
+                    }
+                },
+            ],
             'items.*.brand' => ['nullable', 'string', 'max:150'],
             'items.*.equipment_id' => ['nullable', 'integer', 'exists:equipment_table,equipment_id'],
             'items.*.unit_price' => ['nullable', 'numeric', 'min:0', 'max:'.\App\Support\InputLimits::COST],
@@ -1492,7 +1618,7 @@ class ReceivingReportController extends Controller
      * Row checks applied on submit: ordered and received are both required, received cannot exceed
      * ordered, article and unit are required, and ordered must match the ATP line (or back order).
      */
-    private function rrItemRowsError(array $items, ?int $atpId, ?int $rrId = null): ?string
+    private function rrItemRowsError(array $items, ?int $atpId, ?int $rrId = null, array $extraUsedSerials = []): ?string
     {
         $filled = fn ($value) => $value !== null && trim((string) $value) !== '';
         $normalize = fn ($text) => mb_strtolower(preg_replace('/\s+/', ' ', trim((string) $text)));
@@ -1556,7 +1682,159 @@ class ReceivingReportController extends Controller
             }
         }
 
+        if ($serialErr = $this->serialUniquenessError($items, $rrId, $extraUsedSerials)) {
+            return $serialErr;
+        }
+
         return null;
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $items
+     * @return array<string, string>  map of UPPERCASE => original serial
+     */
+    private function extractNormalizedSerials(array $items): array
+    {
+        $map = [];
+        foreach (array_slice($items, 0, 50) as $row) {
+            $raw = trim((string) ($row['serial_number'] ?? ''));
+            if ($raw === '') {
+                continue;
+            }
+            foreach (preg_split('/[\r\n,;]+/', $raw, -1, PREG_SPLIT_NO_EMPTY) ?: [] as $part) {
+                $clean = trim($part);
+                if ($clean === '') {
+                    continue;
+                }
+                $map[mb_strtoupper($clean)] = $clean;
+            }
+        }
+
+        return $map;
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $items
+     * @param  array<string, string>  $extraUsedSerials
+     */
+    private function serialUniquenessError(array $items, ?int $excludeRrId = null, array $extraUsedSerials = []): ?string
+    {
+        $seen = [];
+        foreach (array_values(array_slice($items, 0, 50)) as $row) {
+            $raw = trim((string) ($row['serial_number'] ?? ''));
+            if ($raw === '') {
+                continue;
+            }
+            foreach (preg_split('/[\r\n,;]+/', $raw, -1, PREG_SPLIT_NO_EMPTY) ?: [] as $part) {
+                $clean = trim($part);
+                if ($clean === '') {
+                    continue;
+                }
+                $norm = mb_strtoupper($clean);
+                if (isset($seen[$norm])) {
+                    return 'Duplicate serial number '.$clean.' — each unit must have a unique serial number.';
+                }
+                if (isset($extraUsedSerials[$norm])) {
+                    return 'Duplicate serial number '.$clean.' — already used on another Receiving Report in this batch.';
+                }
+                $seen[$norm] = $clean;
+            }
+        }
+
+        if ($seen === []) {
+            return null;
+        }
+
+        // Check against other active Receiving Reports
+        if (Schema::hasTable('receiving_report_items_table') && Schema::hasTable('receiving_reports_table')) {
+            $q = DB::table('receiving_report_items_table as rri')
+                ->join('receiving_reports_table as rr', 'rr.receiving_report_id', '=', 'rri.receiving_report_id')
+                ->whereNotNull('rri.receiving_report_item_serial_number')
+                ->where('rri.receiving_report_item_serial_number', '!=', '')
+                ->whereNotIn('rr.receiving_report_status', ['Rejected', 'Cancelled', 'Returned']);
+            if (Schema::hasColumn('receiving_reports_table', 'receiving_report_is_archived')) {
+                $q->where(function ($inner) {
+                    $inner->whereNull('rr.receiving_report_is_archived')->orWhere('rr.receiving_report_is_archived', 0);
+                });
+            }
+            if ($excludeRrId) {
+                $q->where('rr.receiving_report_id', '!=', $excludeRrId);
+            }
+            foreach ($q->get(['rri.receiving_report_item_serial_number', 'rr.receiving_report_form_number', 'rr.receiving_report_id']) as $existing) {
+                foreach (preg_split('/[\r\n,;]+/', (string) $existing->receiving_report_item_serial_number, -1, PREG_SPLIT_NO_EMPTY) ?: [] as $part) {
+                    $norm = mb_strtoupper(trim($part));
+                    if ($norm !== '' && isset($seen[$norm])) {
+                        $rrLabel = trim((string) ($existing->receiving_report_form_number ?? '')) ?: ('RR #'.$existing->receiving_report_id);
+
+                        return 'Serial number '.$seen[$norm].' is already recorded on '.$rrLabel.'.';
+                    }
+                }
+            }
+        }
+
+        // Check against existing equipment inventory
+        if (Schema::hasTable('equipment_table') && Schema::hasColumn('equipment_table', 'equipment_serial_number')) {
+            $upperKeys = array_keys($seen);
+            $match = DB::table('equipment_table')
+                ->whereNotNull('equipment_serial_number')
+                ->where('equipment_serial_number', '!=', '')
+                ->whereIn(DB::raw('UPPER(TRIM(equipment_serial_number))'), $upperKeys)
+                ->value('equipment_serial_number');
+            if ($match !== null && trim((string) $match) !== '') {
+                return 'Serial number '.trim((string) $match).' already exists in Equipment inventory.';
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Build UPPERCASE serial => ['label' => ..., 'rr_id' => int|null] map
+     * for live client-side duplicate detection against saved RRs and Equipment inventory.
+     *
+     * @return array<string, array{label: string, rr_id: int|null}>
+     */
+    private function existingSerialsLookup(): array
+    {
+        $map = [];
+
+        if (Schema::hasTable('receiving_report_items_table') && Schema::hasTable('receiving_reports_table')) {
+            $q = DB::table('receiving_report_items_table as rri')
+                ->join('receiving_reports_table as rr', 'rr.receiving_report_id', '=', 'rri.receiving_report_id')
+                ->whereNotNull('rri.receiving_report_item_serial_number')
+                ->where('rri.receiving_report_item_serial_number', '!=', '')
+                ->whereNotIn('rr.receiving_report_status', ['Rejected', 'Cancelled', 'Returned']);
+            if (Schema::hasColumn('receiving_reports_table', 'receiving_report_is_archived')) {
+                $q->where(function ($inner) {
+                    $inner->whereNull('rr.receiving_report_is_archived')->orWhere('rr.receiving_report_is_archived', 0);
+                });
+            }
+            foreach ($q->get(['rri.receiving_report_item_serial_number', 'rr.receiving_report_form_number', 'rr.receiving_report_id']) as $row) {
+                $rrId = (int) $row->receiving_report_id;
+                $label = trim((string) ($row->receiving_report_form_number ?? '')) ?: ('RR #'.$rrId);
+                foreach (preg_split('/[\r\n,;]+/', (string) $row->receiving_report_item_serial_number, -1, PREG_SPLIT_NO_EMPTY) ?: [] as $part) {
+                    $norm = mb_strtoupper(trim($part));
+                    if ($norm !== '' && ! isset($map[$norm])) {
+                        $map[$norm] = ['label' => $label, 'rr_id' => $rrId];
+                    }
+                }
+            }
+        }
+
+        if (Schema::hasTable('equipment_table') && Schema::hasColumn('equipment_table', 'equipment_serial_number')) {
+            $eqSerials = DB::table('equipment_table')
+                ->whereNotNull('equipment_serial_number')
+                ->where('equipment_serial_number', '!=', '')
+                ->pluck('equipment_serial_number');
+            foreach ($eqSerials as $sn) {
+                $norm = mb_strtoupper(trim((string) $sn));
+                if ($norm !== '' && ! isset($map[$norm])) {
+                    $map[$norm] = ['label' => 'Equipment inventory', 'rr_id' => null];
+                }
+            }
+        }
+
+        return $map;
     }
 
     /**
@@ -1799,7 +2077,7 @@ class ReceivingReportController extends Controller
                 'request_check_table.request_check_authority_purchase_id'
             )
             ->orderByDesc('request_check_table.request_check_id')
-            ->limit(50)
+            ->limit(300)
             ->get();
 
         if ($rfcs->isEmpty()) {
@@ -1905,6 +2183,18 @@ class ReceivingReportController extends Controller
         $prefill = [];
         $atpIds = collect($eligibleRfcs)->pluck('authority_purchase_id')->filter();
         $risIds = collect($eligibleRfcs)->pluck('authority_purchase_ris_id')->filter()->unique()->values();
+        $risMetaById = collect();
+        if (Schema::hasTable('requisition_issue_slip_table') && $risIds->isNotEmpty()) {
+            $risColsMeta = ['ris_id', 'ris_form_number'];
+            if (Schema::hasColumn('requisition_issue_slip_table', 'ris_request_no')) {
+                $risColsMeta[] = 'ris_request_no';
+            }
+            $risMetaById = DB::table('requisition_issue_slip_table')
+                ->whereIn('ris_id', $risIds->all())
+                ->get($risColsMeta)
+                ->keyBy('ris_id');
+        }
+
         $canvases = collect();
         if (Schema::hasTable('ris_attachments_table') && $risIds->isNotEmpty()) {
             $canvases = DB::table('ris_attachments_table')
@@ -2020,6 +2310,16 @@ class ReceivingReportController extends Controller
             }
             $references = [];
             $risId = (int) ($rfc->authority_purchase_ris_id ?? 0);
+            $risMeta = $risId > 0 ? $risMetaById->get($risId) : null;
+            $reqNo = trim((string) ($rfc->request_check_request_no ?? ($risMeta->ris_request_no ?? '')));
+            $reqUrl = null;
+            if ($reqNo !== '') {
+                try {
+                    $reqUrl = \App\Support\RequestExplorer::showUrl($reqNo);
+                } catch (\Throwable) {
+                    $reqUrl = null;
+                }
+            }
             $files = $canvases->get($risId, $canvases->get((string) $risId, collect()));
             foreach ($files as $file) {
                 $name = trim((string) ($file->ris_attachment_original_name ?? ''));
@@ -2029,22 +2329,27 @@ class ReceivingReportController extends Controller
                 ];
             }
             if ($risId > 0) {
+                $risNum = trim((string) ($risMeta->ris_form_number ?? ''));
                 $references[] = [
-                    'label' => 'RIS',
+                    'label' => $risNum !== '' ? $risNum : ('RIS #'.$risId),
                     'url' => route('procurement.documents.preview', ['type' => 'ris', 'id' => $risId]),
                 ];
             }
             if (! empty($rfc->authority_purchase_id)) {
+                $atpNum = trim((string) ($rfc->authority_purchase_form_number ?? ''));
                 $references[] = [
-                    'label' => 'ATP',
+                    'label' => $atpNum !== '' ? $atpNum : ('ATP #'.$rfc->authority_purchase_id),
                     'url' => route('procurement.documents.preview', ['type' => 'atp', 'id' => (int) $rfc->authority_purchase_id]),
                 ];
             }
+            $rfcNum = trim((string) ($rfc->request_check_form_number ?? ''));
             $references[] = [
-                'label' => 'RFC',
+                'label' => $rfcNum !== '' ? $rfcNum : ('RFC #'.$rfc->request_check_id),
                 'url' => route('procurement.documents.preview', ['type' => 'rfc', 'id' => (int) $rfc->request_check_id]),
             ];
             $prefill[(string) $rfc->funding_key] = [
+                'request_no' => $reqNo !== '' ? $reqNo : null,
+                'request_url' => $reqUrl,
                 'received_from' => $from,
                 'address' => $rfc->company_address ?? '',
                 'payment_path' => $path,

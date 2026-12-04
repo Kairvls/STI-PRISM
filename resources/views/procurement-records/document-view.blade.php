@@ -49,7 +49,8 @@
                 'editable' => false,
                 'rr' => $rr,
                 'rows' => $rows,
-                'allowMultiSupplier' => $allowMultiSupplier ?? false,
+                'paymentPath' => $paymentPath ?? null,
+                'allowMultiSupplier' => $allowMultiSupplier ?? true,
                 // PR archive view: pure RR form for non-purchasers (photos stay on Purchaser RR module).
                 'showItemPhotos' => \App\Support\RoleAccess::hasRole(\App\Support\RoleAccess::PURCHASER),
             ])
