@@ -230,11 +230,12 @@
     >
     <div
         @if($orCardAlpine)
-            class="rr-or-card print-hidden mt-5 text-[12px] rounded-lg border border-slate-200 bg-slate-50/80"
+            class="rr-or-card print-hidden mt-5 text-[12px] rounded-lg border border-slate-200 bg-slate-50/80 transition"
         @else
-            class="rr-or-card print-hidden mt-5 text-[12px] rounded-lg border border-slate-200 bg-slate-50/80"
+            class="rr-or-card print-hidden mt-5 text-[12px] rounded-lg border border-slate-200 bg-slate-50/80 transition"
         @endif
         @if($editable)
+            :data-rr-or-attached="orFileName ? '1' : '0'"
             x-data="{
                 orOpen: true,
                 orNo: @js((string) $orNumberValue),
@@ -295,7 +296,7 @@
             }"
             x-init="window.addEventListener('rr-check-amount', (e) => { checkAmt = limitMoney(e.detail?.amount) })"
         @else
-            x-data="{ orOpen: false }"
+            x-data="{ orOpen: {{ ($orAttachmentPath || $isCashAdvanceRr) ? 'true' : 'false' }} }"
         @endif
     >
         {{-- Collapsible Cash Advance header --}}
@@ -465,14 +466,17 @@
                 <div x-show="!({{ $orCardAlpine }})" x-cloak class="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5">
                     <div class="flex min-w-0 items-center gap-2">
                         <i data-lucide="receipt" class="h-4 w-4 shrink-0 text-slate-500"></i>
-                        <span class="text-[11px] font-semibold uppercase tracking-wide text-slate-700">Official Receipt</span>
-                        <span class="text-[11px] text-slate-400">Optional · 1 file · PDF, JPG, PNG · max 10MB</span>
+                        <span class="text-[11px] font-semibold uppercase tracking-wide text-slate-700">Official Receipt @if($editable)<span class="text-red-500">*</span>@endif</span>
+                        <span class="text-[11px] text-slate-500">Required to submit · 1 file · PDF, JPG, PNG · max 10MB</span>
                     </div>
                     @if($editable)
                         <div class="flex items-center gap-2">
                             <template x-if="orFileName">
                                 <div class="flex items-center gap-2 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs">
                                     <span class="max-w-[220px] truncate font-medium text-slate-800" x-text="orFileName"></span>
+                                    @if($orAttachmentPath)
+                                        <a x-show="!orCleared" href="{{ asset('storage/'.$orAttachmentPath) }}" target="_blank" rel="noopener noreferrer" class="text-[11px] font-semibold text-[#0025cc] hover:underline">View</a>
+                                    @endif
                                     <button type="button" class="text-[11px] font-medium text-slate-400 transition hover:text-rose-600" x-on:click="clearOrFile()">Remove</button>
                                 </div>
                             </template>
@@ -499,9 +503,9 @@
                 <div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5">
                     <div class="flex min-w-0 items-center gap-2">
                         <i data-lucide="receipt" class="h-4 w-4 shrink-0 text-slate-500"></i>
-                        <span class="text-[11px] font-semibold uppercase tracking-wide text-slate-700">Official Receipt</span>
+                        <span class="text-[11px] font-semibold uppercase tracking-wide text-slate-700">Official Receipt @if($editable)<span class="text-red-500">*</span>@endif</span>
                         @if($editable)
-                            <span class="text-[11px] text-slate-400">Optional · 1 file · PDF, JPG, PNG · max 10MB</span>
+                            <span class="text-[11px] text-slate-500">Required to submit · 1 file · PDF, JPG, PNG · max 10MB</span>
                         @endif
                     </div>
                     @if($editable)
@@ -509,6 +513,9 @@
                             <template x-if="orFileName">
                                 <div class="flex items-center gap-2 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs">
                                     <span class="max-w-[220px] truncate font-medium text-slate-800" x-text="orFileName"></span>
+                                    @if($orAttachmentPath)
+                                        <a x-show="!orCleared" href="{{ asset('storage/'.$orAttachmentPath) }}" target="_blank" rel="noopener noreferrer" class="text-[11px] font-semibold text-[#0025cc] hover:underline">View</a>
+                                    @endif
                                     <button type="button" class="text-[11px] font-medium text-slate-400 transition hover:text-rose-600" x-on:click="clearOrFile()">Remove</button>
                                 </div>
                             </template>
@@ -810,6 +817,10 @@
         box-shadow: inset 0 0 0 1px #f87171;
     }
 
+    .rr-print-sheet tbody tr[data-rr-row] > td:not([data-rr-serial-cell]) {
+        vertical-align: middle;
+    }
+
     @media print {
         .rr-print-sheet {
             min-height: 0 !important;
@@ -908,6 +919,177 @@
         label.classList.toggle('bg-red-50', !!problem);
         label.classList.toggle('text-slate-500', !flagged && !problem && !isGood);
         label.classList.toggle('bg-slate-100', !flagged && !problem && !isGood);
+
+        syncSerialSlots(row, false);
+    }
+
+    function parseSerialList(raw) {
+        return String(raw || '')
+            .split(/[\r\n,;]+/)
+            .map(function (s) { return s.trim(); })
+            .filter(Boolean);
+    }
+
+    function writeSerialHidden(row) {
+        var hidden = row.querySelector('[data-rr-serial-hidden]');
+        var container = row.querySelector('[data-rr-serial-slots]');
+        if (!hidden || !container) return;
+        var inputs = container.querySelectorAll('[data-rr-serial-slot-input]');
+        if (!inputs.length) return;
+        var vals = [];
+        inputs.forEach(function (inp) {
+            var v = String(inp.value || '').trim();
+            if (v !== '') vals.push(v);
+        });
+        var joined = vals.join(', ');
+        hidden.value = joined;
+        container.dataset.lastSyncedVal = joined;
+    }
+
+    function syncSerialSlots(row, force) {
+        var hidden = row.querySelector('[data-rr-serial-hidden]');
+        var container = row.querySelector('[data-rr-serial-slots]');
+        if (!hidden || !container) return;
+
+        var rec = num(row, 'quantity');
+        var ord = num(row, 'ordered_qty');
+        var qty = rec !== null && rec > 0 ? rec : (ord !== null && ord > 0 ? ord : 1);
+        qty = Math.min(Math.max(1, qty), 100);
+
+        var mode = row.dataset.rrSerialMode || '';
+        if (qty <= 1 && mode !== '') {
+            mode = '';
+            row.dataset.rrSerialMode = '';
+        }
+
+        var externalChanged = container.dataset.lastSyncedVal !== undefined
+            && container.dataset.lastSyncedVal !== String(hidden.value || '');
+        var renderKey = qty + ':' + mode;
+        if (!force && !externalChanged && container.dataset.renderedKey === renderKey) {
+            return;
+        }
+
+        var serials = parseSerialList(hidden.value);
+        container.innerHTML = '';
+        container.dataset.renderedKey = renderKey;
+        container.dataset.lastSyncedVal = String(hidden.value || '');
+
+        // Single unit
+        if (qty <= 1) {
+            var single = document.createElement('input');
+            single.type = 'text';
+            single.maxLength = 1000;
+            single.value = String(hidden.value || '');
+            single.placeholder = 'SN-001';
+            single.setAttribute('data-rr-serial-slot-input', '0');
+            single.className = 'h-7 w-full border-0 bg-transparent px-1.5 text-left font-mono text-[11px] outline-none';
+            single.addEventListener('input', function () {
+                hidden.value = single.value.trim();
+                container.dataset.lastSyncedVal = hidden.value;
+            });
+            container.appendChild(single);
+            return;
+        }
+
+        // Bulk / no serials OR collapsed large batch (> 10)
+        var shouldCollapse = mode === 'bulk' || (qty > 10 && mode !== 'expanded');
+        if (shouldCollapse) {
+            var wrap = document.createElement('div');
+            wrap.className = 'flex flex-col items-start gap-1 px-1.5 py-1.5 text-left';
+            var btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'inline-flex items-center gap-1 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold text-slate-700 transition hover:bg-slate-100';
+            if (serials.length > 0) {
+                btn.textContent = serials.length + ' / ' + qty + ' serials · Edit';
+            } else {
+                btn.textContent = mode === 'bulk'
+                    ? 'No serials · Add (' + qty + ')'
+                    : 'Enter per-unit serials (' + qty + ')';
+            }
+            btn.addEventListener('click', function () {
+                row.dataset.rrSerialMode = 'expanded';
+                syncSerialSlots(row, true);
+                var first = container.querySelector('[data-rr-serial-slot-input]');
+                if (first) first.focus();
+            });
+            wrap.appendChild(btn);
+            container.appendChild(wrap);
+            return;
+        }
+
+        // Expanded per-unit sub-rows (#1 .. #N)
+        var list = document.createElement('div');
+        list.className = 'divide-y divide-black/25';
+
+        for (var idx = 0; idx < qty; idx++) {
+            (function (slotIndex) {
+                var sub = document.createElement('div');
+                sub.className = 'flex items-center gap-1 px-1.5 py-0.5';
+
+                var tag = document.createElement('span');
+                tag.className = 'w-5 shrink-0 select-none font-mono text-[9px] font-semibold text-slate-400';
+                tag.textContent = '#' + (slotIndex + 1);
+
+                var inp = document.createElement('input');
+                inp.type = 'text';
+                inp.maxLength = 120;
+                inp.value = serials[slotIndex] || '';
+                inp.placeholder = 'Serial #' + (slotIndex + 1);
+                inp.setAttribute('data-rr-serial-slot-input', String(slotIndex));
+                inp.className = 'h-6 min-w-0 flex-1 border-0 bg-transparent text-left font-mono text-[11px] outline-none placeholder:font-sans placeholder:text-slate-300';
+
+                inp.addEventListener('input', function () {
+                    writeSerialHidden(row);
+                });
+
+                inp.addEventListener('keydown', function (ev) {
+                    if (ev.key === 'Enter') {
+                        ev.preventDefault();
+                        var next = container.querySelector('[data-rr-serial-slot-input="' + (slotIndex + 1) + '"]');
+                        if (next) next.focus();
+                    }
+                });
+
+                inp.addEventListener('paste', function (ev) {
+                    var text = (ev.clipboardData || window.clipboardData)?.getData('text') || '';
+                    if (/[\r\n,;]+/.test(text)) {
+                        ev.preventDefault();
+                        var pasted = parseSerialList(text);
+                        var allInputs = container.querySelectorAll('[data-rr-serial-slot-input]');
+                        pasted.forEach(function (val, offset) {
+                            var target = allInputs[slotIndex + offset];
+                            if (target) target.value = val;
+                        });
+                        writeSerialHidden(row);
+                    }
+                });
+
+                sub.appendChild(tag);
+                sub.appendChild(inp);
+                list.appendChild(sub);
+            })(idx);
+        }
+
+        container.appendChild(list);
+
+        var foot = document.createElement('div');
+        foot.className = 'flex items-center justify-between border-t border-black/20 bg-slate-50/70 px-1.5 py-0.5 text-[9px] text-slate-500 print:hidden';
+        var toggleBtn = document.createElement('button');
+        toggleBtn.type = 'button';
+        toggleBtn.className = 'font-medium text-slate-500 transition hover:text-slate-800 hover:underline';
+        toggleBtn.textContent = qty > 10 ? 'Collapse' : 'No serials (bulk)';
+        toggleBtn.addEventListener('click', function () {
+            if (qty <= 10) {
+                hidden.value = '';
+                container.dataset.lastSyncedVal = '';
+                row.dataset.rrSerialMode = 'bulk';
+            } else {
+                row.dataset.rrSerialMode = '';
+            }
+            syncSerialSlots(row, true);
+        });
+        foot.appendChild(toggleBtn);
+        container.appendChild(foot);
     }
 
     function paperRoot(el) {

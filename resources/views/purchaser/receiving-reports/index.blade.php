@@ -321,6 +321,23 @@
                 return;
             }
 
+            const orCard = form.querySelector('.rr-or-card');
+            if (orCard && orCard.getAttribute('data-rr-or-attached') !== '1') {
+                orCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                orCard.classList.add('ring-2', 'ring-rose-400');
+                setTimeout(() => orCard.classList.remove('ring-2', 'ring-rose-400'), 2400);
+                if (typeof paayoSwal === 'function') {
+                    paayoSwal({
+                        tone: 'warning',
+                        title: 'Official Receipt required',
+                        text: 'Upload a photo or PDF of the Official Receipt before submitting for Second Count.',
+                    });
+                } else {
+                    alert('Upload a photo or PDF of the Official Receipt before submitting for Second Count.');
+                }
+                return;
+            }
+
             const fromVal = (form.querySelector('[name=receiving_report_received_from]')?.value || '').trim();
             const articles = Array.from(form.querySelectorAll('input[name]'))
                 .filter(el => String(el.getAttribute('name') || '').endsWith('[article]'))

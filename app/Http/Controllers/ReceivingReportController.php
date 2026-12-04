@@ -653,12 +653,12 @@ class ReceivingReportController extends Controller
                 ) {
                     return back()->with('error', 'OR amount is required for Cash Advance Receiving Reports. Open Edit and enter the amount from the Official Receipt.');
                 }
-                if (
-                    Schema::hasColumn('receiving_reports_table', 'receiving_report_or_attachment_path')
-                    && blank($rr->receiving_report_or_attachment_path ?? null)
-                ) {
-                    return back()->with('error', 'Upload a photo or PDF of the Official Receipt for Cash Advance Receiving Reports. Open Edit to attach it.');
-                }
+            }
+            if (
+                Schema::hasColumn('receiving_reports_table', 'receiving_report_or_attachment_path')
+                && blank($rr->receiving_report_or_attachment_path ?? null)
+            ) {
+                return back()->with('error', 'Upload a photo or PDF of the Official Receipt before submitting. Open Edit to attach it.');
             }
 
             $wasRevision = $rr->receiving_report_status === 'Minor Revision';
@@ -750,11 +750,17 @@ class ReceivingReportController extends Controller
                     if (
                         (Schema::hasColumn('receiving_reports_table', 'receiving_report_or_number') && blank($rr->receiving_report_or_number ?? null))
                         || (Schema::hasColumn('receiving_reports_table', 'receiving_report_or_amount') && ($rr->receiving_report_or_amount === null || $rr->receiving_report_or_amount === ''))
-                        || (Schema::hasColumn('receiving_reports_table', 'receiving_report_or_attachment_path') && blank($rr->receiving_report_or_attachment_path ?? null))
                     ) {
-                        $skipped[] = $label.': missing Cash Advance Official Receipt details or attachment';
+                        $skipped[] = $label.': missing Cash Advance Official Receipt details';
                         continue;
                     }
+                }
+                if (
+                    Schema::hasColumn('receiving_reports_table', 'receiving_report_or_attachment_path')
+                    && blank($rr->receiving_report_or_attachment_path ?? null)
+                ) {
+                    $skipped[] = $label.': missing Official Receipt attachment';
+                    continue;
                 }
 
                 $wasRevision = $rr->receiving_report_status === 'Minor Revision';
@@ -1070,27 +1076,32 @@ class ReceivingReportController extends Controller
         array $orFile,
         ?object $existingRr = null
     ): void {
-        if ($isDraft || ! $this->requiresOfficialReceipt($rfcId, $atpId)) {
+        if ($isDraft) {
             return;
         }
 
         $messages = [];
-        if (Schema::hasColumn('receiving_reports_table', 'receiving_report_or_number')
-            && blank($validated['receiving_report_or_number'] ?? null)
-            && blank($existingRr->receiving_report_or_number ?? null)
-        ) {
-            $messages['receiving_report_or_number'] = 'Official Receipt (OR) number is required for Cash Advance Receiving Reports.';
+        $isCashAdvance = $this->requiresOfficialReceipt($rfcId, $atpId);
+
+        if ($isCashAdvance) {
+            if (Schema::hasColumn('receiving_reports_table', 'receiving_report_or_number')
+                && blank($validated['receiving_report_or_number'] ?? null)
+                && blank($existingRr->receiving_report_or_number ?? null)
+            ) {
+                $messages['receiving_report_or_number'] = 'Official Receipt (OR) number is required for Cash Advance Receiving Reports.';
+            }
+            if (Schema::hasColumn('receiving_reports_table', 'receiving_report_or_amount')
+                && (! isset($validated['receiving_report_or_amount']) || $validated['receiving_report_or_amount'] === '')
+                && ($existingRr === null || $existingRr->receiving_report_or_amount === null || $existingRr->receiving_report_or_amount === '')
+            ) {
+                $messages['receiving_report_or_amount'] = 'OR amount from the Official Receipt is required for Cash Advance Receiving Reports.';
+            }
         }
-        if (Schema::hasColumn('receiving_reports_table', 'receiving_report_or_amount')
-            && (! isset($validated['receiving_report_or_amount']) || $validated['receiving_report_or_amount'] === '')
-            && ($existingRr === null || $existingRr->receiving_report_or_amount === null || $existingRr->receiving_report_or_amount === '')
-        ) {
-            $messages['receiving_report_or_amount'] = 'OR amount from the Official Receipt is required for Cash Advance Receiving Reports.';
-        }
+
         $hasAttachment = ! empty($orFile['path'])
             || filled($existingRr->receiving_report_or_attachment_path ?? null);
         if (Schema::hasColumn('receiving_reports_table', 'receiving_report_or_attachment_path') && ! $hasAttachment) {
-            $messages['or_attachment'] = 'Upload a photo or PDF of the Official Receipt for Cash Advance Receiving Reports.';
+            $messages['or_attachment'] = 'Upload a photo or PDF of the Official Receipt before submitting.';
         }
 
         if ($messages !== []) {

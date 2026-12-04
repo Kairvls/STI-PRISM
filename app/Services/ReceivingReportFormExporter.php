@@ -116,20 +116,35 @@ class ReceivingReportFormExporter
             $dmgQty = (int) ($item->receiving_report_item_damaged_qty ?? 0);
             $unitPrice = $item->receiving_report_item_unit_price ?? null;
             $remarks = $this->formatItemRemarks($item);
+            $serials = $this->parseSerialNumbers($item->receiving_report_item_serial_number ?? null);
 
-            $sheet->setCellValue("A{$row}", $orderedQty !== '' && $orderedQty !== null ? $orderedQty : '');
-            $sheet->setCellValue("B{$row}", $recQty);
-            $sheet->setCellValue("C{$row}", $dmgQty > 0 ? $dmgQty : (($item->receiving_report_item_article ?? '') !== '' ? 0 : ''));
-            $sheet->setCellValue("D{$row}", $item->receiving_report_item_unit ?? '');
-            $sheet->setCellValue("E{$row}", $item->receiving_report_item_article ?? '');
-            $sheet->setCellValue("F{$row}", $item->receiving_report_item_brand ?? '');
-            $sheet->setCellValue("G{$row}", $item->receiving_report_item_serial_number ?? '');
-            $sheet->setCellValue("H{$row}", $unitPrice !== null && $unitPrice !== '' ? '₱' . number_format((float) $unitPrice, 2) : '');
-            $sheet->setCellValue("I{$row}", $remarks);
-            $sheet->getStyle("A{$row}:D{$row}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
-            $sheet->getStyle("F{$row}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
-            $sheet->getStyle("H{$row}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
-            $row++;
+            $startRow = $row;
+            $rowSpan = max(1, count($serials));
+            $endRow = $startRow + $rowSpan - 1;
+
+            $sheet->setCellValue("A{$startRow}", $orderedQty !== '' && $orderedQty !== null ? $orderedQty : '');
+            $sheet->setCellValue("B{$startRow}", $recQty);
+            $sheet->setCellValue("C{$startRow}", $dmgQty > 0 ? $dmgQty : (($item->receiving_report_item_article ?? '') !== '' ? 0 : ''));
+            $sheet->setCellValue("D{$startRow}", $item->receiving_report_item_unit ?? '');
+            $sheet->setCellValue("E{$startRow}", $item->receiving_report_item_article ?? '');
+            $sheet->setCellValue("F{$startRow}", $item->receiving_report_item_brand ?? '');
+            if (count($serials) > 1) {
+                foreach ($serials as $sIdx => $sn) {
+                    $sheet->setCellValue('G' . ($startRow + $sIdx), '#' . ($sIdx + 1) . ' ' . $sn);
+                }
+                foreach (['A', 'B', 'C', 'D', 'E', 'F', 'H', 'I'] as $mergeCol) {
+                    $sheet->mergeCells("{$mergeCol}{$startRow}:{$mergeCol}{$endRow}");
+                }
+                $sheet->getStyle("A{$startRow}:I{$endRow}")->getAlignment()->setVertical(Alignment::VERTICAL_CENTER);
+            } else {
+                $sheet->setCellValue("G{$startRow}", $serials[0] ?? '');
+            }
+            $sheet->setCellValue("H{$startRow}", $unitPrice !== null && $unitPrice !== '' ? '₱' . number_format((float) $unitPrice, 2) : '');
+            $sheet->setCellValue("I{$startRow}", $remarks);
+            $sheet->getStyle("A{$startRow}:D{$endRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+            $sheet->getStyle("F{$startRow}:F{$endRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+            $sheet->getStyle("H{$startRow}:H{$endRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
+            $row = $endRow + 1;
         }
         $minRows = max(9, $items->count());
         while ($row < 16 + $minRows) {
@@ -255,7 +270,15 @@ class ReceivingReportFormExporter
             $table->addCell(700)->addText((string) ($item->receiving_report_item_unit ?? ''), $body, $c);
             $table->addCell(1650)->addText((string) ($item->receiving_report_item_article ?? ''), $body);
             $table->addCell(1000)->addText((string) ($item->receiving_report_item_brand ?? ''), $body, $c);
-            $table->addCell(1300)->addText((string) ($item->receiving_report_item_serial_number ?? ''), $body);
+            $serials = $this->parseSerialNumbers($item->receiving_report_item_serial_number ?? null);
+            $serialCell = $table->addCell(1300);
+            if (count($serials) > 1) {
+                foreach ($serials as $sIdx => $sn) {
+                    $serialCell->addText('#' . ($sIdx + 1) . ' ' . $sn, $body);
+                }
+            } else {
+                $serialCell->addText((string) ($serials[0] ?? ''), $body);
+            }
             $table->addCell(1100)->addText($unitPrice !== null && $unitPrice !== '' ? '₱' . number_format((float) $unitPrice, 2) : '', $body, $r);
             $table->addCell(2200)->addText($remarks, $body);
         }
@@ -334,5 +357,21 @@ class ReceivingReportFormExporter
         ]);
 
         return implode(' — ', $textParts);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function parseSerialNumbers(?string $raw): array
+    {
+        $text = trim((string) $raw);
+        if ($text === '') {
+            return [];
+        }
+
+        return array_values(array_filter(
+            array_map('trim', preg_split('/[\r\n,;]+/', $text) ?: []),
+            static fn (string $s): bool => $s !== ''
+        ));
     }
 }

@@ -116,11 +116,26 @@
             <span class="text-[11px]">{{ $brand !== '' ? $brand : '—' }}</span>
         @endif
     </td>
-    <td class="border border-black px-1 text-left">
+    @php
+        $roSerials = $serialNumber !== ''
+            ? array_values(array_filter(array_map('trim', preg_split('/[\r\n,;]+/', (string) $serialNumber) ?: []), fn ($s) => $s !== ''))
+            : [];
+    @endphp
+    <td class="border border-black {{ $cellsEditable || count($roSerials) > 1 ? 'p-0 align-top' : 'px-1.5 py-1 align-middle' }} text-left" data-rr-serial-cell>
         @if($cellsEditable)
-            <input type="text" name="items[{{ $i }}][serial_number]" value="{{ $serialNumber }}" maxlength="1000" placeholder="SN-001, SN-002" title="Serial number(s) — separate multiple units with commas" class="h-7 w-full border-0 bg-transparent text-left text-[11px] outline-none">
+            <input type="hidden" name="items[{{ $i }}][serial_number]" value="{{ $serialNumber }}" data-rr-serial-hidden>
+            <div data-rr-serial-slots></div>
+        @elseif(count($roSerials) > 1)
+            <div class="divide-y divide-black/30">
+                @foreach($roSerials as $sIdx => $sn)
+                    <div class="flex items-center gap-1.5 px-1.5 py-1 text-[11px] leading-tight">
+                        <span class="shrink-0 font-mono text-[9px] font-semibold text-slate-400">#{{ $sIdx + 1 }}</span>
+                        <span class="min-w-0 break-all font-mono text-[11px] text-slate-900">{{ $sn }}</span>
+                    </div>
+                @endforeach
+            </div>
         @else
-            <span class="block break-words text-[11px]">{{ $serialNumber !== '' ? $serialNumber : '—' }}</span>
+            <span class="block break-words text-[11px]">{{ $roSerials[0] ?? '—' }}</span>
         @endif
     </td>
     @php

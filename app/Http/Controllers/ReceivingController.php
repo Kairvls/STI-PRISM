@@ -919,7 +919,9 @@ class ReceivingController extends Controller
     public function officialReceipts(Request $request): View
     {
         return view('receiving-officer.receiving-reports.official-receipts', $this->withQueryError([
-            'rows' => $this->acceptedRows()->filter(fn ($row) => !empty($row->official_receipt))->values(),
+            'rows' => $this->acceptedRows()->filter(fn ($row) => ! empty($row->official_receipt)
+                || ! empty($row->receiving_report_or_number)
+                || ! empty($row->receiving_report_or_attachment_path))->values(),
         ]));
     }
 
@@ -1352,6 +1354,20 @@ class ReceivingController extends Controller
             $select[] = DB::raw('receiving_reports_table.receiving_report_invoice_no as official_receipt');
         } else {
             $select[] = DB::raw('NULL as official_receipt');
+        }
+
+        foreach ([
+            'receiving_report_or_number',
+            'receiving_report_or_amount',
+            'receiving_report_check_amount',
+            'receiving_report_change_amount',
+            'receiving_report_or_attachment_path',
+            'receiving_report_or_attachment_name',
+            'receiving_report_or_attachment_mime',
+        ] as $orCol) {
+            if (Schema::hasColumn('receiving_reports_table', $orCol)) {
+                $select[] = 'receiving_reports_table.'.$orCol;
+            }
         }
 
         if (Schema::hasColumn('receiving_reports_table', 'receiving_report_second_count_at')) {
