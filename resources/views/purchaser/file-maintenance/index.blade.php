@@ -2,8 +2,8 @@
     $tabMeta = [
         'brands' => ['title' => 'Brands'],
         'items' => ['title' => 'Items'],
-        'uom' => ['title' => 'UOM'],
-        'categories' => ['title' => 'Categories'],
+        'uom' => ['title' => 'Unit'],
+        'categories' => ['title' => 'Classifications'],
         'subcategories' => ['title' => 'Sub Categories'],
     ];
     $current = $tabMeta[$tab] ?? $tabMeta['brands'];

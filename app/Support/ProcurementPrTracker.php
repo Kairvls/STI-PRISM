@@ -403,8 +403,28 @@ class ProcurementPrTracker
             }
 
             $supplierName = trim((string) ($atp->authority_purchase_to ?? ''));
+            if ($supplierName === '' && ! empty($atp->authority_purchase_supplier_id) && Schema::hasTable('suppliers_table')) {
+                $supRow = DB::table('suppliers_table as s')
+                    ->leftJoin('physical_suppliers_table as ps', 'ps.supplier_id', '=', 's.supplier_id')
+                    ->leftJoin('online_suppliers_table as os', 'os.supplier_id', '=', 's.supplier_id')
+                    ->where('s.supplier_id', (int) $atp->authority_purchase_supplier_id)
+                    ->select([
+                        Schema::hasColumn('suppliers_table', 'supplier_check_name') ? 's.supplier_check_name' : DB::raw('NULL as supplier_check_name'),
+                        'ps.company_name',
+                        'os.shop_name',
+                    ])
+                    ->first();
+                if ($supRow) {
+                    $supplierName = trim((string) ($supRow->supplier_check_name ?? ''))
+                        ?: trim((string) ($supRow->company_name ?? ''))
+                        ?: trim((string) ($supRow->shop_name ?? ''));
+                }
+            }
+            if ($supplierName === '' && $primaryRfc) {
+                $supplierName = trim((string) ($primaryRfc->request_check_payee ?? ''));
+            }
             if ($supplierName === '') {
-                $supplierName = 'Supplier #' . $atpId;
+                $supplierName = 'Supplier';
             }
 
             $legs[] = [

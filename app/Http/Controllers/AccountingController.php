@@ -1871,15 +1871,14 @@ class AccountingController extends Controller
             );
 
             if (!in_array($liq->liquidation_report_status, self::LIQ_INCOMING, true)) {
-                return back()->with('error', 'This liquidation report is not awaiting Accounting review.');
+                $err = 'This liquidation report is not awaiting Accounting review.';
+                return $request->ajax() ? response()->json(['ok' => false, 'message' => $err], 422) : back()->with('error', $err);
             }
 
             $balance = (float) ($liq->liquidation_report_summary_balance ?? 0);
             if ($balance > 0.009 && blank($liq->liquidation_report_cash_returned_or_no ?? null)) {
-                return back()->with(
-                    'error',
-                    'Unused cash is ₱'.number_format($balance, 2).'. Purchaser must record Cash Returned Under OR# before Accounting can approve.'
-                );
+                $err = 'Unused cash is ₱'.number_format($balance, 2).'. Purchaser must record Cash Returned Under OR# before Accounting can approve.';
+                return $request->ajax() ? response()->json(['ok' => false, 'message' => $err], 422) : back()->with('error', $err);
             }
 
             $name = \App\Support\AccountingSigner::nameFromRequest($request);
@@ -1924,7 +1923,7 @@ class AccountingController extends Controller
 
     public function reviseLiquidation(Request $request, $id)
     {
-        $validated = $request->validate(['remarks' => ['required', 'string', 'max:2000']]);
+        $validated = $request->validate(['remarks' => ['required', 'string', 'max:'.\App\Support\InputLimits::NOTES]]);
         if ($imageError = RisRevisionImages::validationError($request)) {
             return $this->revisionImageError($request, $imageError);
         }
@@ -1940,7 +1939,8 @@ class AccountingController extends Controller
                 );
 
                 if (!in_array($liq->liquidation_report_status, self::LIQ_INCOMING, true)) {
-                    return back()->with('error', 'This liquidation report cannot be sent for revision.');
+                    $err = 'This liquidation report cannot be sent for revision.';
+                    return $request->ajax() ? response()->json(['ok' => false, 'message' => $err], 422) : back()->with('error', $err);
                 }
 
                 return DocumentRevisionNotes::record($request, 'LIQ', (int) $id, $validated['remarks'], DocumentRevisionNotes::KIND_REVISION, function (array $images) use ($request, $id, $liq, $validated) {
@@ -1980,16 +1980,22 @@ class AccountingController extends Controller
     public function downloadLiqAttachment($id, $attachmentId)
     {
         abort_unless(Schema::hasTable('liquidation_report_attachments_table'), 404);
+        $liq = DB::table('liquidation_reports_table')
+            ->where('liquidation_report_id', (int) $id)
+            ->first();
+        abort_if(!$liq || $liq->liquidation_report_status === 'Draft', 404);
         $file = DB::table('liquidation_report_attachments_table')
-            ->where('liquidation_report_id', $id)
-            ->where('liquidation_attachment_id', $attachmentId)
+            ->where('liquidation_report_id', (int) $id)
+            ->where('liquidation_attachment_id', (int) $attachmentId)
             ->first();
         abort_if(!$file, 404);
         $path = storage_path('app/public/' . $file->liquidation_attachment_path);
         abort_unless(is_file($path), 404);
 
+        $safeName = str_replace(['"', "\r", "\n", '\\'], '', basename((string) ($file->liquidation_attachment_original_name ?: 'attachment')));
+
         return response()->file($path, [
-            'Content-Disposition' => 'inline; filename="' . $file->liquidation_attachment_original_name . '"',
+            'Content-Disposition' => 'inline; filename="' . ($safeName !== '' ? $safeName : 'attachment') . '"',
         ]);
     }
 
@@ -1997,6 +2003,58 @@ class AccountingController extends Controller
     {
         $type = $request->query('type', 'all');
         $search = trim((string) $request->query('search', ''));
+        $period = trim((string) $request->query('period', ''));
+        $dateFrom = trim((string) $request->query('date_from', ''));
+        $dateTo = trim((string) $request->query('date_to', ''));
+        $start = null;
+        $end = null;
+        $dateRangeLabel = '';
+
+        if ($dateFrom !== '' || $dateTo !== '') {
+            $period = 'custom';
+            try {
+                if ($dateFrom !== '') {
+                    $start = \Carbon\Carbon::parse($dateFrom)->startOfDay();
+                }
+                if ($dateTo !== '') {
+                    $end = \Carbon\Carbon::parse($dateTo)->endOfDay();
+                }
+                if ($start && $end && $start->gt($end)) {
+                    [$start, $end] = [$end->copy()->startOfDay(), $start->copy()->endOfDay()];
+                    [$dateFrom, $dateTo] = [$start->toDateString(), $end->toDateString()];
+                }
+                $dateRangeLabel = ($start ? $start->format('M j, Y') : 'Any')
+                    .' – '.($end ? $end->format('M j, Y') : 'Today');
+            } catch (\Throwable $e) {
+                $start = null;
+                $end = null;
+                $period = '';
+                $dateFrom = '';
+                $dateTo = '';
+            }
+        } elseif (in_array($period, ['today', 'week', 'month', 'year'], true)) {
+            $now = now();
+            if ($period === 'today') {
+                $start = $now->copy()->startOfDay();
+                $end = $now->copy()->endOfDay();
+                $dateRangeLabel = 'Today';
+            } elseif ($period === 'week') {
+                $start = $now->copy()->startOfWeek();
+                $end = $now->copy()->endOfWeek();
+                $dateRangeLabel = 'This week';
+            } elseif ($period === 'month') {
+                $start = $now->copy()->startOfMonth();
+                $end = $now->copy()->endOfMonth();
+                $dateRangeLabel = 'This month';
+            } else {
+                $start = $now->copy()->startOfYear();
+                $end = $now->copy()->endOfYear();
+                $dateRangeLabel = 'This year';
+            }
+        } else {
+            $period = '';
+        }
+
         $rows = collect();
 
         if ($type === 'all' || $type === 'atp') {
@@ -2010,6 +2068,7 @@ class AccountingController extends Controller
             foreach ($q->orderByDesc('authority_to_purchase_table.authority_purchase_updated_at')->get() as $row) {
                 $rows->push((object) [
                     'type' => 'ATP',
+                    'doc' => 'atp',
                     'ref' => $row->authority_purchase_form_number,
                     'related' => $row->ris_form_number,
                     'status' => $row->authority_purchase_status,
@@ -2044,7 +2103,8 @@ class AccountingController extends Controller
                     $status = $row->request_check_status;
                 }
                 $rows->push((object) [
-                    'type' => 'Request Check',
+                    'type' => 'Request for Check',
+                    'doc' => 'rfc',
                     'ref' => $row->request_check_form_number ?? ('RFC-' . $row->request_check_id),
                     'related' => $row->authority_purchase_form_number,
                     'status' => $status,
@@ -2066,7 +2126,8 @@ class AccountingController extends Controller
             }
             foreach ($q->orderByDesc($this->liqSortColumn())->get() as $row) {
                 $rows->push((object) [
-                    'type' => 'Liquidation',
+                    'type' => 'Liquidation Report',
+                    'doc' => 'liq',
                     'ref' => $row->liquidation_report_form_number ?? ('LIQ-' . $row->liquidation_report_id),
                     'related' => $row->receiving_report_form_number ?? null,
                     'status' => $row->liquidation_report_status,
@@ -2075,6 +2136,27 @@ class AccountingController extends Controller
                     'url' => '/accounting/liquidation-reports/' . $row->liquidation_report_id,
                 ]);
             }
+        }
+
+        if ($start || $end) {
+            $rows = $rows->filter(function ($item) use ($start, $end) {
+                if (empty($item->when)) {
+                    return false;
+                }
+                try {
+                    $ts = \Carbon\Carbon::parse($item->when);
+                } catch (\Throwable $e) {
+                    return false;
+                }
+                if ($start && $ts->lt($start)) {
+                    return false;
+                }
+                if ($end && $ts->gt($end)) {
+                    return false;
+                }
+
+                return true;
+            });
         }
 
         $merged = $rows->sortByDesc('when')->values();
@@ -2107,7 +2189,7 @@ class AccountingController extends Controller
             ]);
         }
 
-        return view('accounting.history', compact('records', 'type', 'search'));
+        return view('accounting.history', compact('records', 'type', 'search', 'period', 'dateFrom', 'dateTo', 'dateRangeLabel'));
     }
 
     public function financialRecords(Request $request)
@@ -2841,7 +2923,13 @@ class AccountingController extends Controller
         if (!Schema::hasTable('liquidation_reports_table')) {
             return 0;
         }
-        return (int) AccountingAttentionSummary::queue('liquidation_reports_table')->where('liquidation_report_status', 'Minor Revision')->count();
+        $q = AccountingAttentionSummary::queue('liquidation_reports_table')->where('liquidation_report_status', 'Minor Revision');
+        if (Schema::hasColumn('liquidation_reports_table', 'liquidation_report_is_archived')) {
+            $q->where(function ($sub) {
+                $sub->whereNull('liquidation_report_is_archived')->orWhere('liquidation_report_is_archived', 0);
+            });
+        }
+        return (int) $q->count();
     }
 
     private function countLiqApproved(): int
@@ -2849,7 +2937,13 @@ class AccountingController extends Controller
         if (!Schema::hasTable('liquidation_reports_table')) {
             return 0;
         }
-        return (int) AccountingAttentionSummary::queue('liquidation_reports_table')->where('liquidation_report_status', 'Approved')->count();
+        $q = AccountingAttentionSummary::queue('liquidation_reports_table')->where('liquidation_report_status', 'Approved');
+        if (Schema::hasColumn('liquidation_reports_table', 'liquidation_report_is_archived')) {
+            $q->where(function ($sub) {
+                $sub->whereNull('liquidation_report_is_archived')->orWhere('liquidation_report_is_archived', 0);
+            });
+        }
+        return (int) $q->count();
     }
 
     private function atpQuery()

@@ -33,7 +33,7 @@
                         <span class="text-base font-semibold text-slate-500">+ Check</span>
                     @endif
                 </h1>
-                @include('accounting.partials.status-badge', ['status' => \App\Support\RisWorkflow::atpStatusLabel($atp), 'submitted' => $atp->authority_purchase_submitted_at, 'revision' => $atp->authority_purchase_rejection_reason])
+                @include('accounting.partials.status-badge', ['status' => \App\Support\RisWorkflow::atpStatusLabel($atp), 'doc' => 'atp', 'submitted' => $atp->authority_purchase_submitted_at, 'revision' => $atp->authority_purchase_rejection_reason])
                 @include('partials.ris-urgency-badge', [
                     'urgent' => \App\Support\DocumentUrgency::isUrgent('ATP', $atp->authority_purchase_id),
                     'title' => 'Inherited from linked RIS',

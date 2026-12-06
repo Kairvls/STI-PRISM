@@ -343,7 +343,7 @@
                             class="inline-flex items-center gap-1.5 border-b-2 pb-2.5 text-xs font-semibold transition"
                             style="border-color:transparent;color:#64748b;"
                         >
-                            <span>Authorities to Purchase</span>
+                            <span>Authority to Purchase</span>
                             <span class="rounded-full px-1.5 py-0.5 text-[10px] font-bold" style="background:#eff6ff;color:#1d4ed8;">{{ $rowLinkedAtps->count() }}</span>
                         </button>
                     </div>

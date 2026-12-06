@@ -10,7 +10,81 @@
         openModal: null,
         editModal: @js(old('_editing_supplier_id') ? 'edit-'.old('_editing_supplier_id') : null),
         addSupplierModal: {{ $errors->any() && !old('_editing_supplier_id') ? 'true' : 'false' }},
-        supplierType: @js(old('supplier_store_type', 'Physical Store'))
+        supplierType: @js(old('supplier_store_type', 'Physical Store')),
+        editSnapshots: {},
+        addSnapshot: '',
+        discardConfirmTarget: null,
+        noChangesModalOpen: false,
+        snapshotForm(form) {
+            if (!form) return '';
+            const parts = [];
+            form.querySelectorAll('input, select, textarea').forEach(el => {
+                const name = el.getAttribute('name') || '';
+                if (!name || name === '_token' || name === '_method' || name === '_editing_supplier_id') return;
+                const type = (el.getAttribute('type') || '').toLowerCase();
+                if (type === 'file') {
+                    const files = el.files ? Array.from(el.files).map(f => f.name + ':' + f.size).join('|') : '';
+                    parts.push(name + '=' + files);
+                } else if (type === 'checkbox' || type === 'radio') {
+                    parts.push(name + ':' + (el.value || '') + '=' + (el.checked ? '1' : '0'));
+                } else {
+                    parts.push(name + '=' + String(el.value || '').trim());
+                }
+            });
+            return parts.join('&');
+        },
+        captureEditSnapshot(id) {
+            const form = document.getElementById('edit-supplier-form-' + id);
+            if (form) this.editSnapshots['edit-' + id] = this.snapshotForm(form);
+        },
+        isEditDirty(id) {
+            const form = document.getElementById('edit-supplier-form-' + id);
+            if (!form) return false;
+            const initial = this.editSnapshots['edit-' + id];
+            if (initial === undefined) return false;
+            return this.snapshotForm(form) !== initial;
+        },
+        requestCloseEdit(id) {
+            if (this.noChangesModalOpen) { this.noChangesModalOpen = false; return; }
+            if (this.discardConfirmTarget) { this.discardConfirmTarget = null; return; }
+            if (this.isEditDirty(id)) {
+                this.discardConfirmTarget = 'edit-' + id;
+                return;
+            }
+            this.editModal = null;
+        },
+        handleEditSubmit(event, id) {
+            if (!this.isEditDirty(id)) {
+                event.preventDefault();
+                this.noChangesModalOpen = true;
+            }
+        },
+        captureAddSnapshot() {
+            const form = document.getElementById('add-supplier-form');
+            if (form) this.addSnapshot = this.snapshotForm(form);
+        },
+        isAddDirty() {
+            const form = document.getElementById('add-supplier-form');
+            if (!form || this.addSnapshot === '') return false;
+            return this.snapshotForm(form) !== this.addSnapshot;
+        },
+        requestCloseAdd() {
+            if (this.discardConfirmTarget) { this.discardConfirmTarget = null; return; }
+            if (this.isAddDirty()) {
+                this.discardConfirmTarget = 'add';
+                return;
+            }
+            this.addSupplierModal = false;
+        },
+        confirmDiscardModal() {
+            const target = this.discardConfirmTarget;
+            this.discardConfirmTarget = null;
+            if (target === 'add') {
+                this.addSupplierModal = false;
+            } else if (target && String(target).startsWith('edit-')) {
+                this.editModal = null;
+            }
+        }
     }"
     x-effect="
         if (editModal) {
@@ -19,6 +93,12 @@
                 const id = String(editModal).replace('edit-', '');
                 const phone = document.getElementById('edit-modal-contact-' + id);
                 if (phone && window.refreshPrismPhoneInput) window.refreshPrismPhoneInput(phone);
+                setTimeout(() => captureEditSnapshot(id), 200);
+            });
+        }
+        if (addSupplierModal) {
+            $nextTick(() => {
+                setTimeout(() => captureAddSnapshot(), 200);
             });
         }
     "
@@ -427,13 +507,13 @@
                         <div
                             x-cloak
                             x-show="editModal === 'edit-{{ $supplier->supplier_id }}'"
-                            x-on:keydown.escape.window="if (editModal === 'edit-{{ $supplier->supplier_id }}') editModal = null"
+                            x-on:keydown.escape.window="if (editModal === 'edit-{{ $supplier->supplier_id }}') requestCloseEdit({{ $supplier->supplier_id }})"
                             class="fixed inset-0 z-[200] flex items-start justify-center overflow-y-auto bg-slate-950/40 p-4 backdrop-blur-[2px] md:p-8"
                             role="dialog"
                             aria-modal="true"
                             aria-labelledby="edit-supplier-title-{{ $supplier->supplier_id }}"
                         >
-                            <div x-on:click.self="editModal = null" class="flex min-h-full w-full justify-center">
+                            <div x-on:click.self="requestCloseEdit({{ $supplier->supplier_id }})" class="flex min-h-full w-full justify-center">
                                 <div class="my-auto flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-white shadow-[0_24px_64px_rgba(15,23,42,0.14)]">
                                     <div class="flex shrink-0 items-start justify-between gap-4 px-6 pt-6 pb-4 md:px-8">
                                         <div class="min-w-0">
@@ -444,7 +524,7 @@
                                         </div>
                                         <button
                                             type="button"
-                                            x-on:click="editModal = null"
+                                            x-on:click="requestCloseEdit({{ $supplier->supplier_id }})"
                                             class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-50 hover:text-slate-900"
                                             aria-label="Close"
                                         >
@@ -453,9 +533,11 @@
                                     </div>
 
                                     <form
+                                        id="edit-supplier-form-{{ $supplier->supplier_id }}"
                                         method="POST"
                                         action="{{ route(($pp ?? 'purchaser').'.suppliers.update', $supplier->supplier_id) }}"
                                         enctype="multipart/form-data"
+                                        x-on:submit="handleEditSubmit($event, {{ $supplier->supplier_id }})"
                                         class="flex min-h-0 flex-1 flex-col"
                                     >
                                         @csrf
@@ -571,7 +653,7 @@
                                         <div class="flex shrink-0 flex-wrap items-center justify-end gap-2 px-6 py-5 md:px-8">
                                             <button
                                                 type="button"
-                                                x-on:click="editModal = null"
+                                                x-on:click="requestCloseEdit({{ $supplier->supplier_id }})"
                                                 class="rounded-lg px-4 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-50 hover:text-slate-900"
                                             >
                                                 Cancel
@@ -625,6 +707,68 @@
 
 
     @include('purchaser.suppliers._add-modal')
+
+    {{-- CONFIRM DISCARD UNSAVED CHANGES --}}
+    <template x-teleport="body">
+        <div
+            x-cloak
+            x-show="discardConfirmTarget"
+            x-transition.opacity
+            class="fixed inset-0 z-[250] flex items-center justify-center bg-black/50 p-4 backdrop-blur-[1px]"
+            x-on:click.self="discardConfirmTarget = null"
+        >
+            <div class="w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-2xl" x-on:click.stop>
+                <div class="px-6 pt-6 pb-5">
+                    <div class="flex items-start gap-3.5">
+                        <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-amber-50 text-amber-600">
+                            <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z"/></svg>
+                        </div>
+                        <div class="min-w-0">
+                            <h4 class="text-base font-semibold text-gray-900">Discard unsaved changes?</h4>
+                            <p class="mt-1.5 text-sm leading-relaxed text-gray-500">
+                                You have unsaved changes in this form. Closing now will discard them.
+                            </p>
+                        </div>
+                    </div>
+                </div>
+                <div class="flex justify-end gap-2.5 border-t border-gray-100 bg-gray-50 px-6 py-4">
+                    <button type="button" x-on:click="discardConfirmTarget = null" class="rounded-lg px-4 py-2 text-sm font-medium text-gray-600 transition hover:bg-gray-200/60 hover:text-gray-900">Keep editing</button>
+                    <button type="button" x-on:click="confirmDiscardModal()" class="rounded-lg bg-amber-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-amber-700">Discard &amp; close</button>
+                </div>
+            </div>
+        </div>
+    </template>
+
+    {{-- NO CHANGES MADE MODAL --}}
+    <template x-teleport="body">
+        <div
+            x-cloak
+            x-show="noChangesModalOpen"
+            x-transition.opacity
+            class="fixed inset-0 z-[250] flex items-center justify-center bg-black/50 p-4 backdrop-blur-[1px]"
+            x-on:click.self="noChangesModalOpen = false"
+        >
+            <div class="w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-2xl" x-on:click.stop>
+                <div class="px-6 pt-6 pb-5">
+                    <div class="flex items-start gap-3.5">
+                        <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-blue-50 text-[#0025cc]">
+                            <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M11.25 11.25l.041-.02a.75.75 0 011.063.852l-.708 2.836a.75.75 0 001.063.853l.041-.021M21 12a9 9 0 11-18 0 9 9 0 0118 0zm-9-3.75h.008v.008H12V8.25z"/></svg>
+                        </div>
+                        <div class="min-w-0">
+                            <h4 class="text-base font-semibold text-gray-900">No changes made</h4>
+                            <p class="mt-1.5 text-sm leading-relaxed text-gray-500">
+                                You haven't modified any supplier details yet. Would you like to keep editing or close this window?
+                            </p>
+                        </div>
+                    </div>
+                </div>
+                <div class="flex justify-end gap-2.5 border-t border-gray-100 bg-gray-50 px-6 py-4">
+                    <button type="button" x-on:click="noChangesModalOpen = false" class="rounded-lg px-4 py-2 text-sm font-medium text-gray-600 transition hover:bg-gray-200/60 hover:text-gray-900">Keep editing</button>
+                    <button type="button" x-on:click="noChangesModalOpen = false; editModal = null" class="rounded-lg bg-[#0025cc] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#001db3]">Close without saving</button>
+                </div>
+            </div>
+        </div>
+    </template>
 
 </div>
 @endsection

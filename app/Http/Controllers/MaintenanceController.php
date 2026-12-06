@@ -7858,12 +7858,14 @@ class MaintenanceController extends Controller
         // INSERT CATEGORY
         // =====================================================
 
+        $cleanName = trim($validated['equipment_category_name']);
+
         DB::table('equipment_categories_table')
 
             ->insert([
 
                 'equipment_category_name' =>
-                    trim($validated['equipment_category_name']),
+                    $cleanName,
 
                 'equipment_category_created_at' =>
                     now(),
@@ -7991,6 +7993,8 @@ class MaintenanceController extends Controller
         // UPDATE CATEGORY
         // =====================================================
 
+        $newName = trim($validated['equipment_category_name']);
+
         DB::table('equipment_categories_table')
 
             ->where(
@@ -8001,7 +8005,7 @@ class MaintenanceController extends Controller
             ->update([
 
                 'equipment_category_name' =>
-                    trim($validated['equipment_category_name']),
+                    $newName,
 
             ]);
 
@@ -8229,11 +8233,15 @@ class MaintenanceController extends Controller
         // BLOCK DELETE WHEN CATEGORY IS IN USE
         // =====================================================
 
-        if ($equipmentCount > 0) {
+        $subCategoryCount = Schema::hasTable('item_subcategories_table')
+            ? DB::table('item_subcategories_table')->where('item_category_id', $id)->count()
+            : 0;
+
+        if ($equipmentCount > 0 || $subCategoryCount > 0) {
 
             return back()->with(
                 'error',
-                'This category cannot be deleted because equipment is still assigned to it.'
+                'This classification cannot be deleted because equipment or sub categories are still assigned to it.'
             );
 
         }

@@ -191,6 +191,11 @@ class CanvassController extends Controller
                 ->get()
                 ->groupBy('canvass_id');
         }
+        $hasSupCheckName = Schema::hasColumn('suppliers_table', 'supplier_check_name');
+        $supNameSql = $hasSupCheckName
+            ? 'COALESCE(NULLIF(TRIM(s.supplier_check_name), ""), ps.company_name, os.shop_name, CONCAT("Supplier #", s.supplier_id))'
+            : 'COALESCE(ps.company_name, os.shop_name, CONCAT("Supplier #", s.supplier_id))';
+
         $canvassSuppliersByCanvass = collect();
         if ($visibleCanvassIds !== [] && Schema::hasTable('canvass_suppliers_table') && Schema::hasTable('suppliers_table')) {
             $canvassSuppliersByCanvass = DB::table('canvass_suppliers_table as cs')
@@ -204,7 +209,7 @@ class CanvassController extends Controller
                 ->select(
                     'ci.canvass_id',
                     'cs.supplier_id',
-                    DB::raw('COALESCE(ps.company_name, os.shop_name, CONCAT("Supplier #", s.supplier_id)) as supplier_name'),
+                    DB::raw($supNameSql.' as supplier_name'),
                     'ci.canvass_item_id'
                 )
                 ->get()
@@ -884,6 +889,14 @@ class CanvassController extends Controller
                 ->get(['brand_id', 'brand_name'])
             : collect();
 
+        $hasSupCheckName = Schema::hasColumn('suppliers_table', 'supplier_check_name');
+        $supDisplaySql = $hasSupCheckName
+            ? 'COALESCE(NULLIF(TRIM(s.supplier_check_name), ""), ps.company_name, os.shop_name, CONCAT("Supplier #", s.supplier_id))'
+            : 'COALESCE(ps.company_name, os.shop_name, CONCAT("Supplier #", s.supplier_id))';
+        $supOrderSql = $hasSupCheckName
+            ? 'LOWER(COALESCE(NULLIF(TRIM(s.supplier_check_name), ""), ps.company_name, os.shop_name, "")) ASC'
+            : 'LOWER(COALESCE(ps.company_name, os.shop_name, "")) ASC';
+
         $suppliers = DB::table('suppliers_table as s')
             ->leftJoin('physical_suppliers_table as ps', 'ps.supplier_id', '=', 's.supplier_id')
             ->leftJoin('online_suppliers_table as os', 'os.supplier_id', '=', 's.supplier_id')
@@ -893,10 +906,10 @@ class CanvassController extends Controller
                 's.supplier_store_type',
                 's.supplier_is_blacklisted',
                 's.supplier_blacklist_reason',
-                DB::raw('COALESCE(ps.company_name, os.shop_name, CONCAT("Supplier #", s.supplier_id)) as display_name'),
+                DB::raw($supDisplaySql.' as display_name'),
                 DB::raw('COALESCE(ps.contact_person, os.contact_person) as contact_person'),
             ])
-            ->orderByRaw('LOWER(COALESCE(ps.company_name, os.shop_name, "")) ASC')
+            ->orderByRaw($supOrderSql)
             ->orderBy('s.supplier_id')
             ->get();
 
@@ -1010,7 +1023,7 @@ class CanvassController extends Controller
             $errors['canvass_purpose'] = 'Purpose is required before submitting.';
         }
 
-        // Validate total attachment count & combined size (1–5 files on submit, 7 MB total)
+        // Validate total attachment count & combined size (at least 1 file on submit)
         $uploadedFiles = array_values(array_filter($request->file('canvass_attachments', []), fn ($f) => $f && $f->isValid()));
         if ($strict && ($existingAttCount + count($uploadedFiles)) < 1) {
             $errors['canvass_attachments'] = 'Please attach at least 1 supporting quotation file before submitting.';
@@ -1023,7 +1036,7 @@ class CanvassController extends Controller
             $totalBytes += (int) $f->getSize();
         }
         if ($totalBytes > CanvassWorkflow::MAX_ATTACHMENTS_TOTAL_BYTES) {
-            $errors['canvass_attachments'] = 'Combined supporting files size cannot exceed 7 MB total.';
+            $errors['canvass_attachments'] = 'Combined supporting files size cannot exceed 50 MB total.';
         }
 
         // Resolve purchaser signature (drawn data URL or uploaded image file)
@@ -1081,7 +1094,7 @@ class CanvassController extends Controller
             }
 
             if ($strict && ! $uomId) {
-                $errors["items.{$iIdx}.uom_id"] = "{$label}: Please select a unit (UOM).";
+                $errors["items.{$iIdx}.uom_id"] = "{$label}: Please select a unit (Unit).";
             }
             if ($strict && $qty < 1) {
                 $errors["items.{$iIdx}.quantity"] = "{$label}: Requested quantity must be at least 1.";

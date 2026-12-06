@@ -133,7 +133,7 @@
                     data-pkg-filter="released"
                     class="pkg-filter-tab inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition"
                 >
-                    <span>Released</span>
+                    <span>Check Released</span>
                     <span class="rounded-full bg-gray-200/80 px-1.5 py-0.5 text-[10px] font-bold text-gray-700">{{ $releasedCount }}</span>
                 </button>
             </div>
@@ -272,8 +272,8 @@
                                                 class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-bold"
                                                 style="background:#ecfdf5;color:#047857;border-color:#a7f3d0;"
                                             >
-                                                <span class="h-1.5 w-1.5 shrink-0 rounded-full" style="background:#059669;"></span>
-                                                <span>Released</span>
+                                                <span class="h-1.5 w-1.5 shrink-0 rounded-full" style="background:#047857;"></span>
+                                                <span>Check Released</span>
                                             </span>
                                             <div class="mt-1 text-[11px] font-medium leading-tight text-slate-500">
                                                 {{ !empty($item->check_released_at) ? 'Released '.\Carbon\Carbon::parse($item->check_released_at)->format('M d, Y') : 'Check released' }}
@@ -285,10 +285,10 @@
                                                 class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-bold"
                                                 style="background:#fffbeb;color:#b45309;border-color:#fde68a;"
                                             >
-                                                <span class="h-1.5 w-1.5 shrink-0 rounded-full" style="background:#d97706;"></span>
-                                                <span>Ready for Pickup</span>
+                                                <span class="h-1.5 w-1.5 shrink-0 rounded-full" style="background:#b45309;"></span>
+                                                <span>Ready</span>
                                             </span>
-                                            <div class="mt-1 text-[11px] font-medium leading-tight" style="color:#b45309;">Mark as Released after pickup</div>
+                                            <div class="mt-1 text-[11px] font-medium leading-tight" style="color:#b45309;">Awaiting pickup · Mark Released</div>
                                         </div>
                                     @else
                                         <div class="inline-flex flex-col items-start">
@@ -296,10 +296,10 @@
                                                 class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-bold"
                                                 style="background:#eff6ff;color:#1d4ed8;border-color:#bfdbfe;"
                                             >
-                                                <span class="h-1.5 w-1.5 shrink-0 rounded-full" style="background:#2563eb;"></span>
+                                                <span class="h-1.5 w-1.5 shrink-0 rounded-full" style="background:#1d4ed8;"></span>
                                                 <span>For Check Release</span>
                                             </span>
-                                            <div class="mt-1 text-[11px] font-medium leading-tight text-slate-600">Approved by School Administrator</div>
+                                            <div class="mt-1 text-[11px] font-medium leading-tight text-slate-500">Prepare &amp; release check</div>
                                         </div>
                                     @endif
                                 </td>
@@ -393,8 +393,8 @@
                                                 class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-bold"
                                                 style="background:#ecfdf5;color:#047857;border-color:#a7f3d0;"
                                             >
-                                                <span class="h-1.5 w-1.5 shrink-0 rounded-full" style="background:#059669;"></span>
-                                                <span>All Released</span>
+                                                <span class="h-1.5 w-1.5 shrink-0 rounded-full" style="background:#047857;"></span>
+                                                <span>Check Released</span>
                                             </span>
                                             <div class="mt-1 text-[11px] font-medium leading-tight text-slate-500">{{ $entry->total }} of {{ $entry->total }} released</div>
                                         </div>
@@ -404,10 +404,10 @@
                                                 class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-bold"
                                                 style="background:#fffbeb;color:#b45309;border-color:#fde68a;"
                                             >
-                                                <span class="h-1.5 w-1.5 shrink-0 rounded-full" style="background:#d97706;"></span>
-                                                <span>Ready for Pickup</span>
+                                                <span class="h-1.5 w-1.5 shrink-0 rounded-full" style="background:#b45309;"></span>
+                                                <span>Ready</span>
                                             </span>
-                                            <div class="mt-1 text-[11px] font-medium leading-tight" style="color:#b45309;">{{ $entry->ready_count }} of {{ $entry->total }} ready for pickup</div>
+                                            <div class="mt-1 text-[11px] font-medium leading-tight" style="color:#b45309;">{{ $entry->ready_count }} of {{ $entry->total }} awaiting pickup · Mark Released</div>
                                         </div>
                                     @else
                                         <div class="inline-flex flex-col items-start">
@@ -415,11 +415,11 @@
                                                 class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-bold"
                                                 style="background:#eff6ff;color:#1d4ed8;border-color:#bfdbfe;"
                                             >
-                                                <span class="h-1.5 w-1.5 shrink-0 rounded-full" style="background:#2563eb;"></span>
+                                                <span class="h-1.5 w-1.5 shrink-0 rounded-full" style="background:#1d4ed8;"></span>
                                                 <span>For Check Release</span>
                                             </span>
-                                            <div class="mt-1 text-[11px] font-medium leading-tight text-slate-600">
-                                                {{ $entry->unreleased_count }} of {{ $entry->total }} for release{{ $entry->ready_count > 0 ? ' · '.$entry->ready_count.' ready' : '' }}
+                                            <div class="mt-1 text-[11px] font-medium leading-tight text-slate-500">
+                                                {{ $entry->unreleased_count }} of {{ $entry->total }} to prepare &amp; release{{ $entry->ready_count > 0 ? ' · '.$entry->ready_count.' ready' : '' }}
                                             </div>
                                         </div>
                                     @endif
@@ -557,8 +557,8 @@
                                                                         class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-bold"
                                                                         style="background:#ecfdf5;color:#047857;border-color:#a7f3d0;"
                                                                     >
-                                                                        <span class="h-1.5 w-1.5 shrink-0 rounded-full" style="background:#059669;"></span>
-                                                                        <span>Released</span>
+                                                                        <span class="h-1.5 w-1.5 shrink-0 rounded-full" style="background:#047857;"></span>
+                                                                        <span>Check Released</span>
                                                                     </span>
                                                                     <div class="mt-1 text-[11px] font-medium leading-tight text-slate-500">
                                                                         {{ !empty($item->check_released_at) ? 'Released '.\Carbon\Carbon::parse($item->check_released_at)->format('M d, Y') : 'Check released' }}
@@ -570,10 +570,10 @@
                                                                         class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-bold"
                                                                         style="background:#fffbeb;color:#b45309;border-color:#fde68a;"
                                                                     >
-                                                                        <span class="h-1.5 w-1.5 shrink-0 rounded-full" style="background:#d97706;"></span>
-                                                                        <span>Ready for Pickup</span>
+                                                                        <span class="h-1.5 w-1.5 shrink-0 rounded-full" style="background:#b45309;"></span>
+                                                                        <span>Ready</span>
                                                                     </span>
-                                                                    <div class="mt-1 text-[11px] font-medium leading-tight" style="color:#b45309;">Mark as Released after pickup</div>
+                                                                    <div class="mt-1 text-[11px] font-medium leading-tight" style="color:#b45309;">Awaiting pickup · Mark Released</div>
                                                                 </div>
                                                             @else
                                                                 <div class="inline-flex flex-col items-start">
@@ -581,10 +581,10 @@
                                                                         class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-bold"
                                                                         style="background:#eff6ff;color:#1d4ed8;border-color:#bfdbfe;"
                                                                     >
-                                                                        <span class="h-1.5 w-1.5 shrink-0 rounded-full" style="background:#2563eb;"></span>
+                                                                        <span class="h-1.5 w-1.5 shrink-0 rounded-full" style="background:#1d4ed8;"></span>
                                                                         <span>For Check Release</span>
                                                                     </span>
-                                                                    <div class="mt-1 text-[11px] font-medium leading-tight text-slate-600">Approved by School Administrator</div>
+                                                                    <div class="mt-1 text-[11px] font-medium leading-tight text-slate-500">Prepare &amp; release check</div>
                                                                 </div>
                                                             @endif
                                                         </td>
@@ -660,6 +660,14 @@
                 <p id="pkgViewSlideLabel" class="mt-0.5 text-xs text-gray-500"></p>
             </div>
             <div class="flex items-center gap-2">
+                <button
+                    type="button"
+                    id="pkgPrintButton"
+                    class="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg border border-gray-200 bg-white px-3 text-xs font-semibold text-gray-700 transition hover:bg-gray-50 hover:text-gray-900"
+                >
+                    <i data-lucide="printer" class="h-3.5 w-3.5"></i>
+                    <span id="pkgPrintLabel">Print RFC</span>
+                </button>
                 <button type="button" id="pkgViewPrev" class="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-gray-200 text-gray-700 hover:bg-gray-50" aria-label="Previous document">
                     <i data-lucide="chevron-left" class="h-4 w-4"></i>
                 </button>
@@ -850,8 +858,14 @@
             var count = slides.length || 1;
             var pct = 100 / count;
             track.style.transform = 'translateX(' + (-index * pct) + '%)';
-            var active = slides[index] || { label: 'Document' };
+            var active = slides[index] || { label: 'Document', pill: 'Document' };
             slideLabel.textContent = active.label;
+            var printLabelEl = document.getElementById('pkgPrintLabel');
+            if (printLabelEl) {
+                var pillText = String(active.pill || '').trim();
+                var isDocName = ['RFC', 'ATP', 'RIS', 'Canvass'].indexOf(pillText) !== -1;
+                printLabelEl.textContent = 'Print ' + (isDocName ? pillText : 'RFC');
+            }
             if (viewCounter) {
                 viewCounter.textContent = (index + 1) + ' of ' + count;
             }
@@ -860,6 +874,25 @@
                 dot.className = 'pkg-dot rounded-full px-3 py-1 text-xs font-semibold transition ' + (on
                     ? 'bg-[#0025cc] text-white'
                     : 'bg-gray-100 text-gray-600 hover:bg-gray-200');
+            });
+        }
+
+        var pkgPrintBtn = document.getElementById('pkgPrintButton');
+        if (pkgPrintBtn) {
+            pkgPrintBtn.addEventListener('click', function () {
+                var frames = track ? track.querySelectorAll('iframe') : [];
+                var activeFrame = frames[index];
+                var activeSlide = slides[index] || {};
+                if (activeFrame && activeFrame.contentWindow) {
+                    try {
+                        activeFrame.contentWindow.focus();
+                        activeFrame.contentWindow.print();
+                        return;
+                    } catch (_) {}
+                }
+                if (activeSlide.url) {
+                    window.open(activeSlide.url, '_blank', 'noopener');
+                }
             });
         }
 

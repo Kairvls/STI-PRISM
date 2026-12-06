@@ -15,7 +15,7 @@ class ItemSubCategoryController extends Controller
     {
         $validated = $request->validate([
             'items' => ['required', 'array', 'min:1', 'max:20'],
-            'items.*.item_category_id' => ['required', 'integer', 'exists:item_categories_table,item_category_id'],
+            'items.*.item_category_id' => ['required', 'integer', 'exists:equipment_categories_table,equipment_category_id'],
             'items.*.item_subcategory_name' => ['required', 'string', 'max:150'],
             'items.*.item_subcategory_description' => ['nullable', 'string', 'max:255'],
             'items.*.item_subcategory_status' => ['required', 'in:Active,Inactive'],
@@ -76,12 +76,36 @@ class ItemSubCategoryController extends Controller
         return ProcurementPortal::redirect('file-maintenance.index', ['tab' => 'subcategories'])->with('success', $message);
     }
 
+    private function subcategoryInUse(ItemSubCategory $subcategory): bool
+    {
+        $subId = (int) $subcategory->item_subcategory_id;
+        if (\Illuminate\Support\Facades\Schema::hasTable('items_table')
+            && \Illuminate\Support\Facades\Schema::hasColumn('items_table', 'item_sub_category_id')
+            && \Illuminate\Support\Facades\DB::table('items_table')->where('item_sub_category_id', $subId)->exists()) {
+            return true;
+        }
+        if (\Illuminate\Support\Facades\Schema::hasTable('equipment_table')) {
+            foreach (['item_subcategory_id', 'equipment_subcategory_id', 'subcategory_id'] as $col) {
+                if (\Illuminate\Support\Facades\Schema::hasColumn('equipment_table', $col)
+                    && \Illuminate\Support\Facades\DB::table('equipment_table')->where($col, $subId)->exists()) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
     public function update(Request $request, $subcategoryId)
     {
         $subcategory = ItemSubCategory::findOrFail($subcategoryId);
 
+        if ($this->subcategoryInUse($subcategory)) {
+            return ProcurementPortal::redirect('file-maintenance.index', ['tab' => 'subcategories'])->with('error', 'This sub-category is currently in use and cannot be edited.');
+        }
+
         $validated = $request->validate([
-            'item_category_id' => ['required', 'integer', 'exists:item_categories_table,item_category_id'],
+            'item_category_id' => ['required', 'integer', 'exists:equipment_categories_table,equipment_category_id'],
             'item_subcategory_name' => [
                 'required',
                 'string',
@@ -109,12 +133,8 @@ class ItemSubCategoryController extends Controller
     {
         $subcategory = ItemSubCategory::findOrFail($subcategoryId);
 
-        $usedInItems = \Illuminate\Support\Facades\Schema::hasTable('items_table')
-            && \Illuminate\Support\Facades\Schema::hasColumn('items_table', 'item_sub_category_id')
-            && \Illuminate\Support\Facades\DB::table('items_table')->where('item_sub_category_id', $subcategory->item_sub_category_id)->exists();
-
-        if ($usedInItems) {
-            return ProcurementPortal::redirect('file-maintenance.index', ['tab' => 'subcategories'])->with('error', 'This sub-category is assigned to existing items and cannot be deleted.');
+        if ($this->subcategoryInUse($subcategory)) {
+            return ProcurementPortal::redirect('file-maintenance.index', ['tab' => 'subcategories'])->with('error', 'This sub-category is assigned to existing items or equipment and cannot be deleted.');
         }
 
         $subcategory->delete();

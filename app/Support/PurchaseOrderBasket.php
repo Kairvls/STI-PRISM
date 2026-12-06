@@ -567,6 +567,10 @@ class PurchaseOrderBasket
 
     public static function supplierDisplay(object $atp): string
     {
+        $checkName = trim((string) ($atp->supplier_check_name ?? ''));
+        if ($checkName !== '') {
+            return $checkName;
+        }
         if (($atp->supplier_store_type ?? null) === 'Online Store') {
             return (string) ($atp->shop_name ?: 'Online supplier');
         }

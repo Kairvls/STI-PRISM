@@ -102,9 +102,23 @@ class BackOrderController extends Controller
             $suppliers = $this->activeSuppliers();
         }
 
+        $brands = Schema::hasTable('brands_table')
+            ? DB::table('brands_table')
+                ->where(function ($q) {
+                    $q->whereNull('brand_status')->orWhere('brand_status', 'Active');
+                })
+                ->orderBy('brand_name')
+                ->pluck('brand_name')
+                ->filter()
+                ->values()
+                ->all()
+            : [];
+
         return view('back-orders.index', [
             'portal' => $portal,
             'layout' => $this->layoutFor($portal),
+            'brands' => $brands,
+            'reasonRecords' => BackOrders::allReasons(),
             'canManage' => $portal === 'purchaser',
             'routePrefix' => $this->routePrefix($portal),
             'backOrders' => $backOrders,
@@ -121,27 +135,180 @@ class BackOrderController extends Controller
     }
 
     /**
+     * Add a new back order reason to maintenance.
+     */
+    public function storeReason(Request $request)
+    {
+        if (! Schema::hasTable(BackOrders::REASONS_TABLE)) {
+            return response()->json(['message' => 'Reason maintenance table is not available.'], 503);
+        }
+
+        $validated = $request->validate([
+            'reason_label' => ['required', 'string', 'max:60'],
+        ]);
+
+        $label = preg_replace('/\s+/', ' ', trim((string) $validated['reason_label']));
+        if ($label === '') {
+            return response()->json(['message' => 'Enter a reason name.'], 422);
+        }
+
+        $duplicate = DB::table(BackOrders::REASONS_TABLE)
+            ->whereRaw('LOWER(reason_label) = ?', [mb_strtolower($label)])
+            ->exists();
+        if ($duplicate) {
+            return response()->json(['message' => 'That reason already exists.'], 422);
+        }
+
+        $baseKey = strtolower(trim((string) preg_replace('/[^a-zA-Z0-9]+/', '_', $label), '_'));
+        if ($baseKey === '') {
+            $baseKey = 'reason';
+        }
+        $baseKey = substr($baseKey, 0, 56);
+        $key = $baseKey;
+        $suffix = 2;
+        while (DB::table(BackOrders::REASONS_TABLE)->where('reason_key', $key)->exists()) {
+            $key = $baseKey.'_'.$suffix++;
+        }
+
+        $now = now();
+        $id = DB::table(BackOrders::REASONS_TABLE)->insertGetId([
+            'reason_key' => $key,
+            'reason_label' => $label,
+            'is_active' => true,
+            'is_system' => false,
+            'sort_order' => 100,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+
+        BackOrders::clearReasonsCache();
+
+        return response()->json([
+            'reason' => DB::table(BackOrders::REASONS_TABLE)->where('back_order_reason_id', $id)->first(),
+            'reasons' => BackOrders::allReasons(),
+        ], 201);
+    }
+
+    /**
+     * Rename or activate/deactivate an existing back order reason.
+     */
+    public function updateReason(Request $request, $reasonId)
+    {
+        if (! Schema::hasTable(BackOrders::REASONS_TABLE)) {
+            return response()->json(['message' => 'Reason maintenance table is not available.'], 503);
+        }
+
+        $row = DB::table(BackOrders::REASONS_TABLE)->where('back_order_reason_id', (int) $reasonId)->first();
+        if (! $row) {
+            return response()->json(['message' => 'Reason not found.'], 404);
+        }
+
+        $validated = $request->validate([
+            'reason_label' => ['sometimes', 'required', 'string', 'max:60'],
+            'is_active' => ['sometimes', 'boolean'],
+        ]);
+
+        $payload = ['updated_at' => now()];
+
+        if (array_key_exists('reason_label', $validated)) {
+            if ($row->is_system) {
+                return response()->json(['message' => 'System reason "Other" cannot be renamed.'], 422);
+            }
+            $label = preg_replace('/\s+/', ' ', trim((string) $validated['reason_label']));
+            if ($label === '') {
+                return response()->json(['message' => 'Reason name cannot be empty.'], 422);
+            }
+            $duplicate = DB::table(BackOrders::REASONS_TABLE)
+                ->where('back_order_reason_id', '!=', (int) $reasonId)
+                ->whereRaw('LOWER(reason_label) = ?', [mb_strtolower($label)])
+                ->exists();
+            if ($duplicate) {
+                return response()->json(['message' => 'Another reason already uses that name.'], 422);
+            }
+            $payload['reason_label'] = $label;
+        }
+
+        if (array_key_exists('is_active', $validated)) {
+            $active = (bool) $validated['is_active'];
+            if (! $active && $row->is_system) {
+                return response()->json(['message' => 'System reason "Other" cannot be deactivated.'], 422);
+            }
+            $payload['is_active'] = $active;
+        }
+
+        DB::table(BackOrders::REASONS_TABLE)
+            ->where('back_order_reason_id', (int) $reasonId)
+            ->update($payload);
+
+        BackOrders::clearReasonsCache();
+
+        return response()->json([
+            'reason' => DB::table(BackOrders::REASONS_TABLE)->where('back_order_reason_id', (int) $reasonId)->first(),
+            'reasons' => BackOrders::allReasons(),
+        ]);
+    }
+
+    /**
+     * Delete a custom back order reason if it is not referenced by any back order.
+     */
+    public function destroyReason($reasonId)
+    {
+        if (! Schema::hasTable(BackOrders::REASONS_TABLE)) {
+            return response()->json(['message' => 'Reason maintenance table is not available.'], 503);
+        }
+
+        $row = DB::table(BackOrders::REASONS_TABLE)->where('back_order_reason_id', (int) $reasonId)->first();
+        if (! $row) {
+            return response()->json(['message' => 'Reason not found.'], 404);
+        }
+        if ($row->is_system) {
+            return response()->json(['message' => 'System reason "Other" cannot be deleted.'], 422);
+        }
+
+        $inUse = BackOrders::supported()
+            && DB::table(BackOrders::TABLE)->where('back_order_reason', $row->reason_key)->exists();
+        if ($inUse) {
+            return response()->json(['message' => 'This reason is used by existing back orders. Deactivate it instead.'], 422);
+        }
+
+        DB::table(BackOrders::REASONS_TABLE)->where('back_order_reason_id', (int) $reasonId)->delete();
+        BackOrders::clearReasonsCache();
+
+        return response()->json([
+            'reasons' => BackOrders::allReasons(),
+        ]);
+    }
+
+    /**
      * Purchaser records what the supplier said: reason, notes, attachments, and whether we are waiting for restock.
      */
     public function update(Request $request, $id)
     {
         $bo = $this->findOwned($id);
         if (!BackOrders::isUnresolved($bo->back_order_status)) {
-            return back()->with('error', 'This back order is already delivered.');
+            return back()->with('error', 'This back order is already resolved.');
+        }
+        $rootRr = DB::table('receiving_reports_table')
+            ->where('receiving_report_id', $bo->back_order_root_receiving_report_id)
+            ->first();
+        if (! $rootRr || ! in_array($rootRr->receiving_report_status, self::REPLACEMENT_RR_STATUSES, true)) {
+            return back()->with('error', 'Back order updates are available after Receiving finishes the second count.');
         }
 
         $isCashAdvance = ProcurementPaymentPath::allowsMultiSupplier($bo->back_order_payment_path);
         $hasExpectedDateColumn = Schema::hasColumn(BackOrders::TABLE, 'back_order_expected_delivery_date');
 
         $request->validate([
-            'back_order_reason' => ['required', Rule::in(array_keys(BackOrders::REASONS))],
-            'back_order_remarks' => ['nullable', 'string', 'max:2000'],
+            'back_order_reason' => ['required', Rule::in(array_keys(BackOrders::reasonMap()))],
+            'back_order_remarks' => ['required_if:back_order_reason,other', 'nullable', 'string', 'max:'.\App\Support\InputLimits::NOTES],
             'back_order_status' => ['nullable', Rule::in([BackOrders::STATUS_OPEN, BackOrders::STATUS_WAITING_RESTOCK])],
-            'back_order_expected_delivery_date' => ['nullable', 'date'],
+            'back_order_expected_delivery_date' => ['nullable', 'date', 'after_or_equal:today'],
             'remove_files' => ['nullable', 'array'],
             'remove_files.*' => ['integer', 'min:0'],
         ], [
             'back_order_reason.required' => 'Choose why the items were missing or damaged.',
+            'back_order_remarks.required_if' => 'Please enter remarks explaining the reason when "Other" is selected.',
+            'back_order_expected_delivery_date.after_or_equal' => 'Expected delivery date cannot be in the past.',
         ]);
 
         $existing = BackOrders::decodeFiles($bo->back_order_images);
@@ -203,19 +370,10 @@ class BackOrderController extends Controller
      */
     public function refund(Request $request, $id)
     {
-        $bo = $this->findOwned($id);
-        if (! ProcurementPaymentPath::allowsMultiSupplier($bo->back_order_payment_path)) {
-            return back()->with('error', 'Refunds apply only to payment methods whose policy allows refund & replacement from another supplier.');
-        }
-        if (!in_array($bo->back_order_status, [BackOrders::STATUS_OPEN, BackOrders::STATUS_WAITING_RESTOCK], true)) {
-            return back()->with('error', 'A refund can only be recorded before a replacement is bought.');
-        }
-
-        $maxRefund = round((float) $bo->back_order_unit_price * (int) $bo->back_order_quantity, 2);
         $request->validate([
             'back_order_refund_amount' => ['required', 'numeric', 'min:0.01', 'max:'.\App\Support\InputLimits::COST],
-            'back_order_refund_reference' => ['nullable', 'string', 'max:255'],
-            'back_order_remarks' => ['nullable', 'string', 'max:2000'],
+            'back_order_refund_reference' => ['nullable', 'string', 'max:'.\App\Support\InputLimits::DOC_REF_NO],
+            'back_order_remarks' => ['nullable', 'string', 'max:'.\App\Support\InputLimits::NOTES],
         ], [
             'back_order_refund_amount.required' => 'Enter the amount the supplier refunded.',
         ]);
@@ -223,36 +381,114 @@ class BackOrderController extends Controller
             return back()->with('error', $error);
         }
 
-        $amount = round((float) $request->input('back_order_refund_amount'), 2);
-        if ($maxRefund > 0 && $amount > $maxRefund) {
-            return back()->with('error', 'Refund cannot exceed ₱'.number_format($maxRefund, 2).' ('.(int) $bo->back_order_quantity.' × ₱'.number_format((float) $bo->back_order_unit_price, 2).').');
-        }
+        return DB::transaction(function () use ($request, $id) {
+            $bo = DB::table(BackOrders::TABLE)->where('back_order_id', (int) $id)->lockForUpdate()->first();
+            abort_if(! $bo, 404);
+            $rr = DB::table('receiving_reports_table')
+                ->where('receiving_report_id', $bo->back_order_root_receiving_report_id)
+                ->lockForUpdate()
+                ->first();
+            abort_if(! $rr, 404);
+            PurchaserDocumentAccess::assertOwns($rr, 'rr');
 
-        try {
-            $stored = BackOrders::storeFiles($request, 'refund_files', 'back-order-files/'.$bo->back_order_id.'/refund');
-        } catch (\RuntimeException $e) {
-            return back()->with('error', $e->getMessage());
-        }
+            if (! ProcurementPaymentPath::allowsMultiSupplier($bo->back_order_payment_path)) {
+                return back()->with('error', 'Refunds apply only to payment methods whose policy allows refund & replacement from another supplier.');
+            }
+            if (! in_array($rr->receiving_report_status, self::REPLACEMENT_RR_STATUSES, true)) {
+                return back()->with('error', 'Refunds can only be recorded after Receiving finishes the second count.');
+            }
+            if (! in_array($bo->back_order_status, [BackOrders::STATUS_OPEN, BackOrders::STATUS_WAITING_RESTOCK], true)) {
+                return back()->with('error', 'A refund can only be recorded before a replacement is bought.');
+            }
 
-        $update = [
-            'back_order_status' => BackOrders::STATUS_REFUNDED,
-            'back_order_refund_amount' => $amount,
-            'back_order_refund_reference' => filled($request->input('back_order_refund_reference')) ? trim((string) $request->input('back_order_refund_reference')) : null,
-            'back_order_refund_images' => BackOrders::encodeFiles($stored),
-            'back_order_cash_difference' => $amount,
-            'back_order_cash_note' => 'Refund of ₱'.number_format($amount, 2).' received for '.(int) $bo->back_order_quantity.' '.($bo->back_order_unit ?: 'unit').'(s) – use it for the replacement or return it to the cashier.',
-            'back_order_updated_by' => auth()->id(),
-            'back_order_updated_at' => now(),
-        ];
-        if (filled($request->input('back_order_remarks'))) {
-            $update['back_order_remarks'] = trim((string) $request->input('back_order_remarks'));
-        }
-        if (blank($bo->back_order_reason)) {
-            $update['back_order_reason'] = 'out_of_stock';
-        }
-        DB::table(BackOrders::TABLE)->where('back_order_id', $bo->back_order_id)->update($update);
+            $maxRefund = round((float) $bo->back_order_unit_price * (int) $bo->back_order_quantity, 2);
+            if ($maxRefund <= 0) {
+                return back()->with('error', 'Cannot record a refund because this back order item has no unit price.');
+            }
 
-        return back()->with('success', 'Refund of ₱'.number_format($amount, 2).' recorded. Buy the replacement and record it here so the RR can be completed.');
+            $amount = round((float) $request->input('back_order_refund_amount'), 2);
+            if ($amount > $maxRefund) {
+                return back()->with('error', 'Refund cannot exceed ₱'.number_format($maxRefund, 2).' ('.(int) $bo->back_order_quantity.' × ₱'.number_format((float) $bo->back_order_unit_price, 2).').');
+            }
+
+            try {
+                $stored = BackOrders::storeFiles($request, 'refund_files', 'back-order-files/'.$bo->back_order_id.'/refund');
+            } catch (\RuntimeException $e) {
+                return back()->with('error', $e->getMessage());
+            }
+
+            $update = [
+                'back_order_status' => BackOrders::STATUS_REFUNDED,
+                'back_order_refund_amount' => $amount,
+                'back_order_refund_reference' => filled($request->input('back_order_refund_reference')) ? trim((string) $request->input('back_order_refund_reference')) : null,
+                'back_order_refund_images' => BackOrders::encodeFiles($stored),
+                'back_order_cash_difference' => $amount,
+                'back_order_cash_note' => 'Refund of ₱'.number_format($amount, 2).' received for '.(int) $bo->back_order_quantity.' '.($bo->back_order_unit ?: 'unit').'(s) – buy a replacement or close and return the cash to the cashier.',
+                'back_order_updated_by' => auth()->id(),
+                'back_order_updated_at' => now(),
+            ];
+            if (filled($request->input('back_order_remarks'))) {
+                $update['back_order_remarks'] = trim((string) $request->input('back_order_remarks'));
+            }
+            if (blank($bo->back_order_reason)) {
+                $update['back_order_reason'] = 'out_of_stock';
+            }
+            DB::table(BackOrders::TABLE)->where('back_order_id', $bo->back_order_id)->update($update);
+
+            return back()->with('success', 'Refund of ₱'.number_format($amount, 2).' recorded. You can now buy a replacement or close this back order and return the refund to the cashier.');
+        });
+    }
+
+    /**
+     * Cash Advance only: close a refunded back order without buying a replacement so the unused cash
+     * is returned to the cashier and the root RR can auto-complete to unlock Liquidation.
+     */
+    public function closeRefund(Request $request, $id)
+    {
+        return DB::transaction(function () use ($id) {
+            $bo = DB::table(BackOrders::TABLE)->where('back_order_id', (int) $id)->lockForUpdate()->first();
+            abort_if(! $bo, 404);
+            $rr = DB::table('receiving_reports_table')
+                ->where('receiving_report_id', $bo->back_order_root_receiving_report_id)
+                ->lockForUpdate()
+                ->first();
+            abort_if(! $rr, 404);
+            PurchaserDocumentAccess::assertOwns($rr, 'rr');
+
+            if (! ProcurementPaymentPath::allowsMultiSupplier($bo->back_order_payment_path)) {
+                return back()->with('error', 'Only Cash Advance refunded back orders can be closed by returning cash to the cashier.');
+            }
+            if ($bo->back_order_status !== BackOrders::STATUS_REFUNDED) {
+                return back()->with('error', 'Record the supplier refund first before closing this back order.');
+            }
+
+            $amount = round((float) ($bo->back_order_refund_amount ?? 0), 2);
+            DB::table(BackOrders::TABLE)->where('back_order_id', $bo->back_order_id)->update([
+                'back_order_status' => BackOrders::STATUS_REFUNDED_CLOSED,
+                'back_order_cash_note' => 'Refund of ₱'.number_format($amount, 2).' closed without replacement — return unused cash to the cashier on Liquidation.',
+                'back_order_updated_by' => auth()->id(),
+                'back_order_updated_at' => now(),
+            ]);
+
+            $nextRrStatus = BackOrders::rrStatusAfterCount($rr);
+            if ($nextRrStatus === 'Completed' && $rr->receiving_report_status !== 'Completed') {
+                DB::table('receiving_reports_table')
+                    ->where('receiving_report_id', $rr->receiving_report_id)
+                    ->update([
+                        'receiving_report_status' => 'Completed',
+                        'receiving_report_updated_at' => now(),
+                    ]);
+                if (class_exists(\App\Support\ProcurementCompletion::class)) {
+                    \App\Support\ProcurementCompletion::syncFromRr((int) $rr->receiving_report_id);
+                }
+            }
+
+            $msg = $nextRrStatus === 'Completed'
+                ? 'Back order closed (refund returned to cashier). The Receiving Report is now Completed and ready for Liquidation.'
+                : 'Back order closed (refund returned to cashier).';
+
+            return back()->with('success', $msg);
+        });
     }
 
     /**
@@ -267,8 +503,10 @@ class BackOrderController extends Controller
             'unit_price' => ['nullable', 'numeric', 'min:0', 'max:'.\App\Support\InputLimits::COST],
             'supplier_id' => ['nullable', 'integer', 'exists:suppliers_table,supplier_id'],
             'supplier_name' => ['nullable', 'string', 'max:255'],
-            'reference' => ['nullable', 'string', 'max:255'],
-            'remarks' => ['nullable', 'string', 'max:500'],
+            'brand' => ['nullable', 'string', 'max:'.\App\Support\InputLimits::BRAND],
+            'serial_number' => ['nullable', 'string', 'max:'.\App\Support\InputLimits::SERIAL],
+            'reference' => ['nullable', 'string', 'max:'.\App\Support\InputLimits::DOC_REF_NO],
+            'remarks' => ['nullable', 'string', 'max:'.\App\Support\InputLimits::NOTES],
         ], [
             'damaged_qty.lte' => 'Damaged units cannot be more than the quantity received.',
         ]);
@@ -313,8 +551,8 @@ class BackOrderController extends Controller
             }
             $isNewSupplier = $isCashAdvance && $this->differentSupplier($bo, $supplierId, $supplierName);
 
-            if ($error = BackOrders::fileValidationError($request, 'replacement_files', $isCashAdvance)) {
-                return back()->with('error', $isCashAdvance && str_starts_with($error, 'Attach at least') ? 'Attach the receipt for the replacement purchase.' : $error);
+            if ($error = BackOrders::fileValidationError($request, 'replacement_files', true)) {
+                return back()->with('error', str_starts_with($error, 'Attach at least') ? 'Attach the receipt or delivery proof for the replacement.' : $error);
             }
             try {
                 $stored = BackOrders::storeFiles($request, 'replacement_files', 'back-order-files/'.$bo->back_order_id.'/replacement');
@@ -324,7 +562,15 @@ class BackOrderController extends Controller
 
             $damaged = min($quantity, (int) $request->input('damaged_qty', 0));
             $remarks = trim((string) $request->input('remarks', ''));
-            $itemId = (int) DB::table('receiving_report_items_table')->insertGetId([
+            $hasBrandColumn = Schema::hasColumn('receiving_report_items_table', 'receiving_report_item_brand');
+            $brand = trim((string) $request->input('brand', ''));
+            if ($brand === '' && $hasBrandColumn && ! empty($bo->back_order_receiving_report_item_id)) {
+                $brand = trim((string) (DB::table('receiving_report_items_table')
+                    ->where('receiving_report_item_id', (int) $bo->back_order_receiving_report_item_id)
+                    ->value('receiving_report_item_brand') ?? ''));
+            }
+            $serialNumber = trim((string) $request->input('serial_number', ''));
+            $itemPayload = [
                 'receiving_report_id' => $rr->receiving_report_id,
                 'receiving_report_item_quantity' => $quantity,
                 'receiving_report_item_ordered_qty' => (int) $bo->back_order_quantity,
@@ -339,7 +585,14 @@ class BackOrderController extends Controller
                 'receiving_report_item_damaged_qty' => $damaged,
                 'receiving_report_item_damage_remarks' => $damaged > 0 && $remarks !== '' ? $remarks : null,
                 'receiving_report_item_verified' => 0,
-            ], 'receiving_report_item_id');
+            ];
+            if ($brand !== '' && $hasBrandColumn) {
+                $itemPayload['receiving_report_item_brand'] = mb_substr($brand, 0, \App\Support\InputLimits::BRAND);
+            }
+            if ($serialNumber !== '' && Schema::hasColumn('receiving_report_items_table', 'receiving_report_item_serial_number')) {
+                $itemPayload['receiving_report_item_serial_number'] = mb_substr($serialNumber, 0, 255);
+            }
+            $itemId = (int) DB::table('receiving_report_items_table')->insertGetId($itemPayload, 'receiving_report_item_id');
 
             [$difference, $note] = BackOrders::cashDifference($bo, $quantity, $unitPrice);
             DB::table(BackOrders::TABLE)->where('back_order_id', $bo->back_order_id)->update([
@@ -356,8 +609,6 @@ class BackOrderController extends Controller
                 'back_order_updated_by' => auth()->id(),
                 'back_order_updated_at' => now(),
             ]);
-
-            BackOrders::syncForRr($rr);
 
             if ($rr->receiving_report_status === 'Incomplete') {
                 $update = [
@@ -499,19 +750,24 @@ class BackOrderController extends Controller
 
     private function baseQuery(string $portal)
     {
+        $selects = [
+            'bo.*',
+            'root.receiving_report_form_number as root_rr_number',
+            'root.receiving_report_status as root_rr_status',
+            'src_item.receiving_report_item_back_order_id as source_item_back_order_id',
+            'atp.authority_purchase_form_number',
+            'rfc.request_check_form_number',
+        ];
+        if (Schema::hasColumn('receiving_report_items_table', 'receiving_report_item_brand')) {
+            $selects[] = 'src_item.receiving_report_item_brand as source_item_brand';
+        }
+
         $query = DB::table(BackOrders::TABLE.' as bo')
             ->join('receiving_reports_table as root', 'root.receiving_report_id', '=', 'bo.back_order_root_receiving_report_id')
             ->leftJoin('receiving_report_items_table as src_item', 'src_item.receiving_report_item_id', '=', 'bo.back_order_receiving_report_item_id')
             ->leftJoin('authority_to_purchase_table as atp', 'atp.authority_purchase_id', '=', 'bo.back_order_atp_id')
             ->leftJoin('request_check_table as rfc', 'rfc.request_check_id', '=', 'bo.back_order_request_check_id')
-            ->select(
-                'bo.*',
-                'root.receiving_report_form_number as root_rr_number',
-                'root.receiving_report_status as root_rr_status',
-                'src_item.receiving_report_item_back_order_id as source_item_back_order_id',
-                'atp.authority_purchase_form_number',
-                'rfc.request_check_form_number'
-            );
+            ->select($selects);
 
         if ($portal === 'purchaser') {
             PurchaserDocumentAccess::scopeOwned($query, 'rr', 'root');

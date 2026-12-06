@@ -12,6 +12,8 @@
     class="space-y-5"
     x-data="{
         modalOpen: false,
+        discardConfirmOpen: false,
+        formInitial: '',
         mode: 'create',
         formAction: '{{ route('purchaser.payment-methods.store') }}',
         form: {
@@ -28,6 +30,25 @@
             is_core: false
         },
         colors: @js($colorPalettes),
+        snapshotForm() {
+            return JSON.stringify({ ...this.form, sort_order: String(this.form.sort_order ?? '') });
+        },
+        isDirty() {
+            return this.snapshotForm() !== this.formInitial;
+        },
+        requestClose() {
+            if (this.discardConfirmOpen) { this.discardConfirmOpen = false; return; }
+            if (!this.modalOpen) return;
+            if (this.isDirty()) {
+                this.discardConfirmOpen = true;
+                return;
+            }
+            this.modalOpen = false;
+        },
+        confirmDiscard() {
+            this.discardConfirmOpen = false;
+            this.modalOpen = false;
+        },
         openCreate() {
             this.mode = 'create';
             this.formAction = '{{ route('purchaser.payment-methods.store') }}';
@@ -44,6 +65,8 @@
                 sort_order: {{ ((int) ($methods->max('payment_method_sort_order') ?? 30)) + 10 }},
                 is_core: false
             };
+            this.formInitial = this.snapshotForm();
+            this.discardConfirmOpen = false;
             this.modalOpen = true;
             this.$nextTick(() => { if (window.lucide) window.lucide.createIcons(); });
         },
@@ -63,6 +86,8 @@
                 sort_order: m.payment_method_sort_order ?? 100,
                 is_core: !!m.payment_method_is_core
             };
+            this.formInitial = this.snapshotForm();
+            this.discardConfirmOpen = false;
             this.modalOpen = true;
             this.$nextTick(() => { if (window.lucide) window.lucide.createIcons(); });
         },
@@ -70,7 +95,7 @@
             return this.colors[this.form.badge_color] || this.colors.blue;
         }
     }"
-    @keydown.escape.window="modalOpen = false"
+    @keydown.escape.window="requestClose()"
 >
     @if(session('success'))
         <div class="flex items-center gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-800">
@@ -268,12 +293,12 @@
             x-show="modalOpen"
             x-transition.opacity
             class="fixed inset-0 z-[12000] !mt-0 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[1px]"
-            @click.self="modalOpen = false"
+            @click.self="requestClose()"
         >
         <div class="w-full max-w-xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl" @click.stop>
             <div class="flex items-center justify-between border-b border-slate-100 px-6 py-4">
                 <h3 class="text-base font-bold text-slate-900" x-text="mode === 'create' ? 'Add Payment Method' : 'Edit Payment Method'"></h3>
-                <button type="button" @click="modalOpen = false" class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600">
+                <button type="button" @click="requestClose()" class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600">
                     <i data-lucide="x" class="h-4 w-4"></i>
                 </button>
             </div>
@@ -424,11 +449,42 @@
                 </div>
 
                 <div class="flex items-center justify-end gap-2 bg-slate-50 px-6 py-3.5">
-                    <button type="button" @click="modalOpen = false" class="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100">Cancel</button>
+                    <button type="button" @click="requestClose()" class="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100">Cancel</button>
                     <button type="submit" class="rounded-xl bg-[#0025cc] px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-[#001db3]" x-text="mode === 'create' ? 'Save Payment Method' : 'Save Changes'"></button>
                 </div>
             </form>
         </div>
+        </div>
+    </template>
+
+    {{-- Confirm Discard Unsaved Changes --}}
+    <template x-teleport="body">
+        <div
+            x-cloak
+            x-show="discardConfirmOpen"
+            x-transition.opacity
+            class="fixed inset-0 z-[12100] !mt-0 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[1px]"
+            @click.self="discardConfirmOpen = false"
+        >
+            <div class="w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-2xl" @click.stop>
+                <div class="px-6 pt-6 pb-5">
+                    <div class="flex items-start gap-3.5">
+                        <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-amber-50 text-amber-600">
+                            <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z"/></svg>
+                        </div>
+                        <div class="min-w-0">
+                            <h4 class="text-base font-semibold text-gray-900">Discard unsaved changes?</h4>
+                            <p class="mt-1.5 text-sm leading-relaxed text-gray-500">
+                                You have unsaved changes in this form. Closing now will discard them.
+                            </p>
+                        </div>
+                    </div>
+                </div>
+                <div class="flex justify-end gap-2.5 border-t border-gray-100 bg-gray-50 px-6 py-4">
+                    <button type="button" @click="discardConfirmOpen = false" class="rounded-lg px-4 py-2 text-sm font-medium text-gray-600 transition hover:bg-gray-200/60 hover:text-gray-900">Keep editing</button>
+                    <button type="button" @click="confirmDiscard()" class="rounded-lg bg-amber-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-amber-700">Discard &amp; close</button>
+                </div>
+            </div>
         </div>
     </template>
 </div>

@@ -49,10 +49,18 @@
                 id="direct-approvals-section"
             >
                 <i class="h-5 w-5" data-lucide="shield-check"></i>
-                <span>Direct Approvals</span>
+                <span>Direct Approval Logs</span>
                 @if($presCounts['direct'] > 0)
                     <span class="{{ $navCount }}" title="{{ $presCounts['direct'] }} not viewed yet">{{ $presCounts['direct'] }}</span>
                 @endif
+            </a>
+            <a
+                href="{{ route('president.approvals.history') }}"
+                class="menu-item {{ request()->is('president/approvals/history*') || request()->is('president/reports*') ? 'active' : '' }} mt-1"
+                id="reports-section"
+            >
+                <i class="h-5 w-5" data-lucide="bar-chart-3"></i>
+                <span>Approval Reports</span>
             </a>
             <a
                 href="/president/procurement-records"
@@ -60,15 +68,6 @@
             >
                 <i class="h-5 w-5" data-lucide="folder-archive"></i>
                 <span>Compiled Records</span>
-            </a>
-
-            <div class="menu-title" id="reports-section">ANALYTICS & INSIGHTS</div>
-            <a
-                href="{{ route('president.approvals.history') }}"
-                class="menu-item {{ request()->is('president/approvals/history*') || request()->is('president/reports*') ? 'active' : '' }}"
-            >
-                <i data-lucide="bar-chart-3"></i>
-                <span>Decision Reports</span>
             </a>
 
             <div class="menu-title" id="delegation-section">DELEGATION</div>

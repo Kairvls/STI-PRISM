@@ -1,5 +1,5 @@
 {{--
-  Searchable Unit (UOM) cell with inline Add — same pattern as RIS Brand/Unit.
+  Searchable Unit (Unit) cell with inline Add — same pattern as RIS Brand/Unit.
   Used on ATP and Receiving Report line items.
 --}}
 @php

@@ -7,8 +7,9 @@
         @php
             $moduleHeading = match (true) {
                 request()->is('president/dashboard') => ['Dashboard', ''],
+                request()->is('president/canvass-review*') => ['Canvass Approvals', 'Review forwarded supplier quotations above the direct-approval budget limit.'],
                 request()->is('president/direct-approvals*') => ['School Administrator Direct Approvals', 'Approved directly within budget limit. For oversight and audit only.'],
-                request()->is('president/approvals/history*') || request()->is('president/reports*') => ['Decision Reports', 'Monitor approvals by today, week, month, or year.'],
+                request()->is('president/approvals/history*') || request()->is('president/reports*') => ['Approval Reports', 'Monitor approvals by today, week, month, or year.'],
                 request()->is('president/approvals*') => ['RIS & ATP Approvals', 'Review and sign forwarded RIS & ATP packages.'],
                 request()->is('president/notifications*') => ['Alerts', ''],
                 request()->is('president/profile*') => ['Profile Settings', ''],

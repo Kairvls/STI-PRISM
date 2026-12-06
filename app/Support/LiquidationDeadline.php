@@ -224,14 +224,23 @@ class LiquidationDeadline
                     }
                 }
             )
-            ->where('receiving_reports_table.receiving_report_status', 'Completed')
+            ->whereIn('receiving_reports_table.receiving_report_status', ['Completed', 'Accepted'])
             ->where(function ($q) {
-                $q->where('authority_to_purchase_table.authority_purchase_payment_path', ProcurementPaymentPath::CASH_ADVANCE)
-                    ->orWhere('request_check_table.request_check_funding_type', ProcurementPaymentPath::CASH_ADVANCE);
+                $codes = ProcurementPaymentPath::liquidationCodes();
+                $q->whereIn('authority_to_purchase_table.authority_purchase_payment_path', $codes)
+                    ->orWhereIn('request_check_table.request_check_funding_type', $codes);
             })
             ->where(function ($q) {
                 $q->whereNull('receiving_reports_table.receiving_report_is_archived')
                     ->orWhere('receiving_reports_table.receiving_report_is_archived', 0);
+            })
+            ->when(BackOrders::supported(), function ($q) {
+                $q->whereNotExists(function ($bo) {
+                    $bo->select(DB::raw(1))
+                        ->from(BackOrders::TABLE)
+                        ->whereColumn(BackOrders::TABLE.'.back_order_root_receiving_report_id', 'receiving_reports_table.receiving_report_id')
+                        ->whereIn(BackOrders::TABLE.'.back_order_status', BackOrders::UNRESOLVED);
+                });
             })
             ->whereNotExists(function ($q) {
                 $q->select(DB::raw(1))

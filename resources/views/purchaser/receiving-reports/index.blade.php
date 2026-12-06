@@ -326,6 +326,15 @@
                 reasons.push('Missing supplier');
             }
 
+            const invoiceNo = String((draft && draft.receiving_report_invoice_no) || '').trim();
+            const drNo = String((draft && draft.receiving_report_dr_no) || '').trim();
+            if (!invoiceNo) {
+                reasons.push('Missing Invoice No.');
+            }
+            if (!drNo) {
+                reasons.push('Missing D.R. No.');
+            }
+
             if (isCa) {
                 const orNo = String((draft && draft.receiving_report_or_number) || '').trim();
                 const orAmtRaw = String((draft && draft.receiving_report_or_amount) || '').replace(/,/g, '').trim();
@@ -1170,24 +1179,24 @@
                                             'bg' => '#f1f5f9', 'fg' => '#475569', 'border' => '#cbd5e1', 'dot' => '#64748b',
                                         ],
                                         in_array($rrRawStatus, ['Pending', 'Submitted', 'Resubmitted', 'Under Review', 'In Review'], true) => [
-                                            'pill' => 'Pending',
-                                            'sub' => 'For Second Count',
-                                            'bg' => '#f0f9ff', 'fg' => '#0369a1', 'border' => '#bae6fd', 'dot' => '#0284c7',
+                                            'pill' => 'For Second Count',
+                                            'sub' => 'With Receiving Officer',
+                                            'bg' => '#f0f9ff', 'fg' => '#0369a1', 'border' => '#bae6fd', 'dot' => '#0369a1',
                                         ],
                                         $rrRawStatus === 'Incomplete' => [
                                             'pill' => 'Partial Receive',
-                                            'sub' => $rrOrderedTotal > 0 ? ('Back Order '.$rrBackOrderQty.' of '.$rrOrderedTotal.' '.\Illuminate\Support\Str::plural('item', $rrOrderedTotal)) : 'Back Order open',
-                                            'bg' => '#fffbeb', 'fg' => '#b45309', 'border' => '#fde68a', 'dot' => '#d97706',
+                                            'sub' => $rrOrderedTotal > 0 ? ('Back Order '.$rrBackOrderQty.' of '.$rrOrderedTotal.' '.\Illuminate\Support\Str::plural('item', $rrOrderedTotal)) : 'With Back Order',
+                                            'bg' => '#fffbeb', 'fg' => '#b45309', 'border' => '#fde68a', 'dot' => '#b45309',
                                         ],
                                         in_array($rrRawStatus, ['Completed', 'Accepted', 'Delivered'], true) && $rrIsCashAdvance && empty($rr->has_liq) => [
                                             'pill' => 'Needs Liquidation',
-                                            'sub' => 'Create Liquidation Report',
-                                            'bg' => '#eef2ff', 'fg' => '#4338ca', 'border' => '#c7d2fe', 'dot' => '#4f46e5',
+                                            'sub' => 'Verified · Create Liquidation Report',
+                                            'bg' => '#fffbeb', 'fg' => '#b45309', 'border' => '#fde68a', 'dot' => '#b45309',
                                         ],
                                         in_array($rrRawStatus, ['Completed', 'Accepted', 'Delivered'], true) && $rrIsCashAdvance && ($rr->liq_status ?? null) !== 'Approved' => [
-                                            'pill' => 'For Liquidation',
+                                            'pill' => 'For Verification',
                                             'sub' => in_array($rr->liq_status ?? '', ['Draft', 'Minor Revision'], true) ? 'Liquidation in progress' : 'With Accounting',
-                                            'bg' => '#f0f9ff', 'fg' => '#0369a1', 'border' => '#bae6fd', 'dot' => '#0284c7',
+                                            'bg' => '#eff6ff', 'fg' => '#1d4ed8', 'border' => '#bfdbfe', 'dot' => '#1d4ed8',
                                         ],
                                         in_array($rrRawStatus, ['Completed', 'Accepted', 'Delivered'], true) && $rrIsCashAdvance => [
                                             'pill' => 'Completed',
@@ -1808,16 +1817,30 @@
                             Close
                         </button>
                         @if(!$archiveView && ($rr->open_back_orders ?? 0) > 0)
-                            <a
-                                href="{{ route(($pp ?? 'purchaser').'.bo.index', ['rr' => $rr->receiving_report_id]) }}"
-                                data-pur-confirm="Open Back Orders for {{ $rr->receiving_report_form_number ?: 'this Receiving Report' }} to record a reason, refund, or replacement?"
-                                data-pur-confirm-title="Open Back Orders"
-                                data-pur-confirm-ok="Open Back Orders"
-                                class="inline-flex h-10 items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 text-sm font-semibold text-amber-800 transition hover:bg-amber-100"
-                            >
-                                <i data-lucide="package-x" class="h-4 w-4"></i>
-                                {{ $rr->open_back_orders }} back order{{ $rr->open_back_orders === 1 ? '' : 's' }} to complete this RR
-                            </a>
+                            @php
+                                $allAwaitingSecondCount = ($rr->receiving_back_orders ?? 0) >= ($rr->open_back_orders ?? 0);
+                            @endphp
+                            @if($allAwaitingSecondCount)
+                                <a
+                                    href="{{ route(($pp ?? 'purchaser').'.bo.index', ['rr' => $rr->receiving_report_id]) }}"
+                                    class="inline-flex h-10 items-center gap-2 rounded-lg border border-sky-200 bg-sky-50 px-4 text-sm font-semibold text-sky-800 transition hover:bg-sky-100"
+                                    title="Replacement submitted — waiting for Receiving Officer to confirm second count"
+                                >
+                                    <i data-lucide="clock" class="h-4 w-4"></i>
+                                    {{ $rr->open_back_orders }} back order{{ $rr->open_back_orders === 1 ? '' : 's' }} awaiting second count
+                                </a>
+                            @else
+                                <a
+                                    href="{{ route(($pp ?? 'purchaser').'.bo.index', ['rr' => $rr->receiving_report_id]) }}"
+                                    data-pur-confirm="Open Back Orders for {{ $rr->receiving_report_form_number ?: 'this Receiving Report' }} to record a reason, refund, or replacement?"
+                                    data-pur-confirm-title="Open Back Orders"
+                                    data-pur-confirm-ok="Open Back Orders"
+                                    class="inline-flex h-10 items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 text-sm font-semibold text-amber-800 transition hover:bg-amber-100"
+                                >
+                                    <i data-lucide="package-x" class="h-4 w-4"></i>
+                                    {{ $rr->open_back_orders }} back order{{ $rr->open_back_orders === 1 ? '' : 's' }} to complete this RR
+                                </a>
+                            @endif
                         @elseif(!$archiveView && $rr->receiving_report_status === 'Completed' && !empty($rr->requires_liquidation))
                             @if(!$rr->has_liq)
                                 <a

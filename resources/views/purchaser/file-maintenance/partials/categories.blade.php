@@ -1,13 +1,39 @@
 <div
     x-data="{
         openModal: {{ ($errors->any() && old('items.0.item_category_name') !== null) ? "'create'" : 'null' }},
+        discardConfirmOpen: false,
+        formInitial: '',
         form: { id: null, name: '', description: '', status: 'Active' },
         rows: [{ name: '', description: '', status: 'Active' }],
         deleteTarget: { id: null, name: '' },
         maxRows: 20,
+        isFormDirty() {
+            if (this.openModal === 'create') {
+                if (this.rows.length > 1) return true;
+                return this.rows.some(r => String(r.name || '').trim() !== '' || String(r.description || '').trim() !== '' || r.status !== 'Active');
+            }
+            if (this.openModal === 'edit') {
+                return JSON.stringify(this.form) !== this.formInitial;
+            }
+            return false;
+        },
+        requestCloseForm() {
+            if (this.discardConfirmOpen) { this.discardConfirmOpen = false; return; }
+            if (this.openModal !== 'create' && this.openModal !== 'edit') return;
+            if (this.isFormDirty()) {
+                this.discardConfirmOpen = true;
+                return;
+            }
+            this.openModal = null;
+        },
+        confirmDiscardForm() {
+            this.discardConfirmOpen = false;
+            this.openModal = null;
+        },
         openCreate() {
             this.form = { id: null, name: '', description: '', status: 'Active' };
             this.rows = [{ name: '', description: '', status: 'Active' }];
+            this.discardConfirmOpen = false;
             this.openModal = 'create';
             this.$nextTick(() => window.lucide && window.lucide.createIcons());
         },
@@ -21,7 +47,9 @@
             this.rows.splice(index, 1);
         },
         openEdit(record) {
-            this.form = record;
+            this.form = { id: record.id, name: record.name || '', description: record.description || '', status: record.status || 'Active' };
+            this.formInitial = JSON.stringify(this.form);
+            this.discardConfirmOpen = false;
             this.openModal = 'edit';
             this.$nextTick(() => window.lucide && window.lucide.createIcons());
         },
@@ -39,7 +67,7 @@
             class="inline-flex items-center gap-2 rounded-lg bg-[#0025cc] px-4 py-2.5 text-[13px] font-semibold text-white shadow-sm transition hover:bg-blue-800"
         >
             <i data-lucide="plus" class="h-4 w-4"></i>
-            Add category
+            Add classification
         </button>
     </div>
 
@@ -47,7 +75,7 @@
         <a href="{{ route(($pp ?? 'purchaser').'.file-maintenance.index', ['tab' => 'categories']) }}" class="pur-stat-card group">
             <div class="flex items-start justify-between gap-4">
                 <div>
-                    <p class="text-sm font-medium text-gray-500">Total Categories</p>
+                    <p class="text-sm font-medium text-gray-500">Total Classifications</p>
                     <p class="mt-3 text-3xl font-semibold tracking-tight text-gray-900">{{ number_format($summary['total'] ?? 0) }}</p>
                 </div>
                 <div class="flex h-10 w-10 items-center justify-center rounded-lg bg-slate-100 text-slate-700">
@@ -55,7 +83,7 @@
                 </div>
             </div>
             <div class="mt-5 flex items-center gap-1.5 text-xs font-medium text-gray-500">
-                <span>All procurement categories</span>
+                <span>All procurement classifications</span>
                 <i data-lucide="arrow-right" class="h-3.5 w-3.5 transition group-hover:translate-x-0.5"></i>
             </div>
         </a>
@@ -96,7 +124,7 @@
             <div class="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
                 <div>
                     <div class="flex items-center gap-3">
-                        <h2 class="text-base font-semibold text-gray-950">Category Records</h2>
+                        <h2 class="text-base font-semibold text-gray-950">Classification Records</h2>
                         <span class="rounded-full bg-gray-100 px-2.5 py-1 text-[11px] font-semibold text-gray-500">{{ $categories->total() }}</span>
                     </div>
                 </div>
@@ -110,7 +138,7 @@
                             type="text"
                             name="search"
                             value="{{ request('search') }}"
-                            placeholder="Search categories..."
+                            placeholder="Search classifications..."
                             class="box-border h-9 w-full rounded-lg border border-gray-200 bg-gray-50 pl-10 pr-4 text-sm leading-none text-gray-700 outline-none transition focus:border-gray-300 focus:bg-white sm:w-64"
                         >
                     </div>
@@ -135,7 +163,7 @@
             <table class="w-full text-sm">
                 <thead class="bg-gray-50/70">
                     <tr class="border-b border-gray-100">
-                        <th class="px-5 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">Category Name</th>
+                        <th class="px-5 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">Classification Name</th>
                         <th class="px-5 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">Description</th>
                         <th class="px-5 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">Status</th>
                         <th class="px-5 py-3 text-center text-xs font-medium uppercase tracking-wide text-gray-500">Actions</th>
@@ -143,6 +171,7 @@
                 </thead>
                 <tbody class="divide-y divide-gray-100 bg-white">
                     @forelse($categories as $category)
+                        @php $catInUse = ! empty($category->in_use); @endphp
                         <tr class="transition hover:bg-gray-50/70">
                             <td class="px-5 py-4">
                                 <div class="flex items-center gap-3">
@@ -159,22 +188,36 @@
                                 </span>
                             </td>
                             <td class="px-5 py-4">
-                                <div class="flex justify-end gap-1.5">
+                                <div class="flex justify-center gap-1.5">
                                     <button
                                         type="button"
-                                        @click="openEdit({ id: {{ $category->item_category_id }}, name: @js($category->item_category_name), description: @js($category->item_category_description ?? ''), status: @js($category->item_category_status) })"
-                                        class="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-[#0025cc] text-white transition hover:bg-[#001db3]"
-                                        title="Edit"
-                                        aria-label="Edit"
+                                        @if ($catInUse)
+                                            disabled
+                                            aria-disabled="true"
+                                            title="In use — cannot edit"
+                                            class="inline-flex h-9 w-9 cursor-not-allowed items-center justify-center rounded-lg bg-slate-200 text-slate-400"
+                                        @else
+                                            @click="openEdit({ id: {{ $category->item_category_id }}, name: @js($category->item_category_name), description: @js($category->item_category_description ?? ''), status: @js($category->item_category_status) })"
+                                            class="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-[#0025cc] text-white transition hover:bg-[#001db3]"
+                                            title="Edit"
+                                            aria-label="Edit"
+                                        @endif
                                     >
                                         <i data-lucide="pencil" class="h-4 w-4"></i>
                                     </button>
                                     <button
                                         type="button"
-                                        @click="openDelete({ id: {{ $category->item_category_id }}, name: @js($category->item_category_name) })"
-                                        class="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-red-700 transition hover:bg-slate-50"
-                                        title="Delete"
-                                        aria-label="Delete"
+                                        @if ($catInUse)
+                                            disabled
+                                            aria-disabled="true"
+                                            title="In use — cannot delete"
+                                            class="inline-flex h-9 w-9 cursor-not-allowed items-center justify-center rounded-lg border border-slate-200 bg-slate-100 text-slate-300"
+                                        @else
+                                            @click="openDelete({ id: {{ $category->item_category_id }}, name: @js($category->item_category_name) })"
+                                            class="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-red-700 transition hover:bg-slate-50"
+                                            title="Delete"
+                                            aria-label="Delete"
+                                        @endif
                                     >
                                         <i data-lucide="trash-2" class="h-4 w-4"></i>
                                     </button>
@@ -187,8 +230,8 @@
                                 <div class="mx-auto flex h-12 w-12 items-center justify-center rounded-xl border border-gray-200 bg-gray-50 text-gray-400">
                                     <i data-lucide="folders" class="h-5 w-5"></i>
                                 </div>
-                                <p class="mt-4 font-medium text-gray-700">No categories found</p>
-                                <p class="mt-1 text-sm text-gray-400">Add a category or adjust the current filters.</p>
+                                <p class="mt-4 font-medium text-gray-700">No classifications found</p>
+                                <p class="mt-1 text-sm text-gray-400">Add a classification or adjust the current filters.</p>
                             </td>
                         </tr>
                     @endforelse
@@ -210,9 +253,9 @@
         class="fixed inset-0 z-[200] flex items-start justify-center overflow-y-auto bg-black/50 p-4 md:p-8"
         x-effect="window.purDialog && window.purDialog.sync(openModal === 'create' || openModal === 'edit', $el)"
         @keydown.tab="window.purDialog && window.purDialog.trap($event, $el)"
-        @keydown.escape.window="openModal = null"
+        @keydown.escape.window="requestCloseForm()"
     >
-        <div @click.self="openModal = null" class="flex min-h-full w-full justify-center">
+        <div @click.self="requestCloseForm()" class="flex min-h-full w-full justify-center">
             <div class="my-auto w-full overflow-hidden rounded-2xl bg-white shadow-2xl" :class="openModal === 'create' ? 'max-w-2xl' : 'max-w-lg'" role="dialog" aria-modal="true" aria-labelledby="category-form-title">
                 <form method="POST" :action="openModal === 'create' ? @js(route(($pp ?? 'purchaser').'.categories.store')) : (`{{ url('/'.($pp ?? 'purchaser').'/categories') }}/${form.id}`)">
                     @csrf
@@ -224,11 +267,11 @@
                                 <i data-lucide="folders" class="h-5 w-5"></i>
                             </div>
                             <div>
-                                <h3 id="category-form-title" class="text-lg font-semibold tracking-tight text-gray-950" x-text="openModal === 'create' ? 'Add Categories' : 'Edit Category'"></h3>
-                                <p class="mt-0.5 text-sm text-gray-500" x-text="openModal === 'create' ? 'Add one or more categories in a single save.' : 'Procurement item category.'"></p>
+                                <h3 id="category-form-title" class="text-lg font-semibold tracking-tight text-gray-950" x-text="openModal === 'create' ? 'Add Classifications' : 'Edit Classification'"></h3>
+                                <p class="mt-0.5 text-sm text-gray-500" x-text="openModal === 'create' ? 'Add one or more classifications in a single save.' : 'Procurement item classification.'"></p>
                             </div>
                         </div>
-                        <button type="button" @click="openModal = null" class="inline-flex h-9 w-9 items-center justify-center rounded-xl text-gray-400 transition hover:bg-gray-100 hover:text-gray-700" aria-label="Close">
+                        <button type="button" @click="requestCloseForm()" class="inline-flex h-9 w-9 items-center justify-center rounded-xl text-gray-400 transition hover:bg-gray-100 hover:text-gray-700" aria-label="Close">
                             <i data-lucide="x" class="h-4 w-4"></i>
                         </button>
                     </div>
@@ -243,15 +286,15 @@
                             <template x-for="(row, index) in rows" :key="index">
                                 <div class="rounded-xl border border-gray-200 bg-gray-50/60 p-3">
                                     <div class="mb-2 flex items-center justify-between gap-2">
-                                        <p class="text-xs font-semibold uppercase tracking-wide text-gray-400" x-text="'Category ' + (index + 1)"></p>
+                                        <p class="text-xs font-semibold uppercase tracking-wide text-gray-400" x-text="'Classification ' + (index + 1)"></p>
                                         <button type="button" class="inline-flex h-7 w-7 items-center justify-center rounded-lg text-rose-500 transition hover:bg-rose-50 disabled:opacity-30" @click="removeRow(index)" :disabled="rows.length <= 1" title="Remove row">
                                             <i data-lucide="trash-2" class="h-3.5 w-3.5"></i>
                                         </button>
                                     </div>
                                     <div class="grid gap-3 sm:grid-cols-[1fr_8rem]">
                                         <div>
-                                            <label class="mb-1 block text-xs font-medium text-gray-600">Category Name <span class="text-red-500">*</span></label>
-                                            <input type="text" :name="`items[${index}][item_category_name]`" x-model="row.name" required placeholder="Enter category name" class="box-border h-10 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-800 outline-none transition placeholder:text-gray-400 focus:border-gray-300">
+                                            <label class="mb-1 block text-xs font-medium text-gray-600">Classification Name <span class="text-red-500">*</span></label>
+                                            <input type="text" :name="`items[${index}][item_category_name]`" x-model="row.name" required placeholder="Enter classification name" class="box-border h-10 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-800 outline-none transition placeholder:text-gray-400 focus:border-gray-300">
                                         </div>
                                         <div>
                                             <label class="mb-1 block text-xs font-medium text-gray-600">Status <span class="text-red-500">*</span></label>
@@ -269,7 +312,7 @@
                             </template>
                             <button type="button" @click="addRow()" :disabled="rows.length >= maxRows" class="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-dashed border-gray-300 bg-white px-3 py-2.5 text-sm font-medium text-gray-700 transition hover:border-gray-400 hover:bg-gray-50 disabled:opacity-50">
                                 <i data-lucide="plus" class="h-4 w-4"></i>
-                                Add another category
+                                Add another classification
                             </button>
                         </div>
                     </template>
@@ -277,8 +320,8 @@
                     <template x-if="openModal === 'edit'">
                         <div class="space-y-4 px-5 py-5">
                             <div>
-                                <label class="mb-1.5 block text-xs font-medium text-gray-600">Category Name <span class="text-red-500">*</span></label>
-                                <input type="text" name="item_category_name" x-model="form.name" required placeholder="Enter category name" class="box-border h-10 w-full rounded-lg border border-gray-200 bg-gray-50 px-3 text-sm text-gray-800 outline-none transition placeholder:text-gray-400 focus:border-gray-300 focus:bg-white">
+                                <label class="mb-1.5 block text-xs font-medium text-gray-600">Classification Name <span class="text-red-500">*</span></label>
+                                <input type="text" name="item_category_name" x-model="form.name" required placeholder="Enter classification name" class="box-border h-10 w-full rounded-lg border border-gray-200 bg-gray-50 px-3 text-sm text-gray-800 outline-none transition placeholder:text-gray-400 focus:border-gray-300 focus:bg-white">
                             </div>
                             <div>
                                 <label class="mb-1.5 block text-xs font-medium text-gray-600">Description</label>
@@ -295,16 +338,47 @@
                     </template>
 
                     <div class="flex justify-end gap-3 border-t border-gray-100 bg-gray-50 px-5 py-4">
-                        <button type="button" @click="openModal = null" class="rounded-lg px-3 py-2 text-sm font-medium text-gray-600 transition hover:text-gray-950">Cancel</button>
+                        <button type="button" @click="requestCloseForm()" class="rounded-lg px-3 py-2 text-sm font-medium text-gray-600 transition hover:text-gray-950">Cancel</button>
                         <button type="submit" class="inline-flex items-center gap-2 rounded-lg bg-[#0025cc] px-4 py-2.5 text-[13px] font-semibold text-white shadow-sm transition hover:bg-blue-800">
                             <i data-lucide="check" class="h-4 w-4"></i>
-                            <span x-text="openModal === 'create' ? (rows.length > 1 ? 'Save Categories' : 'Save Category') : 'Update Category'"></span>
+                            <span x-text="openModal === 'create' ? (rows.length > 1 ? 'Save Classifications' : 'Save Classification') : 'Update Classification'"></span>
                         </button>
                     </div>
                 </form>
             </div>
         </div>
     </div>
+    </template>
+
+    {{-- DISCARD CHANGES MODAL --}}
+    <template x-teleport="body">
+        <div
+            x-cloak
+            x-show="discardConfirmOpen"
+            x-transition.opacity
+            class="fixed inset-0 z-[250] flex items-center justify-center bg-black/50 p-4 backdrop-blur-[1px]"
+            @click.self="discardConfirmOpen = false"
+        >
+            <div class="w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-2xl" @click.stop>
+                <div class="px-6 pt-6 pb-5">
+                    <div class="flex items-start gap-3.5">
+                        <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-amber-50 text-amber-600">
+                            <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z"/></svg>
+                        </div>
+                        <div class="min-w-0">
+                            <h4 class="text-base font-semibold text-gray-900">Discard unsaved changes?</h4>
+                            <p class="mt-1.5 text-sm leading-relaxed text-gray-500">
+                                You have unsaved changes in this form. Closing now will discard them.
+                            </p>
+                        </div>
+                    </div>
+                </div>
+                <div class="flex justify-end gap-2.5 border-t border-gray-100 bg-gray-50 px-6 py-4">
+                    <button type="button" @click="discardConfirmOpen = false" class="rounded-lg px-4 py-2 text-sm font-medium text-gray-600 transition hover:bg-gray-200/60 hover:text-gray-900">Keep editing</button>
+                    <button type="button" @click="confirmDiscardForm()" class="rounded-lg bg-amber-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-amber-700">Discard &amp; close</button>
+                </div>
+            </div>
+        </div>
     </template>
 
     <template x-teleport="body">
@@ -315,7 +389,7 @@
         class="fixed inset-0 z-[200] flex items-start justify-center overflow-y-auto bg-black/50 p-4 md:p-8"
         x-effect="window.purDialog && window.purDialog.sync(openModal === 'delete', $el)"
         @keydown.tab="window.purDialog && window.purDialog.trap($event, $el)"
-        @keydown.escape.window="openModal = null"
+        @keydown.escape.window="if (openModal === 'delete') openModal = null"
     >
         <div @click.self="openModal = null" class="flex min-h-full w-full justify-center">
             <div class="my-auto w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-2xl" role="dialog" aria-modal="true" aria-labelledby="category-delete-title">
@@ -328,7 +402,7 @@
                                 <i data-lucide="trash-2" class="h-5 w-5"></i>
                             </div>
                             <div>
-                                <h3 id="category-delete-title" class="text-lg font-semibold tracking-tight text-gray-950">Delete Category</h3>
+                                <h3 id="category-delete-title" class="text-lg font-semibold tracking-tight text-gray-950">Delete Classification</h3>
                                 <p class="mt-0.5 text-sm text-gray-500">This action cannot be undone.</p>
                             </div>
                         </div>

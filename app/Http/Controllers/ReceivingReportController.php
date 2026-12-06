@@ -190,6 +190,16 @@ class ReceivingReportController extends Controller
         }
 
         $unresolvedBackOrders = BackOrders::unresolvedCounts($rrIds->all());
+        $receivingBackOrders = (BackOrders::supported() && $rrIds->isNotEmpty())
+            ? DB::table(BackOrders::TABLE)
+                ->select('back_order_root_receiving_report_id', DB::raw('COUNT(*) as aggregate'))
+                ->whereIn('back_order_root_receiving_report_id', $rrIds->all())
+                ->where('back_order_status', BackOrders::STATUS_RECEIVING)
+                ->groupBy('back_order_root_receiving_report_id')
+                ->pluck('aggregate', 'back_order_root_receiving_report_id')
+                ->map(fn ($v) => (int) $v)
+                ->all()
+            : [];
         foreach ($reports as $rr) {
             $rid = (int) $rr->receiving_report_id;
             $rr->has_liq = array_key_exists($rid, $rrLiqStatus);
@@ -202,6 +212,7 @@ class ReceivingReportController extends Controller
             $rr->funding_type_label = $path ? ProcurementPaymentPath::label($path) : null;
             $rr->requires_liquidation = ProcurementPaymentPath::requiresLiquidation($path);
             $rr->open_back_orders = (int) ($unresolvedBackOrders[(int) $rr->receiving_report_id] ?? 0);
+            $rr->receiving_back_orders = (int) ($receivingBackOrders[(int) $rr->receiving_report_id] ?? 0);
             $rrRows = $items->get($rr->receiving_report_id, collect());
             $rr->replacement_rows = $rrRows->filter(fn ($row) => !empty($row->receiving_report_item_back_order_id))->count();
             $rr->is_incomplete = $rr->receiving_report_status === 'Incomplete' || $rr->open_back_orders > 0;
@@ -270,6 +281,14 @@ class ReceivingReportController extends Controller
         $this->assertOfficialReceiptForCashAdvance($isDraft, $rfcId, $atpId, $validated, $orFile);
 
         return DB::transaction(function () use ($request, $validated, $isDraft, $receivedName, $receivedSig, $rfcId, $atpId, $orMoney, $orFile) {
+            if ($rfcId) {
+                DB::table('request_check_table')->where('request_check_id', $rfcId)->lockForUpdate()->first();
+                if ($this->hasBlockingRr($rfcId, $atpId)) {
+                    throw \Illuminate\Validation\ValidationException::withMessages([
+                        'receiving_report_request_check_id' => 'A Receiving Report already exists for this Request for Check and ATP.',
+                    ]);
+                }
+            }
             $now = now();
             $user = auth()->user();
             $reviewerId = $isDraft
@@ -320,11 +339,6 @@ class ReceivingReportController extends Controller
             if (Schema::hasColumn('receiving_reports_table', 'receiving_report_received_by_name')) {
                 $payload['receiving_report_received_by_name'] = $receivedName !== '' ? $receivedName : null;
             }
-            if (Schema::hasColumn('receiving_reports_table', 'receiving_report_remarks')) {
-                $payload['receiving_report_remarks'] = filled($validated['receiving_report_remarks'] ?? null)
-                    ? trim((string) $validated['receiving_report_remarks'])
-                    : null;
-            }
             if (! $isDraft && Schema::hasColumn('receiving_reports_table', 'receiving_report_assigned_reviewer_id')) {
                 $payload['receiving_report_assigned_reviewer_id'] = $reviewerId;
             }
@@ -348,7 +362,6 @@ class ReceivingReportController extends Controller
 
             $backOrders = 0;
             if (!$isDraft) {
-                $backOrders = $this->syncBackOrders($id);
                 $this->notifyReceiving($id, $reviewerId);
                 $this->syncOrAmountToDv((int) $id, $rfcId, $orMoney['orAmount'], $orMoney['changeAmount']);
             } elseif ($orMoney['orAmount'] !== null) {
@@ -508,8 +521,10 @@ class ReceivingReportController extends Controller
                         $this->replaceItems($tId, $tItems, null);
                         $this->linkRfc($tRfcId, $tId);
                         $this->attachRelatedDocuments($tId, $tRfcId, $tAtpId);
-                        $backOrders += $this->syncBackOrders($tId);
                         $this->notifyReceiving($tId, $reviewerId);
+                        if (isset($tOrMoney['orAmount']) && $tOrMoney['orAmount'] !== null) {
+                            $this->syncOrAmountToDv((int) $tId, $tRfcId, $tOrMoney['orAmount'], $tOrMoney['changeAmount'] ?? null);
+                        }
                         foreach ($this->extractNormalizedSerials($tItems) as $normSn => $origSn) {
                             $batchUsedSerials[$normSn] = $origSn;
                         }
@@ -653,11 +668,6 @@ class ReceivingReportController extends Controller
             if (Schema::hasColumn('receiving_reports_table', 'receiving_report_received_by_name')) {
                 $payload['receiving_report_received_by_name'] = $receivedName !== '' ? $receivedName : null;
             }
-            if (Schema::hasColumn('receiving_reports_table', 'receiving_report_remarks')) {
-                $payload['receiving_report_remarks'] = filled($validated['receiving_report_remarks'] ?? null)
-                    ? trim((string) $validated['receiving_report_remarks'])
-                    : null;
-            }
             if (! $isDraft && Schema::hasColumn('receiving_reports_table', 'receiving_report_assigned_reviewer_id')) {
                 $payload['receiving_report_assigned_reviewer_id'] = $reviewerId;
             }
@@ -675,7 +685,6 @@ class ReceivingReportController extends Controller
 
             $backOrders = 0;
             if (! $isDraft) {
-                $backOrders = $this->syncBackOrders($id);
                 $this->notifyReceiving($id, $reviewerId);
             }
             if ($orMoney['orAmount'] !== null) {
@@ -728,6 +737,12 @@ class ReceivingReportController extends Controller
             if (blank($rr->receiving_report_date)) {
                 return back()->with('error', 'Date is required before submitting.');
             }
+            if (blank($rr->receiving_report_invoice_no ?? null)) {
+                return back()->with('error', 'Refer Invoice No. is required before submitting. Open Edit to enter it.');
+            }
+            if (blank($rr->receiving_report_dr_no ?? null)) {
+                return back()->with('error', 'D.R. No. is required before submitting. Open Edit to enter it.');
+            }
 
             $rfcIdForOr = (int) ($rr->receiving_report_request_check_id ?? $rfcId ?? 0) ?: null;
             $atpIdForOr = (int) ($rr->receiving_report_atp_id ?? $atpId ?? 0) ?: null;
@@ -766,7 +781,7 @@ class ReceivingReportController extends Controller
             DB::table('receiving_reports_table')->where('receiving_report_id', $id)->update($update);
             $this->linkRfc($rfcId, $id);
             $this->attachRelatedDocuments($id, $rfcId, $atpId);
-            $backOrders = $this->syncBackOrders($id);
+            $backOrders = 0;
             $this->notifyReceiving($id, $reviewerId);
             $this->syncOrAmountToDv(
                 (int) $id,
@@ -834,6 +849,10 @@ class ReceivingReportController extends Controller
                     $skipped[] = $label.': missing date';
                     continue;
                 }
+                if (blank($rr->receiving_report_invoice_no ?? null) || blank($rr->receiving_report_dr_no ?? null)) {
+                    $skipped[] = $label.': missing Refer Invoice No. or D.R. No.';
+                    continue;
+                }
 
                 $rfcIdForOr = (int) ($rr->receiving_report_request_check_id ?? $rfcId ?? 0) ?: null;
                 $atpIdForOr = (int) ($rr->receiving_report_atp_id ?? $atpId ?? 0) ?: null;
@@ -868,7 +887,6 @@ class ReceivingReportController extends Controller
                 DB::table('receiving_reports_table')->where('receiving_report_id', $id)->update($update);
                 $this->linkRfc($rfcId, $id);
                 $this->attachRelatedDocuments($id, $rfcId, $atpId);
-                $totalBackOrders += $this->syncBackOrders($id);
                 $this->notifyReceiving($id, $reviewerId);
                 $this->syncOrAmountToDv(
                     (int) $id,
@@ -996,8 +1014,8 @@ class ReceivingReportController extends Controller
             'receiving_report_date' => [$isDraft ? 'nullable' : 'required', 'date'],
             'receiving_report_received_from' => [$isDraft ? 'nullable' : 'required', 'string', 'max:255'],
             'receiving_report_supplier_address_override' => ['nullable', 'string', 'max:2000'],
-            'receiving_report_invoice_no' => \App\Support\InputLimits::docRefRules(false),
-            'receiving_report_dr_no' => \App\Support\InputLimits::docRefRules(false),
+            'receiving_report_invoice_no' => \App\Support\InputLimits::docRefRules(! $isDraft),
+            'receiving_report_dr_no' => \App\Support\InputLimits::docRefRules(! $isDraft),
             // Official Receipt fields are required only for Cash Advance (enforced after funding resolve).
             'receiving_report_or_number' => Schema::hasColumn('receiving_reports_table', 'receiving_report_or_number')
                 ? \App\Support\InputLimits::docRefRules(false)
@@ -1670,16 +1688,25 @@ class ReceivingReportController extends Controller
             }
 
             $key = $normalize($article);
+            $matchedAtpLine = false;
             foreach ($atpLines as $atpIndex => $atpLine) {
                 if ($atpLine['description'] !== $key) {
                     continue;
                 }
                 unset($atpLines[$atpIndex]);
+                $matchedAtpLine = true;
                 if ((int) $ordered !== $atpLine['quantity']) {
                     return $line.': ordered must match the ATP quantity ('.$atpLine['quantity'].').';
                 }
                 break;
             }
+            if ($atpId && !$matchedAtpLine) {
+                return $line.': "'.trim((string) $article).'" is not on the approved Authority to Purchase.';
+            }
+        }
+
+        if ($atpId && $atpLines !== []) {
+            return 'All items from the approved Authority to Purchase must be included on the Receiving Report.';
         }
 
         if ($serialErr = $this->serialUniquenessError($items, $rrId, $extraUsedSerials)) {
@@ -1889,9 +1916,22 @@ class ReceivingReportController extends Controller
             ->get();
 
         if (ProcurementPaymentPath::endsAtReceivingReport($path)) {
-            foreach ($items as $row) {
+            $atpByIndex = $atpItems->values();
+            $origIdx = 0;
+            foreach ($items as $idx => $row) {
                 if (!empty($row['supplier_id']) && (int) $row['supplier_id'] !== (int) $rfc->authority_purchase_supplier_id) {
                     return ProcurementPaymentPath::label($path).' requires all items from the ATP supplier only.';
+                }
+                if (!empty($row['back_order_id'])) {
+                    continue;
+                }
+                $expectedAtp = $atpByIndex[$origIdx++] ?? null;
+                if ($expectedAtp && isset($row['unit_price']) && $row['unit_price'] !== '') {
+                    $atpPrice = (float) ($expectedAtp->atp_unit_price ?? 0);
+                    $rrPrice = (float) $row['unit_price'];
+                    if ($atpPrice > 0 && abs($rrPrice - $atpPrice) > 0.01) {
+                        return 'Item '.($idx + 1).' unit cost must match the approved ATP price of ₱'.number_format($atpPrice, 2).'.';
+                    }
                 }
             }
         }
@@ -2116,10 +2156,15 @@ class ReceivingReportController extends Controller
         $activeRrs = DB::table('receiving_reports_table')
             ->whereIn('receiving_report_request_check_id', $rfcs->pluck('request_check_id'))
             ->where(function ($inner) {
-                $inner->whereNull('receiving_report_is_archived')
-                    ->orWhere('receiving_report_is_archived', 0);
+                $inner->whereIn('receiving_report_status', ['Completed', 'Accepted', 'Delivered'])
+                    ->orWhere(function ($q) {
+                        $q->whereIn('receiving_report_status', self::TAKEN_STATUSES)
+                            ->where(function ($arch) {
+                                $arch->whereNull('receiving_report_is_archived')
+                                    ->orWhere('receiving_report_is_archived', 0);
+                            });
+                    });
             })
-            ->whereIn('receiving_report_status', self::TAKEN_STATUSES)
             ->get($this->rrHasAtpColumn()
                 ? ['receiving_report_request_check_id', 'receiving_report_atp_id']
                 : ['receiving_report_request_check_id']);
@@ -2456,10 +2501,15 @@ class ReceivingReportController extends Controller
 
         $query = DB::table('receiving_reports_table')
             ->where('receiving_report_request_check_id', $rfcId)
-            ->whereIn('receiving_report_status', self::TAKEN_STATUSES)
-            ->where(function ($q) {
-                $q->whereNull('receiving_report_is_archived')
-                    ->orWhere('receiving_report_is_archived', 0);
+            ->where(function ($outer) {
+                $outer->whereIn('receiving_report_status', ['Completed', 'Accepted', 'Delivered'])
+                    ->orWhere(function ($q) {
+                        $q->whereIn('receiving_report_status', self::TAKEN_STATUSES)
+                            ->where(function ($arch) {
+                                $arch->whereNull('receiving_report_is_archived')
+                                    ->orWhere('receiving_report_is_archived', 0);
+                            });
+                    });
             });
 
         if ($atpId && $this->rrHasAtpColumn()) {

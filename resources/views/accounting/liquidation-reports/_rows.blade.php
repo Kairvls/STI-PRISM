@@ -47,24 +47,24 @@
                 $accLiqReviewable = in_array($accLiqStatus, ['Submitted', 'Under Review', 'Resubmitted'], true);
                 $accLiqBadge = match (true) {
                     $accLiqReviewable => [
-                        'pill' => 'Needs Verification',
-                        'sub' => 'Submitted by Purchaser',
-                        'bg' => '#eef2ff', 'fg' => '#4338ca', 'border' => '#c7d2fe', 'dot' => '#4f46e5',
+                        'pill' => 'For Verification',
+                        'sub' => 'Awaiting verification',
+                        'bg' => '#eff6ff', 'fg' => '#1d4ed8', 'border' => '#bfdbfe', 'dot' => '#1d4ed8',
                     ],
                     in_array($accLiqStatus, ['Minor Revision', 'Returned', 'For revision'], true) => [
-                        'pill' => 'For Revision',
-                        'sub' => 'Sent back to Purchaser',
-                        'bg' => '#fff7ed', 'fg' => '#c2410c', 'border' => '#fed7aa', 'dot' => '#ea580c',
+                        'pill' => 'Returned',
+                        'sub' => 'Returned for revision',
+                        'bg' => '#fff7ed', 'fg' => '#c2410c', 'border' => '#fed7aa', 'dot' => '#c2410c',
                     ],
                     $accLiqStatus === 'Approved' => [
-                        'pill' => 'Verified',
-                        'sub' => 'Transaction completed',
-                        'bg' => '#ecfdf5', 'fg' => '#047857', 'border' => '#a7f3d0', 'dot' => '#059669',
+                        'pill' => 'Approved',
+                        'sub' => 'Verified & closed',
+                        'bg' => '#ecfdf5', 'fg' => '#047857', 'border' => '#a7f3d0', 'dot' => '#047857',
                     ],
                     $accLiqStatus === 'Rejected' => [
                         'pill' => 'Rejected',
-                        'sub' => 'Not approved',
-                        'bg' => '#fef2f2', 'fg' => '#b91c1c', 'border' => '#fecaca', 'dot' => '#dc2626',
+                        'sub' => 'Declined',
+                        'bg' => '#fef2f2', 'fg' => '#dc2626', 'border' => '#fecaca', 'dot' => '#dc2626',
                     ],
                     default => [
                         'pill' => \App\Support\ProcurementStatus::label($accLiqStatus, 'liq'),

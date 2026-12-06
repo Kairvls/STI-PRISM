@@ -1,6 +1,6 @@
 @extends('layouts.admin-layout')
 
-@section('page-title', 'Approval Summary')
+@section('page-title', 'Approval Reports')
 @section('page-subtitle', 'Track canvass requests and approvals across Today, This Week, This Month, This Year, or any custom date range.')
 
 @section('content')
@@ -31,7 +31,7 @@
     {{-- Top Bar: Period Summary Header + Calendar Range Icon + Export PDF --}}
     <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="flex flex-wrap items-center gap-2">
-            <h2 class="text-base font-semibold text-slate-900">Canvass &amp; Approval Summary</h2>
+            <h2 class="text-base font-semibold text-slate-900">Approval Reports</h2>
             @if ($hasDateFilter && $dateRangeLabel !== '')
                 <span class="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-semibold text-blue-700 ring-1 ring-blue-200/70">
                     <span>{{ $dateRangeLabel }}</span>
@@ -241,16 +241,7 @@
                 <tbody class="divide-y divide-slate-100 bg-white">
                     @forelse ($records as $row)
                         @php
-                            $displayStatus = \App\Support\CanvassWorkflow::resolveDisplayStatus((string) $row->canvass_status, $row->linked_ris_status ?? null);
-                            $isApproved = in_array($row->canvass_status, \App\Support\CanvassWorkflow::completedReviewStatuses(), true);
-                            $isPending = in_array($row->canvass_status, \App\Support\CanvassWorkflow::pendingReviewStatuses(), true);
-                            $badgeClass = $isApproved
-                                ? 'bg-emerald-50 text-emerald-700'
-                                : ($isPending
-                                    ? 'bg-sky-50 text-sky-700'
-                                    : ($row->canvass_status === \App\Support\CanvassWorkflow::STATUS_RETURNED
-                                        ? 'bg-amber-50 text-amber-800'
-                                        : 'bg-rose-50 text-rose-700'));
+                            $sBadge = \App\Support\CanvassWorkflow::statusBadge((string) $row->canvass_status, $row->linked_ris_status ?? null);
                         @endphp
                         <tr class="transition hover:bg-slate-50/70">
                             <td class="whitespace-nowrap px-5 py-3.5 font-semibold text-slate-900">
@@ -276,9 +267,15 @@
                                 {{ $row->canvass_reviewed_at ? \Carbon\Carbon::parse($row->canvass_reviewed_at)->format('M j, Y') : '—' }}
                             </td>
                             <td class="whitespace-nowrap px-4 py-3.5">
-                                <span class="inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-semibold {{ $badgeClass }}">
-                                    {{ $displayStatus }}
-                                </span>
+                                <div class="inline-flex flex-col items-start">
+                                    <span class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-bold" style="{{ $sBadge['style'] }}">
+                                        <span class="h-1.5 w-1.5 shrink-0 rounded-full" style="background:{{ $sBadge['dot'] }};"></span>
+                                        <span>{{ $sBadge['primary'] ?? $sBadge['label'] }}</span>
+                                    </span>
+                                    @if (! empty($sBadge['secondary']))
+                                        <span class="mt-0.5 text-[11px] font-medium leading-tight text-slate-500">{{ $sBadge['secondary'] }}</span>
+                                    @endif
+                                </div>
                             </td>
                             <td class="whitespace-nowrap px-4 py-3.5 text-right">
                                 <a

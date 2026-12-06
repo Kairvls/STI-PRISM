@@ -102,6 +102,48 @@ class RisApprovalBudget
         return $clean;
     }
 
+    public static function recordChange(
+        float $previousLimit,
+        float $newLimit,
+        float $previousExcess,
+        float $newExcess,
+        ?int $userId = null,
+        ?string $userName = null,
+        ?string $reason = null
+    ): int {
+        if (! Schema::hasTable('approval_threshold_logs_table')) {
+            return 0;
+        }
+
+        $cleanReason = trim((string) ($reason ?? ''));
+
+        return (int) DB::table('approval_threshold_logs_table')->insertGetId([
+            'previous_limit' => round(max(0.0, $previousLimit), 2),
+            'new_limit' => round(max(0.0, $newLimit), 2),
+            'previous_excess' => round(max(0.0, $previousExcess), 2),
+            'new_excess' => round(max(0.0, $newExcess), 2),
+            'reason' => $cleanReason !== '' ? $cleanReason : null,
+            'changed_by_user_id' => $userId ?: null,
+            'changed_by_name' => trim((string) ($userName ?? '')) ?: null,
+            'created_at' => now(),
+        ]);
+    }
+
+    /**
+     * @return \Illuminate\Support\Collection<int, object>
+     */
+    public static function recentLogs(int $limit = 30): \Illuminate\Support\Collection
+    {
+        if (! Schema::hasTable('approval_threshold_logs_table')) {
+            return collect();
+        }
+
+        return DB::table('approval_threshold_logs_table')
+            ->orderByDesc('threshold_log_id')
+            ->limit(max(1, $limit))
+            ->get();
+    }
+
     public static function risTotal(object|int $risOrId): float
     {
         if (is_object($risOrId)) {

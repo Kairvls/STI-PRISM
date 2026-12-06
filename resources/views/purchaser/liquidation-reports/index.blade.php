@@ -342,7 +342,7 @@
                     <select id="liq-status" name="status" aria-label="Filter by status" class="box-border h-9 rounded-lg border border-gray-200 bg-gray-50 px-3 text-sm leading-none text-gray-600 outline-none transition focus:border-gray-300 focus:bg-white">
                         <option value="">All statuses</option>
                         @foreach(['Draft','Overdue','Submitted','Minor Revision','Approved','Rejected'] as $s)
-                            <option value="{{ $s }}" {{ request('status') === $s ? 'selected' : '' }}>{{ \App\Support\ProcurementStatus::label($s, 'liq') }}</option>
+                            <option value="{{ $s }}" {{ request('status') === $s ? 'selected' : '' }}>{{ $s === 'Approved' ? 'Completed' : \App\Support\ProcurementStatus::label($s, 'liq') }}</option>
                         @endforeach
                     </select>
 
@@ -439,23 +439,23 @@
                                             'bg' => '#f1f5f9', 'fg' => '#475569', 'border' => '#cbd5e1', 'dot' => '#64748b',
                                         ],
                                         in_array($liqRawStatus, ['Submitted', 'Under Review', 'Resubmitted'], true) => [
-                                            'pill' => 'Pending',
+                                            'pill' => 'For Verification',
                                             'sub' => 'With Accounting',
-                                            'bg' => '#f0fdfa', 'fg' => '#0f766e', 'border' => '#99f6e4', 'dot' => '#0d9488',
+                                            'bg' => '#eff6ff', 'fg' => '#1d4ed8', 'border' => '#bfdbfe', 'dot' => '#1d4ed8',
                                         ],
                                         $liqRawStatus === 'Pending Admin Approval' => [
                                             'pill' => 'Pending',
                                             'sub' => 'For School Admin approval',
-                                            'bg' => '#fffbeb', 'fg' => '#b45309', 'border' => '#fde68a', 'dot' => '#d97706',
+                                            'bg' => '#fffbeb', 'fg' => '#b45309', 'border' => '#fde68a', 'dot' => '#b45309',
                                         ],
                                         in_array($liqRawStatus, ['Minor Revision', 'Returned', 'For revision'], true) => [
                                             'pill' => 'Returned',
                                             'sub' => 'By Accounting for revision',
-                                            'bg' => '#fff7ed', 'fg' => '#c2410c', 'border' => '#fed7aa', 'dot' => '#ea580c',
+                                            'bg' => '#fff7ed', 'fg' => '#c2410c', 'border' => '#fed7aa', 'dot' => '#c2410c',
                                         ],
                                         $liqRawStatus === 'Approved' => [
-                                            'pill' => 'Approved',
-                                            'sub' => 'Liquidation approved',
+                                            'pill' => 'Completed',
+                                            'sub' => 'Process completed · Closed',
                                             'bg' => '#ecfdf5', 'fg' => '#047857', 'border' => '#a7f3d0', 'dot' => '#059669',
                                         ],
                                         $liqRawStatus === 'Rejected' => [
@@ -763,14 +763,13 @@
                         @endif
                         @include('partials.liquidation-report-paper', ['editable' => true, 'liq' => null, 'rows' => collect(), 'signKey' => 'liq-create'])
                         <div id="purSigSlot-liq-create" class="mx-auto mt-4 w-full max-w-[1095px]"></div>
-                        @include('partials.single-file-upload', [
+                        @include('partials.multi-file-upload', [
                             'name' => 'attachments[]',
-                            'refKey' => 'createLiqAttachment',
                             'class' => 'mx-auto mt-4 w-full max-w-[1095px] overflow-hidden rounded-xl border border-slate-200 bg-white',
-                            'title' => 'Supporting Document',
-                            'hint' => 'Optional · 1 file · PDF, JPG, PNG · max 5MB',
-                            'uploadLabel' => 'Upload file',
-                            'helpLine' => 'One file only · PDF, JPG, or PNG',
+                            'title' => 'Supporting Documents',
+                            'maxFiles' => 10,
+                            'maxMb' => 10,
+                            'subtitle' => 'Receipts, ORs, or proof of cash return (Images, PDF, Word, or Excel · Up to 10 files · Max 10 MB each).',
                         ])
                     </div>
                     <div class="flex flex-wrap justify-end gap-2.5 border-t border-gray-100 bg-gray-50 px-5 py-4 md:px-6">
@@ -994,6 +993,25 @@
                     @endif
                     <div class="bg-slate-100 p-3 md:p-5">
                         @include('partials.liquidation-report-paper', ['editable' => false, 'liq' => $liq, 'rows' => $liqItems, 'printId' => 'liq-print-'.$liq->liquidation_report_id])
+                        @if($liqFiles->isNotEmpty())
+                            <div class="mx-auto mt-4 w-full max-w-[1095px] rounded-xl border border-slate-200 bg-white p-4">
+                                <div class="mb-2 flex items-baseline justify-between gap-2">
+                                    <h4 class="text-sm font-semibold text-slate-800">Supporting Documents</h4>
+                                    <span class="text-xs font-semibold text-[#0025cc]">{{ $liqFiles->count() }} {{ $liqFiles->count() === 1 ? 'file' : 'files' }}</span>
+                                </div>
+                                <ul class="space-y-1.5">
+                                    @foreach($liqFiles as $file)
+                                        @php
+                                            $fileUrl = route(($pp ?? 'purchaser').'.liq.attachment', [$liq->liquidation_report_id, $file->liquidation_attachment_id]);
+                                        @endphp
+                                        <li class="flex items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs">
+                                            <a href="{{ $fileUrl }}" target="_blank" rel="noopener noreferrer" class="min-w-0 truncate font-semibold text-[#0025cc] hover:underline">{{ $file->liquidation_attachment_original_name }}</a>
+                                            <a href="{{ $fileUrl }}" target="_blank" rel="noopener noreferrer" class="shrink-0 font-semibold text-[#0025cc] hover:underline">View</a>
+                                        </li>
+                                    @endforeach
+                                </ul>
+                            </div>
+                        @endif
                     </div>
                     <div class="flex flex-wrap items-center justify-end gap-3 border-t border-gray-200 bg-gray-50 px-6 py-4">
                         <button
@@ -1066,17 +1084,17 @@
                                 @endif
                                 @include('partials.liquidation-report-paper', ['editable' => true, 'liq' => $liq, 'rows' => $liqItems, 'signKey' => 'liq-'.$liq->liquidation_report_id])
                                 <div id="purSigSlot-liq-{{ $liq->liquidation_report_id }}" class="mx-auto mt-4 w-full max-w-[1095px]"></div>
-                                @include('partials.single-file-upload', [
+                                @include('partials.multi-file-upload', [
                                     'name' => 'attachments[]',
-                                    'refKey' => 'editLiqAttachment'.$liq->liquidation_report_id,
                                     'class' => 'mx-auto mt-4 w-full max-w-[1095px] overflow-hidden rounded-xl border border-slate-200 bg-white',
-                                    'title' => 'Supporting Document',
-                                    'hint' => 'Optional · 1 file · PDF, JPG, PNG · max 5MB',
-                                    'uploadLabel' => 'Upload file',
-                                    'helpLine' => 'One file only · remove the current file first to replace',
+                                    'title' => 'Supporting Documents',
+                                    'maxFiles' => 10,
+                                    'maxMb' => 10,
+                                    'subtitle' => 'Receipts, ORs, or proof of cash return (Images, PDF, Word, or Excel · Up to 10 files · Max 10 MB each).',
                                     'existing' => $liqFiles->map(fn ($file) => [
                                         'id' => $file->liquidation_attachment_id,
                                         'name' => $file->liquidation_attachment_original_name,
+                                        'url' => route(($pp ?? 'purchaser').'.liq.attachment', [$liq->liquidation_report_id, $file->liquidation_attachment_id]),
                                     ]),
                                 ])
                             </div>

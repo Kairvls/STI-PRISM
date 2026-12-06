@@ -370,8 +370,9 @@ class LiquidationReportController extends Controller
         abort_if(!$attachment, 404);
         $path = storage_path('app/public/' . $attachment->liquidation_attachment_path);
         abort_if(!is_file($path), 404);
+        $safeName = str_replace(['"', "\r", "\n", '\\'], '', basename((string) ($attachment->liquidation_attachment_original_name ?: 'attachment')));
         return response()->file($path, [
-            'Content-Disposition' => 'inline; filename="' . $attachment->liquidation_attachment_original_name . '"',
+            'Content-Disposition' => 'inline; filename="' . ($safeName !== '' ? $safeName : 'attachment') . '"',
         ]);
     }
 
@@ -427,12 +428,12 @@ class LiquidationReportController extends Controller
         return $request->validate([
             'save_action' => ['required', 'in:draft,submit'],
             'liquidation_report_receiving_report_id' => [$isDraft ? 'nullable' : 'required', 'integer', 'exists:receiving_reports_table,receiving_report_id'],
-            'liquidation_report_employee_name' => [$isDraft ? 'nullable' : 'required', 'string', 'max:255'],
-            'liquidation_report_cheque_number' => ['nullable', 'string', 'max:100'],
-            'liquidation_report_purpose' => [$isDraft ? 'nullable' : 'required', 'string', 'max:5000'],
+            'liquidation_report_employee_name' => [$isDraft ? 'nullable' : 'required', 'string', 'max:120'],
+            'liquidation_report_cheque_number' => ['nullable', 'string', 'max:'.\App\Support\InputLimits::SHORT],
+            'liquidation_report_purpose' => [$isDraft ? 'nullable' : 'required', 'string', 'max:'.\App\Support\InputLimits::NOTES],
             'liquidation_report_amount_advance' => [$isDraft ? 'nullable' : 'required', 'numeric', 'min:0', 'max:'.\App\Support\InputLimits::COST],
             'liquidation_report_date_released' => ['nullable', 'date'],
-            'liquidation_report_charge_to_account' => ['nullable', 'string', 'max:255'],
+            'liquidation_report_charge_to_account' => ['nullable', 'string', 'max:'.\App\Support\InputLimits::SHORT],
             'liquidation_report_activity_end_date' => ['nullable', 'date'],
             'liquidation_report_submission_deadline' => ['nullable', 'date'],
             'liquidation_report_date_submitted' => ['nullable', 'date'],
@@ -440,16 +441,16 @@ class LiquidationReportController extends Controller
             'liquidation_report_days_lapse' => ['nullable', 'integer', 'min:0', 'max:99999'],
             'liquidation_report_other_income' => ['nullable', 'numeric', 'min:0', 'max:'.\App\Support\InputLimits::COST],
             'liquidation_report_cash_returned_or_no' => ['nullable', 'string', 'max:100'],
-            'liquidation_report_submitted_by_name' => [$isDraft ? 'nullable' : 'required', 'string', 'max:255'],
+            'liquidation_report_submitted_by_name' => [$isDraft ? 'nullable' : 'required', 'string', 'max:120'],
             'liquidation_report_submitted_by_signature' => [$isDraft ? 'nullable' : 'required', 'string', 'max:2000000'],
-            'items' => ['nullable', 'array', 'max:50'],
-            'items.*.particulars' => ['nullable', 'string', 'max:2000'],
+            'items' => ['nullable', 'array', 'max:20'],
+            'items.*.particulars' => ['nullable', 'string', 'max:'.\App\Support\InputLimits::NOTES],
             'items.*.amount' => ['nullable', 'numeric', 'min:0', 'max:'.\App\Support\InputLimits::COST],
             'items.*.actual_amount' => ['nullable', 'numeric', 'min:0', 'max:'.\App\Support\InputLimits::COST],
             'items.*.actual_total' => ['nullable', 'numeric', 'min:0', 'max:'.\App\Support\InputLimits::COST],
-            'items.*.ref_no' => ['nullable', 'string', 'max:100'],
+            'items.*.ref_no' => ['nullable', 'string', 'max:'.\App\Support\InputLimits::SHORT],
             'attachments' => ['nullable', 'array', 'max:10'],
-            'attachments.*' => ['file', 'mimes:pdf,jpg,jpeg,png', 'max:5120'],
+            'attachments.*' => ['file', 'mimes:pdf,jpg,jpeg,png,webp,doc,docx,xls,xlsx', 'max:10240'],
             'delete_attachments' => ['nullable', 'array'],
             'delete_attachments.*' => ['integer'],
         ]);
@@ -578,7 +579,7 @@ class LiquidationReportController extends Controller
             if (blank($particulars) && $amount === null && $actual === null) {
                 continue;
             }
-            $variance = ((float) ($total ?? 0)) - ((float) ($amount ?? 0));
+            $variance = round(((float) ($amount ?? 0)) - ((float) ($total ?? 0)), 2);
             $rows[] = [
                 'liquidation_report_id' => $id,
                 'liquidation_item_particulars' => $particulars,

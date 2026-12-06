@@ -105,7 +105,7 @@
 
                 <i data-lucide="scale"></i>
 
-                <span>Purchase Approvals</span>
+                <span>Canvass Approvals</span>
 
             </a>
 
@@ -162,7 +162,7 @@
 
         <div class="menu-title" id="procurement-section">
 
-            PROCUREMENT APPROVALS
+            PROCUREMENT
 
         </div>
 
@@ -180,29 +180,21 @@
             class="menu-item {{ $canvassApprovalsActive ? 'active' : '' }}"
         >
             <i data-lucide="scale"></i>
-            <span>Purchase Approvals</span>
+            <span>Canvass Approvals</span>
             @if($saUnifiedApprovalCount > 0)
                 <span class="{{ $navCount }}" title="{{ $saUnifiedApprovalCount }} pending review or approval">{{ $saUnifiedApprovalCount }}</span>
             @endif
         </a>
 
         @if (! $activeOicSession)
-            {{-- Request for Check Approvals retired from sidebar: RFCs are now auto-generated, signed, and sent to Accounting during Canvass Approval --}}
-
-            <a
-                href="{{ route('school-admin.digital-signatures.history') }}"
-                class="menu-item {{ request()->is('school-admin/digital-signatures/history*') ? 'active' : '' }}"
-            >
-                <i data-lucide="history"></i>
-                <span>Signature History</span>
-            </a>
+            {{-- Request for Check Approvals & Signature History retired from sidebar: RIS, ATP & RFC are accessible via Canvass Approvals and Monitoring --}}
 
             <a
                 href="{{ route('school-admin.approval-summary.index') }}"
                 class="menu-item {{ request()->is('school-admin/approval-summary*') ? 'active' : '' }}"
             >
                 <i data-lucide="bar-chart-3"></i>
-                <span>Approval Summary</span>
+                <span>Approval Reports</span>
             </a>
 
             {{-- ====================================== --}}
@@ -215,45 +207,31 @@
 
             </div>
 
-            <a
-                href="{{ route('school-admin.operations.procurement') }}"
-                class="menu-item {{ request()->is('school-admin/operations/procurement*') || request()->is('school-admin/operations/documents*') ? 'active' : '' }}"
-            >
-                <i data-lucide="git-branch"></i>
-                <span>Procurement</span>
-            </a>
-
-            <a
-                href="{{ route('school-admin.departments.index') }}"
-                class="menu-item {{ request()->is('school-admin/departments*') ? 'active' : '' }}"
-            >
-                <i data-lucide="building-2"></i>
-                <span>Departments</span>
-            </a>
-
             @php
-                $equipmentLinks = [
+                $monitoringLinks = [
+                    ['url' => route('school-admin.operations.procurement'), 'active' => request()->is('school-admin/operations/procurement*') || request()->is('school-admin/operations/documents*'), 'icon' => 'git-branch', 'label' => 'Procurement'],
+                    ['url' => route('school-admin.departments.index'), 'active' => request()->is('school-admin/departments*'), 'icon' => 'building-2', 'label' => 'Departments'],
                     ['url' => route('school-admin.operations.equipment'), 'active' => request()->is('school-admin/operations/equipment*'), 'icon' => 'monitor', 'label' => 'Equipment Inventory'],
                     ['url' => route('school-admin.operations.borrowing'), 'active' => request()->is('school-admin/operations/borrowing*'), 'icon' => 'hand-helping', 'label' => 'Borrowed Equipment'],
                     ['url' => route('school-admin.operations.schedules', ['filter' => 'overdue']), 'active' => request()->is('school-admin/operations/schedules*'), 'icon' => 'calendar-clock', 'label' => 'Overdue Schedules'],
                     ['url' => route('school-admin.disposal.index'), 'active' => request()->is('school-admin/disposal*'), 'icon' => 'trash-2', 'label' => 'Disposed Equipment'],
                 ];
-                $equipmentGroupActive = collect($equipmentLinks)->contains('active', true);
+                $monitoringGroupActive = collect($monitoringLinks)->contains('active', true);
             @endphp
 
-            <div class="menu-group {{ $equipmentGroupActive ? 'is-open' : '' }}" data-menu-group>
+            <div class="menu-group {{ $monitoringGroupActive ? 'is-open' : '' }}" data-menu-group>
                 <button
                     type="button"
-                    class="menu-item menu-group-toggle {{ $equipmentGroupActive ? 'active-parent' : '' }}"
+                    class="menu-item menu-group-toggle {{ $monitoringGroupActive ? 'active-parent' : '' }}"
                     data-menu-group-toggle
-                    aria-expanded="{{ $equipmentGroupActive ? 'true' : 'false' }}"
+                    aria-expanded="{{ $monitoringGroupActive ? 'true' : 'false' }}"
                 >
                     <i data-lucide="radar"></i>
-                    <span>Equipment</span>
+                    <span>Records &amp; Tracking</span>
                     <i data-lucide="chevron-down" class="menu-group-chevron"></i>
                 </button>
-                <div class="menu-sub" @if(! $equipmentGroupActive) hidden @endif>
-                    @foreach($equipmentLinks as $link)
+                <div class="menu-sub" @if(! $monitoringGroupActive) hidden @endif>
+                    @foreach($monitoringLinks as $link)
                         <a href="{{ $link['url'] }}" class="menu-sub-item {{ $link['active'] ? 'active' : '' }}">
                             <i data-lucide="{{ $link['icon'] }}"></i>
                             <span>{{ $link['label'] }}</span>

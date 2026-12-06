@@ -19,7 +19,7 @@
             <span>Overview</span>
         </a>
 
-        <div class="menu-title" id="transactions-section">TRANSACTIONS</div>
+        <div class="menu-title" id="transactions-section">PROCUREMENT</div>
         @php
             $accCounts = \App\Support\AccountingSidebarCounts::counts();
             $packageCount = \App\Support\AccountingDashboard::approvedPackageCount();
@@ -52,14 +52,13 @@
             <i class="h-5 w-5" data-lucide="folder-archive"></i>
             <span>Compiled Records</span>
         </a>
-
-        <div class="menu-title" id="history-section">HISTORY</div>
         <a
             href="/accounting/history"
             class="menu-item {{ request()->is('accounting/history*') || request()->is('accounting/financial-records*') ? 'active' : '' }}"
+            id="history-section"
         >
             <i class="h-5 w-5" data-lucide="history"></i>
-            <span>History</span>
+            <span>Transaction History</span>
         </a>
     </div>
 </div>

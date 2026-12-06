@@ -130,7 +130,14 @@
                         <td @if ($itemSpan > 1) rowspan="{{ $itemSpan }}" @endif class="text-center">{{ $itemIssuedDisplay }}</td>
                     @endif
                     <td class="text-right">{{ $item && $item->ris_unit_cost !== null ? \App\Support\Money::format($item->ris_unit_cost) : ' ' }}</td>
-                    <td class="text-right">{{ $item ? \App\Support\Money::format(((float) ($item->ris_quantity_requested ?? 0)) * ((float) ($item->ris_unit_cost ?? 0))) : ' ' }}</td>
+                    @php
+                        $sheetLineAmount = $item
+                            ? ($item->ris_total_amount !== null
+                                ? (float) $item->ris_total_amount
+                                : (((float) ($item->ris_quantity_requested ?? 0)) * ((float) ($item->ris_unit_cost ?? 0))))
+                            : null;
+                    @endphp
+                    <td class="text-right">{{ $sheetLineAmount !== null ? \App\Support\Money::format($sheetLineAmount) : ' ' }}</td>
                 </tr>
             @endfor
         </tbody>

@@ -1432,7 +1432,7 @@ class RisWorkflow
     }
 
     /**
-     * Batch-hydrate RIS item rows (with UOM, brand, and supplier display name)
+     * Batch-hydrate RIS item rows (with Unit, brand, and supplier display name)
      * grouped by ris_id so views can pre-render RIS sheets inline with zero loading delay.
      *
      * @param  array<int|string>  $risIds

@@ -144,7 +144,7 @@
                             <ul>
                                 @foreach ($attachments as $file)
                                     <li>
-                                        <a href="/accounting/liquidation-reports/{{ $liq->liquidation_report_id }}/attachments/{{ $file->liquidation_attachment_id }}">
+                                        <a href="/accounting/liquidation-reports/{{ $liq->liquidation_report_id }}/attachments/{{ $file->liquidation_attachment_id }}" target="_blank" rel="noopener noreferrer">
                                             {{ $file->liquidation_attachment_original_name }}
                                         </a>
                                     </li>

@@ -204,8 +204,8 @@
         $submittedName = old(
             'liquidation_report_submitted_by_name',
             \App\Support\RisWorkflow::isDrawnSignature((string) $submittedSigRaw)
-                ? trim((string) ($liq?->liquidation_report_employee_name ?? auth()->user()->user_full_name ?? ''))
-                : trim((string) ($submittedSigRaw !== '' ? $submittedSigRaw : (auth()->user()->user_full_name ?? '')))
+                ? trim((string) ($liq?->liquidation_report_employee_name ?? ($editable ? (auth()->user()->user_full_name ?? '') : '')))
+                : trim((string) ($submittedSigRaw !== '' ? $submittedSigRaw : ($editable ? (auth()->user()->user_full_name ?? '') : '')))
         );
         $submittedImage = \App\Support\RisWorkflow::isDrawnSignature((string) $submittedSigRaw) ? $submittedSigRaw : '';
     @endphp

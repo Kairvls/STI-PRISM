@@ -19,9 +19,15 @@ class BackOrders
 {
     public const TABLE = 'back_orders_table';
 
+    public const REASONS_TABLE = 'back_order_reasons_table';
+
+    /** @var array<int, object>|null */
+    private static ?array $reasonsCache = null;
+
     public const STATUS_OPEN = 'open';
     public const STATUS_WAITING_RESTOCK = 'waiting_restock';
     public const STATUS_REFUNDED = 'refunded';
+    public const STATUS_REFUNDED_CLOSED = 'refunded_closed';
     public const STATUS_RECEIVING = 'receiving';
     public const STATUS_FULFILLED = 'fulfilled';
     public const STATUS_FULFILLED_REPLACEMENT = 'fulfilled_replacement';
@@ -41,12 +47,13 @@ class BackOrders
     ];
 
     public const STATUSES = [
-        self::STATUS_OPEN => 'Needs Action',
+        self::STATUS_OPEN => 'Action Required',
         self::STATUS_WAITING_RESTOCK => 'Waiting Restock',
         self::STATUS_REFUNDED => 'Refunded',
+        self::STATUS_REFUNDED_CLOSED => 'Refunded – Returned to Cashier',
         self::STATUS_RECEIVING => 'For Second Count',
-        self::STATUS_FULFILLED => 'Delivered',
-        self::STATUS_FULFILLED_REPLACEMENT => 'Delivered – New Supplier',
+        self::STATUS_FULFILLED => 'Completed',
+        self::STATUS_FULFILLED_REPLACEMENT => 'Completed – New Supplier',
     ];
 
     public const REASONS = [
@@ -78,9 +85,86 @@ class BackOrders
         return self::STATUSES[$status] ?? ucfirst(str_replace('_', ' ', (string) $status));
     }
 
+    public static function clearReasonsCache(): void
+    {
+        self::$reasonsCache = null;
+    }
+
+    /**
+     * All back order reasons (active + inactive), ordered with "Other" last.
+     *
+     * @return array<int, object>
+     */
+    public static function allReasons(): array
+    {
+        if (self::$reasonsCache !== null) {
+            return self::$reasonsCache;
+        }
+
+        if (! Schema::hasTable(self::REASONS_TABLE)) {
+            $list = [];
+            $i = 1;
+            foreach (self::REASONS as $key => $label) {
+                $list[] = (object) [
+                    'back_order_reason_id' => $i++,
+                    'reason_key' => $key,
+                    'reason_label' => $label,
+                    'is_active' => true,
+                    'is_system' => $key === 'other',
+                    'sort_order' => $key === 'other' ? 999 : $i * 10,
+                ];
+            }
+
+            return self::$reasonsCache = $list;
+        }
+
+        return self::$reasonsCache = DB::table(self::REASONS_TABLE)
+            ->orderBy('sort_order')
+            ->orderBy('reason_label')
+            ->get()
+            ->all();
+    }
+
+    /**
+     * Active reason key => label map for select dropdowns and validation.
+     *
+     * @return array<string, string>
+     */
+    public static function activeReasons(): array
+    {
+        $map = [];
+        foreach (self::allReasons() as $row) {
+            if ((bool) $row->is_active) {
+                $map[(string) $row->reason_key] = (string) $row->reason_label;
+            }
+        }
+
+        return $map !== [] ? $map : self::REASONS;
+    }
+
+    /**
+     * All reason key => label map (including inactive, so historical back orders still resolve labels).
+     *
+     * @return array<string, string>
+     */
+    public static function reasonMap(): array
+    {
+        $map = self::REASONS;
+        foreach (self::allReasons() as $row) {
+            $map[(string) $row->reason_key] = (string) $row->reason_label;
+        }
+
+        return $map;
+    }
+
     public static function reasonLabel(?string $reason): string
     {
-        return $reason ? (self::REASONS[$reason] ?? ucfirst(str_replace('_', ' ', $reason))) : 'Not recorded';
+        if (! $reason) {
+            return 'Not recorded';
+        }
+        $map = self::reasonMap();
+
+        return $map[$reason] ?? ucfirst(str_replace('_', ' ', $reason));
     }
 
     public static function isUnresolved(?string $status): bool

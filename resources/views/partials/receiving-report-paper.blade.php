@@ -18,7 +18,7 @@
     $orAttachmentPath = $rr?->receiving_report_or_attachment_path ?? null;
     $showOrCard = $showOrCardExplicit !== null
         ? (bool) $showOrCardExplicit
-        : ($isCashAdvanceRr || $editable || filled($orAttachmentPath));
+        : true;
     $orCardAlpine = $orCardAlpine ?? null;
     $fundingBadgeAlpine = $fundingBadgeAlpine ?? null;
     $rows = $rows ?? collect();
@@ -112,8 +112,8 @@
                     type="text"
                     name="receiving_report_form_number"
                     value="{{ $formNo }}"
-                    maxlength="17"
-                    pattern="RR-\d{6}-\d{7}"
+                    maxlength="19"
+                    pattern="RR-\d{6,8}-\d{7}"
                     title="Assigned on submit (RR-YYYYMMDD-0000001)"
                     placeholder="{{ $suggestedRrFormNumber }}"
                     class="w-44 border-0 bg-transparent px-0 font-semibold text-red-700 outline-none"
@@ -210,7 +210,7 @@
         </div>
         <div class="space-y-3">
             <div class="flex items-end gap-2">
-                <span class="shrink-0">Refer Invoice No.:</span>
+                <span class="shrink-0">Refer Invoice No.:@if($editable) <span class="text-red-500">*</span>@endif</span>
                 @if($editable)
                     <input type="text" name="receiving_report_invoice_no" value="{{ $invoiceValue }}" maxlength="{{ \App\Support\InputLimits::DOC_REF_NO }}" pattern="[A-Za-z0-9\/\-]*" title="Letters, numbers, - and / only · max {{ \App\Support\InputLimits::DOC_REF_NO }}" oninput="this.value = this.value.replace(/[^A-Za-z0-9\/\-]/g, '').slice(0, {{ \App\Support\InputLimits::DOC_REF_NO }});" class="h-7 flex-1 border-0 border-b border-black bg-transparent outline-none" autocomplete="off">
                 @else
@@ -218,7 +218,7 @@
                 @endif
             </div>
             <div class="flex items-end gap-2">
-                <span class="shrink-0">D.R. No.:</span>
+                <span class="shrink-0">D.R. No.:@if($editable) <span class="text-red-500">*</span>@endif</span>
                 @if($editable)
                     <input type="text" name="receiving_report_dr_no" value="{{ $drValue }}" maxlength="{{ \App\Support\InputLimits::DOC_REF_NO }}" pattern="[A-Za-z0-9\/\-]*" title="Letters, numbers, - and / only · max {{ \App\Support\InputLimits::DOC_REF_NO }}" oninput="this.value = this.value.replace(/[^A-Za-z0-9\/\-]/g, '').slice(0, {{ \App\Support\InputLimits::DOC_REF_NO }});" class="h-7 flex-1 border-0 border-b border-black bg-transparent outline-none" autocomplete="off">
                 @else
@@ -606,7 +606,7 @@
                                 class="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition hover:bg-slate-100"
                             >Attach OR</button>
                         </div>
-                    @elseif($orAttachmentPath && $orAttachmentName)
+                    @elseif($orAttachmentPath)
                         <a
                             href="{{ asset('storage/'.$orAttachmentPath) }}"
                             target="_blank"
@@ -614,9 +614,11 @@
                             class="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-[#0025cc] transition hover:bg-slate-100"
                         >
                             <i data-lucide="file-image" class="h-3.5 w-3.5"></i>
-                            <span class="max-w-[240px] truncate">{{ $orAttachmentName }}</span>
+                            <span class="max-w-[240px] truncate">{{ $orAttachmentName ?: basename((string) $orAttachmentPath) }}</span>
                             <span class="text-[11px] text-slate-400">· View OR</span>
                         </a>
+                    @else
+                        <span class="text-[11px] text-slate-400">No OR attached</span>
                     @endif
                 </div>
             @endif
@@ -840,7 +842,9 @@
         <template data-doc-rows-template>
             @include('partials.receiving-report-item-row', ['i' => '__INDEX__', 'row' => null])
         </template>
-        @include('partials.doc-rows-editor', ['count' => $rrRowCount, 'max' => $rrMaxRows, 'min' => 1])
+        <div data-rr-rows-editor-wrap @if(! empty($rr->request_check_id ?? null) || ! empty($rr->authority_purchase_id ?? null)) class="hidden" @endif>
+            @include('partials.doc-rows-editor', ['count' => $rrRowCount, 'max' => $rrMaxRows, 'min' => 1])
+        </div>
     </div>
     @else
         @php
@@ -860,10 +864,25 @@
                 }
             }
         @endphp
+        @php
+            $rrStatusStr = (string) ($rr?->receiving_report_status ?? '');
+            $rrOpenBoCount = isset($rr?->open_back_orders)
+                ? (int) $rr->open_back_orders
+                : (($rr?->receiving_report_id && \App\Support\BackOrders::supported())
+                    ? (int) (\App\Support\BackOrders::unresolvedCounts([(int) $rr->receiving_report_id])[(int) $rr->receiving_report_id] ?? 0)
+                    : (in_array($rrStatusStr, ['Completed', 'Accepted', 'Delivered'], true) ? 0 : 1));
+            $rrBoResolved = in_array($rrStatusStr, ['Completed', 'Accepted', 'Delivered'], true) && $rrOpenBoCount === 0;
+        @endphp
         @if($roBoNotices !== [])
-            <div class="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-left text-[11px] font-medium text-amber-800">
-                Back Order notice: {{ implode(' · ', $roBoNotices) }} — missing and damaged units are tracked as Back Orders.
-            </div>
+            @if($rrBoResolved)
+                <div class="mt-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-left text-[11px] font-medium text-emerald-800">
+                    Back Order resolved: {{ implode(' · ', $roBoNotices) }} — fulfilled by replacement delivery.
+                </div>
+            @else
+                <div class="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-left text-[11px] font-medium text-amber-800">
+                    Back Order notice: {{ implode(' · ', $roBoNotices) }} — missing and damaged units are tracked as Back Orders.
+                </div>
+            @endif
         @endif
     @endif
 
@@ -2184,6 +2203,10 @@
         var isDirect = mode === 'direct';
         var isCa = mode === 'cash_advance';
         var isLinked = isDirect || isCa;
+
+        scope.querySelectorAll('[data-rr-rows-editor-wrap]').forEach(function (el) {
+            el.classList.toggle('hidden', isLinked);
+        });
 
         scope.querySelectorAll('[data-rr-row]').forEach(function (row) {
             var unitInput = Array.from(row.querySelectorAll('input')).find(function (el) {

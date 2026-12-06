@@ -431,7 +431,7 @@
                         class="inline-flex items-center gap-1.5 border-b-2 pb-2 text-xs font-semibold transition"
                         style="border-color:transparent;color:#64748b;"
                     >
-                        <span>Authorities to Purchase</span>
+                        <span>Authority to Purchase</span>
                         <span class="rounded-full px-1.5 py-0.5 text-[10px] font-bold" style="background:#eff6ff;color:#1d4ed8;">{{ $daLinkedAtps->count() }}</span>
                     </button>
                 </div>
@@ -1164,7 +1164,7 @@
                 <div class="min-w-0 flex-1">
                     <h3 id="adminForwardConfirmTitle" class="text-base font-bold text-slate-900">Forward RIS &amp; ATP to President?</h3>
                     <p class="mt-1 text-xs leading-relaxed text-slate-500">
-                        This Requisition Slip and its linked Authorities to Purchase will be sent to the President for signature (Approved by, Issued by, and ATP Authorized by).
+                        This Requisition Slip and its linked Authority to Purchase will be sent to the President for signature (Approved by, Issued by, and ATP Authorized by).
                     </p>
                 </div>
             </div>

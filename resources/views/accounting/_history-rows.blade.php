@@ -2,8 +2,8 @@
     @php
         $typeIcon = match ($row->type) {
             'ATP' => 'file-check-2',
-            'Request Check' => 'clipboard-list',
-            'Liquidation' => 'receipt',
+            'Request Check', 'Request for Check' => 'clipboard-list',
+            'Liquidation', 'Liquidation Report' => 'receipt',
             default => 'file-text',
         };
     @endphp
@@ -22,8 +22,11 @@
             </a>
         </td>
         <td class="px-5 py-4 text-gray-600">{{ $row->related ?? '—' }}</td>
+        <td class="whitespace-nowrap px-5 py-4 text-right font-semibold tabular-nums text-gray-800">
+            {{ is_numeric($row->amount ?? null) && (float) $row->amount > 0 ? ('₱' . number_format((float) $row->amount, 2)) : '—' }}
+        </td>
         <td class="px-5 py-4">
-            @include('accounting.partials.status-badge', ['status' => $row->status])
+            @include('accounting.partials.status-badge', ['status' => $row->status, 'doc' => $row->doc ?? null])
         </td>
         <td class="whitespace-nowrap px-5 py-4 text-gray-600">
             {{ $row->when ? \Carbon\Carbon::parse($row->when)->format('M d, Y g:i A') : '—' }}

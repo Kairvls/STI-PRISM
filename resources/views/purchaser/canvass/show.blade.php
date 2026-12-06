@@ -12,6 +12,7 @@
     $hasLinkedRis = ! empty($linkedRis);
 
     $risPreviewRows = [];
+    $risPreviewAmountSum = 0.0;
     if (! $hasLinkedRis) {
         foreach ($items as $it) {
             $itemName = (string) ($it->canvass_item_name ?: ($it->catalog_item_name ?? 'Untitled item'));
@@ -25,9 +26,19 @@
                 foreach (($sup->offers ?? []) as $o) {
                     $priceNum = (float) ($o->offer_unit_price ?? 0);
                     $lineTotal = (float) ($o->computed_total ?? 0);
+                    if ($lineTotal > 0) {
+                        $risPreviewAmountSum += $lineTotal;
+                    }
+                    $offerUnitText = (string) ($o->offer_uom_name ?: $itemUom);
+                    $packQty = (float) ($o->offer_units_per_pack ?? 1);
+                    $diffUom = ! empty($o->offer_uom_id) && ! empty($it->canvass_item_uom_id) && (int) $o->offer_uom_id !== (int) $it->canvass_item_uom_id;
+                    if (($diffUom || $packQty != 1.0) && $packQty > 0) {
+                        $packFmt = rtrim(rtrim(number_format($packQty, 2, '.', ''), '0'), '.');
+                        $offerUnitText .= ' ('.$packFmt.' '.$itemUom.')';
+                    }
                     $rawOffers[] = [
                         'brand' => trim((string) ($o->brand_name ?? '')) ?: '—',
-                        'unit' => (string) ($o->offer_uom_name ?: $itemUom),
+                        'unit' => $offerUnitText,
                         'supplier' => $supLabel !== '' ? $supLabel : '—',
                         'supplierKey' => mb_strtolower($supLabel),
                         'unitCost' => $priceNum > 0 ? ('₱'.number_format($priceNum, 2)) : '—',
@@ -276,9 +287,22 @@
             </div>
         </div>
 
-        @if (! empty($canvass->canvass_review_note))
+        @php $canvassReviewImages = \App\Support\CanvassWorkflow::decodeReviewImages($canvass->canvass_review_images ?? null); @endphp
+        @if (! empty($canvass->canvass_review_note) || $canvassReviewImages !== [])
             <div class="mt-4 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-700">
-                <span class="font-semibold">School Administrator review note:</span> {{ $canvass->canvass_review_note }}
+                @if (! empty($canvass->canvass_review_note))
+                    <p><span class="font-semibold">Review note:</span> {{ $canvass->canvass_review_note }}</p>
+                @endif
+                @if ($canvassReviewImages !== [])
+                    <div class="mt-2.5 flex flex-wrap items-center gap-2">
+                        @foreach ($canvassReviewImages as $rImg)
+                            <a href="{{ $rImg['url'] }}" target="_blank" rel="noopener" class="inline-flex flex-col overflow-hidden rounded-lg border border-slate-200 bg-white shadow-xs transition hover:border-blue-400">
+                                <img src="{{ $rImg['url'] }}" alt="{{ $rImg['name'] }}" class="h-16 w-24 object-cover">
+                                <span class="max-w-[96px] truncate px-1.5 py-0.5 text-[10px] font-medium text-slate-600">{{ $rImg['name'] }}</span>
+                            </a>
+                        @endforeach
+                    </div>
+                @endif
             </div>
         @endif
     </div>
@@ -345,11 +369,30 @@
                         <span class="font-normal text-slate-500">· {{ $item->canvass_item_quantity }} {{ $item->uom_name ?: 'unit(s)' }}</span>
                     </h3>
                 </div>
+                @php
+                    $itemSt = (string) ($item->canvass_item_status ?? 'Pending');
+                    $itemBadgeStyle = match ($itemSt) {
+                        'Approved' => 'background:#ecfdf5;color:#047857;border-color:#a7f3d0;',
+                        'Rejected' => 'background:#fef2f2;color:#b91c1c;border-color:#fecaca;',
+                        'Returned' => 'background:#fff7ed;color:#c2410c;border-color:#fed7aa;',
+                        'Pending', 'For Review' => 'background:#fffbeb;color:#b45309;border-color:#fde68a;',
+                        default => 'background:#f1f5f9;color:#475569;border-color:#cbd5e1;',
+                    };
+                    $itemBadgeDot = match ($itemSt) {
+                        'Approved' => '#059669',
+                        'Rejected' => '#dc2626',
+                        'Returned' => '#ea580c',
+                        'Pending', 'For Review' => '#d97706',
+                        default => '#64748b',
+                    };
+                    $itemAmountSum = collect($item->comparison_offers ?? [])->sum(fn ($o) => (float) ($o->computed_total ?? 0));
+                @endphp
                 <span
-                    class="rounded-full px-2.5 py-0.5 text-xs font-semibold"
-                    style="{{ $item->canvass_item_status === 'Approved' ? 'background:#dcfce7;color:#166534;' : ($item->canvass_item_status === 'Rejected' ? 'background:#fee2e2;color:#991b1b;' : ($item->canvass_item_status === 'Returned' ? 'background:#fef3c7;color:#92400e;' : 'background:#e2e8f0;color:#334155;')) }}"
+                    class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold"
+                    style="{{ $itemBadgeStyle }}"
                 >
-                    {{ $item->canvass_item_status }}
+                    <span class="h-1.5 w-1.5 rounded-full" style="background:{{ $itemBadgeDot }};"></span>
+                    {{ $itemSt }}
                 </span>
             </div>
 
@@ -359,9 +402,22 @@
                 </div>
             @endif
 
-            @if (! empty($item->canvass_item_review_note))
+            @php $itemReviewImages = \App\Support\CanvassWorkflow::decodeReviewImages($item->canvass_item_review_images ?? null); @endphp
+            @if (! empty($item->canvass_item_review_note) || $itemReviewImages !== [])
                 <div class="border-b border-amber-100 bg-amber-50/70 px-5 py-2.5 text-xs text-amber-900">
-                    <span class="font-semibold">Review note:</span> {{ $item->canvass_item_review_note }}
+                    @if (! empty($item->canvass_item_review_note))
+                        <p><span class="font-semibold">Review note:</span> {{ $item->canvass_item_review_note }}</p>
+                    @endif
+                    @if ($itemReviewImages !== [])
+                        <div class="mt-2 flex flex-wrap items-center gap-2">
+                            @foreach ($itemReviewImages as $rImg)
+                                <a href="{{ $rImg['url'] }}" target="_blank" rel="noopener" class="inline-flex flex-col overflow-hidden rounded-lg border border-amber-200 bg-white shadow-xs transition hover:border-amber-400">
+                                    <img src="{{ $rImg['url'] }}" alt="{{ $rImg['name'] }}" class="h-14 w-20 object-cover">
+                                    <span class="max-w-[80px] truncate px-1.5 py-0.5 text-[10px] font-medium text-slate-600">{{ $rImg['name'] }}</span>
+                                </a>
+                            @endforeach
+                        </div>
+                    @endif
                 </div>
             @endif
 
@@ -371,10 +427,10 @@
                         <tr>
                             <th class="px-5 py-2.5">Supplier</th>
                             <th class="px-4 py-2.5">Brand</th>
-                            <th class="px-4 py-2.5">Sold As</th>
-                            <th class="px-4 py-2.5 text-right">Offer Price</th>
-                            <th class="px-4 py-2.5 text-center">Offer Units</th>
-                            <th class="px-5 py-2.5 text-right">Estimated Total</th>
+                            <th class="px-4 py-2.5">Unit</th>
+                            <th class="px-4 py-2.5 text-right">Unit Cost</th>
+                            <th class="px-4 py-2.5 text-center">Qty</th>
+                            <th class="px-5 py-2.5 text-right">Amount</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-slate-100">
@@ -393,9 +449,9 @@
                                         <span class="text-slate-400">({{ rtrim(rtrim(number_format((float) $offer->offer_units_per_pack, 2), '0'), '.') }}/{{ $offer->offer_uom_name }})</span>
                                     @endif
                                 </td>
-                                <td class="px-4 py-3 text-right text-slate-800">₱{{ number_format((float) $offer->offer_unit_price, 2) }}</td>
-                                <td class="px-4 py-3 text-center text-slate-700">{{ $offer->computed_offer_units }}</td>
-                                <td class="px-5 py-3 text-right font-bold text-slate-900">
+                                <td class="px-4 py-3 text-right tabular-nums text-slate-800">₱{{ number_format((float) $offer->offer_unit_price, 2) }}</td>
+                                <td class="px-4 py-3 text-center tabular-nums text-slate-700">{{ $offer->computed_offer_units }}</td>
+                                <td class="px-5 py-3 text-right font-bold tabular-nums text-slate-900">
                                     ₱{{ number_format((float) $offer->computed_total, 2) }}
                                     @if ($offer->is_selected)
                                         <span class="ml-1.5 rounded-full px-2 py-0.5 text-[10px] font-semibold" style="background:#10b981;color:#ffffff;">Approved</span>
@@ -406,6 +462,12 @@
                             </tr>
                         @endforeach
                     </tbody>
+                    <tfoot class="border-t border-slate-200 bg-slate-50/70">
+                        <tr>
+                            <td colspan="5" class="px-4 py-2.5 text-right text-[11px] font-bold uppercase tracking-wider text-slate-600">Total Amount</td>
+                            <td class="px-5 py-2.5 text-right text-sm font-extrabold tabular-nums text-slate-900">₱{{ number_format((float) $itemAmountSum, 2) }}</td>
+                        </tr>
+                    </tfoot>
                 </table>
             </div>
         </div>
@@ -414,17 +476,33 @@
     {{-- Attachments & Purchaser Signature --}}
     <div class="no-print grid grid-cols-1 gap-5 md:grid-cols-2">
         <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <h3 class="text-sm font-semibold text-slate-900">Supporting Attachments</h3>
+            <h3 class="text-sm font-semibold text-slate-900">Canvass Attachments</h3>
             @if ($attachments->isEmpty())
                 <p class="mt-2 text-xs text-slate-400">No files attached.</p>
             @else
                 <ul class="mt-3 space-y-2">
                     @foreach ($attachments as $att)
-                        <li class="flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
-                            <a href="{{ route($routePrefix.'.canvass.attachments.download', $att->canvass_attachment_id) }}" class="truncate font-semibold text-blue-700 hover:underline">
+                        <li class="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
+                            <a
+                                href="{{ route($routePrefix.'.canvass.attachments.preview', $att->canvass_attachment_id) }}"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                class="min-w-0 flex-1 truncate font-semibold text-[#0025cc] hover:underline"
+                                title="Open in new tab"
+                            >
                                 {{ $att->canvass_attachment_original_name }}
                             </a>
-                            <span class="ml-2 shrink-0 text-slate-400">{{ number_format(($att->canvass_attachment_size ?? 0) / 1024, 1) }} KB</span>
+                            <div class="flex shrink-0 items-center gap-3">
+                                <span class="text-slate-400">{{ number_format(($att->canvass_attachment_size ?? 0) / 1024, 1) }} KB</span>
+                                <a
+                                    href="{{ route($routePrefix.'.canvass.attachments.preview', $att->canvass_attachment_id) }}"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    class="font-semibold text-[#0025cc] hover:underline"
+                                >
+                                    View
+                                </a>
+                            </div>
                         </li>
                     @endforeach
                 </ul>
@@ -486,17 +564,16 @@
                     <table class="ris-items-table">
                         <thead>
                             <tr>
-                                <th rowspan="2" class="ris-item-column">ITEM</th>
-                                <th rowspan="2" class="ris-brand-column">BRAND</th>
-                                <th rowspan="2" class="ris-unit-column">UNIT</th>
-                                <th rowspan="2" class="ris-supplier-column">SUPPLIER</th>
-                                <th colspan="2" class="ris-quantity-header">QUANTITY</th>
-                                <th rowspan="2" class="ris-unit-cost-column">UNIT COST</th>
-                                <th rowspan="2" class="ris-amount-column">AMOUNT</th>
+                                <th rowspan="2" class="ris-item-column" style="width: 20%;">ITEM</th>
+                                <th rowspan="2" class="ris-brand-column" style="width: 13%;">BRAND</th>
+                                <th rowspan="2" class="ris-unit-column" style="width: 11%;">UNIT</th>
+                                <th rowspan="2" class="ris-supplier-column" style="width: 20%;">SUPPLIER</th>
+                                <th class="ris-quantity-header" style="width: 10%;">QUANTITY</th>
+                                <th rowspan="2" class="ris-unit-cost-column" style="width: 13%;">UNIT COST</th>
+                                <th rowspan="2" class="ris-amount-column" style="width: 13%;">AMOUNT</th>
                             </tr>
                             <tr>
-                                <th class="ris-requested-column">REQUESTED</th>
-                                <th class="ris-issued-column">ISSUED</th>
+                                <th class="ris-requested-column" style="width: 10%;">REQUESTED</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -512,7 +589,6 @@
                                     @endif
                                     @if ($row['showItem'])
                                         <td rowspan="{{ $row['itemSpan'] }}" class="text-center">{{ $row['requested'] }}</td>
-                                        <td rowspan="{{ $row['itemSpan'] }}" class="text-center">&nbsp;</td>
                                     @endif
                                     <td class="text-right">{{ $row['unitCost'] }}</td>
                                     <td class="text-right">{{ $row['amount'] }}</td>
@@ -521,8 +597,8 @@
                         </tbody>
                         <tfoot>
                             <tr>
-                                <td colspan="7" class="ris-total-label">TOTAL AMOUNT</td>
-                                <td class="ris-total-value">₱{{ number_format((float) $lowestTotalSum, 2) }}</td>
+                                <td colspan="6" class="ris-total-label">TOTAL AMOUNT</td>
+                                <td class="ris-total-value">₱{{ number_format((float) $risPreviewAmountSum, 2) }}</td>
                             </tr>
                         </tfoot>
                     </table>

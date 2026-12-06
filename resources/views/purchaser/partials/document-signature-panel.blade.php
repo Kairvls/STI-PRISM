@@ -534,9 +534,18 @@
                 if (saveCurrentBtn) saveCurrentBtn.classList.add('hidden');
                 if (openPadLabel) openPadLabel.textContent = 'Redraw signature';
             } else {
+                var firstSavedBtn = savedList ? savedList.querySelector('.pur-doc-use-saved') : null;
+                if (firstSavedBtn) {
+                    applySignature('');
+                    suppressChange = false;
+                    firstSavedBtn.click();
+                    if (panel) panel.dispatchEvent(new CustomEvent('prism:sig-sync', { bubbles: true }));
+                    return;
+                }
                 applySignature('');
             }
             suppressChange = false;
+            if (panel) panel.dispatchEvent(new CustomEvent('prism:sig-sync', { bubbles: true }));
         },
         hasSignature: function () {
             var v = sigHidden ? String(sigHidden.value || '').trim() : '';

@@ -204,8 +204,8 @@
                 ],
                 'brands' => ['title' => 'Brands', 'icon' => 'tag'],
                 'items' => ['title' => 'Items', 'icon' => 'package'],
-                'uom' => ['title' => 'UOM', 'icon' => 'ruler'],
-                'categories' => ['title' => 'Categories', 'icon' => 'folders'],
+                'uom' => ['title' => 'Unit', 'icon' => 'ruler'],
+                'categories' => ['title' => 'Classifications', 'icon' => 'folders'],
                 'subcategories' => ['title' => 'Sub Categories', 'icon' => 'folder-tree'],
             ];
         @endphp
@@ -336,7 +336,7 @@
             ></i>
 
             <span>
-                RIS
+                Requisition Slip
             </span>
 
             @php
@@ -436,58 +436,23 @@
 
         </a>
 
-        @php
-            $boGroupActive = request()->routeIs('purchaser.bo*');
-            $activeBoPayment = $boGroupActive ? request('payment') : null;
-        @endphp
+        <a
+            href="{{ route('purchaser.bo.index') }}"
+            class="menu-item mt-1 {{ request()->routeIs('purchaser.bo*') ? 'active' : '' }}"
+        >
+            <i
+                data-lucide="package-x"
+                class="h-5 w-5"
+            ></i>
 
-        <div class="menu-group mt-1 {{ $boGroupActive ? 'is-open' : '' }}" data-menu-group>
-            <button
-                type="button"
-                class="menu-item menu-group-toggle {{ $boGroupActive ? 'active-parent' : '' }}"
-                data-menu-group-toggle
-                aria-expanded="{{ $boGroupActive ? 'true' : 'false' }}"
-            >
-                <i data-lucide="package-x" class="h-5 w-5"></i>
-                <span>Back Orders</span>
-                @if($menuCounts['back_orders'] > 0)
-                    <span class="{{ $navCount }}" title="{{ $menuCounts['back_orders'] }} not viewed yet">{{ $menuCounts['back_orders'] }}</span>
-                @endif
-                <i data-lucide="chevron-down" class="menu-group-chevron h-4 w-4"></i>
-            </button>
-            <div class="menu-sub" @if(! $boGroupActive) hidden @endif>
-                <a
-                    href="{{ route('purchaser.bo.index') }}"
-                    class="menu-sub-item {{ $boGroupActive && ! $activeBoPayment ? 'active' : '' }}"
-                >
-                    <i data-lucide="layers" class="h-4 w-4"></i>
-                    <span>All Back Orders</span>
-                    @if($menuCounts['back_orders'] > 0)
-                        <span class="{{ $navCount }}" title="{{ $menuCounts['back_orders'] }} not viewed yet">{{ $menuCounts['back_orders'] }}</span>
-                    @endif
-                </a>
-                <a
-                    href="{{ route('purchaser.bo.index', ['payment' => 'rfc']) }}"
-                    class="menu-sub-item {{ $activeBoPayment === 'rfc' ? 'active' : '' }}"
-                >
-                    <i data-lucide="clipboard-check" class="h-4 w-4"></i>
-                    <span>Direct / Installment</span>
-                    @if($menuCounts['back_orders_rfc'] > 0)
-                        <span class="{{ $navCount }}" title="{{ $menuCounts['back_orders_rfc'] }} not viewed yet">{{ $menuCounts['back_orders_rfc'] }}</span>
-                    @endif
-                </a>
-                <a
-                    href="{{ route('purchaser.bo.index', ['payment' => 'ca']) }}"
-                    class="menu-sub-item {{ $activeBoPayment === 'ca' ? 'active' : '' }}"
-                >
-                    <i data-lucide="banknote" class="h-4 w-4"></i>
-                    <span>Cash Advance</span>
-                    @if($menuCounts['back_orders_ca'] > 0)
-                        <span class="{{ $navCount }}" title="{{ $menuCounts['back_orders_ca'] }} not viewed yet">{{ $menuCounts['back_orders_ca'] }}</span>
-                    @endif
-                </a>
-            </div>
-        </div>
+            <span>
+                Back Orders
+            </span>
+
+            @if($menuCounts['back_orders'] > 0)
+                <span class="{{ $navCount }}" title="{{ $menuCounts['back_orders'] }} not viewed yet">{{ $menuCounts['back_orders'] }}</span>
+            @endif
+        </a>
 
         {{-- ===================================================== --}}
         {{-- LIQUIDATION REPORTS --}}

@@ -51,7 +51,8 @@
         </td>
         <td class="px-5 py-4">
             @include('accounting.partials.status-badge', [
-                'status' => $row->authority_purchase_status,
+                'status' => \App\Support\RisWorkflow::atpStatusLabel($row),
+                'doc' => 'atp',
                 'submitted' => $row->authority_purchase_submitted_at,
                 'revision' => $row->authority_purchase_rejection_reason,
             ])

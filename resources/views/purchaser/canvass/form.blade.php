@@ -114,10 +114,21 @@
     </div>
 
     @if ($mode === 'edit' && $canvass && $canvass->canvass_status === \App\Support\CanvassWorkflow::STATUS_RETURNED)
+        @php $returnedReviewImages = \App\Support\CanvassWorkflow::decodeReviewImages($canvass->canvass_review_images ?? null); @endphp
         <div class="rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4 text-sm text-amber-900">
-            <p class="font-semibold">Returned by School Administrator for revision</p>
+            <p class="font-semibold">Returned for revision</p>
             @if (! empty($canvass->canvass_review_note))
                 <p class="mt-1 text-xs">{{ $canvass->canvass_review_note }}</p>
+            @endif
+            @if ($returnedReviewImages !== [])
+                <div class="mt-3 flex flex-wrap items-center gap-2">
+                    @foreach ($returnedReviewImages as $rImg)
+                        <a href="{{ $rImg['url'] }}" target="_blank" rel="noopener" class="group inline-flex flex-col overflow-hidden rounded-lg border border-amber-200 bg-white shadow-xs transition hover:border-amber-400">
+                            <img src="{{ $rImg['url'] }}" alt="{{ $rImg['name'] }}" class="h-16 w-24 object-cover">
+                            <span class="max-w-[96px] truncate px-1.5 py-0.5 text-[10px] font-medium text-slate-600">{{ $rImg['name'] }}</span>
+                        </a>
+                    @endforeach
+                </div>
             @endif
         </div>
     @endif
@@ -196,27 +207,43 @@
             </div>
         </div>
 
-        {{-- ITEM SWITCHER (pills for 1-5 items, compact dropdown navigator for 6+ items) + ADD ITEM --}}
-        <div class="flex flex-wrap items-center justify-between gap-2.5">
-            {{-- Pills mode (1–4 items) --}}
-            <div x-show="items.length <= 4" class="flex flex-wrap items-center gap-2">
+        {{-- ITEM SWITCHER (auto-switches to compact dropdown before wrapping onto a 2nd line) + ADD ITEM --}}
+        <div
+            x-ref="itemNavBar"
+            x-init="
+                $nextTick(() => updateItemNavCompact());
+                if (typeof ResizeObserver !== 'undefined') {
+                    new ResizeObserver(() => updateItemNavCompact()).observe($refs.itemNavBar);
+                }
+            "
+            x-effect="items.map(it => (it.item_id || '') + ':' + (it.item_name || '') + ':' + (it.is_sole_source ? 1 : 0)).join('|'); $nextTick(() => updateItemNavCompact())"
+            class="flex items-center justify-between gap-2.5"
+        >
+            {{-- Pills mode (shown only when all pills fit on 1 line with action buttons) --}}
+            <div x-show="!itemNavCompact" x-ref="itemPillsRow" class="flex min-w-0 flex-nowrap items-center gap-2 overflow-hidden">
                 <template x-for="(itTab, tIdx) in items" :key="'item-tab-' + itTab._uid">
                     <button
                         type="button"
                         @click="activeItemIdx = tIdx"
-                        class="inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold shadow-xs transition"
-                        :style="activeItemIdx === tIdx
-                            ? 'border-color:#0025cc;background:#eff6ff;color:#0025cc;'
-                            : 'border-color:#e2e8f0;background:#ffffff;color:#475569;'"
+                        class="inline-flex shrink-0 items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold shadow-xs transition"
+                        :style="itemHasError(tIdx)
+                            ? (activeItemIdx === tIdx
+                                ? 'border-color:#dc2626;background:#fef2f2;color:#b91c1c;'
+                                : 'border-color:#fca5a5;background:#fef2f2;color:#b91c1c;')
+                            : (activeItemIdx === tIdx
+                                ? 'border-color:#0025cc;background:#eff6ff;color:#0025cc;'
+                                : 'border-color:#e2e8f0;background:#ffffff;color:#475569;')"
                     >
                         <span
                             class="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold"
-                            :style="isItemReady(itTab)
-                                ? 'background:#16a34a;color:#ffffff;'
-                                : (activeItemIdx === tIdx
-                                    ? 'background:#dbeafe;color:#0025cc;'
-                                    : 'background:#f1f5f9;color:#64748b;')"
-                            x-text="isItemReady(itTab) ? '✓' : (tIdx + 1)"
+                            :style="itemHasError(tIdx)
+                                ? 'background:#dc2626;color:#ffffff;'
+                                : (isItemReady(itTab)
+                                    ? 'background:#16a34a;color:#ffffff;'
+                                    : (activeItemIdx === tIdx
+                                        ? 'background:#dbeafe;color:#0025cc;'
+                                        : 'background:#f1f5f9;color:#64748b;'))"
+                            x-text="itemHasError(tIdx) ? '!' : (isItemReady(itTab) ? '✓' : (tIdx + 1))"
                         ></span>
                         <span
                             class="max-w-[160px] truncate"
@@ -244,11 +271,11 @@
                 </template>
             </div>
 
-            {{-- Compact Dropdown Navigator mode (5+ items) --}}
+            {{-- Compact Dropdown Navigator mode (when pills would overflow or 5+ items) --}}
             <div
-                x-show="items.length > 4"
+                x-show="itemNavCompact"
                 x-cloak
-                class="flex flex-wrap items-center gap-2"
+                class="flex min-w-0 items-center gap-2"
                 x-data="{ navOpen: false }"
                 @click.outside="navOpen = false"
                 @keydown.escape.window="navOpen = false"
@@ -292,9 +319,8 @@
                         </span>
                     </button>
 
+                    <template x-if="navOpen">
                     <div
-                        x-show="navOpen"
-                        x-cloak
                         class="absolute left-0 z-40 mt-1.5 w-72 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl"
                     >
                         <div class="flex items-center justify-between border-b border-slate-100 bg-slate-50 px-3.5 py-2 text-[11px] font-bold text-slate-600">
@@ -344,6 +370,7 @@
                             </template>
                         </div>
                     </div>
+                    </template>
                 </div>
 
                 <button
@@ -363,7 +390,7 @@
                 ></span>
             </div>
 
-            <div class="flex shrink-0 items-center gap-2">
+            <div x-ref="itemActionsRow" class="flex shrink-0 items-center gap-2">
                 <button
                     type="button"
                     x-show="items.length > 1 && canRemoveItem(items[activeItemIdx])"
@@ -491,14 +518,21 @@
                                     @click="if (!isItemLocked(item)) { open = !open; if (open) $nextTick(() => $refs.itemSearch?.focus()); }"
                                     class="flex w-full items-center justify-between rounded-xl border border-slate-300 px-3 py-2 text-left text-sm outline-none transition focus:border-blue-500 disabled:cursor-not-allowed"
                                     :class="isItemLocked(item) ? 'bg-slate-50 text-slate-600' : (item.item_id ? 'bg-white text-slate-900' : 'bg-white text-slate-400')"
+                                    :style="itemFieldError(iIdx, 'item') ? 'border-color:#dc2626;' : ''"
                                 >
                                     <span class="truncate" x-text="itemDisplayName(item) || 'Select an item'"></span>
                                     <svg class="ml-2 h-4 w-4 shrink-0 text-slate-400" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd"/></svg>
                                 </button>
+                                <p
+                                    x-show="itemFieldError(iIdx, 'item')"
+                                    x-text="itemFieldError(iIdx, 'item')"
+                                    :data-canvass-error-active="itemFieldError(iIdx, 'item') ? '1' : '0'"
+                                    class="mt-1 text-xs font-semibold"
+                                    style="color: #dc2626;"
+                                ></p>
 
+                                <template x-if="open">
                                 <div
-                                    x-cloak
-                                    x-show="open"
                                     class="absolute left-0 right-0 z-40 mt-1.5 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl"
                                 >
                                     <div class="border-b border-slate-100 p-2.5">
@@ -551,16 +585,17 @@
                                         <p x-show="err" x-text="err" class="mt-1 text-[11px] font-medium text-rose-600"></p>
                                     </div>
                                 </div>
+                                </template>
                             </div>
 
-                            {{-- UOM SEARCHABLE + QUICK-ADD DROPDOWN --}}
+                            {{-- UNIT SEARCHABLE + QUICK-ADD DROPDOWN --}}
                             <div
                                 class="relative"
                                 x-data="{ open: false, q: '', newName: '', busy: false, err: '' }"
                                 @click.outside="open = false"
                                 @keydown.escape.window="open = false"
                             >
-                                <label class="mb-1.5 block text-xs font-medium text-slate-600">UOM <span style="color: #dc2626;">*</span></label>
+                                <label class="mb-1.5 block text-xs font-medium text-slate-600">Unit <span style="color: #dc2626;">*</span></label>
                                 <input type="hidden" :name="`items[${iIdx}][uom_id]`" :value="item.uom_id">
                                 <button
                                     type="button"
@@ -568,14 +603,21 @@
                                     @click="if (!isItemLocked(item)) { open = !open; if (open) $nextTick(() => $refs.uomSearch?.focus()); }"
                                     class="flex w-full items-center justify-between rounded-xl border border-slate-300 px-3 py-2 text-left text-sm outline-none transition focus:border-blue-500 disabled:cursor-not-allowed"
                                     :class="isItemLocked(item) ? 'bg-slate-50 text-slate-600' : (item.uom_id ? 'bg-white text-slate-900' : 'bg-white text-slate-400')"
+                                    :style="itemFieldError(iIdx, 'uom') ? 'border-color:#dc2626;' : ''"
                                 >
                                     <span class="truncate" x-text="item.uom_id ? uomName(item.uom_id) : 'Select unit'"></span>
                                     <svg class="ml-2 h-4 w-4 shrink-0 text-slate-400" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd"/></svg>
                                 </button>
+                                <p
+                                    x-show="itemFieldError(iIdx, 'uom')"
+                                    x-text="itemFieldError(iIdx, 'uom')"
+                                    :data-canvass-error-active="itemFieldError(iIdx, 'uom') ? '1' : '0'"
+                                    class="mt-1 text-xs font-semibold"
+                                    style="color: #dc2626;"
+                                ></p>
 
+                                <template x-if="open">
                                 <div
-                                    x-cloak
-                                    x-show="open"
                                     class="absolute left-0 right-0 z-40 mt-1.5 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl"
                                 >
                                     <div class="border-b border-slate-100 p-2.5">
@@ -625,6 +667,7 @@
                                         <p x-show="err" x-text="err" class="mt-1 text-[11px] font-medium text-rose-600"></p>
                                     </div>
                                 </div>
+                                </template>
                             </div>
 
                             <div>
@@ -639,7 +682,15 @@
                                     placeholder="e.g. 5"
                                     class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-500"
                                     :class="isItemLocked(item) ? 'cursor-not-allowed bg-slate-50 text-slate-600' : 'bg-white text-slate-900'"
+                                    :style="itemFieldError(iIdx, 'quantity') ? 'border-color:#dc2626;' : ''"
                                 >
+                                <p
+                                    x-show="itemFieldError(iIdx, 'quantity')"
+                                    x-text="itemFieldError(iIdx, 'quantity')"
+                                    :data-canvass-error-active="itemFieldError(iIdx, 'quantity') ? '1' : '0'"
+                                    class="mt-1 text-xs font-semibold"
+                                    style="color: #dc2626;"
+                                ></p>
                             </div>
                         </div>
                     </div>
@@ -666,7 +717,7 @@
                                             ? 'border-color:#f59e0b;background:#fffbeb;color:#b45309;'
                                             : 'border-color:#cbd5e1;background:#ffffff;color:#475569;')"
                                     :title="!canToggleSoleSource(item)
-                                        ? 'Disabled because more than 1 supplier is filled — clear or remove extra suppliers to use Sole Source'
+                                        ? 'Item is locked'
                                         : 'Allow 1 supplier for exclusive distributor / sole-source items (requires justification)'"
                                 >
                                     <input
@@ -717,8 +768,24 @@
                                 placeholder="Explain why only 1 supplier is available (e.g., exclusive distributor, proprietary brand/part, urgent local availability)..."
                                 class="w-full rounded-lg border border-amber-300 px-3 py-2 text-xs outline-none focus:border-amber-500"
                                 :class="isItemLocked(item) ? 'cursor-not-allowed bg-amber-50/70 text-slate-600' : 'bg-white text-slate-900'"
+                                :style="itemFieldError(iIdx, 'sole_source_reason') ? 'border-color:#dc2626;' : ''"
                             ></textarea>
+                            <p
+                                x-show="itemFieldError(iIdx, 'sole_source_reason')"
+                                x-text="itemFieldError(iIdx, 'sole_source_reason')"
+                                :data-canvass-error-active="itemFieldError(iIdx, 'sole_source_reason') ? '1' : '0'"
+                                class="mt-1 text-xs font-semibold"
+                                style="color: #dc2626;"
+                            ></p>
                         </div>
+
+                        <p
+                            x-show="itemFieldError(iIdx, 'suppliers_count')"
+                            x-text="itemFieldError(iIdx, 'suppliers_count')"
+                            :data-canvass-error-active="itemFieldError(iIdx, 'suppliers_count') ? '1' : '0'"
+                            class="mb-2.5 text-xs font-semibold"
+                            style="color: #dc2626;"
+                        ></p>
 
                         {{-- Supplier Carousel Tabs with Completion Indicators --}}
                         <div class="mb-3 flex flex-wrap items-center gap-2">
@@ -727,18 +794,22 @@
                                     type="button"
                                     @click="item.activeSupplierIdx = tIdx"
                                     class="inline-flex items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-semibold transition"
-                                    :style="item.activeSupplierIdx === tIdx
-                                        ? 'border-color:#0025cc;background:#eff6ff;color:#0025cc;'
-                                        : 'border-color:#e2e8f0;background:#ffffff;color:#475569;'"
+                                    :style="supHasError(iIdx, tIdx)
+                                        ? (item.activeSupplierIdx === tIdx
+                                            ? 'border-color:#dc2626;background:#fef2f2;color:#b91c1c;'
+                                            : 'border-color:#fca5a5;background:#fef2f2;color:#b91c1c;')
+                                        : (item.activeSupplierIdx === tIdx
+                                            ? 'border-color:#0025cc;background:#eff6ff;color:#0025cc;'
+                                            : 'border-color:#e2e8f0;background:#ffffff;color:#475569;')"
                                 >
                                     <span
                                         class="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[10px] font-bold"
-                                        :style="supplierStatus(item, supTab) === 'valid'
-                                            ? 'background:#16a34a;color:#ffffff;'
-                                            : (supplierStatus(item, supTab) === 'error'
-                                                ? 'background:#dc2626;color:#ffffff;'
+                                        :style="supHasError(iIdx, tIdx) || supplierStatus(item, supTab) === 'error'
+                                            ? 'background:#dc2626;color:#ffffff;'
+                                            : (supplierStatus(item, supTab) === 'valid'
+                                                ? 'background:#16a34a;color:#ffffff;'
                                                 : 'background:#e2e8f0;color:#64748b;')"
-                                        x-text="supplierStatus(item, supTab) === 'valid' ? '✓' : (supplierStatus(item, supTab) === 'error' ? '!' : (tIdx + 1))"
+                                        x-text="(supHasError(iIdx, tIdx) || supplierStatus(item, supTab) === 'error') ? '!' : (supplierStatus(item, supTab) === 'valid' ? '✓' : (tIdx + 1))"
                                     ></span>
                                     <span class="max-w-[160px] truncate" x-text="supTab.supplier_id ? ('Supplier ' + (tIdx + 1) + ' · ' + supplierName(supTab.supplier_id)) : ('Supplier ' + (tIdx + 1))"></span>
                                 </button>
@@ -778,14 +849,21 @@
                                                 @click="if (!isItemLocked(item)) { open = !open; if (open) $nextTick(() => $refs.supSearch?.focus()); }"
                                                 class="flex w-full items-center justify-between rounded-xl border border-slate-300 px-3 py-2 text-left text-sm outline-none transition focus:border-blue-500 disabled:cursor-not-allowed"
                                                 :class="isItemLocked(item) ? 'bg-slate-50 text-slate-600' : (sup.supplier_id ? 'bg-white text-slate-900' : 'bg-white text-slate-400')"
+                                                :style="supFieldError(iIdx, sIdx, 'supplier_id') ? 'border-color:#dc2626;' : ''"
                                             >
                                                 <span class="truncate" x-text="sup.supplier_id ? supplierName(sup.supplier_id) : 'Select supplier'"></span>
                                                 <svg class="ml-2 h-4 w-4 shrink-0 text-slate-400" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd"/></svg>
                                             </button>
+                                            <p
+                                                x-show="supFieldError(iIdx, sIdx, 'supplier_id')"
+                                                x-text="supFieldError(iIdx, sIdx, 'supplier_id')"
+                                                :data-canvass-error-active="supFieldError(iIdx, sIdx, 'supplier_id') ? '1' : '0'"
+                                                class="mt-1 text-xs font-semibold"
+                                                style="color: #dc2626;"
+                                            ></p>
 
+                                            <template x-if="open">
                                             <div
-                                                x-cloak
-                                                x-show="open"
                                                 class="absolute left-0 right-0 z-40 mt-1.5 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl"
                                             >
                                                 <div class="border-b border-slate-100 p-2.5">
@@ -831,6 +909,7 @@
                                                     </button>
                                                 </div>
                                             </div>
+                                            </template>
 
                                             <template x-if="supplierWarning(sup.supplier_id)">
                                                 <p class="mt-1 text-[11px] font-medium text-amber-700" x-text="supplierWarning(sup.supplier_id)"></p>
@@ -853,14 +932,21 @@
                                                 @click="if (!isItemLocked(item)) { open = !open; if (open) $nextTick(() => $refs.pmSearch?.focus()); }"
                                                 class="flex w-full items-center justify-between rounded-xl border border-slate-300 px-3 py-2 text-left text-sm outline-none transition focus:border-blue-500 disabled:cursor-not-allowed"
                                                 :class="isItemLocked(item) ? 'bg-slate-50 text-slate-600' : (sup.payment_method ? 'bg-white text-slate-900' : 'bg-white text-slate-400')"
+                                                :style="supFieldError(iIdx, sIdx, 'payment_method') ? 'border-color:#dc2626;' : ''"
                                             >
                                                 <span class="truncate" x-text="paymentMethodLabel(sup.payment_method)"></span>
                                                 <svg class="ml-2 h-4 w-4 shrink-0 text-slate-400" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd"/></svg>
                                             </button>
+                                            <p
+                                                x-show="supFieldError(iIdx, sIdx, 'payment_method')"
+                                                x-text="supFieldError(iIdx, sIdx, 'payment_method')"
+                                                :data-canvass-error-active="supFieldError(iIdx, sIdx, 'payment_method') ? '1' : '0'"
+                                                class="mt-1 text-xs font-semibold"
+                                                style="color: #dc2626;"
+                                            ></p>
 
+                                            <template x-if="open">
                                             <div
-                                                x-cloak
-                                                x-show="open"
                                                 class="absolute left-0 right-0 z-40 mt-1.5 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl"
                                             >
                                                 <div class="border-b border-slate-100 p-2.5">
@@ -905,6 +991,7 @@
                                                     </button>
                                                 </div>
                                             </div>
+                                            </template>
 
                                             <p x-show="sup.payment_method" class="mt-1 text-[11px] text-slate-500" x-text="paymentMethodHint(sup.payment_method)"></p>
                                         </div>
@@ -927,7 +1014,7 @@
                                                     </button>
                                                 </div>
 
-                                                <div class="grid grid-cols-1 items-end gap-3 sm:grid-cols-12">
+                                                <div class="grid grid-cols-1 items-start gap-3 sm:grid-cols-12">
                                                     {{-- BRAND SEARCHABLE + QUICK-ADD DROPDOWN --}}
                                                     <div
                                                         class="relative sm:col-span-5"
@@ -943,14 +1030,21 @@
                                                             @click="if (!isItemLocked(item)) { open = !open; if (open) $nextTick(() => $refs.brandSearch?.focus()); }"
                                                             class="flex w-full items-center justify-between rounded-xl border border-slate-300 px-3 py-2 text-left text-sm outline-none transition focus:border-blue-500 disabled:cursor-not-allowed"
                                                             :class="isItemLocked(item) ? 'bg-slate-50 text-slate-600' : (offer.brand_id ? 'bg-white text-slate-900' : 'bg-white text-slate-400')"
+                                                            :style="offerFieldError(iIdx, sIdx, oIdx, 'brand_id') ? 'border-color:#dc2626;' : ''"
                                                         >
                                                             <span class="truncate" x-text="offer.brand_id ? brandName(offer.brand_id) : 'Select brand'"></span>
                                                             <svg class="ml-2 h-4 w-4 shrink-0 text-slate-400" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd"/></svg>
                                                         </button>
+                                                        <p
+                                                            x-show="offerFieldError(iIdx, sIdx, oIdx, 'brand_id')"
+                                                            x-text="offerFieldError(iIdx, sIdx, oIdx, 'brand_id')"
+                                                            :data-canvass-error-active="offerFieldError(iIdx, sIdx, oIdx, 'brand_id') ? '1' : '0'"
+                                                            class="mt-1 text-xs font-semibold"
+                                                            style="color: #dc2626;"
+                                                        ></p>
 
+                                                        <template x-if="open">
                                                         <div
-                                                            x-cloak
-                                                            x-show="open"
                                                             class="absolute left-0 right-0 z-40 mt-1.5 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl"
                                                         >
                                                             <div class="border-b border-slate-100 p-2.5">
@@ -1003,9 +1097,10 @@
                                                                 <p x-show="err" x-text="err" class="mt-1 text-[11px] font-medium text-rose-600"></p>
                                                             </div>
                                                         </div>
+                                                        </template>
                                                     </div>
 
-                                                    {{-- SOLD AS (UNIT) SEARCHABLE + QUICK-ADD DROPDOWN --}}
+                                                    {{-- UNIT SEARCHABLE + QUICK-ADD DROPDOWN --}}
                                                     <div
                                                         class="relative sm:col-span-3"
                                                         x-data="{ open: false, q: '', newName: '', busy: false, err: '' }"
@@ -1020,14 +1115,21 @@
                                                             @click="if (!isItemLocked(item)) { open = !open; if (open) $nextTick(() => $refs.soldAsSearch?.focus()); }"
                                                             class="flex w-full items-center justify-between rounded-xl border border-slate-300 px-3 py-2 text-left text-sm outline-none transition focus:border-blue-500 disabled:cursor-not-allowed"
                                                             :class="isItemLocked(item) ? 'bg-slate-50 text-slate-600' : (offer.offer_uom_id ? 'bg-white text-slate-900' : 'bg-white text-slate-400')"
+                                                            :style="offerFieldError(iIdx, sIdx, oIdx, 'offer_uom_id') ? 'border-color:#dc2626;' : ''"
                                                         >
-                                                            <span class="truncate" x-text="offer.offer_uom_id ? uomName(offer.offer_uom_id) : 'Unit'"></span>
+                                                            <span class="truncate" x-text="offer.offer_uom_id ? uomName(offer.offer_uom_id) : 'Select unit'"></span>
                                                             <svg class="ml-2 h-4 w-4 shrink-0 text-slate-400" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd"/></svg>
                                                         </button>
+                                                        <p
+                                                            x-show="offerFieldError(iIdx, sIdx, oIdx, 'offer_uom_id')"
+                                                            x-text="offerFieldError(iIdx, sIdx, oIdx, 'offer_uom_id')"
+                                                            :data-canvass-error-active="offerFieldError(iIdx, sIdx, oIdx, 'offer_uom_id') ? '1' : '0'"
+                                                            class="mt-1 text-xs font-semibold"
+                                                            style="color: #dc2626;"
+                                                        ></p>
 
+                                                        <template x-if="open">
                                                         <div
-                                                            x-cloak
-                                                            x-show="open"
                                                             class="absolute left-0 right-0 z-40 mt-1.5 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl"
                                                         >
                                                             <div class="border-b border-slate-100 p-2.5">
@@ -1079,10 +1181,11 @@
                                                                 <p x-show="err" x-text="err" class="mt-1 text-[11px] font-medium text-rose-600"></p>
                                                             </div>
                                                         </div>
+                                                        </template>
                                                     </div>
 
                                                     <div class="sm:col-span-4">
-                                                        <label class="mb-1.5 block text-xs font-medium text-slate-600">Price per offer unit <span style="color: #dc2626;">*</span></label>
+                                                        <label class="mb-1.5 block text-xs font-medium text-slate-600">Unit cost <span style="color: #dc2626;">*</span></label>
                                                         <input
                                                             type="number"
                                                             min="0"
@@ -1093,11 +1196,19 @@
                                                             placeholder="0.00"
                                                             class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-500"
                                                             :class="isItemLocked(item) ? 'cursor-not-allowed bg-slate-50 text-slate-600' : 'bg-white text-slate-900'"
+                                                            :style="offerFieldError(iIdx, sIdx, oIdx, 'unit_price') ? 'border-color:#dc2626;' : ''"
                                                         >
+                                                        <p
+                                                            x-show="offerFieldError(iIdx, sIdx, oIdx, 'unit_price')"
+                                                            x-text="offerFieldError(iIdx, sIdx, oIdx, 'unit_price')"
+                                                            :data-canvass-error-active="offerFieldError(iIdx, sIdx, oIdx, 'unit_price') ? '1' : '0'"
+                                                            class="mt-1 text-xs font-semibold"
+                                                            style="color: #dc2626;"
+                                                        ></p>
                                                     </div>
                                                 </div>
 
-                                                {{-- Conditional units-per-pack conversion when Sold as differs from Item UOM --}}
+                                                {{-- Conditional units-per-pack conversion when Offer Unit differs from Item Unit --}}
                                                 <div
                                                     x-show="item.uom_id && offer.offer_uom_id && offer.offer_uom_id !== item.uom_id"
                                                     class="mt-3 rounded-lg border border-blue-100 bg-blue-50/60 px-3 py-2.5"
@@ -1115,16 +1226,25 @@
                                                             :readonly="isItemLocked(item)"
                                                             class="w-28 rounded-lg border border-blue-200 px-2.5 py-1 text-sm outline-none focus:border-blue-500"
                                                             :class="isItemLocked(item) ? 'cursor-not-allowed bg-slate-50 text-slate-600' : 'bg-white text-slate-900'"
+                                                            :style="offerFieldError(iIdx, sIdx, oIdx, 'units_per_pack') ? 'border-color:#dc2626;' : ''"
                                                         >
                                                     </div>
+                                                    <p
+                                                        x-show="offerFieldError(iIdx, sIdx, oIdx, 'units_per_pack')"
+                                                        x-text="offerFieldError(iIdx, sIdx, oIdx, 'units_per_pack')"
+                                                        :data-canvass-error-active="offerFieldError(iIdx, sIdx, oIdx, 'units_per_pack') ? '1' : '0'"
+                                                        class="mt-1 text-xs font-semibold"
+                                                        style="color: #dc2626;"
+                                                    ></p>
                                                 </div>
                                                 <template x-if="!item.uom_id || !offer.offer_uom_id || offer.offer_uom_id === item.uom_id">
                                                     <input type="hidden" :name="`items[${iIdx}][suppliers][${sIdx}][offers][${oIdx}][units_per_pack]`" value="1">
                                                 </template>
 
-                                                {{-- Duplicate Brand + Sold-as warning --}}
+                                                {{-- Duplicate Brand + Unit warning --}}
                                                 <p
                                                     x-show="isDuplicateOffer(sup, oIdx)"
+                                                    :data-canvass-error-active="isDuplicateOffer(sup, oIdx) ? '1' : '0'"
                                                     class="mt-2 text-xs font-semibold"
                                                     style="color: #dc2626;"
                                                 >
@@ -1132,8 +1252,11 @@
                                                 </p>
 
                                                 {{-- Live estimate bar --}}
-                                                <div class="mt-3 flex items-center justify-between rounded-xl border border-slate-200/70 bg-white px-3.5 py-2 text-xs">
-                                                    <span class="text-slate-500">Estimated quantity and total</span>
+                                                <div class="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/70 bg-white px-3.5 py-2 text-xs">
+                                                    <span class="text-slate-500">
+                                                        <span>Estimated total</span>
+                                                        <span x-show="offerEstimateNote(item, offer)" class="ml-1 text-[11px] text-slate-400" x-text="offerEstimateNote(item, offer)"></span>
+                                                    </span>
                                                     <span class="font-bold tabular-nums text-slate-900" x-text="offerEstimateText(item, offer)"></span>
                                                 </div>
                                             </div>
@@ -1156,9 +1279,9 @@
                             </template>
                         </div>
 
-                        {{-- Live Compact Price Comparison Strip --}}
+                        {{-- Live Compact Price Comparison Strip (hidden for Sole Source) --}}
                         <div
-                            x-show="itemComparisonSummary(item).length > 0"
+                            x-show="!item.is_sole_source && itemComparisonSummary(item).length > 0"
                             x-cloak
                             class="mt-3 rounded-xl border border-slate-200 bg-slate-50/80 px-4 py-3"
                         >
@@ -1196,8 +1319,8 @@
                             </div>
                         </div>
 
-                        {{-- Supplier Carousel Prev / Next Controls --}}
-                        <div class="mt-3 flex items-center justify-between gap-3">
+                        {{-- Supplier Carousel Prev / Next Controls (hidden for Sole Source) --}}
+                        <div x-show="!item.is_sole_source" class="mt-3 flex items-center justify-between gap-3">
                             <button
                                 type="button"
                                 @click="if (item.activeSupplierIdx > 0) item.activeSupplierIdx--"
@@ -1256,8 +1379,8 @@
                     >Required</span>
                     <span
                         class="inline-flex items-center rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-semibold"
-                        :class="totalAttachmentCount() >= 5 ? 'text-blue-700' : 'text-slate-600'"
-                        x-text="totalAttachmentCount() + ' / 5 files'"
+                        :class="totalAttachmentCount() > 0 ? 'text-blue-700' : 'text-slate-600'"
+                        x-text="totalAttachmentCount() + (totalAttachmentCount() === 1 ? ' file' : ' files')"
                     ></span>
                 </div>
 
@@ -1285,7 +1408,7 @@
                         class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 outline-none focus:border-blue-500"
                         :style="purposeError ? 'border-color:#dc2626;' : ''"
                     ></textarea>
-                    <p x-show="purposeError" x-text="purposeError" class="mt-1 text-xs font-semibold" style="color: #dc2626;"></p>
+                    <p x-show="purposeError" x-text="purposeError" :data-canvass-error-active="purposeError ? '1' : '0'" class="mt-1 text-xs font-semibold" style="color: #dc2626;"></p>
                     <label class="mb-1.5 mt-1 block text-xs font-semibold text-slate-700">Note: <span class="font-normal text-slate-500">Carries into RIS</span></label>
                 </div>
 
@@ -1294,33 +1417,82 @@
                         <label class="block text-xs font-semibold text-slate-700">Canvass Attachments <span class="font-normal text-slate-500">(Quotations)</span> <span style="color: #dc2626;">*</span></label>
                         <span
                             class="text-xs font-semibold"
-                            :class="totalAttachmentCount() >= 5 ? 'text-blue-700' : 'text-slate-500'"
-                            x-text="totalAttachmentCount() + ' / 5 files'"
+                            :class="totalAttachmentCount() > 0 ? 'text-blue-700' : 'text-slate-500'"
+                            x-text="totalAttachmentCount() + (totalAttachmentCount() === 1 ? ' file' : ' files')"
                         ></span>
                     </div>
+                    {{-- Hidden submitted input (always enabled so all attached files submit) --}}
                     <input
                         type="file"
                         x-ref="attachmentsInput"
                         name="canvass_attachments[]"
                         multiple
-                        :disabled="totalAttachmentCount() >= 5"
+                        class="hidden"
+                    >
+                    {{-- Separate multi-file picker (reset after each pick so users can add files repeatedly) --}}
+                    <input
+                        type="file"
+                        x-ref="attachmentsPicker"
+                        multiple
                         accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.gif,.webp,.bmp,.tiff,.avif,.heic"
                         @change="addAttachments($event)"
-                        class="block w-full cursor-pointer rounded-xl border border-slate-300 bg-white text-xs text-slate-700 file:mr-3 file:cursor-pointer file:border-0 file:border-r file:border-slate-300 file:bg-slate-50 file:px-3.5 file:py-2 file:text-xs file:font-semibold file:text-slate-700 hover:file:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50"
-                        :style="attachmentError ? 'border-color:#dc2626;' : ''"
+                        class="hidden"
                     >
+                    <div
+                        class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 transition hover:border-slate-400"
+                        :style="attachmentError ? 'border-color:#dc2626;' : ''"
+                        @dragover.prevent
+                        @drop.prevent="if ($event.dataTransfer && $event.dataTransfer.files) addAttachments({ target: { files: $event.dataTransfer.files } })"
+                    >
+                        <div class="flex min-w-0 items-center gap-2.5">
+                            <button
+                                type="button"
+                                @click="$refs.attachmentsPicker && $refs.attachmentsPicker.click()"
+                                class="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100"
+                            >
+                                <span x-text="totalAttachmentCount() > 0 ? '+ Add More Files' : 'Choose Files'"></span>
+                            </button>
+                            <span
+                                class="truncate text-xs text-slate-500"
+                                x-text="selectedAttachments.length > 0
+                                    ? (selectedAttachments.length + (selectedAttachments.length === 1 ? ' new file ready' : ' new files ready') + ' · Click any file below to preview in a new tab')
+                                    : 'Select multiple files at once or drag & drop'"
+                            ></span>
+                        </div>
+                        <span
+                            x-show="totalAttachmentCount() > 0"
+                            x-cloak
+                            class="shrink-0 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-[11px] font-bold text-[#0025cc]"
+                            x-text="totalAttachmentCount() + (totalAttachmentCount() === 1 ? ' file' : ' files')"
+                        ></span>
+                    </div>
                     <p class="mt-1.5 text-[11px] text-slate-500">
-                        PDF, Word, or common image files (JPG, PNG, GIF, WEBP, BMP, TIFF, AVIF, HEIC) · At least 1 file required · Up to 5 files · 2 MB per file, 7 MB total.
+                        PDF, Word, or common image files (JPG, PNG, GIF, WEBP, BMP, TIFF, AVIF, HEIC) · At least 1 file required · Max 5 MB per file (50 MB total).
                     </p>
-                    <p x-show="attachmentError" x-text="attachmentError" class="mt-1.5 text-xs font-semibold" style="color: #dc2626;"></p>
+                    <p x-show="attachmentError" x-text="attachmentError" :data-canvass-error-active="attachmentError ? '1' : '0'" class="mt-1.5 text-xs font-semibold" style="color: #dc2626;"></p>
 
                     <template x-if="selectedAttachments.length > 0">
                         <ul class="mt-3 space-y-1.5">
                             <template x-for="(file, fIdx) in selectedAttachments" :key="file.name + '-' + file.size + '-' + fIdx">
                                 <li class="flex items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs">
-                                    <span class="min-w-0 truncate font-medium text-slate-800" x-text="file.name"></span>
+                                    <a
+                                        :href="selectedAttachmentUrls[fIdx] || '#'"
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        class="min-w-0 truncate font-semibold text-[#0025cc] hover:underline"
+                                        title="Open in new tab"
+                                        x-text="file.name"
+                                    ></a>
                                     <div class="flex shrink-0 items-center gap-3">
                                         <span class="text-slate-400" x-text="formatFileSize(file.size)"></span>
+                                        <a
+                                            :href="selectedAttachmentUrls[fIdx] || '#'"
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            class="font-semibold text-[#0025cc] hover:underline"
+                                        >
+                                            View
+                                        </a>
                                         <button
                                             type="button"
                                             @click="removeSelectedAttachment(fIdx)"
@@ -1341,10 +1513,24 @@
                         <p class="text-xs font-semibold text-slate-700">Existing files ({{ $attachments->count() }})</p>
                         @foreach ($attachments as $att)
                             <div class="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs" data-existing-att-row="{{ $att->canvass_attachment_id }}">
-                                <a href="{{ route($routePrefix.'.canvass.attachments.download', $att->canvass_attachment_id) }}" class="min-w-0 flex-1 truncate font-medium text-blue-700 hover:underline">
+                                <a
+                                    href="{{ route($routePrefix.'.canvass.attachments.preview', $att->canvass_attachment_id) }}"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    class="min-w-0 flex-1 truncate font-semibold text-[#0025cc] hover:underline"
+                                    title="Open in new tab"
+                                >
                                     {{ $att->canvass_attachment_original_name }}
                                 </a>
                                 <span class="shrink-0 text-slate-400">{{ number_format(($att->canvass_attachment_size ?? 0) / 1024, 1) }} KB</span>
+                                <a
+                                    href="{{ route($routePrefix.'.canvass.attachments.preview', $att->canvass_attachment_id) }}"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    class="shrink-0 font-semibold text-[#0025cc] hover:underline"
+                                >
+                                    View
+                                </a>
                                 <button
                                     type="button"
                                     onclick="deleteExistingCanvassAttachment('{{ route($routePrefix.'.canvass.attachments.destroy', $att->canvass_attachment_id) }}', {{ (int) $att->canvass_attachment_id }}, this)"
@@ -1404,11 +1590,13 @@
                             style="background:#ecfdf5;color:#059669;"
                         >✓ Ready</span>
                     </div>
-                    <span
-                        x-show="!signatureData"
-                        class="inline-flex items-center rounded-md px-2.5 py-1 text-xs font-semibold"
-                        style="background:#fffbeb;color:#b45309;"
-                    >Required before submitting</span>
+                    <template x-if="!signatureData">
+                        <span
+                            :data-canvass-error-active="validationAttempted ? '1' : '0'"
+                            class="inline-flex items-center rounded-md px-2.5 py-1 text-xs font-semibold"
+                            :style="validationAttempted ? 'background:#fef2f2;color:#dc2626;' : 'background:#fffbeb;color:#b45309;'"
+                        >Required before submitting</span>
+                    </template>
                 </div>
 
                 <div class="flex flex-wrap items-center gap-2">
@@ -1555,20 +1743,20 @@
                             </div>
                         </div>
 
+                        <template x-if="previewModalOpen">
                         <table class="ris-items-table">
                             <thead>
                                 <tr>
-                                    <th rowspan="2" class="ris-item-column">ITEM</th>
-                                    <th rowspan="2" class="ris-brand-column">BRAND</th>
-                                    <th rowspan="2" class="ris-unit-column">UNIT</th>
-                                    <th rowspan="2" class="ris-supplier-column">SUPPLIER</th>
-                                    <th colspan="2" class="ris-quantity-header">QUANTITY</th>
-                                    <th rowspan="2" class="ris-unit-cost-column">UNIT COST</th>
-                                    <th rowspan="2" class="ris-amount-column">AMOUNT</th>
+                                    <th rowspan="2" class="ris-item-column" style="width: 20%;">ITEM</th>
+                                    <th rowspan="2" class="ris-brand-column" style="width: 13%;">BRAND</th>
+                                    <th rowspan="2" class="ris-unit-column" style="width: 11%;">UNIT</th>
+                                    <th rowspan="2" class="ris-supplier-column" style="width: 20%;">SUPPLIER</th>
+                                    <th class="ris-quantity-header" style="width: 10%;">QUANTITY</th>
+                                    <th rowspan="2" class="ris-unit-cost-column" style="width: 13%;">UNIT COST</th>
+                                    <th rowspan="2" class="ris-amount-column" style="width: 13%;">AMOUNT</th>
                                 </tr>
                                 <tr>
-                                    <th class="ris-requested-column">REQUESTED</th>
-                                    <th class="ris-issued-column">ISSUED</th>
+                                    <th class="ris-requested-column" style="width: 10%;">REQUESTED</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -1585,9 +1773,6 @@
                                         <template x-if="row.showItem">
                                             <td :rowspan="row.itemSpan" class="text-center" x-text="row.requested"></td>
                                         </template>
-                                        <template x-if="row.showItem">
-                                            <td :rowspan="row.itemSpan" class="text-center">&nbsp;</td>
-                                        </template>
                                         <td class="text-right" x-text="row.unitCost"></td>
                                         <td class="text-right" x-text="row.amount"></td>
                                     </tr>
@@ -1595,11 +1780,12 @@
                             </tbody>
                             <tfoot>
                                 <tr>
-                                    <td colspan="7" class="ris-total-label">TOTAL AMOUNT</td>
-                                    <td class="ris-total-value" x-text="previewLowestTotalText()"></td>
+                                    <td colspan="6" class="ris-total-label">TOTAL AMOUNT</td>
+                                    <td class="ris-total-value" x-text="previewRisAmountTotalText()"></td>
                                 </tr>
                             </tfoot>
                         </table>
+                        </template>
 
                         <div class="ris-purpose-area">
                             <div class="ris-purpose-lined-wrap">
@@ -1692,6 +1878,98 @@
         </div>
     </template>
 
+    {{-- CONFIRM SWITCH TO SOLE SOURCE MODAL --}}
+    <template x-teleport="body">
+        <div
+            x-cloak
+            x-show="soleSourceConfirmOpen"
+            x-transition.opacity
+            @keydown.escape.window="soleSourceConfirmOpen = false"
+            @click.self="soleSourceConfirmOpen = false"
+            class="fixed inset-0 z-[265] flex items-center justify-center bg-black/50 p-4"
+            role="dialog"
+            aria-modal="true"
+        >
+            <div class="w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-2xl" @click.stop>
+                <div class="flex items-start justify-between gap-3 border-b border-slate-100 px-6 py-4">
+                    <div>
+                        <h3 class="text-base font-bold text-slate-900">Switch to Sole Source?</h3>
+                        <p class="mt-0.5 text-xs text-slate-500">
+                            Pick the supplier to keep. Other quotations on this item will be removed.
+                        </p>
+                    </div>
+                    <button
+                        type="button"
+                        @click="soleSourceConfirmOpen = false; pendingSoleSourceItem = null"
+                        class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+                        aria-label="Close"
+                    >
+                        ×
+                    </button>
+                </div>
+
+                <div class="px-6 py-4">
+                    <template x-if="pendingSoleSourceItem">
+                        <div class="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200">
+                            <template x-for="(sOpt, sOptIdx) in (pendingSoleSourceItem.suppliers || [])" :key="'ss-keep-' + sOpt._uid">
+                                <label
+                                    class="flex cursor-pointer items-center justify-between gap-3 px-4 py-3 text-xs transition"
+                                    :style="soleSourceKeepIdx === sOptIdx ? 'background:#eff6ff;' : 'background:#ffffff;'"
+                                >
+                                    <span class="flex min-w-0 items-center gap-3">
+                                        <input
+                                            type="radio"
+                                            name="sole_source_keep_supplier"
+                                            :value="sOptIdx"
+                                            :checked="soleSourceKeepIdx === sOptIdx"
+                                            @change="soleSourceKeepIdx = sOptIdx"
+                                            class="h-4 w-4 border-slate-300 text-[#0025cc] focus:ring-[#0025cc]"
+                                        >
+                                        <span class="min-w-0">
+                                            <span
+                                                class="block truncate font-semibold"
+                                                :class="soleSourceKeepIdx === sOptIdx ? 'text-[#0025cc]' : 'text-slate-800'"
+                                                x-text="sOpt.supplier_id ? supplierName(sOpt.supplier_id) : ('Supplier ' + (sOptIdx + 1))"
+                                            ></span>
+                                            <span class="block text-[11px] text-slate-400" x-text="'Supplier ' + (sOptIdx + 1) + ' · ' + (sOpt.offers || []).length + ((sOpt.offers || []).length === 1 ? ' offer' : ' offers')"></span>
+                                        </span>
+                                    </span>
+                                    <span
+                                        x-show="soleSourceKeepIdx === sOptIdx"
+                                        class="shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-bold"
+                                        style="background:#dbeafe;color:#1d4ed8;"
+                                    >Keep</span>
+                                    <span
+                                        x-show="soleSourceKeepIdx !== sOptIdx"
+                                        class="shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-semibold"
+                                        style="background:#fef2f2;color:#dc2626;"
+                                    >Remove</span>
+                                </label>
+                            </template>
+                        </div>
+                    </template>
+                </div>
+
+                <div class="flex items-center justify-end gap-2 border-t border-slate-100 bg-slate-50/80 px-6 py-3.5">
+                    <button
+                        type="button"
+                        @click="soleSourceConfirmOpen = false; pendingSoleSourceItem = null"
+                        class="rounded-lg px-3.5 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-200/60 hover:text-slate-900"
+                    >
+                        Cancel
+                    </button>
+                    <button
+                        type="button"
+                        @click="confirmSwitchToSoleSource()"
+                        class="rounded-lg bg-[#0025cc] px-4 py-2 text-xs font-semibold text-white transition hover:bg-blue-800"
+                    >
+                        Switch to Sole Source
+                    </button>
+                </div>
+            </div>
+        </div>
+    </template>
+
     {{-- CONFIRM REMOVE SUPPLIER / BRAND OFFER MODAL --}}
     <template x-teleport="body">
         <div
@@ -1738,75 +2016,81 @@
         <div
             x-cloak
             x-show="submitConfirmModalOpen"
+            x-transition.opacity
             @keydown.escape.window="if (submitConfirmModalOpen && !isSubmitting) submitConfirmModalOpen = false"
-            class="fixed inset-0 z-[265] flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[2px]"
+            class="fixed inset-0 z-[265] flex items-center justify-center bg-black/50 p-4"
             @click.self="if (!isSubmitting) submitConfirmModalOpen = false"
+            role="dialog"
+            aria-modal="true"
         >
-            <div class="w-full max-w-lg overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
-                <div class="border-b border-slate-100 px-6 py-4">
-                    <div class="flex items-start gap-3">
-                        <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full" style="background: #eff6ff; color: #0025cc;">
-                            <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                                <path stroke-linecap="round" stroke-linejoin="round" d="M6 12L3.269 3.126A59.768 59.768 0 0121.485 12 59.77 59.77 0 013.27 20.876L5.999 12zm0 0h7.5"/>
-                            </svg>
-                        </div>
-                        <div class="min-w-0 flex-1">
-                            <h3 class="text-base font-bold text-slate-900">Confirm Purchase Canvass Submission</h3>
-                            <p class="mt-0.5 text-xs text-slate-500">Review the destination and summary below before sending.</p>
-                        </div>
+            <div class="w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-2xl" @click.stop>
+                <div class="flex items-start justify-between gap-3 border-b border-slate-100 px-6 py-4">
+                    <div>
+                        <h3 class="text-base font-bold text-slate-900">Submit Purchase Canvass?</h3>
+                        <p class="mt-0.5 text-xs text-slate-500">This will be sent to the School Administrator for review.</p>
                     </div>
+                    <button
+                        type="button"
+                        :disabled="isSubmitting"
+                        @click="submitConfirmModalOpen = false"
+                        class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 disabled:opacity-40"
+                        aria-label="Close"
+                    >
+                        ×
+                    </button>
                 </div>
 
-                <div class="space-y-4 px-6 py-5">
-                    {{-- Destination Indicator --}}
-                    <div class="flex items-center justify-between gap-3 rounded-xl border px-4 py-3" style="background: #eff6ff; border-color: #bfdbfe;">
-                        <div>
-                            <p class="text-[11px] font-semibold uppercase tracking-wider" style="color: #1d4ed8;">Sending to</p>
-                            <p class="mt-0.5 text-sm font-bold text-slate-900">School Administrator</p>
+                <div class="space-y-3 px-6 py-4">
+                    <div class="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 text-xs">
+                        <div class="flex items-center justify-between gap-3 bg-slate-50/60 px-4 py-2.5">
+                            <span class="text-slate-500">Sending to</span>
+                            <span class="font-semibold text-[#0025cc]">School Administrator</span>
                         </div>
-                        <span class="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold" style="background: #dbeafe; color: #1e40af;">
-                            <span class="h-1.5 w-1.5 rounded-full" style="background: #2563eb;"></span>
-                            Awaiting for review
-                        </span>
-                    </div>
-
-                    {{-- Submission Summary --}}
-                    <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-4 text-xs">
-                        <div class="grid grid-cols-2 gap-3">
-                            <div>
-                                <span class="text-slate-500">Items included</span>
-                                <p class="mt-0.5 font-bold text-slate-900" x-text="items.length + (items.length === 1 ? ' item' : ' items')"></p>
-                            </div>
-                            <div>
-                                <span class="text-slate-500">Urgency</span>
-                                <p class="mt-0.5 font-bold" :style="urgency === 'Urgent' ? 'color:#dc2626;' : 'color:#0f172a;'" x-text="urgency"></p>
-                            </div>
-                            <div>
-                                <span class="text-slate-500">Quotation attachments</span>
-                                <p class="mt-0.5 font-bold text-slate-900" x-text="totalAttachmentCount() + (totalAttachmentCount() === 1 ? ' file' : ' files')"></p>
-                            </div>
-                            <div>
-                                <span class="text-slate-500">Purchaser signature</span>
-                                <p class="mt-0.5 font-bold" style="color: #16a34a;">✓ Ready</p>
-                            </div>
+                        <div class="flex items-center justify-between gap-3 px-4 py-2.5">
+                            <span class="text-slate-500">Items</span>
+                            <span class="font-semibold text-slate-900" x-text="items.length + (items.length === 1 ? ' item' : ' items')"></span>
                         </div>
-                        <div class="mt-3 border-t border-slate-200 pt-2.5">
+                        <div class="flex items-center justify-between gap-3 px-4 py-2.5">
+                            <span class="text-slate-500">Urgency</span>
+                            <span class="font-semibold" :style="urgency === 'Urgent' ? 'color:#dc2626;' : 'color:#0f172a;'" x-text="urgency"></span>
+                        </div>
+                        <div class="flex items-center justify-between gap-3 px-4 py-2.5">
+                            <span class="text-slate-500">Attachments</span>
+                            <span class="font-semibold text-slate-900" x-text="totalAttachmentCount() + (totalAttachmentCount() === 1 ? ' file' : ' files')"></span>
+                        </div>
+                        <div class="px-4 py-2.5">
                             <span class="text-slate-500">Purpose</span>
                             <p class="mt-0.5 line-clamp-2 font-medium text-slate-800" x-text="purpose"></p>
                         </div>
                     </div>
 
-                    <!--<p class="text-xs leading-relaxed text-slate-500">
-                        Once submitted, this canvass will appear in the <strong>School Administrator's Canvass Review</strong> queue. Editing will be locked as soon as the School Administrator starts reviewing it.
-                    </p>-->
+                    <template x-if="(items || []).some(it => it.is_sole_source)">
+                        <div class="rounded-xl border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 text-xs">
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="text-[11px] font-bold text-amber-800">Sole Source Justification</span>
+                                <span
+                                    class="text-[11px] font-semibold text-amber-700"
+                                    x-text="(items || []).filter(it => it.is_sole_source).length + ((items || []).filter(it => it.is_sole_source).length === 1 ? ' item' : ' items')"
+                                ></span>
+                            </div>
+                            <ul class="mt-1.5 max-h-24 space-y-1 overflow-y-auto text-amber-950">
+                                <template x-for="(ssItem, ssIdx) in (items || []).filter(it => it.is_sole_source)" :key="'ss-cfm-' + ssIdx">
+                                    <li class="leading-snug">
+                                        <span class="font-semibold" x-text="(itemDisplayName(ssItem) || ('Item ' + (ssIdx + 1))) + ': '"></span>
+                                        <span class="whitespace-pre-wrap break-words" x-text="String(ssItem.sole_source_reason || '').trim() || '—'"></span>
+                                    </li>
+                                </template>
+                            </ul>
+                        </div>
+                    </template>
                 </div>
 
-                <div class="flex items-center justify-end gap-2.5 border-t border-slate-100 bg-slate-50 px-6 py-3.5">
+                <div class="flex items-center justify-end gap-2 border-t border-slate-100 bg-slate-50/80 px-6 py-3.5">
                     <button
                         type="button"
                         :disabled="isSubmitting"
                         @click="submitConfirmModalOpen = false"
-                        class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 disabled:opacity-50"
+                        class="rounded-lg px-3.5 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-200/60 hover:text-slate-900 disabled:opacity-50"
                     >
                         Cancel
                     </button>
@@ -1814,10 +2098,9 @@
                         type="button"
                         :disabled="isSubmitting"
                         @click="confirmFinalSubmit()"
-                        class="inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold text-white transition hover:opacity-90 disabled:opacity-60"
-                        style="background: #0025cc;"
+                        class="inline-flex items-center gap-2 rounded-lg bg-[#0025cc] px-4 py-2 text-xs font-semibold text-white transition hover:bg-blue-800 disabled:opacity-60"
                     >
-                        <span x-text="isSubmitting ? 'Submitting...' : 'Confirm & Send to School Admin'"></span>
+                        <span x-text="isSubmitting ? 'Submitting...' : 'Confirm & Send'"></span>
                     </button>
                 </div>
             </div>
@@ -1829,167 +2112,176 @@
         <div
             x-cloak
             x-show="addPaymentMethodModal"
+            x-transition.opacity
             @keydown.escape.window="if (addPaymentMethodModal && !pmSubmitting) addPaymentMethodModal = false"
             @click.self="if (!pmSubmitting) addPaymentMethodModal = false"
             class="fixed inset-0 z-[270] flex items-center justify-center bg-black/50 p-4"
+            role="dialog"
+            aria-modal="true"
         >
-            <div class="w-full max-w-lg overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
-                <div class="flex items-center justify-between border-b border-slate-100 px-6 py-4">
-                    <h3 class="text-base font-bold text-slate-900">Add Payment Method</h3>
+            <div class="w-full max-w-xl overflow-hidden rounded-2xl bg-white shadow-2xl" @click.stop>
+                <div class="flex items-start justify-between gap-3 border-b border-slate-100 px-6 py-4">
+                    <div>
+                        <h3 class="text-base font-bold text-slate-900">Add Payment Method</h3>
+                        <p class="mt-0.5 text-xs text-slate-500">Define how this payment method behaves across procurement.</p>
+                    </div>
                     <button
                         type="button"
                         @click="if (!pmSubmitting) addPaymentMethodModal = false"
-                        class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+                        class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
                         aria-label="Close"
                     >
-                        ✕
+                        ×
                     </button>
                 </div>
 
-                <form @submit.prevent="submitQuickPaymentMethod()" class="max-h-[82vh] space-y-4 overflow-y-auto px-6 py-4">
-                    <div x-show="pmModalError" x-text="pmModalError" class="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700"></div>
+                <form @submit.prevent="submitQuickPaymentMethod()">
+                    <div class="max-h-[72vh] space-y-4 overflow-y-auto px-6 py-5">
+                        <div x-show="pmModalError" x-text="pmModalError" class="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700"></div>
 
-                    <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                        <div class="sm:col-span-2">
-                            <label class="mb-1 block text-xs font-semibold text-slate-700">Payment Method Name <span style="color:#dc2626;">*</span></label>
-                            <input
-                                type="text"
-                                x-model="pmForm.payment_method_name"
-                                maxlength="100"
-                                required
-                                placeholder="e.g., Bank Transfer, Petty Cash, GCash"
-                                class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-blue-500"
-                            >
-                        </div>
-                        <div>
-                            <label class="mb-1 block text-xs font-semibold text-slate-700">Short Label</label>
-                            <input
-                                type="text"
-                                x-model="pmForm.payment_method_short_label"
-                                maxlength="40"
-                                placeholder="e.g., Bank"
-                                class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-blue-500"
-                            >
-                        </div>
-                    </div>
-
-                    <div>
-                        <label class="mb-1 block text-xs font-semibold text-slate-700">Description</label>
-                        <input
-                            type="text"
-                            x-model="pmForm.payment_method_description"
-                            maxlength="255"
-                            placeholder="Short explanation of when this payment method is used"
-                            class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-blue-500"
-                        >
-                    </div>
-
-                    <div>
-                        <label class="mb-1.5 block text-xs font-semibold text-slate-700">Workflow End Policy <span style="color:#dc2626;">*</span></label>
-                        <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                            <label
-                                class="flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2.5 text-xs font-semibold transition"
-                                :style="pmForm.workflow_end === 'rr' ? 'border-color:#0025cc;background:#eff6ff;color:#0f172a;' : 'border-color:#e2e8f0;background:#ffffff;color:#475569;'"
-                            >
-                                <input type="radio" x-model="pmForm.workflow_end" value="rr" class="text-blue-600">
-                                <span>Ends at Receiving Report (RR)</span>
-                            </label>
-                            <label
-                                class="flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2.5 text-xs font-semibold transition"
-                                :style="pmForm.workflow_end === 'lr' ? 'border-color:#0025cc;background:#eff6ff;color:#0f172a;' : 'border-color:#e2e8f0;background:#ffffff;color:#475569;'"
-                            >
-                                <input type="radio" x-model="pmForm.workflow_end" value="lr" class="text-blue-600">
-                                <span>Requires Liquidation Report (LR)</span>
-                            </label>
-                        </div>
-                    </div>
-
-                    <div>
-                        <label class="mb-1.5 block text-xs font-semibold text-slate-700">Back Order Policy <span style="color:#dc2626;">*</span></label>
-                        <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                            <label
-                                class="flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2.5 text-xs font-semibold transition"
-                                :style="pmForm.back_order_policy === 'original_supplier' ? 'border-color:#0025cc;background:#eff6ff;color:#0f172a;' : 'border-color:#e2e8f0;background:#ffffff;color:#475569;'"
-                            >
-                                <input type="radio" x-model="pmForm.back_order_policy" value="original_supplier" class="text-blue-600">
-                                <span>Stick to Original Supplier</span>
-                            </label>
-                            <label
-                                class="flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2.5 text-xs font-semibold transition"
-                                :style="pmForm.back_order_policy === 'allow_replacement' ? 'border-color:#0025cc;background:#eff6ff;color:#0f172a;' : 'border-color:#e2e8f0;background:#ffffff;color:#475569;'"
-                            >
-                                <input type="radio" x-model="pmForm.back_order_policy" value="allow_replacement" class="text-blue-600">
-                                <span>Allow Refund &amp; New Supplier</span>
-                            </label>
-                        </div>
-                    </div>
-
-                    <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                        <div>
-                            <label class="mb-1 block text-xs font-semibold text-slate-700">Default RFC Payee</label>
-                            <select x-model="pmForm.default_payee" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 outline-none focus:border-blue-500">
-                                <option value="supplier">Supplier</option>
-                                <option value="purchaser">Purchaser / Employee</option>
-                            </select>
-                        </div>
-                        <div>
-                            <label class="mb-1 block text-xs font-semibold text-slate-700">Icon</label>
-                            <select x-model="pmForm.payment_method_icon" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 outline-none focus:border-blue-500">
-                                @foreach (\App\Http\Controllers\PaymentMethodController::ICONS as $iconKey => $iconLabel)
-                                    <option value="{{ $iconKey }}">{{ $iconLabel }}</option>
-                                @endforeach
-                            </select>
-                        </div>
-                        <div>
-                            <label class="mb-1 block text-xs font-semibold text-slate-700">Display Order</label>
-                            <input
-                                type="number"
-                                min="0"
-                                max="9999"
-                                x-model="pmForm.payment_method_sort_order"
-                                class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 outline-none focus:border-blue-500"
-                            >
-                        </div>
-                    </div>
-
-                    <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-100 bg-slate-50/70 px-4 py-3">
-                        <div>
-                            <div class="mb-1.5 text-xs font-semibold text-slate-700">Badge Color</div>
-                            <div class="flex items-center gap-2">
-                                <template x-for="clr in pmBadgeColors" :key="clr.key">
-                                    <button
-                                        type="button"
-                                        @click="pmForm.payment_method_badge_color = clr.key"
-                                        class="h-6 w-6 rounded-full transition"
-                                        :style="'background:' + clr.dot + ';' + (pmForm.payment_method_badge_color === clr.key ? 'box-shadow:0 0 0 2px #ffffff, 0 0 0 4px #0f172a;' : '')"
-                                        :title="clr.label"
-                                    ></button>
-                                </template>
+                        <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                            <div class="sm:col-span-2">
+                                <label class="mb-1.5 block text-xs font-semibold text-slate-700">Payment Method Name <span style="color:#dc2626;">*</span></label>
+                                <input
+                                    type="text"
+                                    x-model="pmForm.payment_method_name"
+                                    maxlength="100"
+                                    required
+                                    placeholder="e.g., Bank Transfer, Petty Cash, GCash"
+                                    class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-blue-500"
+                                >
+                            </div>
+                            <div>
+                                <label class="mb-1.5 block text-xs font-semibold text-slate-700">Default RFC Payee</label>
+                                <select x-model="pmForm.default_payee" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-blue-500">
+                                    <option value="supplier">Supplier</option>
+                                    <option value="purchaser">Purchaser</option>
+                                </select>
                             </div>
                         </div>
-                        <div class="text-right">
-                            <div class="mb-1 text-[11px] font-medium text-slate-500">Badge Preview</div>
-                            <span
-                                class="inline-flex items-center rounded-full border px-3 py-1 text-xs font-bold"
-                                :style="pmBadgePreviewStyle()"
-                                x-text="(pmForm.payment_method_name || '').trim() || 'Payment Method'"
-                            ></span>
+
+                        <div>
+                            <label class="mb-1.5 block text-xs font-semibold text-slate-700">Workflow End Policy <span style="color:#dc2626;">*</span></label>
+                            <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                                <label
+                                    class="flex cursor-pointer items-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-xs font-semibold transition"
+                                    :style="pmForm.workflow_end === 'rr' ? 'border-color:#0025cc;background:#eff6ff;color:#0025cc;' : 'border-color:#e2e8f0;background:#ffffff;color:#475569;'"
+                                >
+                                    <input type="radio" x-model="pmForm.workflow_end" value="rr" class="text-[#0025cc]">
+                                    <span>Ends at Receiving Report (RR)</span>
+                                </label>
+                                <label
+                                    class="flex cursor-pointer items-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-xs font-semibold transition"
+                                    :style="pmForm.workflow_end === 'lr' ? 'border-color:#0025cc;background:#eff6ff;color:#0025cc;' : 'border-color:#e2e8f0;background:#ffffff;color:#475569;'"
+                                >
+                                    <input type="radio" x-model="pmForm.workflow_end" value="lr" class="text-[#0025cc]">
+                                    <span>Requires Liquidation Report (LR)</span>
+                                </label>
+                            </div>
                         </div>
+
+                        <div>
+                            <label class="mb-1.5 block text-xs font-semibold text-slate-700">Back Order Policy <span style="color:#dc2626;">*</span></label>
+                            <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                                <label
+                                    class="flex cursor-pointer items-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-xs font-semibold transition"
+                                    :style="pmForm.back_order_policy === 'original_supplier' ? 'border-color:#0025cc;background:#eff6ff;color:#0025cc;' : 'border-color:#e2e8f0;background:#ffffff;color:#475569;'"
+                                >
+                                    <input type="radio" x-model="pmForm.back_order_policy" value="original_supplier" class="text-[#0025cc]">
+                                    <span>Stick to Original Supplier</span>
+                                </label>
+                                <label
+                                    class="flex cursor-pointer items-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-xs font-semibold transition"
+                                    :style="pmForm.back_order_policy === 'allow_replacement' ? 'border-color:#0025cc;background:#eff6ff;color:#0025cc;' : 'border-color:#e2e8f0;background:#ffffff;color:#475569;'"
+                                >
+                                    <input type="radio" x-model="pmForm.back_order_policy" value="allow_replacement" class="text-[#0025cc]">
+                                    <span>Allow Refund &amp; New Supplier</span>
+                                </label>
+                            </div>
+                        </div>
+
+                        <details class="rounded-xl border border-slate-200 bg-slate-50/60">
+                            <summary class="flex cursor-pointer list-none items-center justify-between px-4 py-2.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100/70">
+                                <span>Display &amp; Badge Options <span class="font-normal text-slate-400">(optional)</span></span>
+                                <span
+                                    class="inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-bold"
+                                    :style="pmBadgePreviewStyle()"
+                                    x-text="(pmForm.payment_method_name || '').trim() || 'Preview'"
+                                ></span>
+                            </summary>
+                            <div class="space-y-3 border-t border-slate-200 bg-white px-4 py-3.5">
+                                <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                                    <div>
+                                        <label class="mb-1 block text-xs font-medium text-slate-600">Short Label</label>
+                                        <input
+                                            type="text"
+                                            x-model="pmForm.payment_method_short_label"
+                                            maxlength="40"
+                                            placeholder="e.g., Bank"
+                                            class="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 outline-none focus:border-blue-500"
+                                        >
+                                    </div>
+                                    <div>
+                                        <label class="mb-1 block text-xs font-medium text-slate-600">Icon</label>
+                                        <select x-model="pmForm.payment_method_icon" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 outline-none focus:border-blue-500">
+                                            @foreach (\App\Http\Controllers\PaymentMethodController::ICONS as $iconKey => $iconLabel)
+                                                <option value="{{ $iconKey }}">{{ $iconLabel }}</option>
+                                            @endforeach
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label class="mb-1 block text-xs font-medium text-slate-600">Display Order</label>
+                                        <input
+                                            type="number"
+                                            min="0"
+                                            max="9999"
+                                            x-model="pmForm.payment_method_sort_order"
+                                            class="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 outline-none focus:border-blue-500"
+                                        >
+                                    </div>
+                                </div>
+
+                                <div>
+                                    <label class="mb-1 block text-xs font-medium text-slate-600">Description</label>
+                                    <input
+                                        type="text"
+                                        x-model="pmForm.payment_method_description"
+                                        maxlength="255"
+                                        placeholder="Short explanation of when this payment method is used"
+                                        class="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 outline-none focus:border-blue-500"
+                                    >
+                                </div>
+
+                                <div>
+                                    <div class="mb-1.5 text-xs font-medium text-slate-600">Badge Color</div>
+                                    <div class="flex items-center gap-2">
+                                        <template x-for="clr in pmBadgeColors" :key="clr.key">
+                                            <button
+                                                type="button"
+                                                @click="pmForm.payment_method_badge_color = clr.key"
+                                                class="h-6 w-6 rounded-full transition"
+                                                :style="'background:' + clr.dot + ';' + (pmForm.payment_method_badge_color === clr.key ? 'box-shadow:0 0 0 2px #ffffff, 0 0 0 4px #0f172a;' : '')"
+                                                :title="clr.label"
+                                            ></button>
+                                        </template>
+                                    </div>
+                                </div>
+                            </div>
+                        </details>
                     </div>
 
-                    <div class="flex items-center justify-end gap-2 border-t border-slate-100 pt-3">
+                    <div class="flex items-center justify-end gap-2 border-t border-slate-100 bg-slate-50/80 px-6 py-3.5">
                         <button
                             type="button"
                             @click="if (!pmSubmitting) addPaymentMethodModal = false"
-                            class="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+                            class="rounded-lg px-3.5 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-200/60 hover:text-slate-900"
                         >
                             Cancel
                         </button>
                         <button
                             type="submit"
                             :disabled="pmSubmitting"
-                            class="rounded-xl px-4 py-2 text-xs font-semibold text-white transition hover:opacity-90 disabled:opacity-60"
-                            style="background:#0025cc;"
+                            class="rounded-lg bg-[#0025cc] px-4 py-2 text-xs font-semibold text-white transition hover:bg-blue-800 disabled:opacity-60"
                             x-text="pmSubmitting ? 'Saving...' : 'Save Payment Method'"
                         ></button>
                     </div>
@@ -2279,10 +2571,12 @@ function canvassBuilder(boot) {
         sigPadOpen: !String(boot.initial?.purchaser_signature || '').trim(),
         purposeCardOpen: false,
         saveAction: 'submit',
+        validationAttempted: false,
         purposeError: '',
         attachmentError: '',
         clientErrors: [],
         selectedAttachments: [],
+        selectedAttachmentUrls: [],
         existingAttachmentCount: Number(boot.existingAttachmentCount || 0),
         existingAttachmentBytes: Number(boot.existingAttachmentBytes || 0),
         previewModalOpen: false,
@@ -2290,6 +2584,9 @@ function canvassBuilder(boot) {
         removeItemModalOpen: false,
         pendingRemoveItemIdx: null,
         pendingRemoveItemLabel: '',
+        soleSourceConfirmOpen: false,
+        pendingSoleSourceItem: null,
+        soleSourceKeepIdx: 0,
         removeConfirmModal: {
             open: false,
             title: '',
@@ -2364,6 +2661,38 @@ function canvassBuilder(boot) {
         initialSnapshot: '',
         items: (boot.initial?.items || [{}]).map(normalizeItem),
         activeItemIdx: 0,
+        itemNavCompact: false,
+        updateItemNavCompact() {
+            const count = (this.items || []).length;
+            if (count > 4) {
+                this.itemNavCompact = true;
+                return;
+            }
+            if (count <= 1) {
+                this.itemNavCompact = false;
+                return;
+            }
+            const bar = this.$refs.itemNavBar;
+            const actions = this.$refs.itemActionsRow;
+            if (!bar) {
+                this.itemNavCompact = false;
+                return;
+            }
+            const barWidth = bar.clientWidth || 0;
+            const actionsWidth = actions ? actions.offsetWidth : 260;
+            if (barWidth <= 0) return;
+
+            let estPillsWidth = 0;
+            (this.items || []).forEach((it, idx) => {
+                const name = this.itemDisplayName(it);
+                const label = name ? ('Item ' + (idx + 1) + ' · ' + name) : ('Item ' + (idx + 1));
+                const textW = Math.min(160, Math.ceil(label.length * 7.2));
+                const extraW = (it.is_sole_source ? 42 : 0) + (this.isItemLocked(it) ? 62 : 0);
+                estPillsWidth += 64 + textW + extraW + (idx > 0 ? 8 : 0);
+            });
+
+            this.itemNavCompact = (estPillsWidth + actionsWidth + 24) > barWidth;
+        },
         drawing: false,
 
         init() {
@@ -2593,8 +2922,7 @@ function canvassBuilder(boot) {
         },
 
         canToggleSoleSource(item) {
-            if (this.isItemLocked(item)) return false;
-            return Boolean(item?.is_sole_source) || this.filledSupplierCount(item) <= 1;
+            return !this.isItemLocked(item);
         },
 
         toggleSoleSource(item) {
@@ -2602,6 +2930,13 @@ function canvassBuilder(boot) {
             if (item.is_sole_source) {
                 if (this.filledSupplierCount(item) > 1) {
                     item.is_sole_source = false;
+                    this.pendingSoleSourceItem = item;
+                    const activeHasData = item.suppliers[item.activeSupplierIdx] && this.supplierHasData(item.suppliers[item.activeSupplierIdx]);
+                    const firstFilledIdx = item.suppliers.findIndex(s => this.supplierHasData(s));
+                    this.soleSourceKeepIdx = activeHasData
+                        ? item.activeSupplierIdx
+                        : (firstFilledIdx >= 0 ? firstFilledIdx : 0);
+                    this.soleSourceConfirmOpen = true;
                     return;
                 }
                 const filled = item.suppliers.filter(s => this.supplierHasData(s));
@@ -2612,6 +2947,20 @@ function canvassBuilder(boot) {
                     item.suppliers.push(normalizeSupplier({}, item.uom_id));
                 }
             }
+        },
+
+        confirmSwitchToSoleSource() {
+            const item = this.pendingSoleSourceItem;
+            if (!item) {
+                this.soleSourceConfirmOpen = false;
+                return;
+            }
+            const kept = item.suppliers[this.soleSourceKeepIdx] || item.suppliers[0] || normalizeSupplier({}, item.uom_id);
+            item.is_sole_source = true;
+            item.suppliers = [kept];
+            item.activeSupplierIdx = 0;
+            this.soleSourceConfirmOpen = false;
+            this.pendingSoleSourceItem = null;
         },
 
         addSupplier(item) {
@@ -2820,9 +3169,141 @@ function canvassBuilder(boot) {
             return { offerUnits, total, effectiveUnitCost: price / pack };
         },
 
+        offerEstimateNote(item, offer) {
+            const { offerUnits } = this.computeOfferStats(item, offer);
+            const uomId = offer.offer_uom_id || item.uom_id;
+            const unitLabel = uomId ? this.uomName(uomId) : 'unit(s)';
+            const reqQty = Math.max(0, parseInt(item.quantity, 10) || 0);
+            const pack = this.parseMoney(offer.units_per_pack);
+            const diffUom = Boolean(item.uom_id && offer.offer_uom_id && String(offer.offer_uom_id) !== String(item.uom_id));
+            if (!diffUom || reqQty <= 0 || pack <= 0) return '';
+            const reqUnit = this.uomName(item.uom_id);
+            const covered = Math.round(offerUnits * pack * 100) / 100;
+            return covered > reqQty
+                ? ('(' + reqQty + ' ' + reqUnit + ' ÷ ' + pack + '/' + unitLabel + ' → ' + covered + ' ' + reqUnit + ')')
+                : ('(' + reqQty + ' ' + reqUnit + ' ÷ ' + pack + '/' + unitLabel + ')');
+        },
+
         offerEstimateText(item, offer) {
             const { offerUnits, total } = this.computeOfferStats(item, offer);
-            return offerUnits + ' offer unit(s) · ₱' + total.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+            const uomId = offer.offer_uom_id || item.uom_id;
+            const unitLabel = uomId ? this.uomName(uomId) : 'unit(s)';
+            const price = this.parseMoney(offer.unit_price);
+            const fmt = (n) => '₱' + Number(n || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+            if (offerUnits > 0 && price > 0) {
+                return offerUnits + ' ' + unitLabel + ' × ' + fmt(price) + ' = ' + fmt(total);
+            }
+            return offerUnits + ' ' + unitLabel + ' · ' + fmt(total);
+        },
+
+        itemFieldError(iIdx, field) {
+            if (!this.validationAttempted) return '';
+            const item = (this.items || [])[iIdx];
+            if (!item) return '';
+            if (field === 'item') {
+                if (!item.item_id && !String(item.item_name || '').trim()) return 'Please select an item.';
+                if (item.item_id && this.itemTakenInIndex(iIdx, item.item_id) > 0) {
+                    return 'This item is already added in Item ' + this.itemTakenInIndex(iIdx, item.item_id) + '.';
+                }
+                return '';
+            }
+            if (field === 'uom') {
+                return !item.uom_id ? 'Please select a unit.' : '';
+            }
+            if (field === 'quantity') {
+                const qty = parseInt(item.quantity, 10);
+                return (!qty || qty < 1) ? 'Requested quantity must be at least 1.' : '';
+            }
+            if (field === 'sole_source_reason') {
+                return (item.is_sole_source && !String(item.sole_source_reason || '').trim())
+                    ? 'Please enter a Sole Source justification.'
+                    : '';
+            }
+            if (field === 'suppliers_count') {
+                const validIds = new Set();
+                (item.suppliers || []).forEach(s => { if (s.supplier_id) validIds.add(String(s.supplier_id)); });
+                if (item.is_sole_source && validIds.size > 1) return 'Sole Source items can only have 1 supplier.';
+                const minReq = item.is_sole_source ? 1 : 2;
+                if (validIds.size < minReq) {
+                    return item.is_sole_source
+                        ? 'Select a supplier for this Sole Source item.'
+                        : 'Select at least 2 distinct suppliers before submitting.';
+                }
+                return '';
+            }
+            return '';
+        },
+
+        supFieldError(iIdx, sIdx, field) {
+            if (!this.validationAttempted) return '';
+            const item = (this.items || [])[iIdx];
+            const sup = item && (item.suppliers || [])[sIdx];
+            if (!sup) return '';
+            if (field === 'supplier_id') {
+                if (!sup.supplier_id) return 'Please select a supplier.';
+                const dup = (item.suppliers || []).some((other, idx) => idx < sIdx && String(other.supplier_id) === String(sup.supplier_id));
+                if (dup) return 'Each supplier can only be added once per item.';
+                return '';
+            }
+            if (field === 'payment_method') {
+                if (sup.supplier_id && !sup.payment_method) return 'Please select a payment method.';
+                return '';
+            }
+            return '';
+        },
+
+        offerFieldError(iIdx, sIdx, oIdx, field) {
+            if (!this.validationAttempted) return '';
+            const item = (this.items || [])[iIdx];
+            const sup = item && (item.suppliers || [])[sIdx];
+            const offer = sup && (sup.offers || [])[oIdx];
+            if (!sup || !offer || !sup.supplier_id) return '';
+            const effectiveUom = offer.offer_uom_id || item.uom_id;
+            if (field === 'brand_id') {
+                return !offer.brand_id ? 'Please select a brand.' : '';
+            }
+            if (field === 'offer_uom_id') {
+                return !effectiveUom ? 'Please select a unit.' : '';
+            }
+            if (field === 'units_per_pack') {
+                const pack = this.parseMoney(offer.units_per_pack);
+                return (item.uom_id && effectiveUom && String(effectiveUom) !== String(item.uom_id) && pack <= 0)
+                    ? 'Enter a value greater than 0.'
+                    : '';
+            }
+            if (field === 'unit_price') {
+                const price = this.parseMoney(offer.unit_price);
+                return price <= 0 ? 'Unit cost must be greater than ₱0.00.' : '';
+            }
+            return '';
+        },
+
+        supHasError(iIdx, sIdx) {
+            if (!this.validationAttempted) return false;
+            if (this.supFieldError(iIdx, sIdx, 'supplier_id') || this.supFieldError(iIdx, sIdx, 'payment_method')) return true;
+            const item = (this.items || [])[iIdx];
+            const sup = item && (item.suppliers || [])[sIdx];
+            if (!sup || !sup.supplier_id) return false;
+            return (sup.offers || []).some((o, oIdx) =>
+                this.offerFieldError(iIdx, sIdx, oIdx, 'brand_id')
+                || this.offerFieldError(iIdx, sIdx, oIdx, 'offer_uom_id')
+                || this.offerFieldError(iIdx, sIdx, oIdx, 'units_per_pack')
+                || this.offerFieldError(iIdx, sIdx, oIdx, 'unit_price')
+                || this.isDuplicateOffer(sup, oIdx)
+            );
+        },
+
+        itemHasError(iIdx) {
+            if (!this.validationAttempted) return false;
+            if (
+                this.itemFieldError(iIdx, 'item')
+                || this.itemFieldError(iIdx, 'uom')
+                || this.itemFieldError(iIdx, 'quantity')
+                || this.itemFieldError(iIdx, 'sole_source_reason')
+                || this.itemFieldError(iIdx, 'suppliers_count')
+            ) return true;
+            const item = (this.items || [])[iIdx];
+            return (item?.suppliers || []).some((_, sIdx) => this.supHasError(iIdx, sIdx));
         },
 
         totalAttachmentCount() {
@@ -2846,9 +3327,9 @@ function canvassBuilder(boot) {
         addAttachments(event) {
             this.attachmentError = '';
             const incoming = Array.from(event.target.files || []);
-            const maxFiles = 5;
-            const maxPerFile = 2 * 1024 * 1024;
-            const maxTotal = 7 * 1024 * 1024;
+            const maxFiles = 50;
+            const maxPerFile = 5 * 1024 * 1024;
+            const maxTotal = 50 * 1024 * 1024;
 
             let currentBytes = this.existingAttachmentBytes + this.selectedAttachments.reduce((sum, f) => sum + f.size, 0);
 
@@ -2859,27 +3340,36 @@ function canvassBuilder(boot) {
                 if (duplicate) continue;
 
                 if (this.totalAttachmentCount() >= maxFiles) {
-                    this.attachmentError = 'Maximum of 5 supporting files allowed.';
+                    this.attachmentError = 'Maximum of ' + maxFiles + ' supporting files allowed.';
                     break;
                 }
                 if (f.size > maxPerFile) {
-                    this.attachmentError = `"${f.name}" exceeds the 2 MB per-file limit.`;
+                    this.attachmentError = `"${f.name}" exceeds the 5 MB per-file limit.`;
                     continue;
                 }
                 if ((currentBytes + f.size) > maxTotal) {
-                    this.attachmentError = 'Combined supporting files exceed the 7 MB total limit.';
+                    this.attachmentError = 'Combined supporting files exceed the 50 MB total limit.';
                     break;
                 }
 
                 this.selectedAttachments.push(f);
+                this.selectedAttachmentUrls.push(URL.createObjectURL(f));
                 currentBytes += f.size;
             }
 
             this.syncAttachmentsInput();
+            if (this.$refs.attachmentsPicker) {
+                this.$refs.attachmentsPicker.value = '';
+            }
         },
 
         removeSelectedAttachment(idx) {
+            const url = this.selectedAttachmentUrls[idx];
+            if (url) {
+                try { URL.revokeObjectURL(url); } catch (e) {}
+            }
             this.selectedAttachments.splice(idx, 1);
+            this.selectedAttachmentUrls.splice(idx, 1);
             this.attachmentError = '';
             this.syncAttachmentsInput();
         },
@@ -2980,10 +3470,20 @@ function canvassBuilder(boot) {
             const rows = [];
             const fmtPeso = (n) => '₱' + Number(n || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
+            const hasAnyFilledItem = (this.items || []).some((it) => {
+                if (this.itemDisplayName(it) || it.uom_id || Number(it.quantity || 0) > 0) return true;
+                return (it.suppliers || []).some((s) => s.supplier_id || (s.offers || []).some((o) => o.brand_id || this.parseMoney(o.unit_price) > 0));
+            });
+
             (this.items || []).forEach(item => {
-                const itemName = this.itemDisplayName(item) || '\u00A0';
-                const itemUom = item.uom_id ? this.uomName(item.uom_id) : '\u00A0';
+                const rawName = this.itemDisplayName(item);
                 const reqQty = Number(item.quantity || 0);
+                const hasOfferData = (item.suppliers || []).some((s) => s.supplier_id || (s.offers || []).some((o) => o.brand_id || this.parseMoney(o.unit_price) > 0));
+                if (hasAnyFilledItem && !rawName && !item.uom_id && reqQty <= 0 && !hasOfferData) {
+                    return;
+                }
+                const itemName = rawName || '\u00A0';
+                const itemUom = item.uom_id ? this.uomName(item.uom_id) : '\u00A0';
                 const requestedText = reqQty > 0 ? String(reqQty) : '\u00A0';
 
                 const rawOffers = [];
@@ -3000,13 +3500,20 @@ function canvassBuilder(boot) {
                             ? stats.offerUnits
                             : Math.max(1, reqQty || 1);
                         const lineTotal = priceNum > 0 ? (offerUnits * priceNum) : 0;
+                        const offerUomName = o.offer_uom_id ? this.uomName(o.offer_uom_id) : itemUom;
+                        const packNum = this.parseMoney(o.units_per_pack);
+                        const diffUom = Boolean(item.uom_id && o.offer_uom_id && String(o.offer_uom_id) !== String(item.uom_id));
+                        const unitLabel = (diffUom && packNum > 0)
+                            ? (offerUomName + ' (' + packNum + ' ' + itemUom + ')')
+                            : offerUomName;
                         rawOffers.push({
                             brand: o.brand_id ? this.brandName(o.brand_id) : '\u00A0',
-                            unit: o.offer_uom_id ? this.uomName(o.offer_uom_id) : itemUom,
+                            unit: unitLabel,
                             supplier: supLabel || '\u00A0',
                             supplierKey: (supLabel || '').toLowerCase(),
                             unitCost: priceNum > 0 ? fmtPeso(priceNum) : '\u00A0',
                             amount: lineTotal > 0 ? fmtPeso(lineTotal) : '\u00A0',
+                            amountNum: lineTotal > 0 ? lineTotal : 0,
                         });
                     });
                 });
@@ -3020,6 +3527,7 @@ function canvassBuilder(boot) {
                         requested: requestedText,
                         unitCost: '\u00A0',
                         amount: '\u00A0',
+                        amountNum: 0,
                         showItem: true,
                         itemSpan: 1,
                         showSupplier: true,
@@ -3046,6 +3554,7 @@ function canvassBuilder(boot) {
                         requested: requestedText,
                         unitCost: of.unitCost,
                         amount: of.amount,
+                        amountNum: of.amountNum || 0,
                         showItem: idx === 0,
                         itemSpan: rawOffers.length,
                         showSupplier: !sameSup,
@@ -3055,6 +3564,11 @@ function canvassBuilder(boot) {
             });
 
             return rows;
+        },
+
+        previewRisAmountTotalText() {
+            const sum = (this.previewRisRows() || []).reduce((acc, row) => acc + (Number(row.amountNum) || 0), 0);
+            return '₱' + sum.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
         },
 
         previewLowestTotalText() {
@@ -3130,7 +3644,7 @@ function canvassBuilder(boot) {
                         }
                     }
                     if (!item.uom_id) {
-                        errs.push(label + ': Please select a unit (UOM).');
+                        errs.push(label + ': Please select a unit (Unit).');
                         markInvalid(iIdx);
                     }
                     const qty = parseInt(item.quantity, 10);
@@ -3266,12 +3780,19 @@ function canvassBuilder(boot) {
                     this.$nextTick(() => this.$refs.clientErrorBanner?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
                     return;
                 }
+                this.validationAttempted = true;
                 const errs = this.validateForSubmit();
                 if (errs.length > 0) {
-                    this.clientErrors = errs;
-                    this.$nextTick(() => this.$refs.clientErrorBanner?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+                    this.clientErrors = [];
+                    this.$nextTick(() => {
+                        const firstErr = this.$refs.canvassForm?.querySelector('[data-canvass-error-active="1"]');
+                        if (firstErr) {
+                            firstErr.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                        }
+                    });
                     return;
                 }
+                this.validationAttempted = false;
                 this.submitConfirmModalOpen = true;
                 return;
             }

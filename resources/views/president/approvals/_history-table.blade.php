@@ -18,7 +18,12 @@
             @endif
         </td>
         <td class="px-2 py-4 text-sm">
-            @include('accounting.partials.status-badge', ['status' => $decision, 'doc' => 'ris'])
+            @php
+                $historyStatus = isset($row->ris_status) && trim((string) $row->ris_status) !== ''
+                    ? \App\Support\ProcurementStatus::forRis($row)
+                    : $decision;
+            @endphp
+            @include('accounting.partials.status-badge', ['status' => $historyStatus, 'doc' => 'ris'])
         </td>
         <td class="px-2 py-4 text-sm text-gray-700">
             {{ $decidedAt

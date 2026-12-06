@@ -366,7 +366,19 @@ class ProcurementListPdfController extends Controller
             'receiving_reports_table.receiving_report_form_number',
         ]);
         if ($request->filled('status')) {
-            $query->where('liquidation_reports_table.liquidation_report_status', $request->query('status'));
+            $status = (string) $request->query('status');
+            if ($status === 'Overdue') {
+                $query->whereNotIn('liquidation_reports_table.liquidation_report_status', ['Approved', 'Rejected'])
+                    ->whereNotNull('liquidation_reports_table.liquidation_report_submission_deadline')
+                    ->whereDate('liquidation_reports_table.liquidation_report_submission_deadline', '<', now()->toDateString());
+            } elseif ($status === 'Submitted') {
+                $query->whereIn('liquidation_reports_table.liquidation_report_status', ['Submitted', 'Under Review', 'Resubmitted', 'Pending Admin Approval']);
+            } else {
+                $query->where('liquidation_reports_table.liquidation_report_status', $status);
+            }
+        }
+        if ($request->filled('date')) {
+            $query->whereDate('liquidation_reports_table.liquidation_report_created_at', (string) $request->query('date'));
         }
 
         $rows = $query->orderByDesc('liquidation_reports_table.liquidation_report_id')->limit(1000)->get()->map(function ($row) {

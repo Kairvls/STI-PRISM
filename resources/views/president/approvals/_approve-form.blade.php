@@ -220,7 +220,7 @@
                     class="inline-flex items-center gap-1.5 border-b-2 pb-2 text-xs font-semibold transition"
                     style="border-color:transparent;color:#64748b;"
                 >
-                    <span>Authorities to Purchase</span>
+                    <span>Authority to Purchase</span>
                     <span class="rounded-full px-1.5 py-0.5 text-[10px] font-bold" style="background:#eff6ff;color:#1d4ed8;">{{ $paLinkedAtps->count() }}</span>
                 </button>
             </div>
@@ -572,7 +572,7 @@
             </div>
 
             <div id="paSigPanelBody" class="{{ $savedSignatures->isNotEmpty() ? 'hidden' : '' }} mt-4 border-t border-slate-100 pt-4">
-                <p class="mb-3 text-xs text-slate-500">Applied to <strong>Approved by</strong> &amp; <strong>Issued by</strong> on the Requisition Slip and <strong>Authorized by</strong> on linked Authorities to Purchase, then released directly to the Purchaser.</p>
+                <p class="mb-3 text-xs text-slate-500">Applied to <strong>Approved by</strong> &amp; <strong>Issued by</strong> on the Requisition Slip and <strong>Authorized by</strong> on linked Authority to Purchase, then released directly to the Purchaser.</p>
                 <div>
                 <div class="flex items-center justify-between gap-2">
                     <p class="text-xs font-medium text-slate-700">My saved signatures</p>

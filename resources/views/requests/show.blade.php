@@ -20,9 +20,9 @@
                 $pathHint = is_array($explorer) ? ($explorer['payment_path'] ?? null) : null;
                 $subtitle = match (true) {
                     \App\Support\ProcurementPaymentPath::requiresLiquidation($pathHint)
-                        => 'Cash Advance: Canvass + RIS → ATP → funding request → RR → Liquidation Report.',
+                        => 'Cash Advance: Canvass + RIS → ATP → Request for Check → Receiving Report → Liquidation Report.',
                     \App\Support\ProcurementPaymentPath::endsAtReceivingReport($pathHint)
-                        => \App\Support\ProcurementPaymentPath::label($pathHint).': Canvass + RIS → ATP → funding request → DV → Receiving Report.',
+                        => \App\Support\ProcurementPaymentPath::label($pathHint).': Canvass + RIS → ATP → Request for Check → Receiving Report.',
                     default
                         => 'Direct Payment / Cash Installment end at Receiving Report; Cash Advance ends at Liquidation Report.',
                 };
@@ -247,7 +247,12 @@
                                 @endphp
                                 <tr class="hover:bg-slate-50/60">
                                     <td class="px-4 py-3">
-                                        <p class="font-semibold text-slate-900">{{ $leg['supplier_name'] }}</p>
+                                        <p
+                                            class="max-w-[180px] truncate font-semibold text-slate-900"
+                                            title="{{ $leg['supplier_name'] }}"
+                                            data-tip="{{ $leg['supplier_name'] }}"
+                                            data-tip-place="above"
+                                        >{{ $leg['supplier_name'] }}</p>
                                         <div class="mt-1">
                                             @include('partials.payment-method-badge', [
                                                 'path' => $leg['payment_path'] ?? null,

@@ -9,7 +9,7 @@
                 request()->is('accounting/dashboard') => ['Dashboard', ''],
                 request()->is('accounting/approved-packages*') => ['Request for Check', 'Approved by the School Administrator — ready for check release.'],
                 request()->is('accounting/liquidation-reports*') => ['Liquidation Reports', ''],
-                request()->is('accounting/history*') || request()->is('accounting/financial-records*') => ['History', ''],
+                request()->is('accounting/history*') || request()->is('accounting/financial-records*') => ['Transaction History', ''],
                 request()->is('accounting/notifications*') => ['Alerts', ''],
                 request()->is('accounting/profile*') => ['Profile Settings', ''],
                 request()->is('accounting/security*') => ['Security Settings', ''],

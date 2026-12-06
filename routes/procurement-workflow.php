@@ -219,8 +219,12 @@ Route::get('/receiving-reports/{id}/export-docx', [ReceivingReportController::cl
 
 Route::get('/back-orders', [BackOrderController::class, 'index'])->name('bo.index');
 Route::get('/back-orders/export-pdf', [\App\Http\Controllers\ProcurementListPdfController::class, 'backOrders'])->name('bo.export-pdf');
+Route::post('/back-orders/reasons', [BackOrderController::class, 'storeReason'])->name('bo.reasons.store');
+Route::patch('/back-orders/reasons/{reasonId}', [BackOrderController::class, 'updateReason'])->whereNumber('reasonId')->name('bo.reasons.update');
+Route::delete('/back-orders/reasons/{reasonId}', [BackOrderController::class, 'destroyReason'])->whereNumber('reasonId')->name('bo.reasons.destroy');
 Route::post('/back-orders/{id}', [BackOrderController::class, 'update'])->whereNumber('id')->name('bo.update');
 Route::post('/back-orders/{id}/refund', [BackOrderController::class, 'refund'])->whereNumber('id')->name('bo.refund');
+Route::post('/back-orders/{id}/close-refund', [BackOrderController::class, 'closeRefund'])->whereNumber('id')->name('bo.close-refund');
 Route::post('/back-orders/{id}/replace', [BackOrderController::class, 'replace'])->whereNumber('id')->name('bo.replace');
 Route::post('/back-orders/{id}/undo-replacement', [BackOrderController::class, 'undoReplacement'])->whereNumber('id')->name('bo.undo-replacement');
 Route::get('/back-orders/{id}/files/{kind}/{index}', [BackOrderController::class, 'file'])

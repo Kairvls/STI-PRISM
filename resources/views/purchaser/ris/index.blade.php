@@ -2563,7 +2563,7 @@
             return this.risHasOverflow(items) || this.risHasDuplicateSupplier(items);
         },
         copySplitUom(items, index) {
-            // No cross-row copy: each supplier line keeps its own brand/UOM/supplier.
+            // No cross-row copy: each supplier line keeps its own brand/Unit/supplier.
         },
         formatDateInput(event) {
             const el = event.target;
@@ -5411,7 +5411,14 @@
                                             <td @if ($itemSpan > 1) rowspan="{{ $itemSpan }}" @endif class="text-center">{{ $itemIssDisplay }}</td>
                                         @endif
                                         <td class="text-right">{{ $item && $item->ris_unit_cost !== null ? \App\Support\Money::format($item->ris_unit_cost) : ' ' }}</td>
-                                        <td class="text-right">{{ $item ? \App\Support\Money::format(((float) ($item->ris_quantity_requested ?? 0)) * ((float) ($item->ris_unit_cost ?? 0))) : ' ' }}</td>
+                                        @php
+                                            $purSheetLineAmount = $item
+                                                ? ($item->ris_total_amount !== null
+                                                    ? (float) $item->ris_total_amount
+                                                    : (((float) ($item->ris_quantity_requested ?? 0)) * ((float) ($item->ris_unit_cost ?? 0))))
+                                                : null;
+                                        @endphp
+                                        <td class="text-right">{{ $purSheetLineAmount !== null ? \App\Support\Money::format($purSheetLineAmount) : ' ' }}</td>
                                     </tr>
                                 @endfor
                             </tbody>
@@ -5758,7 +5765,14 @@
                                             <td @if ($itemSpan > 1) rowspan="{{ $itemSpan }}" @endif class="text-center">{{ $itemIssDisplay }}</td>
                                         @endif
                                         <td class="text-right">{{ $item && $item->ris_unit_cost !== null ? \App\Support\Money::format($item->ris_unit_cost) : ' ' }}</td>
-                                        <td class="text-right">{{ $item ? \App\Support\Money::format(((float) ($item->ris_quantity_requested ?? 0)) * ((float) ($item->ris_unit_cost ?? 0))) : ' ' }}</td>
+                                        @php
+                                            $purSheetLineAmount = $item
+                                                ? ($item->ris_total_amount !== null
+                                                    ? (float) $item->ris_total_amount
+                                                    : (((float) ($item->ris_quantity_requested ?? 0)) * ((float) ($item->ris_unit_cost ?? 0))))
+                                                : null;
+                                        @endphp
+                                        <td class="text-right">{{ $purSheetLineAmount !== null ? \App\Support\Money::format($purSheetLineAmount) : ' ' }}</td>
                                     </tr>
                                 @endfor
                             </tbody>

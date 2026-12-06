@@ -460,9 +460,9 @@
                                     $roGrpReturned = $roGroupRows->filter(fn ($x) => in_array(trim((string) ($x->receiving_report_status ?? '')), ['Returned', 'Minor Revision', 'For revision'], true))->count();
                                     $roGrpBadge = match (true) {
                                         $roGrpReviewable > 0 => [
-                                            'pill' => 'Pending',
-                                            'sub' => $roGrpReviewable.' of '.$roGroupCount.' for Second Count',
-                                            'bg' => '#f0f9ff', 'fg' => '#0369a1', 'border' => '#bae6fd', 'dot' => '#0284c7',
+                                            'pill' => 'For Second Count',
+                                            'sub' => $roGrpReviewable.' of '.$roGroupCount.' awaiting Second Count',
+                                            'bg' => '#f0f9ff', 'fg' => '#0369a1', 'border' => '#bae6fd', 'dot' => '#0369a1',
                                         ],
                                         $roGrpIncomplete > 0 => [
                                             'pill' => 'Partial Receive',
@@ -671,19 +671,19 @@
                                         $roRawStatus = trim((string) ($rr->receiving_report_status ?? ''));
                                         $roBadge = match (true) {
                                             in_array($roRawStatus, ['Pending', 'Submitted', 'Resubmitted', 'Under Review', 'In Review'], true) => [
-                                                'pill' => 'Need Second Count',
-                                                'sub' => 'Submitted by Purchaser',
-                                                'bg' => '#eef2ff', 'fg' => '#4338ca', 'border' => '#c7d2fe', 'dot' => '#4f46e5',
+                                                'pill' => 'For Second Count',
+                                                'sub' => 'Awaiting Second Count',
+                                                'bg' => '#f0f9ff', 'fg' => '#0369a1', 'border' => '#bae6fd', 'dot' => '#0369a1',
                                             ],
                                             $roRawStatus === 'Incomplete' => [
                                                 'pill' => 'Partial Receive',
-                                                'sub' => 'Waiting for back orders',
-                                                'bg' => '#fffbeb', 'fg' => '#b45309', 'border' => '#fde68a', 'dot' => '#d97706',
+                                                'sub' => 'Partial · Back Order created',
+                                                'bg' => '#fffbeb', 'fg' => '#b45309', 'border' => '#fde68a', 'dot' => '#b45309',
                                             ],
                                             in_array($roRawStatus, ['Completed', 'Accepted', 'Delivered'], true) => [
-                                                'pill' => 'Delivered',
+                                                'pill' => 'Completed',
                                                 'sub' => 'Verified by Receiving',
-                                                'bg' => '#ecfdf5', 'fg' => '#047857', 'border' => '#a7f3d0', 'dot' => '#059669',
+                                                'bg' => '#ecfdf5', 'fg' => '#047857', 'border' => '#a7f3d0', 'dot' => '#047857',
                                             ],
                                             in_array($roRawStatus, ['Returned', 'Minor Revision', 'For revision'], true) => [
                                                 'pill' => 'Returned',
@@ -1406,39 +1406,59 @@
                     class="rounded-xl border-2 p-4"
                     :style="(singleScConfirmMeta.missing + singleScConfirmMeta.damaged) > 0
                         ? 'background:#fffbeb;border-color:#f59e0b;'
-                        : 'background:#ecfdf5;border-color:#10b981;'"
+                        : (singleScConfirmMeta.needsLiq
+                            ? 'background:#eff6ff;border-color:#2563eb;'
+                            : 'background:#ecfdf5;border-color:#10b981;')"
                 >
                     <div class="flex items-center justify-between gap-3">
                         <div class="flex items-center gap-2.5">
                             <span
                                 class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-white shadow-sm"
-                                :style="(singleScConfirmMeta.missing + singleScConfirmMeta.damaged) > 0 ? 'background:#d97706;' : 'background:#059669;'"
+                                :style="(singleScConfirmMeta.missing + singleScConfirmMeta.damaged) > 0
+                                    ? 'background:#d97706;'
+                                    : (singleScConfirmMeta.needsLiq ? 'background:#2563eb;' : 'background:#059669;')"
                             >
-                                <i data-lucide="check" class="h-4 w-4" x-show="(singleScConfirmMeta.missing + singleScConfirmMeta.damaged) === 0"></i>
+                                <i data-lucide="check" class="h-4 w-4" x-show="(singleScConfirmMeta.missing + singleScConfirmMeta.damaged) === 0 && !singleScConfirmMeta.needsLiq"></i>
+                                <i data-lucide="file-text" class="h-4 w-4" x-show="(singleScConfirmMeta.missing + singleScConfirmMeta.damaged) === 0 && singleScConfirmMeta.needsLiq"></i>
                                 <i data-lucide="alert-triangle" class="h-4 w-4" x-show="(singleScConfirmMeta.missing + singleScConfirmMeta.damaged) > 0"></i>
                             </span>
                             <div>
                                 <p
                                     class="text-[10px] font-bold uppercase tracking-wider"
-                                    :style="(singleScConfirmMeta.missing + singleScConfirmMeta.damaged) > 0 ? 'color:#b45309;' : 'color:#047857;'"
+                                    :style="(singleScConfirmMeta.missing + singleScConfirmMeta.damaged) > 0
+                                        ? 'color:#b45309;'
+                                        : (singleScConfirmMeta.needsLiq ? 'color:#1d4ed8;' : 'color:#047857;')"
                                 >Inspection Result</p>
                                 <p
                                     class="text-base font-extrabold leading-tight"
-                                    :style="(singleScConfirmMeta.missing + singleScConfirmMeta.damaged) > 0 ? 'color:#92400e;' : 'color:#065f46;'"
-                                    x-text="(singleScConfirmMeta.missing + singleScConfirmMeta.damaged) > 0 ? 'Partial Receive (Back Order)' : 'Completed'"
+                                    :style="(singleScConfirmMeta.missing + singleScConfirmMeta.damaged) > 0
+                                        ? 'color:#92400e;'
+                                        : (singleScConfirmMeta.needsLiq ? 'color:#1e3a8a;' : 'color:#065f46;')"
+                                    x-text="(singleScConfirmMeta.missing + singleScConfirmMeta.damaged) > 0
+                                        ? 'Partial Receive (Back Order)'
+                                        : (singleScConfirmMeta.needsLiq ? 'Needs Liquidation Report' : 'Completed')"
                                 ></p>
                             </div>
                         </div>
                         <span
                             class="inline-flex items-center rounded-full px-3 py-1 text-xs font-bold text-white shadow-sm"
-                            :style="(singleScConfirmMeta.missing + singleScConfirmMeta.damaged) > 0 ? 'background:#d97706;' : 'background:#059669;'"
-                            x-text="(singleScConfirmMeta.missing + singleScConfirmMeta.damaged) > 0 ? 'Incomplete' : 'All Good'"
+                            :style="(singleScConfirmMeta.missing + singleScConfirmMeta.damaged) > 0
+                                ? 'background:#d97706;'
+                                : (singleScConfirmMeta.needsLiq ? 'background:#2563eb;' : 'background:#059669;')"
+                            x-text="(singleScConfirmMeta.missing + singleScConfirmMeta.damaged) > 0
+                                ? 'Incomplete'
+                                : (singleScConfirmMeta.needsLiq ? 'For Liquidation' : 'All Good')"
                         ></span>
                     </div>
                     <div class="mt-3 flex flex-wrap items-center gap-2 text-xs">
                         <span class="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-white px-2.5 py-1 font-semibold text-emerald-800">
                             Good to inventory: <span class="tabular-nums font-bold" x-text="singleScConfirmMeta.good"></span>
                         </span>
+                        <template x-if="(singleScConfirmMeta.missing + singleScConfirmMeta.damaged) === 0 && singleScConfirmMeta.needsLiq">
+                            <span class="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-white px-2.5 py-1 font-semibold text-blue-800">
+                                Cash Advance · Liquidation required next
+                            </span>
+                        </template>
                         <template x-if="singleScConfirmMeta.missing > 0">
                             <span class="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-white px-2.5 py-1 font-semibold text-amber-800">
                                 Missing: <span class="tabular-nums font-bold" x-text="singleScConfirmMeta.missing"></span>
@@ -1464,7 +1484,7 @@
                                     x-text="(singleScConfirmMeta.missing + singleScConfirmMeta.damaged) > 0
                                         ? 'Sent back as Incomplete with open Back Order(s) for replacement delivery.'
                                         : (singleScConfirmMeta.needsLiq
-                                            ? 'Sent back as Completed so the Purchaser can prepare the Liquidation Report.'
+                                            ? 'Second count verified — returned to Purchaser to file a Liquidation Report before this Cash Advance can close.'
                                             : 'Marked Completed and returned to Purchaser records (no Liquidation required).')"
                                 ></span>
                             </span>

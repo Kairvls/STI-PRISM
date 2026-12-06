@@ -178,19 +178,23 @@
      * Live currency display: always ends with two cents digits (.00 by default).
      * Cents stay editable/overwritable; missing cents are padded with 0.
      */
-    function formatMoneyLive(raw) {
+    function formatMoneyLive(raw, preserveLeadingZeros) {
         var cleaned = String(raw == null ? '' : raw).replace(/,/g, '').replace(/[^\d.]/g, '');
         if (cleaned === '') return '';
 
         var parts = cleaned.split('.');
         var wholeDigits = (parts[0] || '').replace(/\D/g, '').slice(0, MONEY_WHOLE_DIGITS);
-        wholeDigits = wholeDigits.replace(/^0+(?=\d)/, '');
+        if (!preserveLeadingZeros) {
+            wholeDigits = wholeDigits.replace(/^0+(?=\d)/, '');
+        }
         var hasDot = parts.length > 1;
         var decimals = hasDot ? parts.slice(1).join('').replace(/\D/g, '').slice(0, MONEY_DECIMAL_DIGITS) : '';
 
         var wholeFormatted = wholeDigits === ''
             ? '0'
-            : Number(wholeDigits).toLocaleString('en-PH');
+            : (preserveLeadingZeros
+                ? wholeDigits.replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+                : Number(wholeDigits).toLocaleString('en-PH'));
 
         // Always keep exactly 2 cents digits visible (.00 unless overwritten).
         while (decimals.length < MONEY_DECIMAL_DIGITS) {
@@ -393,7 +397,9 @@
         var before = el.value;
         var start = typeof el.selectionStart === 'number' ? el.selectionStart : before.length;
         var ctx = moneyCaretContext(before, start);
-        var next = formatMoneyLive(before);
+        var beforeWhole = String(before || '').split('.')[0].replace(/\D/g, '');
+        var preserveLeadingZeros = !ctx.inCents && ctx.wholeDigitsLeft === 0 && beforeWhole.length > 1 && beforeWhole[0] === '0';
+        var next = formatMoneyLive(before, preserveLeadingZeros);
         if (next === '') {
             next = '0.00';
             ctx = { inCents: false, wholeDigitsLeft: 0, centDigitsLeft: 0 };

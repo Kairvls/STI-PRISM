@@ -16,14 +16,14 @@
         x-show="addSupplierModal"
         x-transition.opacity
         x-effect="if (addSupplierModal) { $nextTick(() => { window.lucide && window.lucide.createIcons(); const phone = document.getElementById('supplier-contact-number'); if (phone && window.refreshPrismPhoneInput) window.refreshPrismPhoneInput(phone); }); }"
-        x-on:keydown.escape.window="if (addSupplierModal) addSupplierModal = false"
+        x-on:keydown.escape.window="if (addSupplierModal) { typeof requestCloseAdd === 'function' ? requestCloseAdd() : (addSupplierModal = false); }"
         class="fixed inset-0 {{ $modalZ }} flex items-start justify-center overflow-y-auto bg-black/50 p-4 md:p-8"
         role="dialog"
         aria-modal="true"
         aria-labelledby="add-supplier-title"
     >
         <div
-            x-on:click.self="addSupplierModal = false"
+            x-on:click.self="typeof requestCloseAdd === 'function' ? requestCloseAdd() : (addSupplierModal = false)"
             class="flex min-h-full w-full justify-center"
         >
             <div class="my-auto flex h-[85vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
@@ -42,7 +42,7 @@
                     </div>
                     <button
                         type="button"
-                        x-on:click="addSupplierModal = false"
+                        x-on:click="typeof requestCloseAdd === 'function' ? requestCloseAdd() : (addSupplierModal = false)"
                         class="inline-flex h-9 w-9 items-center justify-center rounded-xl text-gray-400 transition hover:bg-gray-100 hover:text-gray-700"
                         aria-label="Close"
                     >
@@ -50,7 +50,7 @@
                     </button>
                 </div>
 
-                <form method="POST" action="{{ $formAction }}" enctype="multipart/form-data" class="flex min-h-0 flex-1 flex-col" novalidate @if($ajaxSubmit) @submit.prevent="submitQuickSupplier($event)" @endif>
+                <form id="add-supplier-form" method="POST" action="{{ $formAction }}" enctype="multipart/form-data" class="flex min-h-0 flex-1 flex-col" novalidate @if($ajaxSubmit) @submit.prevent="submitQuickSupplier($event)" @endif>
                     @csrf
                     @if ($fromRis)
                         <input type="hidden" name="_from_ris" value="1">
@@ -409,7 +409,7 @@
                     <div class="flex shrink-0 justify-end gap-3 border-t border-gray-100 bg-gray-50 px-5 py-4 md:px-6">
                         <button
                             type="button"
-                            x-on:click="addSupplierModal = false"
+                            x-on:click="typeof requestCloseAdd === 'function' ? requestCloseAdd() : (addSupplierModal = false)"
                             class="rounded-lg px-3 py-2 text-sm font-medium text-gray-600 transition hover:text-gray-950"
                         >
                             Cancel

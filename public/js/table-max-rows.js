@@ -21,6 +21,11 @@
         '[data-print-sheet]',
         '.printable-sheet',
         '.ris-table',
+        '.ris-items-table',
+        '.ris-original-form',
+        '.president-ris-form',
+        '.admin-da-ris-form',
+        '.rr-print-sheet',
     ].join(', ');
 
     const stateMap = new WeakMap();
@@ -28,6 +33,7 @@
     function isTableExcluded(table) {
         if (!table || table.nodeName !== 'TABLE') return true;
         if (table.matches(EXCLUDED_SELECTOR) || table.closest(EXCLUDED_SELECTOR)) return true;
+        if (table.querySelector('tbody td[rowspan]')) return true;
         if (!table.tBodies || table.tBodies.length === 0) return true;
         return false;
     }

@@ -53,6 +53,23 @@ class CanvassReviewController extends Controller
         if (! in_array($urgency, ['Urgent', 'Non-Urgent'], true)) {
             $urgency = '';
         }
+        $approvalType = $isPresidentPortal ? '' : trim((string) $request->query('approval_type', ''));
+        if (! in_array($approvalType, ['direct', 'president'], true)) {
+            $approvalType = '';
+        }
+        $statusFilter = trim((string) $request->query('status_filter', ''));
+        $statusFilterMap = [
+            'pending' => CanvassWorkflow::STATUS_AWAITING,
+            'reviewing' => CanvassWorkflow::STATUS_REVIEWING,
+            'forwarded' => CanvassWorkflow::STATUS_FORWARDED_PRESIDENT,
+            'approved_sa' => CanvassWorkflow::STATUS_APPROVED_SCHOOL_ADMIN,
+            'approved_president' => CanvassWorkflow::STATUS_APPROVED_PRESIDENT,
+            'returned' => CanvassWorkflow::STATUS_RETURNED,
+            'rejected' => CanvassWorkflow::STATUS_REJECTED,
+        ];
+        if (! array_key_exists($statusFilter, $statusFilterMap)) {
+            $statusFilter = '';
+        }
         $dateWindow = $this->resolveDateWindow($request);
         $period = $dateWindow['period'];
         $dateFrom = $dateWindow['dateFrom'];
@@ -103,6 +120,10 @@ class CanvassReviewController extends Controller
             $query->where('c.canvass_urgency', $urgency);
         }
 
+        if ($statusFilter !== '') {
+            $query->where('c.canvass_status', $statusFilterMap[$statusFilter]);
+        }
+
         if ($dateWindow['start'] && $dateWindow['end']) {
             $query->whereBetween('c.canvass_submitted_at', [$dateWindow['start'], $dateWindow['end']]);
         } elseif ($dateWindow['start']) {
@@ -119,6 +140,29 @@ class CanvassReviewController extends Controller
                     ->orWhere('c.canvass_purpose', 'like', $like)
                     ->orWhere('owner.user_full_name', 'like', $like);
             });
+        }
+
+        $preloadedWorkspaces = [];
+        if ($approvalType !== '' && ! $isPresidentPortal) {
+            $candidateIds = (clone $query)->pluck('c.canvass_id')->map(fn ($id) => (int) $id)->all();
+            $matchedIds = [];
+            foreach ($candidateIds as $cid) {
+                $full = CanvassWorkflow::loadFull($cid);
+                if (! $full) {
+                    continue;
+                }
+                $preloadedWorkspaces[$cid] = $full;
+                $est = CanvassWorkflow::estimatedLowestTotal($full);
+                $needsPres = \App\Support\RisApprovalBudget::requiresPresident($est, $risBudgetLimit);
+                if (($approvalType === 'president' && $needsPres) || ($approvalType === 'direct' && ! $needsPres)) {
+                    $matchedIds[] = $cid;
+                }
+            }
+            if ($matchedIds === []) {
+                $query->whereRaw('1 = 0');
+            } else {
+                $query->whereIn('c.canvass_id', $matchedIds);
+            }
         }
 
         $canvasses = $query
@@ -138,7 +182,7 @@ class CanvassReviewController extends Controller
         $workspaces = [];
         foreach ($canvasses as $row) {
             $cid = (int) $row->canvass_id;
-            $full = CanvassWorkflow::loadFull($cid);
+            $full = $preloadedWorkspaces[$cid] ?? CanvassWorkflow::loadFull($cid);
             if ($full) {
                 $workspaces[$cid] = $full;
                 $row->item_count = $full['items']->count();
@@ -227,6 +271,7 @@ class CanvassReviewController extends Controller
         $summaryReport = $this->buildApprovalSummaryReport($dateWindow['start'], $dateWindow['end']);
 
         $risBudgetExcess = \App\Support\RisApprovalBudget::excessLimit();
+        $thresholdLogs = \App\Support\RisApprovalBudget::recentLogs(25);
 
         return view('admin.canvass-review.index', compact(
             'canvasses',
@@ -234,6 +279,8 @@ class CanvassReviewController extends Controller
             'filter',
             'search',
             'urgency',
+            'approvalType',
+            'statusFilter',
             'submitted',
             'period',
             'dateFrom',
@@ -246,6 +293,7 @@ class CanvassReviewController extends Controller
             'portalPrefix',
             'risBudgetLimit',
             'risBudgetExcess',
+            'thresholdLogs',
             'savedSignatures',
             'openCanvassId',
             'pendingAcceptCount',
@@ -621,6 +669,23 @@ class CanvassReviewController extends Controller
         if (! in_array($urgency, ['Urgent', 'Non-Urgent'], true)) {
             $urgency = '';
         }
+        $approvalType = $isPresidentPortal ? '' : trim((string) $request->query('approval_type', ''));
+        if (! in_array($approvalType, ['direct', 'president'], true)) {
+            $approvalType = '';
+        }
+        $statusFilter = trim((string) $request->query('status_filter', ''));
+        $statusFilterMap = [
+            'pending' => CanvassWorkflow::STATUS_AWAITING,
+            'reviewing' => CanvassWorkflow::STATUS_REVIEWING,
+            'forwarded' => CanvassWorkflow::STATUS_FORWARDED_PRESIDENT,
+            'approved_sa' => CanvassWorkflow::STATUS_APPROVED_SCHOOL_ADMIN,
+            'approved_president' => CanvassWorkflow::STATUS_APPROVED_PRESIDENT,
+            'returned' => CanvassWorkflow::STATUS_RETURNED,
+            'rejected' => CanvassWorkflow::STATUS_REJECTED,
+        ];
+        if (! array_key_exists($statusFilter, $statusFilterMap)) {
+            $statusFilter = '';
+        }
         $submitted = trim((string) $request->query('submitted', ''));
         if (! preg_match('/^\d{4}-\d{2}-\d{2}$/', $submitted)) {
             $submitted = '';
@@ -670,6 +735,10 @@ class CanvassReviewController extends Controller
         $dateWindow = $this->resolveDateWindow($request);
         if ($urgency !== '') {
             $query->where('c.canvass_urgency', $urgency);
+        }
+
+        if ($statusFilter !== '') {
+            $query->where('c.canvass_status', $statusFilterMap[$statusFilter]);
         }
         if ($dateWindow['start'] && $dateWindow['end']) {
             $query->whereBetween('c.canvass_submitted_at', [$dateWindow['start'], $dateWindow['end']]);
@@ -1060,20 +1129,30 @@ class CanvassReviewController extends Controller
             return response()->json(['ok' => false, 'message' => 'This canvass is no longer open for review.'], 422);
         }
 
-        DB::transaction(function () use ($canvassId, $itemId, $canvass, $note, $isPresident) {
+        $reviewImages = $this->storeReviewImages($request, $canvassId);
+        if (isset($reviewImages['error'])) {
+            return response()->json(['ok' => false, 'message' => $reviewImages['error']], 422);
+        }
+        $reviewImagesJson = $reviewImages !== [] ? json_encode($reviewImages) : null;
+
+        DB::transaction(function () use ($canvassId, $itemId, $canvass, $note, $isPresident, $reviewImagesJson) {
             $now = now();
             if (Schema::hasTable('canvass_item_allocations_table')) {
                 DB::table('canvass_item_allocations_table')->where('canvass_item_id', $itemId)->delete();
             }
+            $itemUpdate = [
+                'canvass_item_status' => CanvassWorkflow::ITEM_RETURNED,
+                'canvass_item_selected_offer_id' => null,
+                'canvass_item_review_note' => $note,
+                'canvass_item_updated_at' => $now,
+            ];
+            if (Schema::hasColumn('canvass_items_table', 'canvass_item_review_images')) {
+                $itemUpdate['canvass_item_review_images'] = $reviewImagesJson;
+            }
             DB::table('canvass_items_table')
                 ->where('canvass_id', $canvassId)
                 ->where('canvass_item_id', $itemId)
-                ->update([
-                    'canvass_item_status' => CanvassWorkflow::ITEM_RETURNED,
-                    'canvass_item_selected_offer_id' => null,
-                    'canvass_item_review_note' => $note,
-                    'canvass_item_updated_at' => $now,
-                ]);
+                ->update($itemUpdate);
 
             $retUpdate = [
                 'canvass_status' => CanvassWorkflow::STATUS_RETURNED,
@@ -1082,6 +1161,9 @@ class CanvassReviewController extends Controller
                 'canvass_review_note' => $note,
                 'canvass_updated_at' => $now,
             ];
+            if (Schema::hasColumn('canvass_table', 'canvass_review_images')) {
+                $retUpdate['canvass_review_images'] = $reviewImagesJson;
+            }
             $this->attachOicReviewAudit($retUpdate);
             DB::table('canvass_table')
                 ->where('canvass_id', $canvassId)
@@ -1443,10 +1525,16 @@ class CanvassReviewController extends Controller
             return response()->json(['ok' => false, 'message' => 'This canvass is no longer open for review.'], 422);
         }
 
+        $reviewImages = $this->storeReviewImages($request, $canvassId);
+        if (isset($reviewImages['error'])) {
+            return response()->json(['ok' => false, 'message' => $reviewImages['error']], 422);
+        }
+        $reviewImagesJson = $reviewImages !== [] ? json_encode($reviewImages) : null;
+
         $itemIds = array_values(array_filter(array_map('intval', (array) $request->input('item_ids', []))));
         $returnAll = (bool) $request->input('all', false) || $itemIds === [];
 
-        $returnedIds = DB::transaction(function () use ($canvassId, $canvass, $itemIds, $returnAll, $note, $isPresident) {
+        $returnedIds = DB::transaction(function () use ($canvassId, $canvass, $itemIds, $returnAll, $note, $isPresident, $reviewImagesJson) {
             $now = now();
             $q = DB::table('canvass_items_table')->where('canvass_id', $canvassId);
             if (! $returnAll) {
@@ -1458,15 +1546,19 @@ class CanvassReviewController extends Controller
                 if (Schema::hasTable('canvass_item_allocations_table')) {
                     DB::table('canvass_item_allocations_table')->whereIn('canvass_item_id', $targetIds)->delete();
                 }
+                $itemUpdate = [
+                    'canvass_item_status' => CanvassWorkflow::ITEM_RETURNED,
+                    'canvass_item_selected_offer_id' => null,
+                    'canvass_item_review_note' => $note,
+                    'canvass_item_updated_at' => $now,
+                ];
+                if (Schema::hasColumn('canvass_items_table', 'canvass_item_review_images')) {
+                    $itemUpdate['canvass_item_review_images'] = $reviewImagesJson;
+                }
                 DB::table('canvass_items_table')
                     ->where('canvass_id', $canvassId)
                     ->whereIn('canvass_item_id', $targetIds)
-                    ->update([
-                        'canvass_item_status' => CanvassWorkflow::ITEM_RETURNED,
-                        'canvass_item_selected_offer_id' => null,
-                        'canvass_item_review_note' => $note,
-                        'canvass_item_updated_at' => $now,
-                    ]);
+                    ->update($itemUpdate);
             }
 
             $bulkRetUpdate = [
@@ -1476,6 +1568,9 @@ class CanvassReviewController extends Controller
                 'canvass_review_note' => $note,
                 'canvass_updated_at' => $now,
             ];
+            if (Schema::hasColumn('canvass_table', 'canvass_review_images')) {
+                $bulkRetUpdate['canvass_review_images'] = $reviewImagesJson;
+            }
             $this->attachOicReviewAudit($bulkRetUpdate);
             DB::table('canvass_table')
                 ->where('canvass_id', $canvassId)
@@ -1516,7 +1611,13 @@ class CanvassReviewController extends Controller
         $itemIds = array_values(array_filter(array_map('intval', (array) $request->input('item_ids', []))));
         $rejectAll = (bool) $request->input('all', false) || $itemIds === [];
 
-        $out = DB::transaction(function () use ($canvassId, $canvass, $itemIds, $rejectAll, $note, $isPresident) {
+        $reviewImages = $this->storeReviewImages($request, $canvassId);
+        if (isset($reviewImages['error'])) {
+            return response()->json(['ok' => false, 'message' => $reviewImages['error']], 422);
+        }
+        $reviewImagesJson = $reviewImages !== [] ? json_encode($reviewImages) : null;
+
+        $out = DB::transaction(function () use ($canvassId, $canvass, $itemIds, $rejectAll, $note, $isPresident, $reviewImagesJson) {
             $now = now();
             $adminId = (int) Auth::id();
 
@@ -1531,15 +1632,19 @@ class CanvassReviewController extends Controller
                     DB::table('canvass_item_allocations_table')->whereIn('canvass_item_id', $targetIds)->delete();
                 }
 
+                $itemUpdate = [
+                    'canvass_item_status' => CanvassWorkflow::ITEM_REJECTED,
+                    'canvass_item_selected_offer_id' => null,
+                    'canvass_item_review_note' => $note,
+                    'canvass_item_updated_at' => $now,
+                ];
+                if (Schema::hasColumn('canvass_items_table', 'canvass_item_review_images')) {
+                    $itemUpdate['canvass_item_review_images'] = $reviewImagesJson;
+                }
                 DB::table('canvass_items_table')
                     ->where('canvass_id', $canvassId)
                     ->whereIn('canvass_item_id', $targetIds)
-                    ->update([
-                        'canvass_item_status' => CanvassWorkflow::ITEM_REJECTED,
-                        'canvass_item_selected_offer_id' => null,
-                        'canvass_item_review_note' => $note,
-                        'canvass_item_updated_at' => $now,
-                    ]);
+                    ->update($itemUpdate);
             }
 
             $rejUpdate = [
@@ -1548,6 +1653,9 @@ class CanvassReviewController extends Controller
                 'canvass_review_note' => $note,
                 'canvass_updated_at' => $now,
             ];
+            if (Schema::hasColumn('canvass_table', 'canvass_review_images')) {
+                $rejUpdate['canvass_review_images'] = $reviewImagesJson;
+            }
             $this->attachOicReviewAudit($rejUpdate);
             DB::table('canvass_table')
                 ->where('canvass_id', $canvassId)
@@ -1920,6 +2028,56 @@ class CanvassReviewController extends Controller
                 '/purchaser/canvass/'.$canvassId.'/edit'
             );
         }
+    }
+
+    /**
+     * Validate and store up to 3 optional review/rejection images on the public disk.
+     *
+     * @return list<array{path: string, name: string}>|array{error: string}
+     */
+    private function storeReviewImages(Request $request, int $canvassId): array
+    {
+        $files = $request->file('images', []);
+        if (! is_array($files)) {
+            $files = $files ? [$files] : [];
+        }
+        $files = array_values(array_filter($files));
+        if ($files === []) {
+            return [];
+        }
+
+        if (count($files) > 3) {
+            return ['error' => 'You can upload up to 3 images only.'];
+        }
+
+        $allowedMimes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+        $maxBytes = 5 * 1024 * 1024;
+        $stored = [];
+
+        foreach ($files as $file) {
+            if (! $file->isValid()) {
+                return ['error' => 'One of the uploaded images is invalid. Please try again.'];
+            }
+            $mime = strtolower((string) $file->getMimeType());
+            if (! in_array($mime, $allowedMimes, true)) {
+                return ['error' => 'Only JPG, PNG, WEBP, or GIF images are allowed.'];
+            }
+            if ((int) $file->getSize() > $maxBytes) {
+                return ['error' => 'Each image must be 5 MB or smaller.'];
+            }
+        }
+
+        foreach ($files as $file) {
+            $path = $file->store('canvass-review-images/'.$canvassId, 'public');
+            if ($path) {
+                $stored[] = [
+                    'path' => $path,
+                    'name' => $file->getClientOriginalName() ?: basename($path),
+                ];
+            }
+        }
+
+        return $stored;
     }
 
     public function print(int $canvassId)

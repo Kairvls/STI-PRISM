@@ -1,13 +1,39 @@
 <div
     x-data="{
         openModal: {{ ($errors->any() && old('items.0.item_name') !== null) ? "'create'" : 'null' }},
+        discardConfirmOpen: false,
+        formInitial: '',
         form: { id: null, name: '', status: 'Active' },
         rows: [{ name: '', status: 'Active' }],
         deleteTarget: { id: null, name: '' },
         maxRows: 20,
+        isFormDirty() {
+            if (this.openModal === 'create') {
+                if (this.rows.length > 1) return true;
+                return this.rows.some(r => String(r.name || '').trim() !== '' || r.status !== 'Active');
+            }
+            if (this.openModal === 'edit') {
+                return JSON.stringify(this.form) !== this.formInitial;
+            }
+            return false;
+        },
+        requestCloseForm() {
+            if (this.discardConfirmOpen) { this.discardConfirmOpen = false; return; }
+            if (this.openModal !== 'create' && this.openModal !== 'edit') return;
+            if (this.isFormDirty()) {
+                this.discardConfirmOpen = true;
+                return;
+            }
+            this.openModal = null;
+        },
+        confirmDiscardForm() {
+            this.discardConfirmOpen = false;
+            this.openModal = null;
+        },
         openCreate() {
             this.form = { id: null, name: '', status: 'Active' };
             this.rows = [{ name: '', status: 'Active' }];
+            this.discardConfirmOpen = false;
             this.openModal = 'create';
             this.$nextTick(() => window.lucide && window.lucide.createIcons());
         },
@@ -22,6 +48,8 @@
         },
         openEdit(record) {
             this.form = { id: record.id, name: record.name, status: record.status };
+            this.formInitial = JSON.stringify(this.form);
+            this.discardConfirmOpen = false;
             this.openModal = 'edit';
             this.$nextTick(() => window.lucide && window.lucide.createIcons());
         },
@@ -149,6 +177,7 @@
                 </thead>
                 <tbody class="divide-y divide-gray-100 bg-white">
                     @forelse($items as $item)
+                        @php $itemInUse = ! empty($item->in_use); @endphp
                         <tr class="transition hover:bg-gray-50/70">
                             <td class="px-5 py-4">
                                 <div class="flex items-center gap-3">
@@ -168,22 +197,36 @@
                                 </span>
                             </td>
                             <td class="px-5 py-4">
-                                <div class="flex justify-end gap-1.5">
+                                <div class="flex justify-center gap-1.5">
                                     <button
                                         type="button"
-                                        @click="openEdit({ id: {{ $item->item_id }}, name: @js($item->item_name), status: @js($item->item_status) })"
-                                        class="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-[#0025cc] text-white transition hover:bg-[#001db3]"
-                                        title="Edit"
-                                        aria-label="Edit"
+                                        @if ($itemInUse)
+                                            disabled
+                                            aria-disabled="true"
+                                            title="In use — cannot edit"
+                                            class="inline-flex h-9 w-9 cursor-not-allowed items-center justify-center rounded-lg bg-slate-200 text-slate-400"
+                                        @else
+                                            @click="openEdit({ id: {{ $item->item_id }}, name: @js($item->item_name), status: @js($item->item_status) })"
+                                            class="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-[#0025cc] text-white transition hover:bg-[#001db3]"
+                                            title="Edit"
+                                            aria-label="Edit"
+                                        @endif
                                     >
                                         <i data-lucide="pencil" class="h-4 w-4"></i>
                                     </button>
                                     <button
                                         type="button"
-                                        @click="openDelete({ id: {{ $item->item_id }}, name: @js($item->item_name) })"
-                                        class="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-red-700 transition hover:bg-slate-50"
-                                        title="Delete"
-                                        aria-label="Delete"
+                                        @if ($itemInUse)
+                                            disabled
+                                            aria-disabled="true"
+                                            title="In use — cannot delete"
+                                            class="inline-flex h-9 w-9 cursor-not-allowed items-center justify-center rounded-lg border border-slate-200 bg-slate-100 text-slate-300"
+                                        @else
+                                            @click="openDelete({ id: {{ $item->item_id }}, name: @js($item->item_name) })"
+                                            class="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-red-700 transition hover:bg-slate-50"
+                                            title="Delete"
+                                            aria-label="Delete"
+                                        @endif
                                     >
                                         <i data-lucide="trash-2" class="h-4 w-4"></i>
                                     </button>
@@ -220,9 +263,9 @@
         class="fixed inset-0 z-[200] flex items-start justify-center overflow-y-auto bg-black/50 p-4 md:p-8"
         x-effect="window.purDialog && window.purDialog.sync(openModal === 'create' || openModal === 'edit', $el)"
         @keydown.tab="window.purDialog && window.purDialog.trap($event, $el)"
-        @keydown.escape.window="openModal = null"
+        @keydown.escape.window="requestCloseForm()"
     >
-        <div @click.self="openModal = null" class="flex min-h-full w-full justify-center">
+        <div @click.self="requestCloseForm()" class="flex min-h-full w-full justify-center">
             <div class="my-auto w-full overflow-hidden rounded-2xl bg-white shadow-2xl" :class="openModal === 'create' ? 'max-w-2xl' : 'max-w-lg'" role="dialog" aria-modal="true" aria-labelledby="item-form-title">
                 <form method="POST" :action="openModal === 'create' ? @js(route(($pp ?? 'purchaser').'.items.store')) : (`{{ url('/'.($pp ?? 'purchaser').'/items') }}/${form.id}`)">
                     @csrf
@@ -240,7 +283,7 @@
                                 <p class="mt-0.5 text-sm text-gray-500" x-text="openModal === 'create' ? 'Add one or more items in a single save.' : 'Item name shown in the RIS item dropdown.'"></p>
                             </div>
                         </div>
-                        <button type="button" @click="openModal = null" class="inline-flex h-9 w-9 items-center justify-center rounded-xl text-gray-400 transition hover:bg-gray-100 hover:text-gray-700" aria-label="Close">
+                        <button type="button" @click="requestCloseForm()" class="inline-flex h-9 w-9 items-center justify-center rounded-xl text-gray-400 transition hover:bg-gray-100 hover:text-gray-700" aria-label="Close">
                             <i data-lucide="x" class="h-4 w-4"></i>
                         </button>
                     </div>
@@ -313,7 +356,7 @@
                     </template>
 
                     <div class="flex justify-end gap-3 border-t border-gray-100 bg-gray-50 px-5 py-4">
-                        <button type="button" @click="openModal = null" class="rounded-lg px-3 py-2 text-sm font-medium text-gray-600 transition hover:text-gray-950">Cancel</button>
+                        <button type="button" @click="requestCloseForm()" class="rounded-lg px-3 py-2 text-sm font-medium text-gray-600 transition hover:text-gray-950">Cancel</button>
                         <button type="submit" class="inline-flex items-center gap-2 rounded-lg bg-[#0025cc] px-4 py-2.5 text-[13px] font-semibold text-white shadow-sm transition hover:bg-blue-800">
                             <i data-lucide="check" class="h-4 w-4"></i>
                             <span x-text="openModal === 'create' ? (rows.length > 1 ? 'Save Items' : 'Save Item') : 'Update Item'"></span>
@@ -325,6 +368,37 @@
     </div>
     </template>
 
+    {{-- DISCARD CHANGES MODAL --}}
+    <template x-teleport="body">
+        <div
+            x-cloak
+            x-show="discardConfirmOpen"
+            x-transition.opacity
+            class="fixed inset-0 z-[250] flex items-center justify-center bg-black/50 p-4 backdrop-blur-[1px]"
+            @click.self="discardConfirmOpen = false"
+        >
+            <div class="w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-2xl" @click.stop>
+                <div class="px-6 pt-6 pb-5">
+                    <div class="flex items-start gap-3.5">
+                        <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-amber-50 text-amber-600">
+                            <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z"/></svg>
+                        </div>
+                        <div class="min-w-0">
+                            <h4 class="text-base font-semibold text-gray-900">Discard unsaved changes?</h4>
+                            <p class="mt-1.5 text-sm leading-relaxed text-gray-500">
+                                You have unsaved changes in this form. Closing now will discard them.
+                            </p>
+                        </div>
+                    </div>
+                </div>
+                <div class="flex justify-end gap-2.5 border-t border-gray-100 bg-gray-50 px-6 py-4">
+                    <button type="button" @click="discardConfirmOpen = false" class="rounded-lg px-4 py-2 text-sm font-medium text-gray-600 transition hover:bg-gray-200/60 hover:text-gray-900">Keep editing</button>
+                    <button type="button" @click="confirmDiscardForm()" class="rounded-lg bg-amber-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-amber-700">Discard &amp; close</button>
+                </div>
+            </div>
+        </div>
+    </template>
+
     {{-- DELETE MODAL --}}
     <template x-teleport="body">
     <div
@@ -334,7 +408,7 @@
         class="fixed inset-0 z-[200] flex items-start justify-center overflow-y-auto bg-black/50 p-4 md:p-8"
         x-effect="window.purDialog && window.purDialog.sync(openModal === 'delete', $el)"
         @keydown.tab="window.purDialog && window.purDialog.trap($event, $el)"
-        @keydown.escape.window="openModal = null"
+        @keydown.escape.window="if (openModal === 'delete') openModal = null"
     >
         <div @click.self="openModal = null" class="flex min-h-full w-full justify-center">
             <div class="my-auto w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-2xl" role="dialog" aria-modal="true" aria-labelledby="item-delete-title">

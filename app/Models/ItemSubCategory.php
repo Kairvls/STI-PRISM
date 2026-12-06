@@ -19,7 +19,7 @@ class ItemSubCategory extends Model
         return $this->belongsTo(
             ItemCategory::class,
             'item_category_id',
-            'item_category_id'
+            'equipment_category_id'
         );
     }
 }

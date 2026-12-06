@@ -1,6 +1,6 @@
 @extends('layouts.president-layout')
 
-@section('title', 'Decision Reports')
+@section('title', 'Approval Reports')
 
 @section('content')
 

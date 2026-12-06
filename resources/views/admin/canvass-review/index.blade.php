@@ -2,7 +2,7 @@
 
 @section('page-title', !empty($isPresidentPortal) ? 'Canvass Approvals' : 'Purchase Approvals')
 @section('page-subtitle', !empty($isPresidentPortal)
-    ? 'Review forwarded supplier quotations above the direct-approval budget limit and decide which offers to accept.'
+    ? 'Review forwarded supplier quotations above the direct-approval threshold and decide which offers to accept.'
     : 'Compare supplier quotations, finalize offers, or forward above-budget canvasses to the President.')
 
 @section('content')
@@ -71,7 +71,7 @@
                         >
                             <i data-lucide="sliders-horizontal" class="h-3.5 w-3.5"></i>
                             <span>
-                                Budget Limit: ₱{{ number_format($risBudgetLimit, 2) }}@if (($risBudgetExcess ?? 0) > 0) (+₱{{ number_format($risBudgetExcess, 2) }})@endif
+                                Approval Threshold: ₱{{ number_format($risBudgetLimit, 2) }}@if (($risBudgetExcess ?? 0) > 0) (+₱{{ number_format($risBudgetExcess, 2) }})@endif
                             </span>
                         </button>
                     @endif
@@ -88,12 +88,12 @@
                 </div>
             </div>
 
-            {{-- Sub-filters + Search Toolbar --}}
-            <div class="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3.5">
+            {{-- Sub-filters + Full-Width Search & Filter Row --}}
+            <div class="mt-4 space-y-3 border-t border-slate-100 pt-3.5">
                 <div class="inline-flex flex-wrap items-center gap-1 rounded-xl border border-slate-200 bg-slate-50/70 p-1">
                     @foreach ($filterMeta as $key => $meta)
                         <a
-                            href="{{ route($portalPrefix.'.canvass-review.index', array_filter(array_merge(['filter' => $key, 'urgency' => $urgency, 'search' => $search], $dateQueryParams))) }}"
+                            href="{{ route($portalPrefix.'.canvass-review.index', array_filter(array_merge(['filter' => $key, 'urgency' => $urgency, 'approval_type' => $approvalType ?? '', 'status_filter' => $statusFilter ?? '', 'search' => $search], $dateQueryParams))) }}"
                             class="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition {{ $filter === $key ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900' }}"
                         >
                             <span>{{ $meta['label'] }}</span>
@@ -102,7 +102,7 @@
                     @endforeach
                 </div>
 
-                <form method="GET" action="{{ route($portalPrefix.'.canvass-review.index') }}" class="flex flex-wrap items-center gap-2">
+                <form method="GET" action="{{ route($portalPrefix.'.canvass-review.index') }}" class="flex w-full flex-wrap items-center gap-2">
                     <input type="hidden" name="filter" value="{{ $filter }}">
                     @if ($period !== '' && $period !== 'custom')
                         <input type="hidden" name="period" value="{{ $period }}">
@@ -113,16 +113,57 @@
                     @if ($dateTo !== '')
                         <input type="hidden" name="date_to" value="{{ $dateTo }}">
                     @endif
+                    <div class="relative min-w-[220px] flex-1">
+                        <svg class="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35m1.85-5.15a7 7 0 11-14 0 7 7 0 0114 0z"/>
+                        </svg>
+                        <input
+                            type="search"
+                            name="search"
+                            value="{{ $search }}"
+                            placeholder="Search CVS no., Request no., purchaser, or purpose..."
+                            class="h-9 w-full rounded-xl border border-slate-200 bg-white py-2 pl-8 pr-3 text-xs text-slate-900 outline-none focus:border-blue-500"
+                        >
+                    </div>
+                    <select
+                        name="status_filter"
+                        onchange="this.form.submit()"
+                        class="h-9 shrink-0 rounded-xl border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 outline-none focus:border-blue-500"
+                    >
+                        <option value="">All statuses</option>
+                        @if (! $isPresidentPortal)
+                            <option value="pending" @selected(($statusFilter ?? '') === 'pending')>Pending</option>
+                            <option value="reviewing" @selected(($statusFilter ?? '') === 'reviewing')>Reviewing</option>
+                        @endif
+                        <option value="forwarded" @selected(($statusFilter ?? '') === 'forwarded')>Forwarded</option>
+                        @if (! $isPresidentPortal)
+                            <option value="approved_sa" @selected(($statusFilter ?? '') === 'approved_sa')>Approved (School Admin)</option>
+                        @endif
+                        <option value="approved_president" @selected(($statusFilter ?? '') === 'approved_president')>Approved (President)</option>
+                        <option value="returned" @selected(($statusFilter ?? '') === 'returned')>Returned</option>
+                        <option value="rejected" @selected(($statusFilter ?? '') === 'rejected')>Rejected</option>
+                    </select>
                     <select
                         name="urgency"
                         onchange="this.form.submit()"
-                        class="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 outline-none focus:border-blue-500"
+                        class="h-9 shrink-0 rounded-xl border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 outline-none focus:border-blue-500"
                     >
                         <option value="">All urgency</option>
                         <option value="Urgent" @selected($urgency === 'Urgent')>Urgent</option>
                         <option value="Non-Urgent" @selected($urgency === 'Non-Urgent')>Non-Urgent</option>
                     </select>
-                    <div x-data="{ calOpen: false }" class="relative inline-flex items-center" @click.outside="calOpen = false">
+                    @if (! $isPresidentPortal)
+                        <select
+                            name="approval_type"
+                            onchange="this.form.submit()"
+                            class="h-9 shrink-0 rounded-xl border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 outline-none focus:border-blue-500"
+                        >
+                            <option value="">All approvals</option>
+                            <option value="direct" @selected(($approvalType ?? '') === 'direct')>Approve Directly</option>
+                            <option value="president" @selected(($approvalType ?? '') === 'president')>Needs President Approval</option>
+                        </select>
+                    @endif
+                    <div x-data="{ calOpen: false }" class="relative inline-flex shrink-0 items-center" @click.outside="calOpen = false">
                         <button
                             type="button"
                             @click="calOpen = !calOpen"
@@ -139,7 +180,7 @@
                         </button>
                         @if ($hasDateFilter)
                             <a
-                                href="{{ route($portalPrefix.'.canvass-review.index', array_filter(['filter' => $filter, 'urgency' => $urgency, 'search' => $search])) }}"
+                                href="{{ route($portalPrefix.'.canvass-review.index', array_filter(['filter' => $filter, 'urgency' => $urgency, 'approval_type' => $approvalType ?? '', 'status_filter' => $statusFilter ?? '', 'search' => $search])) }}"
                                 title="Clear date filter"
                                 aria-label="Clear date filter"
                                 class="ml-1 inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-xs font-bold text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
@@ -155,7 +196,7 @@
                             <div class="mb-2.5 flex flex-wrap gap-1.5">
                                 @foreach (['today' => 'Today', 'week' => 'This week', 'month' => 'This month', 'year' => 'This year'] as $pKey => $pLabel)
                                     <a
-                                        href="{{ route($portalPrefix.'.canvass-review.index', array_filter(['filter' => $filter, 'urgency' => $urgency, 'search' => $search, 'period' => $pKey])) }}"
+                                        href="{{ route($portalPrefix.'.canvass-review.index', array_filter(['filter' => $filter, 'urgency' => $urgency, 'approval_type' => $approvalType ?? '', 'status_filter' => $statusFilter ?? '', 'search' => $search, 'period' => $pKey])) }}"
                                         class="rounded-lg border px-2 py-1 text-[11px] font-semibold transition {{ $period === $pKey ? 'border-blue-500 bg-blue-50 text-blue-700' : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100' }}"
                                     >
                                         {{ $pLabel }}
@@ -208,18 +249,6 @@
                                 </button>
                             </div>
                         </div>
-                    </div>
-                    <div class="relative">
-                        <svg class="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35m1.85-5.15a7 7 0 11-14 0 7 7 0 0114 0z"/>
-                        </svg>
-                        <input
-                            type="search"
-                            name="search"
-                            value="{{ $search }}"
-                            placeholder="Search CVS no., Request no., purchaser..."
-                            class="w-64 rounded-xl border border-slate-200 bg-white py-2 pl-8 pr-3 text-xs text-slate-900 outline-none focus:border-blue-500"
-                        >
                     </div>
                 </form>
             </div>
@@ -348,7 +377,7 @@
                         x-init="init()"
                         class="divide-y divide-slate-100 bg-white"
                     >
-                        <tr class="transition hover:bg-slate-50/70">
+                        <tr class="border-b border-slate-200/70 transition hover:bg-slate-50/70">
                             {{-- 1. CANVASS NO. + URGENCY --}}
                             <td class="px-5 py-4 align-top">
                                 <div class="font-bold text-slate-900" x-text="displayNo"></div>
@@ -443,14 +472,6 @@
                                     </span>
                                     <span
                                         x-cloak
-                                        x-show="isLockedForPresident()"
-                                        class="inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-bold"
-                                        style="background:#eef2ff;border-color:#c7d2fe;color:#4338ca;"
-                                    >
-                                        Needs President
-                                    </span>
-                                    <span
-                                        x-cloak
                                         x-show="isWithinExcess()"
                                         class="inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-bold"
                                         style="background:#fffbeb;border-color:#fde68a;color:#b45309;"
@@ -458,28 +479,24 @@
                                         Within excess
                                     </span>
                                 </div>
-                                <div x-show="statusSubtext()" class="mt-1 text-[11px] font-medium leading-tight text-slate-600" x-text="statusSubtext()"></div>
                                 <div
                                     x-cloak
                                     x-show="isLockedForPresident()"
-                                    class="mt-1 text-[11px] font-semibold"
-                                    style="color:#4338ca;"
-                                    x-text="'Est. ' + formatPeso(estimatedLowestTotal) + ' · Above budget'"
-                                ></div>
+                                    class="mt-1 whitespace-nowrap text-[11px] font-medium leading-tight text-slate-600"
+                                >Needs President Approval</div>
+                                <div x-show="!isLockedForPresident() && statusSubtext()" class="mt-1 whitespace-nowrap text-[11px] font-medium leading-tight text-slate-600" x-text="statusSubtext()"></div>
+                                <div
+                                    x-cloak
+                                    x-show="!isPresidentPortal && canAct && isReviewable() && !isLockedForPresident() && !isWithinExcess() && Number(estimatedLowestTotal || 0) > 0"
+                                    class="mt-1 whitespace-nowrap text-[11px] font-medium leading-tight"
+                                    style="color:#047857;"
+                                >Within threshold · Approve Directly</div>
                                 <div
                                     x-cloak
                                     x-show="isWithinExcess()"
                                     class="mt-1 text-[11px] font-semibold"
                                     style="color:#b45309;"
-                                    x-text="'Est. ' + formatPeso(estimatedLowestTotal) + ' · +' + formatPeso(excessOverBase()) + ' excess (Direct or Forward)'"
-                                ></div>
-                                <div
-                                    x-cloak
-                                    x-show="!isPresidentPortal && canAct && isReviewable() && !isLockedForPresident() && !isWithinExcess() && Number(estimatedLowestTotal || 0) > 0"
-                                    class="mt-1 text-[11px] font-medium"
-                                    style="color:#047857;"
-                                    x-text="'Est. ' + formatPeso(estimatedLowestTotal) + ' · Direct approval'"
-                                ></div>
+                                >Within excess · Direct or Forward</div>
                                 <div class="mt-1 text-[11px] text-slate-500">
                                     <span x-text="approvedCount() + ' of ' + items.length + ' approved'"></span>
                                     <span x-show="rejectedCount() > 0" style="color:#dc2626;" x-text="' · ' + rejectedCount() + ' rejected'"></span>
@@ -492,20 +509,20 @@
                                     <button
                                         type="button"
                                         @click="openWorkspace()"
-                                        :data-tip="isLockedForPresident() ? 'Review & Forward to President' : (canAct && isReviewable() ? 'Review Canvass' : 'View Canvass')"
+                                        :data-tip="isLockedForPresident() ? 'View Canvass (Needs President Approval)' : (canAct && isReviewable() ? 'Review & Approve Canvass' : 'View Canvass')"
                                         data-tip-place="above"
-                                        :aria-label="isLockedForPresident() ? 'Review & Forward to President' : (canAct && isReviewable() ? 'Review Canvass' : 'View Canvass')"
+                                        :aria-label="isLockedForPresident() ? 'View Canvass (Needs President Approval)' : (canAct && isReviewable() ? 'Review & Approve Canvass' : 'View Canvass')"
                                         class="inline-flex h-8 w-8 items-center justify-center rounded-xl transition hover:opacity-85"
-                                        :style="canAct && isReviewable()
+                                        :style="canAct && isReviewable() && !isLockedForPresident()
                                             ? 'background:#eff6ff;color:#0025cc;'
                                             : 'background:#ffffff;border:1px solid #cbd5e1;color:#334155;'"
                                     >
-                                        <template x-if="canAct && isReviewable()">
+                                        <template x-if="canAct && isReviewable() && !isLockedForPresident()">
                                             <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
                                                 <path stroke-linecap="round" stroke-linejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"/>
                                             </svg>
                                         </template>
-                                        <template x-if="!(canAct && isReviewable())">
+                                        <template x-if="!(canAct && isReviewable() && !isLockedForPresident())">
                                             <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
                                                 <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
                                                 <path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/>
@@ -519,7 +536,7 @@
                                         x-show="canForwardToPresident()"
                                         @click="openForwardPresidentModal()"
                                         :disabled="busy"
-                                        :data-tip="isLockedForPresident() ? 'Forward to President (Above budget)' : (isWithinExcess() ? 'Forward to President (Within excess)' : 'Forward to President (Optional)')"
+                                        :data-tip="isLockedForPresident() ? 'Forward to President (Above threshold)' : (isWithinExcess() ? 'Forward to President (Within excess)' : 'Forward to President (Optional)')"
                                         data-tip-place="above"
                                         aria-label="Forward to President"
                                         class="inline-flex h-8 w-8 items-center justify-center rounded-lg border transition hover:opacity-85 disabled:opacity-45"
@@ -550,7 +567,7 @@
                                             :href="printUrl"
                                             target="_blank"
                                             class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 hover:text-slate-900"
-                                            aria-label="Print ATP &amp; RIS"
+                                            :aria-label="String(status || '').startsWith('Approved') || status === 'Converted to RIS' ? 'Print RIS, ATP & RFC' : 'Print Canvass'"
                                         >
                                             <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                                                 <path stroke-linecap="round" stroke-linejoin="round" d="M6.72 13.829c-.24.03-.48.062-.72.096m.72-.096a42.415 42.415 0 0110.56 0m-10.56 0L6.34 18m10.94-4.171c.24.03.48.062.72.096m-.72-.096L17.66 18m0 0l.229 2.523a1.125 1.125 0 01-1.12 1.227H7.231c-.662 0-1.18-.568-1.12-1.227L6.34 18m11.318 0h1.091A2.25 2.25 0 0021 15.75V9.456c0-1.081-.768-2.015-1.837-2.175a48.055 48.055 0 00-1.913-.247M6.34 18H5.25A2.25 2.25 0 013 15.75V9.456c0-1.081.768-2.015 1.837-2.175a48.041 48.041 0 011.913-.247m10.5 0a48.536 48.536 0 00-10.5 0m10.5 0V3.375c0-.621-.504-1.125-1.125-1.125h-8.25c-.621 0-1.125.504-1.125 1.125v3.659M18 10.5h.008v.008H18V10.5zm-3 0h.008v.008H15V10.5z"/>
@@ -560,14 +577,14 @@
                                             class="pointer-events-none absolute bottom-full right-0 z-30 mb-2 translate-y-1 whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-medium opacity-0 shadow-lg transition-all duration-150 group-hover:translate-y-0 group-hover:opacity-100"
                                             style="background:#0f172a;color:#ffffff;"
                                         >
-                                            Print ATP &amp; RIS
+                                            <span x-text="String(status || '').startsWith('Approved') || status === 'Converted to RIS' ? 'Print RIS, ATP & RFC' : 'Print Canvass'"></span>
                                             <span class="absolute right-3 top-full -mt-1 h-2 w-2 rotate-45" style="background:#0f172a;"></span>
                                         </span>
                                     </div>
 
-                                    {{-- 3-Dots More Actions Menu (Print + Reject, only when reviewable) --}}
+                                    {{-- 3-Dots More Actions Menu (Print Canvass + Reject, hidden when locked for President) --}}
                                     <div
-                                        x-show="canAct && isReviewable()"
+                                        x-show="canAct && isReviewable() && !isLockedForPresident()"
                                         class="relative inline-flex"
                                         x-data="{
                                             menuOpen: false,
@@ -613,7 +630,7 @@
                                                     <svg class="h-3.5 w-3.5 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                                                         <path stroke-linecap="round" stroke-linejoin="round" d="M6.72 13.829c-.24.03-.48.062-.72.096m.72-.096a42.415 42.415 0 0110.56 0m-10.56 0L6.34 18m10.94-4.171c.24.03.48.062.72.096m-.72-.096L17.66 18m0 0l.229 2.523a1.125 1.125 0 01-1.12 1.227H7.231c-.662 0-1.18-.568-1.12-1.227L6.34 18m11.318 0h1.091A2.25 2.25 0 0021 15.75V9.456c0-1.081-.768-2.015-1.837-2.175a48.055 48.055 0 00-1.913-.247M6.34 18H5.25A2.25 2.25 0 013 15.75V9.456c0-1.081.768-2.015 1.837-2.175a48.041 48.041 0 011.913-.247m10.5 0a48.536 48.536 0 00-10.5 0m10.5 0V3.375c0-.621-.504-1.125-1.125-1.125h-8.25c-.621 0-1.125.504-1.125 1.125v3.659M18 10.5h.008v.008H18V10.5zm-3 0h.008v.008H15V10.5z"/>
                                                     </svg>
-                                                    <span>Print ATP &amp; RIS</span>
+                                                    <span>Print Canvass</span>
                                                 </a>
                                                 <button
                                                     type="button"
@@ -731,7 +748,7 @@
                                                             ? 'border-bottom:2px solid #2563eb;color:#2563eb;'
                                                             : 'border-bottom:2px solid #cbd5e1;color:#64748b;'"
                                                     >
-                                                        <span>Authorities to Purchase</span>
+                                                        <span>Authority to Purchase</span>
                                                         <span
                                                             class="rounded-full px-1.5 py-0.5 text-[10px] font-bold"
                                                             :style="activeTab === 'atp' ? 'background:#eff6ff;color:#2563eb;' : 'background:#f1f5f9;color:#64748b;'"
@@ -763,6 +780,40 @@
 
                                                 {{-- TAB 1: REVIEW & APPROVE --}}
                                                 <div x-show="activeTab === 'review'" class="space-y-4">
+                                                    {{-- Inline Estimated Total Bar (matches Purpose card style) --}}
+                                                    <div
+                                                        x-show="effectiveBudgetTotal() > 0"
+                                                        class="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs shadow-sm"
+                                                    >
+                                                        <div class="flex flex-wrap items-center gap-2">
+                                                            <span class="inline-flex items-center gap-1.5 font-bold text-slate-700">
+                                                                <svg class="h-3.5 w-3.5 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                                                    <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 18.75a60.07 60.07 0 0115.797 2.101c.727.198 1.453-.342 1.453-1.096V18.75M3.75 4.5v.75A.75.75 0 013 6h-.75m0 0v-.375c0-.621.504-1.125 1.125-1.125H20.25M2.25 6v9m18-10.5v.75c0 .414.336.75.75.75h.75m-1.5-1.5h.375c.621 0 1.125.504 1.125 1.125v9.75c0 .621-.504 1.125-1.125 1.125h-.375m1.5-1.5H21a.75.75 0 00-.75.75v.75m0 0H3.75m0 0h-.375a1.125 1.125 0 01-1.125-1.125V15m1.5 1.5v-.75A.75.75 0 003 15h-.75M15 10.5a3 3 0 11-6 0 3 3 0 016 0zm3 0h.008v.008H18V10.5zm-12 0h.008v.008H6V10.5z"/>
+                                                                </svg>
+                                                                <span>Estimated Total:</span>
+                                                            </span>
+                                                            <span
+                                                                class="text-sm font-extrabold tracking-tight"
+                                                                :style="isLockedForPresident() ? 'color:#3730a3;' : (isWithinExcess() ? 'color:#92400e;' : 'color:#0f172a;')"
+                                                                x-text="formatPeso(effectiveBudgetTotal())"
+                                                            ></span>
+                                                        </div>
+                                                        <span
+                                                            x-show="!isPresidentPortal && isReviewable()"
+                                                            class="inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold"
+                                                            :style="isLockedForPresident()
+                                                                ? 'background:#eef2ff;border-color:#c7d2fe;color:#4338ca;'
+                                                                : (isWithinExcess()
+                                                                    ? 'background:#fffbeb;border-color:#fde68a;color:#b45309;'
+                                                                    : 'background:#ecfdf5;border-color:#a7f3d0;color:#047857;')"
+                                                            x-text="isLockedForPresident()
+                                                                ? ('Above ' + formatPeso(budgetCeiling()) + ' threshold')
+                                                                : (isWithinExcess()
+                                                                    ? ('+' + formatPeso(excessOverBase()) + ' within excess')
+                                                                    : ('Within ' + formatPeso(budgetCeiling()) + ' threshold'))"
+                                                        ></span>
+                                                    </div>
+
                                                     {{-- Item Quotations Section (Direct on #f8fafc canvas — no double-nested card) --}}
                                                     <template x-if="currentItem()">
                                                         <div>
@@ -980,18 +1031,6 @@
                                                                             onmouseleave="this.style.backgroundColor='#ffffff';this.style.borderColor='#fed7aa';"
                                                                         >
                                                                             Return item for revision
-                                                                        </button>
-                                                                        <button
-                                                                            x-show="canAct && isReviewable() && !isLockedForPresident() && currentItem().status !== 'Approved' && currentItem().status !== 'Rejected'"
-                                                                            type="button"
-                                                                            @click="openReasonModal('reject', 'single')"
-                                                                            :disabled="busy"
-                                                                            class="inline-flex h-8 items-center justify-center rounded-lg border px-3 text-xs font-semibold transition disabled:opacity-45"
-                                                                            style="background-color:#ffffff;border-color:#fecdd3;color:#e11d48;"
-                                                                            onmouseenter="this.style.backgroundColor='#fff1f2';this.style.borderColor='#fda4af';"
-                                                                            onmouseleave="this.style.backgroundColor='#ffffff';this.style.borderColor='#fecdd3';"
-                                                                        >
-                                                                            Reject item
                                                                         </button>
                                                                     </div>
                                                                 </div>
@@ -1251,11 +1290,6 @@
                                                                         <div class="text-right text-xs">
                                                                             <span x-show="!isLockedForPresident()" class="font-semibold text-slate-700" x-text="readyPendingItems().length + ' of ' + pendingItems().length + ' item' + (pendingItems().length === 1 ? '' : 's') + ' ready'"></span>
                                                                             <span
-                                                                                x-show="isLockedForPresident()"
-                                                                                class="inline-flex items-center rounded-full bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 ring-1 ring-indigo-200/70"
-                                                                                x-text="'Est. ' + formatPeso(effectiveBudgetTotal()) + ' · Above ' + formatPeso(budgetCeiling()) + ' ceiling'"
-                                                                            ></span>
-                                                                            <span
                                                                                 x-show="isWithinExcess()"
                                                                                 class="ml-1 inline-flex items-center rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800 ring-1 ring-amber-200/80"
                                                                                 x-text="'+' + formatPeso(excessOverBase()) + ' within excess'"
@@ -1314,32 +1348,85 @@
                                                         ></p>
                                                     </div>
 
-                                                    {{-- Inline Attachments Strip (with paperclip & file icons, matches Image 2) --}}
-                                                    <div class="flex flex-wrap items-center gap-2.5 rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs shadow-sm">
-                                                        <span class="inline-flex items-center gap-1.5 font-bold text-slate-700">
+                                                    {{-- Single-Line Horizontal Attachments Carousel --}}
+                                                    <div
+                                                        x-data="{
+                                                            canLeft: false,
+                                                            canRight: false,
+                                                            sync() {
+                                                                const el = this.$refs.attTrack;
+                                                                if (!el) return;
+                                                                this.canLeft = el.scrollLeft > 2;
+                                                                this.canRight = (el.scrollLeft + el.clientWidth) < (el.scrollWidth - 2);
+                                                            },
+                                                            slide(dir) {
+                                                                const el = this.$refs.attTrack;
+                                                                if (!el) return;
+                                                                el.scrollBy({ left: dir * 260, behavior: 'smooth' });
+                                                            }
+                                                        }"
+                                                        x-init="$nextTick(() => { sync(); if (typeof ResizeObserver !== 'undefined' && $refs.attTrack) { new ResizeObserver(() => sync()).observe($refs.attTrack); } })"
+                                                        x-effect="attachments.length; $nextTick(() => sync())"
+                                                        class="flex flex-nowrap items-center gap-2.5 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs shadow-sm"
+                                                    >
+                                                        <span class="inline-flex shrink-0 items-center gap-1.5 font-bold text-slate-700">
                                                             <svg class="h-3.5 w-3.5 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                                                                 <path stroke-linecap="round" stroke-linejoin="round" d="M18.375 12.739l-7.693 7.693a4.5 4.5 0 01-6.364-6.364l10.94-10.94A3 3 0 1119.5 7.372L8.552 18.32m.009-.01l-.01.01m5.699-9.941l-7.81 7.81a1.5 1.5 0 002.112 2.13"/>
                                                             </svg>
                                                             <span>Attachments:</span>
+                                                            <template x-if="attachments.length > 0">
+                                                                <span class="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600" x-text="attachments.length"></span>
+                                                            </template>
                                                         </span>
                                                         <template x-if="attachments.length === 0">
                                                             <span class="text-slate-400">No files attached</span>
                                                         </template>
-                                                        <template x-for="(att, aIdx) in attachments" :key="aIdx">
-                                                            <a
-                                                                :href="att.url"
-                                                                target="_blank"
-                                                                rel="noopener"
-                                                                class="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-medium transition hover:bg-blue-100"
-                                                                style="background:#eff6ff;border-color:#bfdbfe;color:#1d4ed8;"
+                                                        <div
+                                                            x-show="attachments.length > 0"
+                                                            x-ref="attTrack"
+                                                            @scroll.passive="sync()"
+                                                            class="flex min-w-0 flex-1 flex-nowrap items-center gap-2 overflow-x-auto scroll-smooth py-0.5"
+                                                            style="scrollbar-width:none;-ms-overflow-style:none;"
+                                                        >
+                                                            <template x-for="(att, aIdx) in attachments" :key="aIdx">
+                                                                <a
+                                                                    :href="att.url"
+                                                                    target="_blank"
+                                                                    rel="noopener"
+                                                                    class="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 py-1 font-medium transition hover:bg-blue-100"
+                                                                    style="background:#eff6ff;border-color:#bfdbfe;color:#1d4ed8;"
+                                                                    :title="att.name"
+                                                                >
+                                                                    <svg class="h-3 w-3 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                                                        <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m2.25 0H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z"/>
+                                                                    </svg>
+                                                                    <span class="max-w-[180px] truncate" x-text="att.name"></span>
+                                                                    <span class="text-[10px] text-blue-500" x-text="'(' + att.sizeKb + ' KB)'"></span>
+                                                                </a>
+                                                            </template>
+                                                        </div>
+                                                        <div x-show="canLeft || canRight" class="inline-flex shrink-0 items-center gap-1 pl-1">
+                                                            <button
+                                                                type="button"
+                                                                @click="slide(-1)"
+                                                                :disabled="!canLeft"
+                                                                class="inline-flex h-7 w-7 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-35"
+                                                                title="Previous attachments"
+                                                                aria-label="Previous attachments"
                                                             >
-                                                                <svg class="h-3 w-3 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                                                                    <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m2.25 0H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z"/>
-                                                                </svg>
-                                                                <span class="max-w-[200px] truncate" x-text="att.name"></span>
-                                                                <span class="text-[10px] text-blue-500" x-text="'(' + att.sizeKb + ' KB)'"></span>
-                                                            </a>
-                                                        </template>
+                                                                <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5"/></svg>
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                @click="slide(1)"
+                                                                :disabled="!canRight"
+                                                                class="inline-flex h-7 w-7 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-35"
+                                                                title="More attachments"
+                                                                aria-label="More attachments"
+                                                            >
+                                                                <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5"/></svg>
+                                                            </button>
+                                                        </div>
                                                     </div>
 
                                                     {{-- Compact 1-Row Signer Signature Bar (hidden when School Admin must forward to President) --}}
@@ -1421,7 +1508,7 @@
                                                 {{-- TAB 2: AUTHORITIES TO PURCHASE PREVIEW --}}
                                                 <div x-show="activeTab === 'atp'" class="rounded-xl border border-slate-200 bg-white p-5">
                                                     <div class="border-l-4 border-blue-600 pl-3">
-                                                        <h4 class="text-sm font-bold text-slate-900">Authorities to Purchase</h4>
+                                                        <h4 class="text-sm font-bold text-slate-900">Authority to Purchase</h4>
                                                         <p class="text-xs text-slate-500">Each supplier has a separate ATP with its selected brands and quantities.</p>
                                                     </div>
 
@@ -1881,6 +1968,50 @@
                                                     ></textarea>
                                                     <p x-show="reasonModal.error" x-text="reasonModal.error" class="mt-1 text-xs font-semibold" style="color:#dc2626;"></p>
                                                 </div>
+                                                <div>
+                                                    <div class="mb-1.5 flex items-center justify-between gap-2">
+                                                        <label class="text-xs font-semibold text-slate-700">
+                                                            Attach images <span class="font-normal text-slate-400">(optional · max 3)</span>
+                                                        </label>
+                                                        <span class="text-[11px] font-semibold text-slate-500" x-text="(reasonModal.images || []).length + '/3'"></span>
+                                                    </div>
+                                                    <div class="grid grid-cols-3 gap-2">
+                                                        <template x-for="(img, imgIdx) in (reasonModal.images || [])" :key="img.id">
+                                                            <div class="group relative overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
+                                                                <a :href="img.previewUrl" target="_blank" rel="noopener" class="block h-20 w-full">
+                                                                    <img :src="img.previewUrl" :alt="img.name" class="h-full w-full object-cover">
+                                                                </a>
+                                                                <button
+                                                                    type="button"
+                                                                    @click="removeReasonImage(imgIdx)"
+                                                                    :disabled="busy"
+                                                                    title="Remove image"
+                                                                    aria-label="Remove image"
+                                                                    class="absolute right-1 top-1 inline-flex h-5 w-5 items-center justify-center rounded-full bg-slate-900/75 text-[11px] font-bold text-white transition hover:bg-red-600 disabled:opacity-50"
+                                                                >×</button>
+                                                                <div class="truncate border-t border-slate-200/80 bg-white px-1.5 py-0.5 text-[10px] text-slate-600" x-text="img.name"></div>
+                                                            </div>
+                                                        </template>
+                                                        <label
+                                                            x-show="(reasonModal.images || []).length < 3"
+                                                            class="flex h-[98px] cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-slate-300 bg-slate-50/70 px-2 text-center text-[11px] font-semibold text-slate-600 transition hover:border-blue-400 hover:bg-blue-50/50 hover:text-blue-700"
+                                                        >
+                                                            <svg class="h-4 w-4 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                                                <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15"/>
+                                                            </svg>
+                                                            <span>Add image</span>
+                                                            <input
+                                                                type="file"
+                                                                accept="image/jpeg,image/png,image/webp,image/gif"
+                                                                multiple
+                                                                class="hidden"
+                                                                :disabled="busy"
+                                                                @change="addReasonImages($event)"
+                                                            >
+                                                        </label>
+                                                    </div>
+                                                    <p class="mt-1 text-[10px] text-slate-400">JPG, PNG, WEBP, or GIF · up to 5 MB each.</p>
+                                                </div>
                                                 <p x-show="reasonModal.type === 'reject'" class="rounded-lg border px-3 py-2 text-xs" style="background:#fef2f2;border-color:#fecaca;color:#991b1b;">
                                                     Rejected items will not be included in any generated Requisition Slip (RIS) or Authority to Purchase (ATPs).
                                                 </p>
@@ -1985,7 +2116,7 @@
                                                             class="mt-0.5 text-xs text-slate-500"
                                                             x-text="isPresidentPortal
                                                                 ? 'Approves RIS, ATP & RFC as President and sends to Accounting.'
-                                                                : 'Approves RIS, ATP & RFC within budget and sends to Accounting.'"
+                                                                : 'Approves RIS, ATP & RFC within threshold and sends to Accounting.'"
                                                         ></p>
                                                     </div>
                                                     <div class="max-h-80 space-y-3 overflow-y-auto px-6 py-4">
@@ -2139,10 +2270,10 @@
                                             <div class="border-b border-slate-100 px-6 py-4">
                                                 <h3 class="text-base font-bold text-slate-900">Forward Canvass to President</h3>
                                                 <p class="mt-1 text-xs leading-relaxed text-slate-500" x-text="isLockedForPresident()
-                                                    ? ('This canvass (' + formatPeso(effectiveBudgetTotal()) + ') exceeds the direct-approval ceiling (' + formatPeso(budgetCeiling()) + '). The President will review the supplier quotations and decide which offers to approve.')
+                                                    ? ('This canvass (' + formatPeso(effectiveBudgetTotal()) + ') exceeds the direct-approval threshold (' + formatPeso(budgetCeiling()) + '). The President will review the supplier quotations and decide which offers to approve.')
                                                     : (isWithinExcess()
                                                         ? ('This canvass (' + formatPeso(effectiveBudgetTotal()) + ') is +' + formatPeso(excessOverBase()) + ' above your base limit (' + formatPeso(budgetLimit) + '). Forwarding lets the President make the final supplier decision.')
-                                                        : ('This canvass (' + formatPeso(effectiveBudgetTotal()) + ') is within your ' + formatPeso(budgetLimit) + ' direct-approval limit, but you may still escalate it to the President for final supplier approval.'))
+                                                        : ('This canvass (' + formatPeso(effectiveBudgetTotal()) + ') is within your ' + formatPeso(budgetLimit) + ' direct-approval threshold, but you may still escalate it to the President for final supplier approval.'))
                                                 "></p>
                                             </div>
                                             <div class="space-y-3 px-6 py-4">
@@ -2220,99 +2351,178 @@
         aria-modal="true"
         aria-labelledby="canvassBudgetLimitTitle"
     >
-        <div class="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
-            <div class="flex items-start justify-between gap-3 border-b border-slate-100 px-6 py-4">
-                <div>
-                    <h3 id="canvassBudgetLimitTitle" class="text-base font-bold text-slate-900">Direct Approval Budget Limit</h3>
-                    <p class="mt-1 text-xs leading-relaxed text-slate-500">
-                        Set the direct-approval limit and optional excess allowance for borderline amounts (e.g. ₱10,001 on a ₱10,000 limit).
-                    </p>
+        <div
+            class="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+            x-data="{
+                thresholdTab: 'settings',
+                initialLimit: {{ number_format((float) $risBudgetLimit, 2, '.', '') }},
+                initialExcess: {{ number_format((float) ($risBudgetExcess ?? 0), 2, '.', '') }},
+                limitDisplay: '{{ number_format($risBudgetLimit, 2, '.', ',') }}',
+                excessDisplay: '{{ number_format($risBudgetExcess ?? 0, 2, '.', ',') }}',
+                reasonText: '',
+                reasonError: '',
+                confirmMode: '',
+                parseNum(v) {
+                    const n = parseFloat(String(v || '').replace(/[^0-9.]/g, ''));
+                    return isNaN(n) ? 0 : Math.max(0, Math.round(n * 100) / 100);
+                },
+                fmtLive(v) {
+                    let clean = String(v || '').replace(/[^0-9.]/g, '');
+                    const parts = clean.split('.');
+                    const intPart = parts[0] ? parts[0].replace(/^0+(?=\d)/, '') : '';
+                    const withCommas = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+                    if (parts.length > 1) {
+                        return withCommas + '.' + parts.slice(1).join('').slice(0, 2);
+                    }
+                    return withCommas;
+                },
+                fmtBlur(v) {
+                    const n = this.parseNum(v);
+                    return n.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                },
+                peso(n) {
+                    return '₱' + Number(n || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                },
+                get limitNum() { return this.parseNum(this.limitDisplay); },
+                get excessNum() { return this.parseNum(this.excessDisplay); },
+                get ceilingNum() { return Math.round((this.limitNum + this.excessNum) * 100) / 100; },
+                get hasChanges() {
+                    return Math.abs(this.limitNum - this.initialLimit) >= 0.005
+                        || Math.abs(this.excessNum - this.initialExcess) >= 0.005;
+                },
+                requestSaveThreshold() {
+                    this.reasonError = '';
+                    if (!this.hasChanges) {
+                        this.confirmMode = 'nochange';
+                        return;
+                    }
+                    if (String(this.reasonText || '').trim().length < 3) {
+                        this.reasonError = 'Please enter a reason (at least 3 characters) before saving.';
+                        this.$nextTick(() => this.$refs.reasonInput?.focus());
+                        return;
+                    }
+                    this.confirmMode = 'save';
+                },
+                submitThresholdForm() {
+                    this.confirmMode = '';
+                    this.$refs.thresholdForm?.submit();
+                },
+                closeThresholdModal() {
+                    this.confirmMode = '';
+                    this.reasonError = '';
+                    document.getElementById('canvassBudgetLimitModal')?.classList.add('hidden');
+                    document.getElementById('canvassBudgetLimitModal')?.classList.remove('flex');
+                }
+            }"
+        >
+            <div class="border-b border-slate-100 px-6 pt-4 pb-3">
+                <div class="flex items-start justify-between gap-3">
+                    <div>
+                        <h3 id="canvassBudgetLimitTitle" class="text-base font-bold text-slate-900">Direct Approval Threshold</h3>
+                        <p class="mt-0.5 text-xs text-slate-500">
+                            Configure direct-approval authority and review change history.
+                        </p>
+                    </div>
+                    <button
+                        type="button"
+                        onclick="document.getElementById('canvassBudgetLimitModal')?.classList.add('hidden'); document.getElementById('canvassBudgetLimitModal')?.classList.remove('flex');"
+                        class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                        aria-label="Close"
+                    >
+                        <i data-lucide="x" class="h-4 w-4"></i>
+                    </button>
                 </div>
-                <button
-                    type="button"
-                    onclick="document.getElementById('canvassBudgetLimitModal')?.classList.add('hidden'); document.getElementById('canvassBudgetLimitModal')?.classList.remove('flex');"
-                    class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-                    aria-label="Close"
-                >
-                    <i data-lucide="x" class="h-4 w-4"></i>
-                </button>
+                @php $thresholdLogsList = $thresholdLogs ?? collect(); @endphp
+                <div class="mt-3 inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1 text-xs font-semibold">
+                    <button
+                        type="button"
+                        @click="thresholdTab = 'settings'"
+                        class="rounded-lg px-3 py-1 transition"
+                        :class="thresholdTab === 'settings' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'"
+                    >
+                        Settings
+                    </button>
+                    <button
+                        type="button"
+                        @click="thresholdTab = 'history'"
+                        class="inline-flex items-center gap-1.5 rounded-lg px-3 py-1 transition"
+                        :class="thresholdTab === 'history' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'"
+                    >
+                        <span>Change History</span>
+                        <span class="rounded-full bg-slate-200/80 px-1.5 py-0.5 text-[10px] font-bold text-slate-700">{{ $thresholdLogsList->count() }}</span>
+                    </button>
+                </div>
             </div>
             <form
+                x-show="thresholdTab === 'settings'"
+                x-ref="thresholdForm"
                 method="POST"
                 action="{{ route($portalPrefix.'.digital-signatures.sign-ris.budget-limit') }}"
-                x-data="{
-                    limitDisplay: '{{ number_format($risBudgetLimit, 2, '.', ',') }}',
-                    excessDisplay: '{{ number_format($risBudgetExcess ?? 0, 2, '.', ',') }}',
-                    parseNum(v) {
-                        const n = parseFloat(String(v || '').replace(/[^0-9.]/g, ''));
-                        return isNaN(n) ? 0 : Math.max(0, Math.round(n * 100) / 100);
-                    },
-                    fmtLive(v) {
-                        let clean = String(v || '').replace(/[^0-9.]/g, '');
-                        const parts = clean.split('.');
-                        const intPart = parts[0] ? parts[0].replace(/^0+(?=\d)/, '') : '';
-                        const withCommas = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-                        if (parts.length > 1) {
-                            return withCommas + '.' + parts.slice(1).join('').slice(0, 2);
-                        }
-                        return withCommas;
-                    },
-                    fmtBlur(v) {
-                        const n = this.parseNum(v);
-                        return n.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-                    },
-                    peso(n) {
-                        return '₱' + Number(n || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-                    },
-                    get limitNum() { return this.parseNum(this.limitDisplay); },
-                    get excessNum() { return this.parseNum(this.excessDisplay); },
-                    get ceilingNum() { return Math.round((this.limitNum + this.excessNum) * 100) / 100; }
-                }"
+                @submit.prevent="requestSaveThreshold()"
             >
                 @csrf
                 <input type="hidden" name="direct_approve_limit" :value="limitNum.toFixed(2)">
                 <input type="hidden" name="direct_approve_excess_limit" :value="excessNum.toFixed(2)">
-                <div class="space-y-4 px-6 py-4">
-                    <div>
-                        <label for="canvassDirectApproveLimitInput" class="mb-1.5 block text-xs font-semibold text-slate-700">
-                            Maximum direct-approval amount <span style="color:#dc2626;">*</span>
-                        </label>
-                        <div class="relative">
-                            <span class="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-500">₱</span>
-                            <input
-                                id="canvassDirectApproveLimitInput"
-                                type="text"
-                                inputmode="decimal"
-                                required
-                                x-model="limitDisplay"
-                                @input="limitDisplay = fmtLive($event.target.value)"
-                                @blur="limitDisplay = fmtBlur(limitDisplay)"
-                                placeholder="10,000.00"
-                                class="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 pl-8 pr-3.5 text-sm font-semibold tabular-nums text-slate-900 outline-none focus:border-blue-500 focus:bg-white"
-                            >
+                <div class="space-y-3.5 px-6 py-4">
+                    <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <div>
+                            <label for="canvassDirectApproveLimitInput" class="mb-1.5 block text-xs font-semibold text-slate-700">
+                                Direct-approval limit <span style="color:#dc2626;">*</span>
+                            </label>
+                            <div class="relative">
+                                <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-500">₱</span>
+                                <input
+                                    id="canvassDirectApproveLimitInput"
+                                    type="text"
+                                    inputmode="decimal"
+                                    required
+                                    x-model="limitDisplay"
+                                    @input="limitDisplay = fmtLive($event.target.value)"
+                                    @blur="limitDisplay = fmtBlur(limitDisplay)"
+                                    placeholder="10,000.00"
+                                    class="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 pl-7 pr-3 text-sm font-semibold tabular-nums text-slate-900 outline-none focus:border-blue-500 focus:bg-white"
+                                >
+                            </div>
+                        </div>
+
+                        <div>
+                            <label for="canvassDirectApproveExcessInput" class="mb-1.5 block text-xs font-semibold text-slate-700">
+                                Excess buffer <span class="font-normal text-slate-400">(optional)</span>
+                            </label>
+                            <div class="relative">
+                                <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-500">₱</span>
+                                <input
+                                    id="canvassDirectApproveExcessInput"
+                                    type="text"
+                                    inputmode="decimal"
+                                    x-model="excessDisplay"
+                                    @input="excessDisplay = fmtLive($event.target.value)"
+                                    @blur="excessDisplay = fmtBlur(excessDisplay)"
+                                    placeholder="0.00"
+                                    class="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 pl-7 pr-3 text-sm font-semibold tabular-nums text-slate-900 outline-none focus:border-blue-500 focus:bg-white"
+                                >
+                            </div>
                         </div>
                     </div>
 
                     <div>
-                        <label for="canvassDirectApproveExcessInput" class="mb-1.5 block text-xs font-semibold text-slate-700">
-                            Allowed excess / tolerance <span class="font-normal text-slate-400">(optional)</span>
+                        <label for="canvassThresholdReasonInput" class="mb-1.5 block text-xs font-semibold text-slate-700">
+                            Reason for change <span style="color:#dc2626;">*</span>
                         </label>
-                        <div class="relative">
-                            <span class="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-500">₱</span>
-                            <input
-                                id="canvassDirectApproveExcessInput"
-                                type="text"
-                                inputmode="decimal"
-                                x-model="excessDisplay"
-                                @input="excessDisplay = fmtLive($event.target.value)"
-                                @blur="excessDisplay = fmtBlur(excessDisplay)"
-                                placeholder="0.00"
-                                class="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 pl-8 pr-3.5 text-sm font-semibold tabular-nums text-slate-900 outline-none focus:border-blue-500 focus:bg-white"
-                            >
-                        </div>
-                        <p class="mt-1 text-[11px] leading-snug text-slate-500">
-                            Buffer above the limit where School Admin can still choose to direct-approve or forward. Set to ₱0.00 for a strict cutoff.
-                        </p>
+                        <input
+                            id="canvassThresholdReasonInput"
+                            x-ref="reasonInput"
+                            name="threshold_reason"
+                            type="text"
+                            maxlength="500"
+                            x-model="reasonText"
+                            @input="if (reasonError && String(reasonText || '').trim().length >= 3) reasonError = ''"
+                            placeholder="e.g. Updated per school board memo"
+                            class="h-10 w-full rounded-xl border bg-slate-50 px-3.5 text-xs text-slate-900 outline-none focus:border-blue-500 focus:bg-white"
+                            :style="reasonError ? 'border-color:#dc2626;' : 'border-color:#e2e8f0;'"
+                        >
+                        <p x-show="reasonError" x-text="reasonError" class="mt-1 text-[11px] font-semibold" style="color:#dc2626;"></p>
+                        <p x-show="!reasonError" class="mt-1 text-[11px] text-slate-400">Logged in Change History and sent to the President.</p>
                     </div>
 
                     <div class="space-y-1.5 rounded-xl border border-slate-200/80 bg-slate-50 px-3.5 py-2.5 text-[11px]">
@@ -2333,19 +2543,156 @@
                 <div class="flex items-center justify-end gap-2 border-t border-slate-100 bg-slate-50 px-6 py-3.5">
                     <button
                         type="button"
-                        onclick="document.getElementById('canvassBudgetLimitModal')?.classList.add('hidden'); document.getElementById('canvassBudgetLimitModal')?.classList.remove('flex');"
+                        @click="closeThresholdModal()"
                         class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100"
                     >
                         Cancel
                     </button>
                     <button
-                        type="submit"
+                        type="button"
+                        @click="requestSaveThreshold()"
                         class="rounded-lg bg-[#0025cc] px-4 py-2 text-xs font-semibold text-white transition hover:bg-blue-800"
                     >
-                        Save limit
+                        Save threshold
                     </button>
                 </div>
             </form>
+
+            {{-- Threshold Confirmation / No-Change Sub-Modal --}}
+            <div
+                x-cloak
+                x-show="confirmMode !== ''"
+                @click.self="confirmMode = ''"
+                class="fixed inset-0 z-[290] flex items-center justify-center bg-slate-900/50 p-4"
+            >
+                <div class="w-full max-w-sm overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+                    <template x-if="confirmMode === 'nochange'">
+                        <div>
+                            <div class="px-5 pt-5 pb-4">
+                                <h4 class="text-sm font-bold text-slate-900">No changes detected</h4>
+                                <p class="mt-1.5 text-xs leading-relaxed text-slate-600">
+                                    The Direct Approval Threshold is still <span class="font-bold text-slate-900" x-text="peso(initialLimit)"></span>
+                                    <span x-show="initialExcess > 0" x-text="' (+ ' + peso(initialExcess) + ' excess)'"></span>.
+                                    No update is needed.
+                                </p>
+                            </div>
+                            <div class="flex items-center justify-end gap-2 border-t border-slate-100 bg-slate-50 px-5 py-3">
+                                <button
+                                    type="button"
+                                    @click="confirmMode = ''"
+                                    class="rounded-lg border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                                >
+                                    Keep editing
+                                </button>
+                                <button
+                                    type="button"
+                                    @click="closeThresholdModal()"
+                                    class="rounded-lg bg-[#0025cc] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-800"
+                                >
+                                    Close
+                                </button>
+                            </div>
+                        </div>
+                    </template>
+                    <template x-if="confirmMode === 'save'">
+                        <div>
+                            <div class="px-5 pt-5 pb-4">
+                                <h4 class="text-sm font-bold text-slate-900">Confirm threshold update?</h4>
+                                <p class="mt-1 text-xs text-slate-500">This change will be logged in Change History and sent to the President.</p>
+                                <div class="mt-3 space-y-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs">
+                                    <div class="flex items-center justify-between gap-2">
+                                        <span class="text-slate-500">Threshold</span>
+                                        <span class="font-bold tabular-nums text-slate-900">
+                                            <span x-text="peso(initialLimit)"></span>
+                                            <span class="mx-1 text-slate-400">→</span>
+                                            <span style="color:#0025cc;" x-text="peso(limitNum)"></span>
+                                        </span>
+                                    </div>
+                                    <div x-show="Math.abs(excessNum - initialExcess) >= 0.005" class="flex items-center justify-between gap-2">
+                                        <span class="text-slate-500">Excess buffer</span>
+                                        <span class="font-bold tabular-nums text-slate-900">
+                                            <span x-text="peso(initialExcess)"></span>
+                                            <span class="mx-1 text-slate-400">→</span>
+                                            <span style="color:#0025cc;" x-text="peso(excessNum)"></span>
+                                        </span>
+                                    </div>
+                                    <div class="border-t border-slate-200/80 pt-1.5">
+                                        <span class="block text-[10px] font-semibold uppercase tracking-wide text-slate-400">Reason</span>
+                                        <p class="mt-0.5 text-xs text-slate-700" x-text="reasonText"></p>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="flex items-center justify-end gap-2 border-t border-slate-100 bg-slate-50 px-5 py-3">
+                                <button
+                                    type="button"
+                                    @click="confirmMode = ''"
+                                    class="rounded-lg border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                                >
+                                    Back
+                                </button>
+                                <button
+                                    type="button"
+                                    @click="submitThresholdForm()"
+                                    class="rounded-lg bg-[#0025cc] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-800"
+                                >
+                                    Confirm &amp; Save
+                                </button>
+                            </div>
+                        </div>
+                    </template>
+                </div>
+            </div>
+
+            {{-- Change History Audit Tab --}}
+            <div x-show="thresholdTab === 'history'" x-cloak>
+                <div class="max-h-80 overflow-y-auto px-6 py-4">
+                    @if ($thresholdLogsList->isEmpty())
+                        <div class="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 px-4 py-8 text-center">
+                            <p class="text-xs font-semibold text-slate-700">No threshold changes recorded yet</p>
+                            <p class="mt-1 text-[11px] text-slate-500">Every future change to the direct-approval threshold will be logged here for audit oversight.</p>
+                        </div>
+                    @else
+                        <div class="space-y-2.5">
+                            @foreach ($thresholdLogsList as $tLog)
+                                <div class="rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 text-xs">
+                                    <div class="flex flex-wrap items-center justify-between gap-2">
+                                        <span class="font-bold tabular-nums text-slate-900">
+                                            ₱{{ number_format((float) $tLog->previous_limit, 2) }}
+                                            <span class="mx-1 text-slate-400">→</span>
+                                            <span style="color:#0025cc;">₱{{ number_format((float) $tLog->new_limit, 2) }}</span>
+                                        </span>
+                                        <span class="text-[10px] font-medium text-slate-500">
+                                            {{ $tLog->created_at ? \Carbon\Carbon::parse($tLog->created_at)->format('M d, Y h:i A') : '—' }}
+                                        </span>
+                                    </div>
+                                    @if ((float) $tLog->previous_excess !== (float) $tLog->new_excess)
+                                        <p class="mt-0.5 text-[11px] tabular-nums text-slate-600">
+                                            Excess: ₱{{ number_format((float) $tLog->previous_excess, 2) }} → ₱{{ number_format((float) $tLog->new_excess, 2) }}
+                                        </p>
+                                    @endif
+                                    <p class="mt-1 text-[11px] text-slate-600">
+                                        By <span class="font-semibold text-slate-800">{{ $tLog->changed_by_name ?: 'School Administrator' }}</span>
+                                    </p>
+                                    @if (! empty($tLog->reason))
+                                        <p class="mt-1 rounded-lg border border-slate-200/80 bg-white px-2.5 py-1.5 text-[11px] text-slate-700">
+                                            {{ $tLog->reason }}
+                                        </p>
+                                    @endif
+                                </div>
+                            @endforeach
+                        </div>
+                    @endif
+                </div>
+                <div class="flex items-center justify-end border-t border-slate-100 bg-slate-50 px-6 py-3.5">
+                    <button
+                        type="button"
+                        onclick="document.getElementById('canvassBudgetLimitModal')?.classList.add('hidden'); document.getElementById('canvassBudgetLimitModal')?.classList.remove('flex');"
+                        class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100"
+                    >
+                        Close
+                    </button>
+                </div>
+            </div>
         </div>
     </div>
 @endif
@@ -2391,7 +2738,7 @@ function canvassReviewCard(boot) {
         feedbackMsg: '',
         feedbackOk: true,
         drawing: false,
-        reasonModal: { open: false, type: 'return', scope: 'all', title: '', subtitle: '', itemLabel: '', itemQtyLabel: '', warning: '', confirmLabel: '', note: '', error: '' },
+        reasonModal: { open: false, type: 'return', scope: 'all', title: '', subtitle: '', itemLabel: '', itemQtyLabel: '', warning: '', confirmLabel: '', note: '', error: '', images: [] },
         approveModal: { open: false, step: 'confirm', all: false, title: '', confirmLabel: '', summary: [], unselected: [], unselectedNote: '', grandTotal: 0, payloadItems: [] },
         forwardModal: { open: false, remarks: '', error: '' },
         closeConfirmOpen: false,
@@ -2661,38 +3008,43 @@ function canvassReviewCard(boot) {
         },
 
         shortStatus() {
-            if (this.status === 'Awaiting for review') return 'To review';
+            if (this.status === 'Awaiting for review') return 'Pending';
+            if (this.status === 'Converted to RIS') return 'Approved';
+            if (this.status === 'Forwarded to President') return 'Forwarded';
             const parts = String(this.status || '').split(' - ');
             return parts[0] || this.status;
         },
 
         statusSubtext() {
+            if (this.status === 'Converted to RIS') return 'Converted to RIS';
+            if (this.status === 'Forwarded to President') {
+                return this.isPresidentPortal ? 'By School Admin · Needs your approval' : 'To President for approval';
+            }
+            if (this.status === 'Reviewing - Awaiting for approval') {
+                return this.isLockedForPresident() ? '' : 'Awaiting for your approval';
+            }
             const parts = String(this.status || '').split(' - ');
             return parts.length > 1 ? parts.slice(1).join(' - ') : '';
         },
 
         statusBadgeStyle() {
-            if (this.status === 'Approved' || this.status === 'Approved - by School Administrator' || this.status === 'Approved - by the President') return 'background:#ecfdf5;border-color:#a7f3d0;color:#047857;';
-            if (this.status === 'Converted to RIS') return 'background:#f0fdfa;border-color:#99f6e4;color:#0f766e;';
-            if (this.status === 'Reviewed - Awaiting for Approval') return 'background:#f3e8ff;border-color:#d8b4fe;color:#7e22ce;';
+            if (this.status === 'Approved' || this.status === 'Approved - by School Administrator' || this.status === 'Approved - by the President' || this.status === 'Converted to RIS') return 'background:#ecfdf5;border-color:#a7f3d0;color:#047857;';
+            if (this.status === 'Reviewed - Awaiting for Approval' || this.status === 'Reviewing - Awaiting for approval') return 'background:#eff6ff;border-color:#bfdbfe;color:#1d4ed8;';
             if (this.status === 'Forwarded to President') return 'background:#eef2ff;border-color:#c7d2fe;color:#4338ca;';
             if (this.status === 'Rejected') return 'background:#fef2f2;border-color:#fecaca;color:#dc2626;';
-            if (this.status === 'Reviewing - Awaiting for approval') return 'background:#eff6ff;border-color:#bfdbfe;color:#1d4ed8;';
             if (this.status === 'Awaiting for review') return 'background:#fffbeb;border-color:#fde68a;color:#b45309;';
             if (this.status === 'Returned') return 'background:#fff7ed;border-color:#fed7aa;color:#c2410c;';
             return 'background:#f1f5f9;border-color:#cbd5e1;color:#475569;';
         },
 
         statusDotColor() {
-            if (this.status === 'Approved' || this.status === 'Approved - by School Administrator' || this.status === 'Approved - by the President') return '#10b981';
-            if (this.status === 'Converted to RIS') return '#0d9488';
-            if (this.status === 'Reviewed - Awaiting for Approval') return '#9333ea';
-            if (this.status === 'Forwarded to President') return '#4f46e5';
+            if (this.status === 'Approved' || this.status === 'Approved - by School Administrator' || this.status === 'Approved - by the President' || this.status === 'Converted to RIS') return '#047857';
+            if (this.status === 'Reviewed - Awaiting for Approval' || this.status === 'Reviewing - Awaiting for approval') return '#1d4ed8';
+            if (this.status === 'Forwarded to President') return '#4338ca';
             if (this.status === 'Rejected') return '#dc2626';
-            if (this.status === 'Reviewing - Awaiting for approval') return '#2563eb';
-            if (this.status === 'Awaiting for review') return '#d97706';
-            if (this.status === 'Returned') return '#ea580c';
-            return '#64748b';
+            if (this.status === 'Awaiting for review') return '#b45309';
+            if (this.status === 'Returned') return '#c2410c';
+            return '#475569';
         },
 
         itemAllocationFull(item) {
@@ -3273,6 +3625,7 @@ function canvassReviewCard(boot) {
                 const warning = checkedCount > 0
                     ? `This item currently has ${checkedCount} selected offer(s) (${alloc} / ${item.qty} ${item.uom} allocated). ${isReject ? 'Rejecting' : 'Returning'} it will discard those selections.`
                     : '';
+                this.clearReasonImages();
                 this.reasonModal = {
                     open: true,
                     type,
@@ -3287,9 +3640,11 @@ function canvassReviewCard(boot) {
                     confirmLabel: isReject ? 'Confirm Reject Item' : 'Confirm Return Item',
                     note: '',
                     error: '',
+                    images: [],
                 };
                 return;
             }
+            this.clearReasonImages();
             this.reasonModal = {
                 open: true,
                 type,
@@ -3304,7 +3659,64 @@ function canvassReviewCard(boot) {
                 confirmLabel: isReject ? 'Confirm Reject All' : 'Confirm Return',
                 note: '',
                 error: '',
+                images: [],
             };
+        },
+
+        addReasonImages(event) {
+            const input = event?.target;
+            const files = Array.from(input?.files || []);
+            if (input) input.value = '';
+            if (!files.length) return;
+
+            const current = Array.isArray(this.reasonModal.images) ? [...this.reasonModal.images] : [];
+            const maxImages = 3;
+            const maxBytes = 5 * 1024 * 1024;
+            let errMsg = '';
+
+            for (const file of files) {
+                if (current.length >= maxImages) {
+                    errMsg = 'You can attach up to 3 images only.';
+                    break;
+                }
+                if (!String(file.type || '').startsWith('image/')) {
+                    errMsg = 'Only image files (JPG, PNG, WEBP, GIF) are allowed.';
+                    continue;
+                }
+                if (file.size > maxBytes) {
+                    errMsg = `"${file.name}" exceeds the 5 MB image limit.`;
+                    continue;
+                }
+                current.push({
+                    id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+                    file,
+                    name: file.name,
+                    previewUrl: URL.createObjectURL(file),
+                });
+            }
+
+            this.reasonModal.images = current;
+            if (errMsg) this.reasonModal.error = errMsg;
+            else if (this.reasonModal.error && String(this.reasonModal.note || '').trim()) this.reasonModal.error = '';
+        },
+
+        removeReasonImage(idx) {
+            const current = Array.isArray(this.reasonModal.images) ? [...this.reasonModal.images] : [];
+            const [removed] = current.splice(idx, 1);
+            if (removed?.previewUrl) {
+                try { URL.revokeObjectURL(removed.previewUrl); } catch (_) {}
+            }
+            this.reasonModal.images = current;
+        },
+
+        clearReasonImages() {
+            const current = Array.isArray(this.reasonModal?.images) ? this.reasonModal.images : [];
+            current.forEach(img => {
+                if (img?.previewUrl) {
+                    try { URL.revokeObjectURL(img.previewUrl); } catch (_) {}
+                }
+            });
+            if (this.reasonModal) this.reasonModal.images = [];
         },
 
         async submitReasonModal() {
@@ -3320,7 +3732,9 @@ function canvassReviewCard(boot) {
             const { type, scope } = this.reasonModal;
             const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
             let url = type === 'reject' ? this.bulkRejectUrl : this.bulkReturnUrl;
-            let bodyPayload = { note, item_ids: [], all: true };
+
+            const formData = new FormData();
+            formData.append('note', note);
 
             if (scope === 'single') {
                 const item = this.currentItem();
@@ -3328,19 +3742,23 @@ function canvassReviewCard(boot) {
                 url = type === 'return'
                     ? `${this.approveItemBaseUrl}/${item.id}/return`
                     : `${this.approveItemBaseUrl}/${item.id}/reject`;
-                bodyPayload = { note };
+            } else {
+                formData.append('all', '1');
             }
+
+            (this.reasonModal.images || []).slice(0, 3).forEach(img => {
+                if (img?.file) formData.append('images[]', img.file);
+            });
 
             try {
                 const res = await fetch(url, {
                     method: 'POST',
                     headers: {
-                        'Content-Type': 'application/json',
                         'Accept': 'application/json',
                         'X-CSRF-TOKEN': csrf,
                         'X-Requested-With': 'XMLHttpRequest',
                     },
-                    body: JSON.stringify(bodyPayload),
+                    body: formData,
                 });
                 const data = await res.json().catch(() => ({}));
                 if (!res.ok || !data.ok) {
@@ -3372,6 +3790,7 @@ function canvassReviewCard(boot) {
                     this.status = 'Rejected';
                 }
 
+                this.clearReasonImages();
                 this.reasonModal.open = false;
                 this.initialSnapshot = this.currentStateSnapshot();
                 this.feedbackOk = true;

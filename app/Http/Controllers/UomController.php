@@ -61,7 +61,7 @@ class UomController extends Controller
 
         if ($names->count() !== $names->unique()->count()) {
             throw ValidationException::withMessages([
-                'items' => 'Duplicate UOM names in this form. Each name must be unique.',
+                'items' => 'Duplicate Unit names in this form. Each name must be unique.',
             ]);
         }
 
@@ -75,7 +75,7 @@ class UomController extends Controller
 
         if ($existing->isNotEmpty()) {
             throw ValidationException::withMessages([
-                'items' => 'These UOMs already exist: '.$existing->implode(', '),
+                'items' => 'These Units already exist: '.$existing->implode(', '),
             ]);
         }
 
@@ -100,15 +100,41 @@ class UomController extends Controller
         });
 
         $message = $created === 1
-            ? 'UOM created successfully.'
-            : $created.' UOMs created successfully.';
+            ? 'Unit created successfully.'
+            : $created.' Units created successfully.';
 
         return ProcurementPortal::redirect('file-maintenance.index', ['tab' => 'uom'])->with('success', $message);
+    }
+
+    private function uomInUse(Uom $uom): bool
+    {
+        $nameLower = mb_strtolower(trim((string) $uom->uom_name));
+        $usedInRis = Schema::hasTable('requisition_issue_slip_items_table')
+            && Schema::hasColumn('requisition_issue_slip_items_table', 'ris_item_uom_id')
+            && DB::table('requisition_issue_slip_items_table')->where('ris_item_uom_id', $uom->uom_id)->exists();
+        $usedInRisUnit = Schema::hasTable('requisition_issue_slip_items_table')
+            && Schema::hasColumn('requisition_issue_slip_items_table', 'ris_item_unit')
+            && DB::table('requisition_issue_slip_items_table')->whereRaw('LOWER(TRIM(ris_item_unit)) = ?', [$nameLower])->exists();
+        $usedInCanvassItems = Schema::hasTable('canvass_items_table')
+            && Schema::hasColumn('canvass_items_table', 'uom_id')
+            && DB::table('canvass_items_table')->where('uom_id', $uom->uom_id)->exists();
+        $usedInCanvassOffers = Schema::hasTable('canvass_offers_table')
+            && Schema::hasColumn('canvass_offers_table', 'offer_uom_id')
+            && DB::table('canvass_offers_table')->where('offer_uom_id', $uom->uom_id)->exists();
+        $usedInRrUnit = Schema::hasTable('receiving_report_items_table')
+            && Schema::hasColumn('receiving_report_items_table', 'receiving_report_item_unit')
+            && DB::table('receiving_report_items_table')->whereRaw('LOWER(TRIM(receiving_report_item_unit)) = ?', [$nameLower])->exists();
+
+        return $usedInRis || $usedInRisUnit || $usedInCanvassItems || $usedInCanvassOffers || $usedInRrUnit;
     }
 
     public function update(Request $request, $uomId)
     {
         $uom = Uom::findOrFail($uomId);
+
+        if ($this->uomInUse($uom)) {
+            return ProcurementPortal::redirect('file-maintenance.index', ['tab' => 'uom'])->with('error', 'This Unit is currently in use and cannot be edited.');
+        }
 
         $validated = $request->validate([
             'uom_name' => [
@@ -126,29 +152,19 @@ class UomController extends Controller
             'uom_updated_at' => now(),
         ]);
 
-        return ProcurementPortal::redirect('file-maintenance.index', ['tab' => 'uom'])->with('success', 'UOM updated successfully.');
+        return ProcurementPortal::redirect('file-maintenance.index', ['tab' => 'uom'])->with('success', 'Unit updated successfully.');
     }
 
     public function destroy($uomId)
     {
         $uom = Uom::findOrFail($uomId);
 
-        $usedInRis = Schema::hasTable('requisition_issue_slip_items_table')
-            && Schema::hasColumn('requisition_issue_slip_items_table', 'ris_item_uom_id')
-            && DB::table('requisition_issue_slip_items_table')->where('ris_item_uom_id', $uom->uom_id)->exists();
-        $usedInCanvassItems = Schema::hasTable('canvass_items_table')
-            && Schema::hasColumn('canvass_items_table', 'uom_id')
-            && DB::table('canvass_items_table')->where('uom_id', $uom->uom_id)->exists();
-        $usedInCanvassOffers = Schema::hasTable('canvass_offers_table')
-            && Schema::hasColumn('canvass_offers_table', 'offer_uom_id')
-            && DB::table('canvass_offers_table')->where('offer_uom_id', $uom->uom_id)->exists();
-
-        if ($usedInRis || $usedInCanvassItems || $usedInCanvassOffers) {
-            return ProcurementPortal::redirect('file-maintenance.index', ['tab' => 'uom'])->with('error', 'This UOM is currently used on Canvass or RIS records and cannot be deleted.');
+        if ($this->uomInUse($uom)) {
+            return ProcurementPortal::redirect('file-maintenance.index', ['tab' => 'uom'])->with('error', 'This Unit is currently used on Canvass, RIS, or RR records and cannot be deleted.');
         }
 
         $uom->delete();
 
-        return ProcurementPortal::redirect('file-maintenance.index', ['tab' => 'uom'])->with('success', 'UOM deleted successfully.');
+        return ProcurementPortal::redirect('file-maintenance.index', ['tab' => 'uom'])->with('success', 'Unit deleted successfully.');
     }
 }

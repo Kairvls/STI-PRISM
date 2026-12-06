@@ -30,9 +30,9 @@ class CanvassWorkflow
     public const MAX_SUPPLIERS_PER_ITEM = 3;
     public const MAX_OFFERS_PER_SUPPLIER = 5;
     public const MAX_ITEMS = 30;
-    public const MAX_ATTACHMENTS = 5;
-    public const MAX_ATTACHMENT_KB = 2048; // 2 MB per file
-    public const MAX_ATTACHMENTS_TOTAL_BYTES = 7340032; // 7 MB total
+    public const MAX_ATTACHMENTS = 50;
+    public const MAX_ATTACHMENT_KB = 5120; // 5 MB per file
+    public const MAX_ATTACHMENTS_TOTAL_BYTES = 52428800; // 50 MB total
 
     public static function tablesExist(): bool
     {
@@ -40,6 +40,45 @@ class CanvassWorkflow
             && Schema::hasTable('canvass_items_table')
             && Schema::hasTable('canvass_suppliers_table')
             && Schema::hasTable('canvass_offers_table');
+    }
+
+    /**
+     * Decode stored JSON review/rejection images into display-ready entries.
+     *
+     * @return list<array{path: string, name: string, url: string}>
+     */
+    public static function decodeReviewImages(mixed $raw): array
+    {
+        if (is_string($raw) && trim($raw) !== '') {
+            $decoded = json_decode($raw, true);
+        } elseif (is_array($raw)) {
+            $decoded = $raw;
+        } else {
+            return [];
+        }
+
+        if (! is_array($decoded)) {
+            return [];
+        }
+
+        $out = [];
+        foreach ($decoded as $entry) {
+            if (! is_array($entry)) {
+                continue;
+            }
+            $path = trim((string) ($entry['path'] ?? ''));
+            if ($path === '') {
+                continue;
+            }
+            $name = trim((string) ($entry['name'] ?? basename($path)));
+            $out[] = [
+                'path' => $path,
+                'name' => $name !== '' ? $name : 'Attachment',
+                'url' => asset('storage/'.ltrim($path, '/')),
+            ];
+        }
+
+        return $out;
     }
 
     public static function statuses(): array
@@ -254,9 +293,9 @@ class CanvassWorkflow
             ],
             self::STATUS_REVIEWED_AWAITING => [
                 'label' => 'Reviewed - Awaiting approval',
-                'class' => 'bg-purple-50 text-purple-700 border-purple-200',
-                'style' => 'background:#f3e8ff;border-color:#d8b4fe;color:#7e22ce;',
-                'dot' => '#9333ea',
+                'class' => 'bg-blue-50 text-blue-700 border-blue-200',
+                'style' => 'background:#eff6ff;border-color:#bfdbfe;color:#1d4ed8;',
+                'dot' => '#2563eb',
             ],
             self::STATUS_FORWARDED_PRESIDENT => [
                 'label' => 'Forwarded - To President for approval',
@@ -365,6 +404,11 @@ class CanvassWorkflow
 
         $itemIds = $rawItems->pluck('canvass_item_id')->all();
 
+        $hasCheckNameCol = Schema::hasColumn('suppliers_table', 'supplier_check_name');
+        $supNameExpr = $hasCheckNameCol
+            ? 'COALESCE(NULLIF(TRIM(s.supplier_check_name), ""), ps.company_name, os.shop_name, CONCAT("Supplier #", cs.supplier_id))'
+            : 'COALESCE(ps.company_name, os.shop_name, CONCAT("Supplier #", cs.supplier_id))';
+
         $rawSuppliers = $itemIds === []
             ? collect()
             : DB::table('canvass_suppliers_table as cs')
@@ -379,7 +423,7 @@ class CanvassWorkflow
                     's.supplier_store_type',
                     's.supplier_is_blacklisted',
                     's.supplier_blacklist_reason',
-                    DB::raw('COALESCE(ps.company_name, os.shop_name, CONCAT("Supplier #", cs.supplier_id)) as supplier_display_name'),
+                    DB::raw($supNameExpr.' as supplier_display_name'),
                     DB::raw('COALESCE(ps.contact_person, os.contact_person) as supplier_contact_person'),
                 ])
                 ->get();
@@ -1329,6 +1373,11 @@ class CanvassWorkflow
             }
         }
 
+        $hasSupCheckName = Schema::hasColumn('suppliers_table', 'supplier_check_name');
+        $atpSupNameExpr = $hasSupCheckName
+            ? 'COALESCE(NULLIF(TRIM(s.supplier_check_name), ""), ps.company_name, os.shop_name, CONCAT("Supplier #", atp.authority_purchase_supplier_id))'
+            : 'COALESCE(ps.company_name, os.shop_name, CONCAT("Supplier #", atp.authority_purchase_supplier_id))';
+
         $atps = DB::table('authority_to_purchase_table as atp')
             ->leftJoin('suppliers_table as s', 'atp.authority_purchase_supplier_id', '=', 's.supplier_id')
             ->leftJoin('physical_suppliers_table as ps', 's.supplier_id', '=', 'ps.supplier_id')
@@ -1336,7 +1385,7 @@ class CanvassWorkflow
             ->whereIn('atp.authority_purchase_id', $atpIds)
             ->select([
                 'atp.*',
-                DB::raw('COALESCE(ps.company_name, os.shop_name, CONCAT("Supplier #", atp.authority_purchase_supplier_id)) as supplier_display_name'),
+                DB::raw($atpSupNameExpr.' as supplier_display_name'),
             ])
             ->get();
 
@@ -1514,18 +1563,23 @@ class CanvassWorkflow
             return collect();
         }
 
+        $atpSelect = [
+            'authority_to_purchase_table.*',
+            'suppliers_table.supplier_store_type',
+            'physical_suppliers_table.company_name',
+            'online_suppliers_table.shop_name',
+        ];
+        if (Schema::hasColumn('suppliers_table', 'supplier_check_name')) {
+            $atpSelect[] = 'suppliers_table.supplier_check_name';
+        }
+
         $atps = DB::table('authority_to_purchase_table')
             ->leftJoin('suppliers_table', 'authority_to_purchase_table.authority_purchase_supplier_id', '=', 'suppliers_table.supplier_id')
             ->leftJoin('physical_suppliers_table', 'suppliers_table.supplier_id', '=', 'physical_suppliers_table.supplier_id')
             ->leftJoin('online_suppliers_table', 'suppliers_table.supplier_id', '=', 'online_suppliers_table.supplier_id')
             ->whereIn('authority_to_purchase_table.authority_purchase_ris_id', $ids)
             ->where('authority_to_purchase_table.authority_purchase_is_archived', 0)
-            ->select(
-                'authority_to_purchase_table.*',
-                'suppliers_table.supplier_store_type',
-                'physical_suppliers_table.company_name',
-                'online_suppliers_table.shop_name'
-            )
+            ->select($atpSelect)
             ->orderBy('authority_to_purchase_table.authority_purchase_id')
             ->get();
 

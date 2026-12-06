@@ -58,6 +58,8 @@ class ProcurementStatus
 
     public const CHECKS_RELEASED = 'Checks released';
 
+    public const CHECK_PROCESSING = 'Check Processing';
+
     public const READY_FOR_COLLECTION = 'Ready for collection';
 
     public const CHECK_COLLECTED = 'Check collected';
@@ -65,10 +67,10 @@ class ProcurementStatus
     public const OVERDUE = 'Overdue';
 
     /**
-     * Unified semantic procurement badge palette:
-     * Slate = Draft · Amber = Pending/Awaiting · Blue = Reviewing · Purple = Reviewed
-     * Indigo = With/Forwarded to President · Orange = Returned/Revision · Emerald = Approved/Completed
-     * Teal = Accounting/Collected · Sky = Receiving · Red = Rejected/Overdue
+     * Unified 6 + 3 semantic procurement badge palette:
+     * Workflow (6): Slate = Draft · Amber = Pending/Action Needed · Blue = Reviewing/In-Progress/Released
+     *               Orange = Returned/Revision · Emerald = Approved/Completed/Collected · Red = Rejected/Overdue
+     * Handoffs (3): Indigo = President · Teal = Accounting · Sky = Receiving Officer
      *
      * @return array{0: string, 1: string, 2: string} background, text, ring
      */
@@ -79,7 +81,7 @@ class ProcurementStatus
             self::WITH_SCHOOL_ADMINISTRATOR => ['#fffbeb', '#b45309', '#fde68a'],
             self::SENT_TO_SCHOOL_ADMINISTRATOR => ['#fffbeb', '#b45309', '#fde68a'],
             self::TO_REVIEW => ['#fffbeb', '#b45309', '#fde68a'],
-            self::REVIEWED => ['#f3e8ff', '#7e22ce', '#d8b4fe'],
+            self::REVIEWED => ['#eff6ff', '#1d4ed8', '#bfdbfe'],
             self::WITH_PRESIDENT => ['#eef2ff', '#4338ca', '#c7d2fe'],
             self::SA_FORWARDED_TO_PRESIDENT => ['#eef2ff', '#4338ca', '#c7d2fe'],
             self::FOR_REVISION => ['#fff7ed', '#c2410c', '#fed7aa'],
@@ -89,20 +91,21 @@ class ProcurementStatus
             self::ACCOUNTING_NEED_REVISION => ['#fff7ed', '#c2410c', '#fed7aa'],
             self::APPROVED => ['#ecfdf5', '#047857', '#a7f3d0'],
             self::APPROVED_BY_SA_READY_FOR_ATP => ['#ecfdf5', '#047857', '#a7f3d0'],
-            self::APPROVED_BY_PRESIDENT_NEED_ISSUED_BY => ['#ecfdf5', '#047857', '#a7f3d0'],
+            self::APPROVED_BY_PRESIDENT_NEED_ISSUED_BY => ['#fffbeb', '#b45309', '#fde68a'],
             self::APPROVED_BY_PRESIDENT_READY_FOR_ATP => ['#ecfdf5', '#047857', '#a7f3d0'],
             self::APPROVED_BY_PRESIDENT_TO_PURCHASER => ['#ecfdf5', '#047857', '#a7f3d0'],
             self::COMPLETED => ['#ecfdf5', '#047857', '#a7f3d0'],
+            self::CHECK_COLLECTED => ['#ecfdf5', '#047857', '#a7f3d0'],
             self::REJECTED => ['#fef2f2', '#dc2626', '#fecaca'],
             self::REJECTED_BY_SA => ['#fef2f2', '#dc2626', '#fecaca'],
             self::REJECTED_BY_PRESIDENT => ['#fef2f2', '#dc2626', '#fecaca'],
             self::OVERDUE => ['#fef2f2', '#dc2626', '#fecaca'],
-            self::WITH_ACCOUNTING => ['#f0fdfa', '#0f766e', '#99f6e4'],
-            self::CHECK_COLLECTED => ['#f0fdfa', '#0f766e', '#99f6e4'],
+            self::WITH_ACCOUNTING => ['#eff6ff', '#1d4ed8', '#bfdbfe'],
+            self::CHECK_PROCESSING => ['#eff6ff', '#1d4ed8', '#bfdbfe'],
             self::WITH_RECEIVING => ['#f0f9ff', '#0369a1', '#bae6fd'],
             self::INCOMPLETE => ['#fffbeb', '#b45309', '#fde68a'],
             self::READY_FOR_COLLECTION => ['#fffbeb', '#b45309', '#fde68a'],
-            self::CHECKS_RELEASED => ['#eff6ff', '#1d4ed8', '#bfdbfe'],
+            self::CHECKS_RELEASED => ['#ecfdf5', '#047857', '#a7f3d0'],
             default => ['#f1f5f9', '#475569', '#cbd5e1'],
         };
     }
@@ -149,23 +152,27 @@ class ProcurementStatus
             self::SA_FORWARD_RETURNED_RIS_TO_PURCHASER => ['Returned', 'For Purchaser revision'],
             self::ACCOUNTING_NEED_REVISION => ['Returned', 'By Accounting for revision'],
             self::APPROVED => [
-                'Approved',
+                $doc === 'rfc' ? 'For Check Release' : 'Approved',
                 match ($doc) {
                     'atp' => 'Ready for RFC',
-                    'rfc' => 'Preparing check',
+                    'rfc' => 'With Accounting',
                     'liq' => 'Liquidation approved',
                     default => '',
                 },
             ],
+            self::CHECK_PROCESSING => ['For Check Release', 'With Accounting'],
             self::APPROVED_BY_SA_READY_FOR_ATP => ['Approved', 'By School Administrator'],
-            self::APPROVED_BY_PRESIDENT_NEED_ISSUED_BY => ['Approved', 'Awaiting Issued by'],
+            self::APPROVED_BY_PRESIDENT_NEED_ISSUED_BY => ['Pending', 'Approved · Awaiting Issued by'],
             self::APPROVED_BY_PRESIDENT_READY_FOR_ATP,
             self::APPROVED_BY_PRESIDENT_TO_PURCHASER => ['Approved', 'By President'],
-            self::WITH_ACCOUNTING => ['Pending', 'With Accounting'],
-            self::READY_FOR_COLLECTION => ['Ready', 'For check collection'],
-            self::CHECKS_RELEASED => ['Released', 'Check released'],
-            self::CHECK_COLLECTED => ['Collected', 'Check collected'],
-            self::WITH_RECEIVING => ['Pending', 'For Second Count'],
+            self::WITH_ACCOUNTING => [
+                $doc === 'liq' ? 'For Verification' : ($doc === 'rfc' ? 'For Check Release' : 'With Accounting'),
+                'With Accounting',
+            ],
+            self::READY_FOR_COLLECTION => ['Ready', 'For check pickup'],
+            self::CHECKS_RELEASED => ['Check Released', 'Funds released'],
+            self::CHECK_COLLECTED => ['Collected', $doc === 'rfc' ? 'Check collected' : 'Check collected'],
+            self::WITH_RECEIVING => ['For Second Count', 'With Receiving Officer'],
             self::INCOMPLETE => ['Partial Receive', 'With Back Order'],
             self::COMPLETED => ['Completed', $doc === 'rr' ? 'Verified by Receiving' : ''],
             self::REJECTED => ['Rejected', 'Declined'],
@@ -175,6 +182,10 @@ class ProcurementStatus
             default => [$label !== '' ? $label : '—', ''],
         };
 
+        if ($label === self::APPROVED && $doc === 'rfc') {
+            [$bg, $fg, $border] = self::colors(self::CHECK_PROCESSING);
+        }
+
         return [
             'pill' => $pill,
             'sub' => $sub,
@@ -183,6 +194,73 @@ class ProcurementStatus
             'border' => $border,
             'dot' => $fg,
         ];
+    }
+
+    /**
+     * Unified Back Order structured badge aligned to the 6 + 3 semantic palette.
+     *
+     * @return array{pill: string, sub: string, bg: string, fg: string, border: string, dot: string}
+     */
+    public static function forBackOrder(string $status): array
+    {
+        return match (strtolower(trim($status))) {
+            'open' => [
+                'pill' => 'Action Required',
+                'sub' => 'Needs Purchaser action',
+                'bg' => '#fffbeb',
+                'fg' => '#b45309',
+                'border' => '#fde68a',
+                'dot' => '#b45309',
+            ],
+            'waiting_restock' => [
+                'pill' => 'Waiting Restock',
+                'sub' => 'Awaiting supplier delivery',
+                'bg' => '#eff6ff',
+                'fg' => '#1d4ed8',
+                'border' => '#bfdbfe',
+                'dot' => '#1d4ed8',
+            ],
+            'for_second_count' => [
+                'pill' => 'For Second Count',
+                'sub' => 'With Receiving Officer',
+                'bg' => '#f0f9ff',
+                'fg' => '#0369a1',
+                'border' => '#bae6fd',
+                'dot' => '#0369a1',
+            ],
+            'delivered', 'completed' => [
+                'pill' => 'Completed',
+                'sub' => 'Replacement delivered',
+                'bg' => '#ecfdf5',
+                'fg' => '#047857',
+                'border' => '#a7f3d0',
+                'dot' => '#047857',
+            ],
+            'refunded' => [
+                'pill' => 'Refunded',
+                'sub' => 'Buy replacement or return to cashier',
+                'bg' => '#f0fdfa',
+                'fg' => '#0f766e',
+                'border' => '#99f6e4',
+                'dot' => '#0f766e',
+            ],
+            'refunded_closed' => [
+                'pill' => 'Refunded',
+                'sub' => 'Returned to cashier · Closed',
+                'bg' => '#ecfdf5',
+                'fg' => '#047857',
+                'border' => '#a7f3d0',
+                'dot' => '#047857',
+            ],
+            default => [
+                'pill' => ucfirst(str_replace('_', ' ', trim($status) ?: 'Open')),
+                'sub' => '',
+                'bg' => '#f1f5f9',
+                'fg' => '#475569',
+                'border' => '#cbd5e1',
+                'dot' => '#475569',
+            ],
+        };
     }
 
     public static function wraps(string $label): bool
@@ -368,7 +446,7 @@ class ProcurementStatus
             'President approved',
             'President Approved',
         ], true)) {
-            return self::APPROVED;
+            return $doc === 'rfc' ? self::CHECK_PROCESSING : self::APPROVED;
         }
 
         if (in_array($raw, ['Forwarded to President', 'Forwarded to the President'], true)) {
@@ -452,6 +530,7 @@ class ProcurementStatus
             self::INCOMPLETE,
             self::COMPLETED,
             self::CHECKS_RELEASED,
+            self::CHECK_PROCESSING,
             self::READY_FOR_COLLECTION,
             self::CHECK_COLLECTED,
             self::OVERDUE,

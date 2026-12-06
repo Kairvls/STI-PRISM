@@ -298,6 +298,9 @@ class AtpRisSuppliers
         if (Schema::hasColumn('suppliers_table', 'supplier_code')) {
             $select[] = 'suppliers_table.supplier_code';
         }
+        if (Schema::hasColumn('suppliers_table', 'supplier_check_name')) {
+            $select[] = 'suppliers_table.supplier_check_name';
+        }
 
         $rows = DB::table('suppliers_table')
             ->leftJoin('physical_suppliers_table', 'suppliers_table.supplier_id', '=', 'physical_suppliers_table.supplier_id')
@@ -305,9 +308,12 @@ class AtpRisSuppliers
             ->whereIn('suppliers_table.supplier_id', $ids)
             ->get($select)
             ->map(function ($row) {
-                $base = $row->supplier_store_type === 'Online Store'
-                    ? ($row->shop_name ?: 'Online supplier #'.$row->supplier_id)
-                    : ($row->company_name ?: 'Supplier #'.$row->supplier_id);
+                $checkName = trim((string) ($row->supplier_check_name ?? ''));
+                $base = $checkName !== ''
+                    ? $checkName
+                    : ($row->supplier_store_type === 'Online Store'
+                        ? ($row->shop_name ?: 'Online supplier #'.$row->supplier_id)
+                        : ($row->company_name ?: 'Supplier #'.$row->supplier_id));
                 $row->base_name = (string) $base;
 
                 return $row;
@@ -355,11 +361,12 @@ class AtpRisSuppliers
 
         return $suppliers->map(function ($supplier) use ($names) {
             $id = (int) ($supplier->supplier_id ?? 0);
-            $base = $names[$id] ?? (
+            $checkFallback = trim((string) ($supplier->supplier_check_name ?? ''));
+            $base = $names[$id] ?? ($checkFallback !== '' ? $checkFallback : (
                 ($supplier->supplier_store_type ?? '') === 'Online Store'
                     ? ($supplier->shop_name ?: 'Online supplier')
                     : ($supplier->company_name ?: 'Supplier')
-            );
+            ));
             $flagged = (int) ($supplier->supplier_is_blacklisted ?? 0) === 1;
             $supplier->display_name = $flagged ? $base.' (Blacklisted)' : $base;
 

@@ -174,10 +174,10 @@
                                     class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-semibold"
                                     style="background:#eef2ff;border-color:#c7d2fe;color:#4338ca;"
                                 >
-                                    <span class="h-1.5 w-1.5 shrink-0 rounded-full" style="background:#4f46e5;"></span>
-                                    <span>Need Approval</span>
+                                    <span class="h-1.5 w-1.5 shrink-0 rounded-full" style="background:#4338ca;"></span>
+                                    <span>Forwarded</span>
                                 </span>
-                                <span class="mt-1 whitespace-nowrap text-[11px] font-medium leading-tight text-slate-500">Forwarded by SA</span>
+                                <span class="mt-1 whitespace-nowrap text-[11px] font-medium leading-tight text-slate-500">By School Admin · Needs your approval</span>
                             </div>
                         </td>
                         <td class="col-actions">

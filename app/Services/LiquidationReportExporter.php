@@ -227,11 +227,15 @@ class LiquidationReportExporter
         $row += 4;
 
         // Signatures
+        $submittedSigText = is_string($liq->liquidation_report_submitted_by_signature ?? null)
+            && ! str_starts_with((string) $liq->liquidation_report_submitted_by_signature, 'data:')
+            ? $liq->liquidation_report_submitted_by_signature
+            : (string) ($liq->liquidation_report_employee_name ?? '');
         $this->excelSignatureBlock(
             $sheet,
             $row,
             'Submitted By:',
-            $liq->liquidation_report_submitted_by_signature ?? '',
+            $submittedSigText,
             '(Name of employee)',
             $this->d($liq->liquidation_report_submitted_by_date ?? null),
             $bottomBorder
@@ -414,10 +418,14 @@ class LiquidationReportExporter
         );
 
         $section->addTextBreak(2);
+        $submittedSigText = is_string($liq->liquidation_report_submitted_by_signature ?? null)
+            && ! str_starts_with((string) $liq->liquidation_report_submitted_by_signature, 'data:')
+            ? $liq->liquidation_report_submitted_by_signature
+            : (string) ($liq->liquidation_report_employee_name ?? '');
         $this->wordSignature(
             $section,
             'Submitted By:',
-            $liq->liquidation_report_submitted_by_signature ?? '',
+            $submittedSigText,
             '(Name of employee)',
             $this->d($liq->liquidation_report_submitted_by_date ?? null)
         );

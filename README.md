@@ -91,7 +91,7 @@ For alerts locally: php artisan schedule:work (or run php artisan maintenance:ch
 
 in the system in every signage make everything to be center of the fullname always overlary, even its signed on the side when in signing stage and add a height of the signage area digital signature like 10px or above
 
-also for the toggle switch Brands, UOM, Categories, Sub Categories how to make it will be move in the sidebar like on the section of file maintenance that it will collapsable too 
+also for the toggle switch Brands, Unit, Categories, Sub Categories how to make it will be move in the sidebar like on the section of file maintenance that it will collapsable too 
 
 the modals backdrop bg being cut
 
@@ -487,3 +487,45 @@ Show as disabled / non-selectable with a status pill: Under Maintenance ("Curren
 do we need to add a contingency funds? like on the canvassing we can add a amount about contingency funds then it will be in the ris like before the total amount like image 4 right? and that contingency amount will be added calculate in the total amount value or what then that amount will be fetch also in the rest like atp, rfc, then in rfc theres also a indicator like how much is the contingency fund right? or new rfc for contingency funds? or what
 
 should we make the pr handles everything? even when having multiple atps, rfc, rr right? in just one pr right? then remove the dv text on the pipeline arrow
+
+is the preview ris unit cost and amount correct? base on the canvass form when i try it out the different unit per brand and
+
+Yes — it is actively being applied to the math in the Requisition Slip Preview (and when generating the official RIS/ATP).
+
+What it's for
+
+When the school requests an item in one unit (e.g. 10 pcs), and a supplier sells it in a different unit (e.g. box of 5 pcs), "How many <requested unit> per 1 <quoted unit>?" converts the requested quantity into how many supplier packs/units you actually need to buy (rounded up to whole packs):
+
+Offer units needed
+=
+⌈
+Requested Qty
+÷
+Units per pack
+⌉
+Offer units needed=⌈Requested Qty÷Units per pack⌉
+
+Think of it like buying boxes of markers or eggs — suppliers only sell whole boxes, never a half-opened box, so the system always rounds up to whole boxes so you have at least the 10 pcs you requested:
+
+Image 1 (9 pcs per 1 box):
+
+1 box only has 9 pcs — that's 1 pc short of the 10 pcs you need.
+Since you can't buy 1.11 boxes, you have to buy 2 boxes (18 pcs total, covering your 10 pcs with 8 spare) → 2 × ₱850 = ₱1,700.00.
+
+Image 2 (11 pcs per 1 box — larger than requested qty):
+
+Just like buying 1 dozen (12 pcs) when you only need 10 pcs: 1 box already gives you 11 pcs, which covers all 10 pcs (with 1 spare).
+So you only need 1 box → 1 × ₱850 = ₱850.00.
+
+If the form blocked numbers above the requested quantity, the Purchaser wouldn't be able to enter those real quotations at all. Allowing it and computing 1 box (⌈10 ÷ 11⌉ = 1) is the standard, realistic behavior.
+
+Keep Return item for revision per item, and keep Reject at the whole-canvass level (global).
+How to defend it: "If a specific item is overpriced, unnecessary, or has incomplete quotes, the approver returns it for revision so the Purchaser can fix or remove that item and resubmit. Full rejection is handled at the request level, keeping the approved RIS cleanly aligned with the canvass without partial-rejection edge cases."
+
+Here's the quick comparison so you can decide which fits your defense story best:
+
+1. Keep Current (School Admin edits + Change History + President Notification) — Already Defendable
+Real-world fit: In campus operations, the School Administrator encodes administrative policies/board memos day-to-day, while the President acts as the executive approver rather than a settings manager.
+How to defend it: "The School Administrator updates the threshold per approved school memo, and every change is permanently logged with a reason and immediately notifies the President for executive oversight — preventing silent or unauthorized changes."
+
+make it when theres new from rr the newest will be in the first order

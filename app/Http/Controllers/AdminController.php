@@ -4242,16 +4242,54 @@ class AdminController extends Controller
         $validated = $request->validate([
             'direct_approve_limit' => ['required', 'numeric', 'min:0', 'max:999999999.99'],
             'direct_approve_excess_limit' => ['nullable', 'numeric', 'min:0', 'max:999999999.99'],
+            'threshold_reason' => ['required', 'string', 'min:3', 'max:500'],
+        ], [
+            'threshold_reason.required' => 'Please enter a reason for changing the approval threshold.',
         ]);
+
+        $oldLimit = \App\Support\RisApprovalBudget::limit();
+        $oldExcess = \App\Support\RisApprovalBudget::excessLimit();
 
         $limit = (float) $validated['direct_approve_limit'];
         $excess = (float) ($validated['direct_approve_excess_limit'] ?? 0);
+        $reason = trim((string) ($validated['threshold_reason'] ?? ''));
+
         $saved = \App\Support\RisApprovalBudget::saveLimit($limit, (int) Auth::id(), $excess);
         $ceiling = \App\Support\RisApprovalBudget::maxDirectLimit($saved, $excess);
 
+        $changed = abs($oldLimit - $saved) >= 0.005 || abs($oldExcess - $excess) >= 0.005;
+        if ($changed || $reason !== '') {
+            $actorName = trim((string) (Auth::user()->user_full_name ?? Auth::user()->name ?? 'School Administrator'));
+            $logId = \App\Support\RisApprovalBudget::recordChange(
+                $oldLimit,
+                $saved,
+                $oldExcess,
+                $excess,
+                (int) Auth::id(),
+                $actorName,
+                $reason
+            );
+
+            $notifBody = $actorName.' updated the Direct Approval Threshold from '
+                .\App\Support\RisApprovalBudget::formatPeso($oldLimit)
+                .' to '.\App\Support\RisApprovalBudget::formatPeso($saved)
+                .($excess > 0 ? (' (+ '.\App\Support\RisApprovalBudget::formatPeso($excess).' excess)') : '')
+                .($reason !== '' ? ('. Reason: '.$reason) : '.');
+
+            \App\Support\WorkflowNotifier::toRole(
+                \App\Support\WorkflowNotifier::ROLE_PRESIDENT,
+                'Approval Threshold Updated',
+                $notifBody,
+                'approval_threshold_updated',
+                'ApprovalThreshold',
+                $logId,
+                '/president/canvass-review'
+            );
+        }
+
         $msg = $excess > 0
-            ? 'Approval budget updated to '.\App\Support\RisApprovalBudget::formatPeso($saved).' (+ '.\App\Support\RisApprovalBudget::formatPeso($excess).' excess allowance, max '.\App\Support\RisApprovalBudget::formatPeso($ceiling).'). Above '.\App\Support\RisApprovalBudget::formatPeso($ceiling).' must be forwarded to the President.'
-            : 'Approval budget limit updated to '.\App\Support\RisApprovalBudget::formatPeso($saved).'. Requests above this amount must be forwarded to the President.';
+            ? 'Approval threshold updated to '.\App\Support\RisApprovalBudget::formatPeso($saved).' (+ '.\App\Support\RisApprovalBudget::formatPeso($excess).' excess allowance, max '.\App\Support\RisApprovalBudget::formatPeso($ceiling).'). Above '.\App\Support\RisApprovalBudget::formatPeso($ceiling).' must be forwarded to the President.'
+            : 'Approval threshold updated to '.\App\Support\RisApprovalBudget::formatPeso($saved).'. Requests above this amount must be forwarded to the President.';
 
         return back()->with('success', $msg);
     }
@@ -6004,7 +6042,7 @@ public function rejectRis(Request $request, $risId)
     }
 
     /**
-     * Load RIS line items with supplier + UOM labels (same newest form Purchaser uses).
+     * Load RIS line items with supplier + Unit labels (same newest form Purchaser uses).
      */
     private function loadRisItemsWithLookups(int $risId)
     {

@@ -170,39 +170,82 @@
 {{-- VERIFY CONFIRMATION MODAL --}}
 <div id="accLiqVerifyConfirmModal" class="fixed inset-0 hidden items-center justify-center p-4" style="z-index: 99999;" role="dialog" aria-modal="true" aria-labelledby="accLiqConfirmTitle">
     <div class="fixed inset-0 bg-slate-900/55 backdrop-blur-[1px]" onclick="window.closeLiqVerifyConfirm()"></div>
-    <div class="relative w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl" onclick="event.stopPropagation()">
-        <div class="flex items-start gap-3">
-            <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border" style="background:#ecfdf5;border-color:#a7f3d0;color:#047857;">
-                <i data-lucide="shield-check" class="h-5 w-5"></i>
+    <div class="relative w-full max-w-lg overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl" onclick="event.stopPropagation()">
+        <div class="flex items-start justify-between gap-3 border-b border-slate-100 px-6 py-4">
+            <div class="flex items-start gap-3">
+                <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border" style="background:#eff6ff;border-color:#bfdbfe;color:#0025cc;">
+                    <i data-lucide="shield-check" class="h-5 w-5"></i>
+                </div>
+                <div class="min-w-0">
+                    <h4 id="accLiqConfirmTitle" class="text-base font-bold text-slate-900">Confirm Verification &amp; Complete Process?</h4>
+                    <p class="mt-0.5 text-xs text-slate-500">
+                        <span id="accLiqConfirmNo" class="font-semibold text-slate-700">—</span>
+                        <span> · </span>
+                        <span id="accLiqConfirmEmp">—</span>
+                    </p>
+                </div>
             </div>
-            <div class="min-w-0 flex-1">
-                <h4 id="accLiqConfirmTitle" class="text-base font-bold text-slate-900">Verify &amp; Complete Transaction?</h4>
-                <p id="accLiqConfirmDesc" class="mt-1 text-sm text-slate-600">
-                    Verifying this Liquidation Report will mark it as <strong>Approved</strong> and complete the Cash Advance transaction.
-                </p>
+            <button type="button" onclick="window.closeLiqVerifyConfirm()" class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-600" aria-label="Close">
+                <i data-lucide="x" class="h-4 w-4"></i>
+            </button>
+        </div>
+
+        <div class="space-y-4 px-6 py-5">
+            {{-- Prominent Completion Banner --}}
+            <div class="rounded-xl border-2 p-4" style="background:#ecfdf5;border-color:#10b981;">
+                <div class="flex items-center justify-between gap-3">
+                    <div class="flex items-center gap-2.5">
+                        <span class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-white shadow-sm" style="background:#059669;">
+                            <i data-lucide="check" class="h-4 w-4"></i>
+                        </span>
+                        <div>
+                            <p class="text-[10px] font-bold uppercase tracking-wider" style="color:#047857;">Verification Result</p>
+                            <p class="text-base font-extrabold leading-tight" style="color:#065f46;">Process Completed</p>
+                        </div>
+                    </div>
+                    <span class="inline-flex items-center rounded-full px-3 py-1 text-xs font-bold text-white shadow-sm" style="background:#059669;">
+                        Verified &amp; Closed
+                    </span>
+                </div>
+                <div class="mt-3 flex flex-wrap items-center gap-2 text-xs">
+                    <span class="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-white px-2.5 py-1 font-semibold text-emerald-800">
+                        RR: <span id="accLiqConfirmRr" class="tabular-nums font-bold">—</span>
+                    </span>
+                    <span class="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-white px-2.5 py-1 font-semibold text-emerald-800">
+                        Final Step · Cash Advance Closed
+                    </span>
+                </div>
+            </div>
+
+            {{-- Where it will be sent --}}
+            <div class="rounded-xl border border-slate-200 bg-slate-50/80 p-3.5 text-xs">
+                <p class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Where it will be sent</p>
+                <ul class="mt-2 space-y-1.5 text-slate-700">
+                    <li class="flex items-start gap-2">
+                        <i data-lucide="send" class="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#0025cc]"></i>
+                        <span>
+                            <span class="font-semibold text-slate-900">Purchaser (<span id="accLiqConfirmEmpNext">—</span>):</span>
+                            <span>Liquidation marked <strong>Completed</strong> — full Cash Advance procurement process is now closed.</span>
+                        </span>
+                    </li>
+                    <li class="flex items-start gap-2">
+                        <i data-lucide="check-circle-2" class="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600"></i>
+                        <span>
+                            <span class="font-semibold text-slate-900">Procurement Records:</span>
+                            <span>Linked Receiving Report &amp; Purchase Request updated to <strong>Completed</strong>.</span>
+                        </span>
+                    </li>
+                </ul>
             </div>
         </div>
-        <div class="mt-4 space-y-1.5 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs">
-            <div class="flex items-center justify-between gap-3">
-                <span class="text-slate-500">Liquidation No.</span>
-                <span id="accLiqConfirmNo" class="font-semibold text-slate-900">—</span>
-            </div>
-            <div class="flex items-center justify-between gap-3">
-                <span class="text-slate-500">Receiving Report</span>
-                <span id="accLiqConfirmRr" class="font-medium text-slate-800">—</span>
-            </div>
-            <div class="flex items-center justify-between gap-3">
-                <span class="text-slate-500">Employee</span>
-                <span id="accLiqConfirmEmp" class="font-medium text-slate-800">—</span>
-            </div>
-        </div>
-        <div class="mt-5 flex items-center justify-end gap-2">
-            <button type="button" onclick="window.closeLiqVerifyConfirm()" class="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">
+
+        <div class="flex items-center justify-end gap-2.5 border-t border-slate-100 bg-slate-50/70 px-6 py-4">
+            <button type="button" onclick="window.closeLiqVerifyConfirm()" class="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50">
                 Cancel
             </button>
-            <button type="button" id="accLiqConfirmSubmitBtn" onclick="window.submitLiqVerify()" class="inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-semibold text-white transition hover:opacity-90" style="background:#059669;">
+            <button type="button" id="accLiqConfirmSubmitBtn" onclick="window.submitLiqVerify()" class="inline-flex items-center gap-1.5 rounded-lg bg-[#0025cc] px-4 py-2 text-sm font-semibold text-white transition hover:bg-blue-800">
                 <i data-lucide="check" class="h-4 w-4"></i>
-                <span>Confirm &amp; Complete</span>
+                <span>Yes, Verify &amp; Complete</span>
             </button>
         </div>
     </div>
@@ -697,6 +740,8 @@
             document.getElementById('accLiqConfirmNo').textContent = activeVerifyLiq.form_number || ('LIQ-' + activeVerifyLiq.id);
             document.getElementById('accLiqConfirmRr').textContent = activeVerifyLiq.rr_number || '—';
             document.getElementById('accLiqConfirmEmp').textContent = activeVerifyLiq.employee || '—';
+            const empNextEl = document.getElementById('accLiqConfirmEmpNext');
+            if (empNextEl) empNextEl.textContent = activeVerifyLiq.employee || 'Purchaser';
             confirmModal.classList.remove('hidden');
             confirmModal.classList.add('flex');
             if (window.lucide) lucide.createIcons();
