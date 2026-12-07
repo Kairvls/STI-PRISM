@@ -313,6 +313,28 @@
             @endif
         </a>
 
+        @php
+            $pcAttention = 0;
+            try {
+                $pcAttention = (int) \Illuminate\Support\Facades\DB::table('petty_cash_requests_table')
+                    ->where('petty_cash_is_archived', 0)
+                    ->whereIn('petty_cash_status', ['Minor Revision', 'Released', 'Liquidation Revision'])
+                    ->count();
+            } catch (\Throwable $e) {
+                $pcAttention = 0;
+            }
+        @endphp
+        <a
+            href="{{ route('purchaser.pc.index') }}"
+            class="menu-item mt-1 {{ request()->routeIs('purchaser.pc.*') ? 'active' : '' }}"
+        >
+            <i data-lucide="banknote" class="h-5 w-5"></i>
+            <span>Petty Cash</span>
+            @if($pcAttention > 0)
+                <span class="{{ $navCount }}" title="{{ $pcAttention }} petty cash item(s) needing action or liquidation">{{ $pcAttention }}</span>
+            @endif
+        </a>
+
         {{-- ===================================================== --}}
         {{-- RIS --}}
         {{-- ===================================================== --}}

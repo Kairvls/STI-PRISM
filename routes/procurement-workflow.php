@@ -15,6 +15,7 @@ use App\Http\Controllers\ItemCategoryController;
 use App\Http\Controllers\ItemController;
 use App\Http\Controllers\ItemSubCategoryController;
 use App\Http\Controllers\LiquidationReportController;
+use App\Http\Controllers\PettyCashController;
 use App\Http\Controllers\ProcurementRecordPackageController;
 use App\Http\Controllers\PurchaseOrderController;
 use App\Http\Controllers\ReceivingReportController;
@@ -95,6 +96,20 @@ Route::post('/canvass/{canvassId}/restore', [CanvassController::class, 'restore'
 Route::delete('/canvass/{canvassId}', [CanvassController::class, 'destroy'])
     ->whereNumber('canvassId')
     ->name('canvass.destroy');
+
+// =====================================================
+// PETTY CASH & REIMBURSEMENT
+// =====================================================
+
+Route::get('/petty-cash', [PettyCashController::class, 'index'])->name('pc.index');
+Route::post('/petty-cash', [PettyCashController::class, 'store'])->name('pc.store');
+Route::put('/petty-cash/{id}', [PettyCashController::class, 'update'])->whereNumber('id')->name('pc.update');
+Route::post('/petty-cash/{id}/liquidate', [PettyCashController::class, 'submitLiquidation'])->whereNumber('id')->name('pc.liquidate');
+Route::post('/petty-cash/{id}/archive', [PettyCashController::class, 'archive'])->whereNumber('id')->name('pc.archive');
+Route::post('/petty-cash/{id}/restore', [PettyCashController::class, 'restore'])->whereNumber('id')->name('pc.restore');
+Route::get('/petty-cash/{id}/attachments/{attachmentId}', [PettyCashController::class, 'downloadAttachment'])
+    ->whereNumber(['id', 'attachmentId'])
+    ->name('pc.attachment');
 
 
 // =====================================================

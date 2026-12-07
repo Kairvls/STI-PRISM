@@ -186,6 +186,28 @@
             @endif
         </a>
 
+        @php
+            $saPettyCashPending = 0;
+            try {
+                $saPettyCashPending = (int) \Illuminate\Support\Facades\DB::table('petty_cash_requests_table')
+                    ->where('petty_cash_is_archived', 0)
+                    ->where('petty_cash_status', 'Submitted')
+                    ->count();
+            } catch (\Throwable $e) {
+                $saPettyCashPending = 0;
+            }
+        @endphp
+        <a
+            href="{{ route('school-admin.pc.index') }}"
+            class="menu-item {{ request()->is('school-admin/petty-cash*') ? 'active' : '' }}"
+        >
+            <i data-lucide="banknote"></i>
+            <span>Petty Cash Approvals</span>
+            @if($saPettyCashPending > 0)
+                <span class="{{ $navCount }}" title="{{ $saPettyCashPending }} petty cash request(s) pending approval">{{ $saPettyCashPending }}</span>
+            @endif
+        </a>
+
         @if (! $activeOicSession)
             {{-- Request for Check Approvals & Signature History retired from sidebar: RIS, ATP & RFC are accessible via Canvass Approvals and Monitoring --}}
 

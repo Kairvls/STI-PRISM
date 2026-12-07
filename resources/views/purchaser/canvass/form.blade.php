@@ -63,14 +63,26 @@
             @endif
         </div>
 
-        <button
-            type="button"
-            @click="openPreviewModal()"
-            class="inline-flex items-center gap-1.5 rounded-xl border border-blue-500 bg-white px-3.5 py-2 text-xs font-semibold text-blue-600 transition hover:bg-blue-50"
-        >
-            <i data-lucide="file-text" class="h-3.5 w-3.5"></i>
-            <span>Preview requisition slip</span>
-        </button>
+        <div class="flex flex-wrap items-center gap-2">
+            <button
+                type="button"
+                @click="switchToPettyCash()"
+                class="inline-flex items-center gap-1.5 rounded-xl border border-amber-400 bg-amber-50 px-3.5 py-2 text-xs font-semibold text-amber-800 transition hover:bg-amber-100"
+                title="For purchases ₱{{ number_format((float) ($pettyCashLimit ?? 1000), 2) }} and below"
+            >
+                <i data-lucide="banknote" class="h-3.5 w-3.5"></i>
+                <span>Use Petty Cash (≤ ₱{{ number_format((float) ($pettyCashLimit ?? 1000), 0) }})</span>
+            </button>
+
+            <button
+                type="button"
+                @click="openPreviewModal()"
+                class="inline-flex items-center gap-1.5 rounded-xl border border-blue-500 bg-white px-3.5 py-2 text-xs font-semibold text-blue-600 transition hover:bg-blue-50"
+            >
+                <i data-lucide="file-text" class="h-3.5 w-3.5"></i>
+                <span>Preview requisition slip</span>
+            </button>
+        </div>
     </div>
 
     @if ($errors->any())
@@ -1670,6 +1682,33 @@
             </div>
         </div>
 
+        {{-- PETTY CASH THRESHOLD GUARD NOTICE --}}
+        <div
+            x-cloak
+            x-show="isWithinPettyCashLimit()"
+            class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50/90 px-4 py-3 text-xs text-amber-900"
+        >
+            <div class="flex items-start gap-2.5">
+                <i data-lucide="banknote" class="mt-0.5 h-4 w-4 shrink-0 text-amber-600"></i>
+                <div>
+                    <p class="font-semibold text-amber-950">
+                        Total (<span x-text="previewLowestTotalText()"></span>) is within the Petty Cash limit (≤ ₱<span x-text="pettyCashLimit.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })"></span>)
+                    </p>
+                    <p class="mt-0.5 text-[11px] text-amber-800">
+                        Purchases at or below ₱<span x-text="pettyCashLimit.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })"></span> must be processed through Petty Cash instead of Purchase Canvass. Submit for Review is disabled.
+                    </p>
+                </div>
+            </div>
+            <button
+                type="button"
+                @click="switchToPettyCash()"
+                class="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-amber-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-amber-700"
+            >
+                <i data-lucide="arrow-right-circle" class="h-3.5 w-3.5"></i>
+                <span>Switch to Petty Cash</span>
+            </button>
+        </div>
+
         {{-- BOTTOM ACTION BAR --}}
         <input type="hidden" name="attachments_modified" :value="existingAttachmentsModified ? '1' : '0'">
         <div class="flex flex-wrap items-center justify-end gap-3">
@@ -1692,10 +1731,10 @@
                 <button
                     type="button"
                     @click="submitForm('submit')"
-                    :disabled="isReturnedRevision && !hasRevisionChanges()"
-                    :title="isReturnedRevision && !hasRevisionChanges() ? 'Make at least one modification before resubmitting' : 'Submit for Review'"
+                    :disabled="(isReturnedRevision && !hasRevisionChanges()) || isWithinPettyCashLimit()"
+                    :title="isWithinPettyCashLimit() ? 'Total is within the Petty Cash limit — use Petty Cash instead' : (isReturnedRevision && !hasRevisionChanges() ? 'Make at least one modification before resubmitting' : 'Submit for Review')"
                     class="rounded-xl px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition disabled:cursor-not-allowed disabled:opacity-50"
-                    :style="(isReturnedRevision && !hasRevisionChanges())
+                    :style="((isReturnedRevision && !hasRevisionChanges()) || isWithinPettyCashLimit())
                         ? 'background:#94a3b8;color:#ffffff;'
                         : 'background:#0025cc;color:#ffffff;'"
                 >
@@ -1704,6 +1743,9 @@
             </div>
         </div>
     </form>
+
+    {{-- INLINE PETTY CASH / REIMBURSEMENT QUICK MODAL --}}
+    @include('purchaser.petty-cash.partials.quick-create-modal')
 
     {{-- PREVIEW REQUISITION SLIP MODAL (real RIS paper form) --}}
     @include('partials.ris-purchaser-sheet-styles')
@@ -2580,6 +2622,8 @@ function canvassBuilder(boot) {
         existingAttachmentCount: Number(boot.existingAttachmentCount || 0),
         existingAttachmentBytes: Number(boot.existingAttachmentBytes || 0),
         previewModalOpen: false,
+        pettyCashLimit: {{ (float) ($pettyCashLimit ?? \App\Support\PettyCashSettings::limit()) }},
+        pettyCashUrl: @json(route('purchaser.pc.index', ['create' => 1])),
         previewTimestamp: '',
         removeItemModalOpen: false,
         pendingRemoveItemIdx: null,
@@ -3571,13 +3615,42 @@ function canvassBuilder(boot) {
             return '₱' + sum.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
         },
 
-        previewLowestTotalText() {
+        lowestTotalAmount() {
             let sum = 0;
             (this.items || []).forEach(item => {
                 const cmp = this.itemComparisonSummary(item);
                 const lowest = cmp.find(r => r.isLowest);
                 if (lowest && lowest.total > 0) sum += lowest.total;
             });
+            return Math.round(sum * 100) / 100;
+        },
+
+        isWithinPettyCashLimit() {
+            const total = this.lowestTotalAmount();
+            return total > 0 && total <= this.pettyCashLimit;
+        },
+
+        switchToPettyCash() {
+            const prefillItems = (this.items || []).map(item => {
+                const cmp = this.itemComparisonSummary(item);
+                const lowest = cmp.find(r => r.isLowest);
+                const qty = Math.max(1, Math.round(Number(item.quantity) || 1));
+                const unitCost = lowest && lowest.total > 0 ? Math.round((lowest.total / qty) * 100) / 100 : '';
+                const desc = item.item_id ? this.itemName(item.item_id) : (item.item_name || '');
+                const unit = item.uom_id ? this.uomName(item.uom_id) : 'pcs';
+                return { item_description: desc, unit: unit || 'pcs', quantity: qty, unit_cost: unitCost };
+            }).filter(row => row.item_description || row.unit_cost);
+
+            window.dispatchEvent(new CustomEvent('open-canvass-petty-cash', {
+                detail: {
+                    purpose: this.purpose || '',
+                    items: prefillItems,
+                },
+            }));
+        },
+
+        previewLowestTotalText() {
+            const sum = this.lowestTotalAmount();
             return '₱' + sum.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
         },
 

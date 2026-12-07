@@ -29,6 +29,8 @@ class RoleAccess
 
     public const SUPPLY_OFFICER = 8;
 
+    public const PETTY_CASH_OFFICER = 9;
+
     public const IT_DEPARTMENT_NAME = 'IT Department';
 
     public const PORTAL_SESSION_KEY = 'portal_context';
@@ -80,6 +82,7 @@ class RoleAccess
             self::PURCHASER => 50,
             self::ACCOUNTING => 60,
             self::RECEIVING => 70,
+            self::PETTY_CASH_OFFICER => 75,
             self::SUPPLY_OFFICER => 80,
         ];
     }
@@ -96,6 +99,7 @@ class RoleAccess
             self::PURCHASER => 20,
             self::ACCOUNTING => 30,
             self::RECEIVING => 40,
+            self::PETTY_CASH_OFFICER => 45,
             self::SUPPLY_OFFICER => 50,
             self::ADMIN => 100,
             self::PRESIDENT => 110,
@@ -467,6 +471,12 @@ class RoleAccess
                 'label' => 'School Supply / Material Officer',
                 'path' => '/supply-officer/dashboard',
                 'match' => 'supply-officer',
+            ],
+            self::PETTY_CASH_OFFICER => [
+                'key' => 'petty-cash',
+                'label' => 'Petty Cash Officer',
+                'path' => '/petty-cash',
+                'match' => 'petty-cash',
             ],
         ];
     }

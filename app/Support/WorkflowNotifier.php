@@ -17,6 +17,7 @@ class WorkflowNotifier
     public const ROLE_SCHOOL_ADMIN = 'School Administrator';
 
     public const ROLE_SUPPLY_OFFICER = 'School Supply / Material Officer';
+    public const ROLE_PETTY_CASH_OFFICER = 'Petty Cash Officer';
 
     private const ROLE_IDS = [
         self::ROLE_ADMIN => 1,
@@ -27,6 +28,7 @@ class WorkflowNotifier
         self::ROLE_RECEIVING => 6,
         self::ROLE_SCHOOL_ADMIN => 7,
         self::ROLE_SUPPLY_OFFICER => 8,
+        self::ROLE_PETTY_CASH_OFFICER => 9,
     ];
 
     public static function toUser(

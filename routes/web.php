@@ -1084,6 +1084,15 @@ Route::middleware(['auth', 'school_admin'])
         Route::post('/oic/{oicId}/extend', [\App\Http\Controllers\OicManagementController::class, 'extend'])->whereNumber('oicId')->name('oic.extend');
         Route::post('/oic/{oicId}/revoke', [\App\Http\Controllers\OicManagementController::class, 'revoke'])->whereNumber('oicId')->name('oic.revoke');
 
+        // Petty Cash & Reimbursement Approvals
+        Route::get('/petty-cash', [\App\Http\Controllers\PettyCashController::class, 'adminIndex'])->name('pc.index');
+        Route::post('/petty-cash/{id}/approve', [\App\Http\Controllers\PettyCashController::class, 'approve'])->whereNumber('id')->name('pc.approve');
+        Route::post('/petty-cash/{id}/return', [\App\Http\Controllers\PettyCashController::class, 'returnForRevision'])->whereNumber('id')->name('pc.return');
+        Route::post('/petty-cash/{id}/reject', [\App\Http\Controllers\PettyCashController::class, 'reject'])->whereNumber('id')->name('pc.reject');
+        Route::get('/petty-cash/{id}/attachments/{attachmentId}', [\App\Http\Controllers\PettyCashController::class, 'downloadAttachment'])
+            ->whereNumber(['id', 'attachmentId'])
+            ->name('pc.attachment');
+
         Route::get(
             '/notifications',
             [\App\Http\Controllers\SchoolAdminController::class, 'notifications']
@@ -2643,6 +2652,15 @@ Route::middleware([
         Route::post('/oic/{oicId}/extend', [\App\Http\Controllers\OicManagementController::class, 'extend'])->whereNumber('oicId')->name('oic.extend');
         Route::post('/oic/{oicId}/revoke', [\App\Http\Controllers\OicManagementController::class, 'revoke'])->whereNumber('oicId')->name('oic.revoke');
 
+        // Petty Cash & Reimbursement Approvals
+        Route::get('/petty-cash', [\App\Http\Controllers\PettyCashController::class, 'adminIndex'])->name('pc.index');
+        Route::post('/petty-cash/{id}/approve', [\App\Http\Controllers\PettyCashController::class, 'approve'])->whereNumber('id')->name('pc.approve');
+        Route::post('/petty-cash/{id}/return', [\App\Http\Controllers\PettyCashController::class, 'returnForRevision'])->whereNumber('id')->name('pc.return');
+        Route::post('/petty-cash/{id}/reject', [\App\Http\Controllers\PettyCashController::class, 'reject'])->whereNumber('id')->name('pc.reject');
+        Route::get('/petty-cash/{id}/attachments/{attachmentId}', [\App\Http\Controllers\PettyCashController::class, 'downloadAttachment'])
+            ->whereNumber(['id', 'attachmentId'])
+            ->name('pc.attachment');
+
         Route::get('/dashboard/preview/{type}/{id}', [PresidentController::class, 'dashboardPreview'])
             ->where('type', 'atp')
             ->whereNumber('id')
@@ -3060,6 +3078,25 @@ Route::middleware(['auth', 'receiving'])
 
         Route::get('/export-pdf', [ReceivingController::class, 'exportTablePdf']);
 
+    });
+
+// =====================================================
+// PETTY CASH OFFICER PORTAL
+// =====================================================
+
+Route::middleware(['auth', 'petty_cash_officer'])
+    ->prefix('petty-cash')
+    ->name('petty-cash.')
+    ->group(function () {
+        Route::get('/', [\App\Http\Controllers\PettyCashController::class, 'officerIndex'])->name('index');
+        Route::post('/{id}/ready', [\App\Http\Controllers\PettyCashController::class, 'markReady'])->whereNumber('id')->name('ready');
+        Route::post('/{id}/release', [\App\Http\Controllers\PettyCashController::class, 'markReleased'])->whereNumber('id')->name('release');
+        Route::post('/{id}/verify-liquidation', [\App\Http\Controllers\PettyCashController::class, 'verifyLiquidation'])->whereNumber('id')->name('verify-liquidation');
+        Route::post('/{id}/return-liquidation', [\App\Http\Controllers\PettyCashController::class, 'returnLiquidation'])->whereNumber('id')->name('return-liquidation');
+        Route::post('/settings', [\App\Http\Controllers\PettyCashController::class, 'updateSettings'])->name('settings');
+        Route::get('/{id}/attachments/{attachmentId}', [\App\Http\Controllers\PettyCashController::class, 'downloadAttachment'])
+            ->whereNumber(['id', 'attachmentId'])
+            ->name('attachment');
     });
 
 Route::get(

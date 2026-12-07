@@ -35,6 +35,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'accounting' => \App\Http\Middleware\AccountingMiddleware::class,
 
             'receiving' => \App\Http\Middleware\ReceivingMiddleware::class,
+            'petty_cash_officer' => \App\Http\Middleware\PettyCashOfficerMiddleware::class,
             'maintenance.procurement' => \App\Http\Middleware\MaintenanceProcurementMiddleware::class,
         ]);
 

@@ -348,6 +348,7 @@ class CanvassController extends Controller
             'canvass' => null,
             'attachments' => collect(),
             'savedSignatures' => $savedSignatures,
+            'pettyCashLimit' => \App\Support\PettyCashSettings::limit(),
             'initialState' => [
                 'procurement_request_id' => (string) old('canvass_procurement_request_id', $selectedPrId ? (string) $selectedPrId : ''),
                 'purpose' => (string) old('canvass_purpose', $initialPurpose),
@@ -549,6 +550,7 @@ class CanvassController extends Controller
             'canvass' => $canvass,
             'attachments' => $loaded['attachments'],
             'savedSignatures' => $savedSignatures,
+            'pettyCashLimit' => \App\Support\PettyCashSettings::limit(),
             'initialState' => [
                 'procurement_request_id' => (string) old(
                     'canvass_procurement_request_id',
@@ -1228,6 +1230,32 @@ class CanvassController extends Controller
 
         if ($normalizedItems === []) {
             $errors['items'] = 'Add at least one item to the canvass.';
+        }
+
+        if ($strict && $errors === [] && $normalizedItems !== []) {
+            $pettyCashLimit = \App\Support\PettyCashSettings::limit();
+            $lowestTotal = 0.0;
+            foreach ($normalizedItems as $item) {
+                $itemMin = null;
+                foreach ($item['suppliers'] as $sup) {
+                    foreach ($sup['offers'] as $offer) {
+                        $t = (float) CanvassWorkflow::computeOfferTotal(
+                            (float) $item['quantity'],
+                            (float) $offer['units_per_pack'],
+                            (float) $offer['unit_price']
+                        )['total_cost'];
+                        if ($t > 0 && ($itemMin === null || $t < $itemMin)) {
+                            $itemMin = $t;
+                        }
+                    }
+                }
+                if ($itemMin !== null) {
+                    $lowestTotal += $itemMin;
+                }
+            }
+            if ($lowestTotal > 0 && $lowestTotal <= $pettyCashLimit) {
+                $errors['items'] = 'Lowest estimated total (₱'.number_format($lowestTotal, 2).') is within the Petty Cash limit of ₱'.number_format($pettyCashLimit, 2).'. Please use Petty Cash instead of Purchase Canvass.';
+            }
         }
 
         if ($errors !== []) {
