@@ -18,7 +18,6 @@ use App\Http\Controllers\LiquidationReportController;
 use App\Http\Controllers\PettyCashController;
 use App\Http\Controllers\ProcurementRecordPackageController;
 use App\Http\Controllers\PurchaseOrderController;
-use App\Http\Controllers\PurchaseRequestController;
 use App\Http\Controllers\ReceivingReportController;
 use App\Http\Controllers\ReplacementRequestController;
 use App\Http\Controllers\RequestForCheckController;
@@ -27,16 +26,6 @@ use App\Http\Controllers\RisController;
 use App\Http\Controllers\UomController;
 use App\Support\ProcurementPortal;
 use Illuminate\Support\Facades\Route;
-
-// =====================================================
-// PURCHASE REQUESTS (Pre-Canvass Approval by School Admin)
-// =====================================================
-
-Route::get('/purchase-requests', [PurchaseRequestController::class, 'index'])->name('pr.index');
-Route::post('/purchase-requests', [PurchaseRequestController::class, 'store'])->name('pr.store');
-Route::put('/purchase-requests/{id}', [PurchaseRequestController::class, 'update'])->whereNumber('id')->name('pr.update');
-Route::post('/purchase-requests/{id}/archive', [PurchaseRequestController::class, 'archive'])->whereNumber('id')->name('pr.archive');
-Route::post('/purchase-requests/{id}/restore', [PurchaseRequestController::class, 'restore'])->whereNumber('id')->name('pr.restore');
 
 // =====================================================
 // REPLACEMENT REQUESTS

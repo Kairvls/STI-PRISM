@@ -48,3 +48,15 @@ Petty Cash (Fund release for ≤ ₱1,000)
 Receiving & Fulfillment (Receiving Reports & Back Orders)
 Liquidation Reports (Receipt & cash settlement with Accounting)
 Archives (Compiled Records & Purchase History)
+
+i have a big problem the requested quantity per item is 5 but during the approval of canvass is only approved quantity of items is for example 3 of each item but whats happens to the 2 quantity? i mean i gets about that it will be rejected suddenly but what i dont gets is whats happen to the 2 quantity that didnt approved since the requested is 5 right? does the 2 quantity needs to start purchase request again? or what right?
+
+
+NOTE
+
+Non-Destructive Removal (Safe & Reversible)
+
+We will remove Purchase Requests from the Purchaser and School Admin sidebars and active routes, so the UI is 100% clean and matches your prof's workflow.
+We will leave the database tables untouched (purchase_requests_table, purchase_request_items_table) so no existing data or migrations break — and if a panelist ever asks for it back, it can be restored effortlessly.
+In Canvass and Petty Cash, since no new PRs will be linked, linkedPurchaseRequestId will always be null, so both forms naturally behave in full standalone editable mode.
+

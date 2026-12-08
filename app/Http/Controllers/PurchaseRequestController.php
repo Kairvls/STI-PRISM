@@ -97,6 +97,7 @@ class PurchaseRequestController extends Controller
             'readyToCanvassCount' => $readyToCanvassCount,
             'uoms' => $this->availableUoms(),
             'departments' => $this->availableDepartments(),
+            'catalogItems' => $this->availableItems(),
         ]);
     }
 
@@ -112,7 +113,7 @@ class PurchaseRequestController extends Controller
             'items' => 'required|array|min:1',
             'items.*.item_name' => 'required|string|max:150',
             'items.*.unit' => 'required|string|max:30',
-            'items.*.quantity' => 'required|integer|min:1|max:999999',
+            'items.*.quantity' => 'required|integer|min:1|max:9999',
             'items.*.specifications' => 'nullable|string|max:255',
         ]);
 
@@ -194,7 +195,7 @@ class PurchaseRequestController extends Controller
             'items' => 'required|array|min:1',
             'items.*.item_name' => 'required|string|max:150',
             'items.*.unit' => 'required|string|max:30',
-            'items.*.quantity' => 'required|integer|min:1|max:999999',
+            'items.*.quantity' => 'required|integer|min:1|max:9999',
             'items.*.specifications' => 'nullable|string|max:255',
         ]);
 
@@ -282,24 +283,34 @@ class PurchaseRequestController extends Controller
 
     public function adminIndex(Request $request)
     {
-        $tab = (string) $request->get('tab', 'pending');
+        $requestedTab = trim((string) $request->query('tab', ''));
         $search = trim((string) $request->get('search', ''));
 
-        $base = DB::table('purchase_requests_table as pr')->where('pr.pr_is_archived', 0);
+        $base = DB::table('purchase_requests_table as pr')
+            ->where('pr.pr_is_archived', 0)
+            ->where('pr.pr_status', '!=', 'Draft');
 
         $counts = [
+            'all' => (int) (clone $base)->count(),
             'pending' => (int) (clone $base)->where('pr.pr_status', 'Submitted')->count(),
-            'approved' => (int) (clone $base)->whereIn('pr.pr_status', ['Approved', 'Canvassed'])->count(),
+            'approved' => (int) (clone $base)->whereIn('pr.pr_status', ['Approved', 'Canvassed', 'Petty Cash'])->count(),
             'returned' => (int) (clone $base)->whereIn('pr.pr_status', ['Minor Revision', 'Rejected'])->count(),
         ];
 
+        if ($requestedTab === '') {
+            $tab = $counts['pending'] > 0 ? 'pending' : 'all';
+        } elseif (in_array($requestedTab, ['all', 'pending', 'approved', 'returned'], true)) {
+            $tab = $requestedTab;
+        } else {
+            $tab = $counts['pending'] > 0 ? 'pending' : 'all';
+        }
+
         $query = clone $base;
         if ($tab === 'approved') {
-            $query->whereIn('pr.pr_status', ['Approved', 'Canvassed']);
+            $query->whereIn('pr.pr_status', ['Approved', 'Canvassed', 'Petty Cash']);
         } elseif ($tab === 'returned') {
             $query->whereIn('pr.pr_status', ['Minor Revision', 'Rejected']);
-        } else {
-            $tab = 'pending';
+        } elseif ($tab === 'pending') {
             $query->where('pr.pr_status', 'Submitted');
         }
 
@@ -314,7 +325,8 @@ class PurchaseRequestController extends Controller
         }
 
         $requests = $this->hydrateRequests(
-            $query->orderByRaw("CASE WHEN pr.pr_urgency = 'Urgent' THEN 0 ELSE 1 END ASC")
+            $query->orderByRaw("CASE WHEN pr.pr_status = 'Submitted' THEN 0 ELSE 1 END ASC")
+                ->orderByRaw("CASE WHEN pr.pr_urgency = 'Urgent' THEN 0 ELSE 1 END ASC")
                 ->orderByDesc('pr.pr_id')
                 ->get()
         );
@@ -336,27 +348,80 @@ class PurchaseRequestController extends Controller
 
         $validated = $request->validate([
             'review_notes' => 'nullable|string|max:'.InputLimits::NOTES,
+            'item_quantities' => 'nullable|array',
+            'item_quantities.*' => 'required|integer|min:1|max:9999',
         ]);
 
         $now = now();
         $reviewerName = (string) (Auth::user()->user_full_name ?? 'School Administrator');
+        $incomingQuantities = is_array($validated['item_quantities'] ?? null) ? $validated['item_quantities'] : [];
+        $baseNotes = trim((string) ($validated['review_notes'] ?? ''));
 
-        DB::table('purchase_requests_table')
-            ->where('pr_id', $id)
-            ->update([
-                'pr_status' => 'Approved',
-                'pr_reviewed_by' => (int) Auth::id(),
-                'pr_reviewed_by_name' => $reviewerName,
-                'pr_reviewed_at' => $now,
-                'pr_review_notes' => trim((string) ($validated['review_notes'] ?? '')) ?: null,
-                'updated_at' => $now,
-            ]);
+        $existingItems = $incomingQuantities !== []
+            ? DB::table('purchase_request_items_table')
+                ->where('pr_id', $id)
+                ->get(['pr_item_id', 'item_name', 'quantity'])
+            : collect();
+
+        $pendingUpdates = [];
+        $adjustments = [];
+        foreach ($existingItems as $item) {
+            $itemId = (int) $item->pr_item_id;
+            if (! array_key_exists($itemId, $incomingQuantities) && ! array_key_exists((string) $itemId, $incomingQuantities)) {
+                continue;
+            }
+            $newQty = max(1, min(9999, (int) ($incomingQuantities[$itemId] ?? $incomingQuantities[(string) $itemId])));
+            $oldQty = (int) $item->quantity;
+            if ($newQty !== $oldQty) {
+                $pendingUpdates[$itemId] = $newQty;
+                $adjustments[] = $item->item_name.' ('.$oldQty.' → '.$newQty.')';
+            }
+        }
+
+        if ($adjustments !== [] && $baseNotes === '') {
+            return back()->with('error', 'Please provide review notes explaining the quantity adjustment before approving.');
+        }
+
+        DB::transaction(function () use ($id, $pendingUpdates, $adjustments, $baseNotes, $reviewerName, $now) {
+            foreach ($pendingUpdates as $itemId => $newQty) {
+                DB::table('purchase_request_items_table')
+                    ->where('pr_item_id', $itemId)
+                    ->where('pr_id', $id)
+                    ->update([
+                        'quantity' => $newQty,
+                        'updated_at' => $now,
+                    ]);
+            }
+
+            if ($adjustments !== []) {
+                $adjLine = 'Quantity adjusted by School Admin: '.implode(', ', $adjustments);
+                $finalNotes = $baseNotes !== '' ? ($baseNotes."\n".$adjLine) : $adjLine;
+            } else {
+                $finalNotes = $baseNotes !== '' ? $baseNotes : null;
+            }
+
+            DB::table('purchase_requests_table')
+                ->where('pr_id', $id)
+                ->update([
+                    'pr_status' => 'Approved',
+                    'pr_reviewed_by' => (int) Auth::id(),
+                    'pr_reviewed_by_name' => $reviewerName,
+                    'pr_reviewed_at' => $now,
+                    'pr_review_notes' => $finalNotes,
+                    'updated_at' => $now,
+                ]);
+        });
+
+        $notifyBody = $record->pr_number.' was approved by School Administrator. You may now start canvassing suppliers.';
+        if ($adjustments !== []) {
+            $notifyBody .= ' Adjusted quantities: '.implode(', ', $adjustments).'.';
+        }
 
         WorkflowNotifier::toUser(
             $record->pr_requested_by,
             WorkflowNotifier::ROLE_PURCHASER,
             'Purchase Request Approved — Ready to Canvass',
-            $record->pr_number.' was approved by School Administrator. You may now start canvassing suppliers.',
+            $notifyBody,
             'purchase_request_approved',
             'purchase_request',
             $id,
@@ -474,7 +539,15 @@ class PurchaseRequestController extends Controller
                 ->keyBy('canvass_id')
             : collect();
 
-        return $rows->map(function ($r) use ($itemsByPr, $canvassesById) {
+        $pettyCashIds = $rows->pluck('pr_petty_cash_id')->filter()->unique()->values();
+        $pettyCashesById = ($pettyCashIds->isNotEmpty() && Schema::hasTable('petty_cash_requests_table'))
+            ? DB::table('petty_cash_requests_table')
+                ->whereIn('petty_cash_id', $pettyCashIds->all())
+                ->get(['petty_cash_id', 'petty_cash_form_number', 'petty_cash_status'])
+                ->keyBy('petty_cash_id')
+            : collect();
+
+        return $rows->map(function ($r) use ($itemsByPr, $canvassesById, $pettyCashesById) {
             $items = $itemsByPr->get($r->pr_id, collect())->map(fn ($it) => (object) [
                 'pr_item_id' => (int) $it->pr_item_id,
                 'item_name' => (string) $it->item_name,
@@ -484,6 +557,7 @@ class PurchaseRequestController extends Controller
             ])->values();
 
             $canvass = ! empty($r->pr_canvass_id) ? $canvassesById->get((int) $r->pr_canvass_id) : null;
+            $pettyCash = ! empty($r->pr_petty_cash_id) ? $pettyCashesById->get((int) $r->pr_petty_cash_id) : null;
 
             return (object) [
                 'pr_id' => (int) $r->pr_id,
@@ -492,6 +566,8 @@ class PurchaseRequestController extends Controller
                 'department' => (string) ($r->pr_department ?? ''),
                 'purpose' => (string) ($r->pr_purpose ?? ''),
                 'urgency' => (string) ($r->pr_urgency ?? 'Non-Urgent'),
+                'petty_cash_id' => ! empty($r->pr_petty_cash_id) ? (int) $r->pr_petty_cash_id : null,
+                'petty_cash_number' => $pettyCash ? (string) ($pettyCash->petty_cash_form_number ?? '') : null,
                 'date_needed' => $r->pr_date_needed,
                 'requester_name' => (string) ($r->pr_requested_by_name ?? 'Purchaser'),
                 'submitted_at' => $r->pr_submitted_at,
@@ -536,5 +612,28 @@ class PurchaseRequestController extends Controller
         }
 
         return ['Administration', 'Maintenance & Facilities', 'IT / Computer Lab', 'Academic', 'Library', 'Finance / Accounting', 'Registrar'];
+    }
+
+    private function availableItems(): array
+    {
+        try {
+            if (Schema::hasTable('items_table')) {
+                $q = DB::table('items_table')->orderByRaw('LOWER(item_name) ASC');
+                if (Schema::hasColumn('items_table', 'item_status')) {
+                    $q->where('item_status', 'Active');
+                }
+
+                return $q->get(['item_id', 'item_name'])
+                    ->map(fn ($r) => [
+                        'id' => (string) $r->item_id,
+                        'name' => (string) $r->item_name,
+                    ])
+                    ->values()
+                    ->all();
+            }
+        } catch (\Throwable $e) {
+        }
+
+        return [];
     }
 }

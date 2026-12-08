@@ -853,9 +853,9 @@ class LiquidationReportController extends Controller
             ->where(function ($q) use ($liqCodes) {
                 $q->whereIn('authority_to_purchase_table.authority_purchase_payment_path', $liqCodes)
                     ->orWhereIn('request_check_table.request_check_funding_type', $liqCodes);
-                if (PettyCashWorkflowSync::rrSupportsPettyCash()) {
-                    $q->orWhereNotNull('receiving_reports_table.receiving_report_petty_cash_id');
-                }
+            })
+            ->when(PettyCashWorkflowSync::rrSupportsPettyCash(), function ($q) {
+                $q->whereNull('receiving_reports_table.receiving_report_petty_cash_id');
             })
             ->where(function ($q) {
                 $q->whereNull('receiving_reports_table.receiving_report_is_archived')

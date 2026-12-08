@@ -46,8 +46,8 @@
         <div class="rounded-2xl border border-slate-200 bg-white shadow-sm lg:col-span-2">
             <div class="flex items-center justify-between border-b border-slate-100 px-5 py-4">
                 <div>
-                    <h2 class="text-sm font-semibold text-slate-900">Ready for Fund Release</h2>
-                    <p class="mt-0.5 text-[11px] text-slate-500">Approved by School Admin and awaiting cash release.</p>
+                    <h2 class="text-sm font-semibold text-slate-900">Pending &amp; Ready for Fund Release</h2>
+                    <p class="mt-0.5 text-[11px] text-slate-500">Submitted by Purchaser and awaiting review or cash release.</p>
                 </div>
                 <a href="{{ route('petty-cash.index', ['tab' => 'release']) }}" class="text-xs font-semibold text-[#0025cc] hover:underline">
                     View Queue →
@@ -60,7 +60,7 @@
                         <i data-lucide="check-circle-2" class="h-5 w-5"></i>
                     </span>
                     <p class="mt-3 text-xs font-semibold text-slate-800">All caught up</p>
-                    <p class="mt-1 text-[11px] text-slate-500">There are no approved Petty Cash or Reimbursement requests waiting for release right now.</p>
+                    <p class="mt-1 text-[11px] text-slate-500">There are no pending Petty Cash or Reimbursement requests waiting for release right now.</p>
                 </div>
             @else
                 <div class="divide-y divide-slate-100">
@@ -72,8 +72,8 @@
                                     <span class="rounded-full px-2 py-0.5 text-[10px] font-semibold {{ $r->request_type === 'reimbursement' ? 'bg-purple-50 text-purple-700' : 'bg-blue-50 text-blue-700' }}">
                                         {{ $r->request_type === 'reimbursement' ? 'Reimbursement' : 'Advance' }}
                                     </span>
-                                    <span class="rounded-full px-2 py-0.5 text-[10px] font-semibold {{ $r->status === 'Ready for Release' ? 'bg-violet-50 text-violet-700' : 'bg-indigo-50 text-indigo-700' }}">
-                                        {{ $r->status }}
+                                    <span class="rounded-full px-2 py-0.5 text-[10px] font-semibold {{ $r->status === 'Ready for Release' ? 'bg-violet-50 text-violet-700' : ($r->status === 'Submitted' ? 'bg-amber-50 text-amber-700' : 'bg-indigo-50 text-indigo-700') }}">
+                                        {{ $r->status === 'Submitted' ? 'Pending' : $r->status }}
                                     </span>
                                 </div>
                                 <p class="mt-1 truncate text-xs text-slate-600">
@@ -157,7 +157,7 @@
         <div class="flex items-center justify-between border-b border-slate-100 px-5 py-4">
             <div>
                 <h2 class="text-sm font-semibold text-slate-900">Recent Petty Cash Activity</h2>
-                <p class="mt-0.5 text-[11px] text-slate-500">Latest approved, released, and completed vouchers.</p>
+                <p class="mt-0.5 text-[11px] text-slate-500">Latest pending, released, and completed vouchers.</p>
             </div>
             <a href="{{ route('petty-cash.index', ['tab' => 'all']) }}" class="text-xs font-semibold text-[#0025cc] hover:underline">
                 View All →
@@ -181,6 +181,7 @@
                     @forelse($recentRecords as $r)
                         @php
                             $stCls = match ($r->status) {
+                                'Submitted' => 'bg-amber-50 text-amber-700',
                                 'Approved' => 'bg-indigo-50 text-indigo-700',
                                 'Ready for Release' => 'bg-violet-50 text-violet-700',
                                 'Released' => 'bg-amber-50 text-amber-800',
@@ -214,7 +215,7 @@
                                 @endif
                             </td>
                             <td class="whitespace-nowrap px-4 py-3">
-                                <span class="rounded-full px-2.5 py-1 text-[11px] font-semibold {{ $stCls }}">{{ $r->status }}</span>
+                                <span class="rounded-full px-2.5 py-1 text-[11px] font-semibold {{ $stCls }}">{{ $r->status === 'Submitted' ? 'Pending' : ($r->status === 'Completed' ? 'Liquidated' : $r->status) }}</span>
                             </td>
                             <td class="whitespace-nowrap px-5 py-3 text-right">
                                 <a href="{{ route('petty-cash.index', ['tab' => 'all', 'view_pc' => $r->pc_id]) }}" class="text-xs font-semibold text-[#0025cc] hover:underline">

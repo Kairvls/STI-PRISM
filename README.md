@@ -529,3 +529,19 @@ Real-world fit: In campus operations, the School Administrator encodes administr
 How to defend it: "The School Administrator updates the threshold per approved school memo, and every change is permanently logged with a reason and immediately notifies the President for executive oversight — preventing silent or unauthorized changes."
 
 make it when theres new from rr the newest will be in the first order
+
+does is it okay does the school admin or president still approve not totally the all quantity of requested item? or what during canvassing approval
+
+If all suppliers in Canvass are below ₱1,000 (e.g., Supplier 1 = ₱250, Supplier 2 = ₱450):
+
+It still submits normally through Canvass → School Admin → RIS → ATP → Request Check (no block).
+In real life, that's actually normal: small everyday expenses (≤ ₱1,000) go directly through the Petty Cash sidebar menu, while formal vendor purchases (even under ₱1,000 if a formal quote/check/ATP is needed) can still go through Canvass.
+
+If one supplier is ₱250 and another is ₱25,000:
+
+It submits normally to School Admin with both quotes visible side-by-side.
+School Admin decides: approve the ₱25,000 supplier, approve the ₱250 supplier, or Return it if the ₱250 looks like a typo or unrealistic quote.
+
+should we apply the merging cell on all rr right? even its not standalone rr [/plan](slashCommand;plan) for corresponding columns/rows
+
+should we make the real LR form will be use upon liquidation in petty cash officer or what?

@@ -16,12 +16,14 @@ class ItemController extends Controller
         $validated = $request->validate([
             'items' => ['required', 'array', 'min:1', 'max:20'],
             'items.*.item_name' => ['required', 'string', 'max:255'],
+            'items.*.item_category_id' => ['nullable', 'integer'],
             'items.*.item_status' => ['required', 'in:Active,Inactive'],
         ]);
 
         $rows = collect($validated['items'])
             ->map(fn ($row) => [
                 'name' => self::normalizeName($row['item_name'] ?? ''),
+                'category_id' => ! empty($row['item_category_id']) ? (int) $row['item_category_id'] : null,
                 'status' => $row['item_status'],
             ])
             ->filter(fn ($row) => $row['name'] !== '')
@@ -42,14 +44,19 @@ class ItemController extends Controller
         }
 
         $now = now();
-        DB::transaction(function () use ($rows, $now) {
+        $hasCatCol = \Illuminate\Support\Facades\Schema::hasColumn('items_table', 'item_category_id');
+        DB::transaction(function () use ($rows, $now, $hasCatCol) {
             foreach ($rows as $row) {
-                Item::create([
+                $payload = [
                     'item_name' => $row['name'],
                     'item_status' => $row['status'],
                     'item_created_at' => $now,
                     'item_updated_at' => $now,
-                ]);
+                ];
+                if ($hasCatCol) {
+                    $payload['item_category_id'] = $row['category_id'];
+                }
+                Item::create($payload);
             }
         });
 
@@ -68,6 +75,7 @@ class ItemController extends Controller
     {
         $validated = $request->validate([
             'item_name' => ['required', 'string', 'max:255'],
+            'item_category_id' => ['nullable', 'integer'],
         ]);
 
         $name = self::normalizeName($validated['item_name']);
@@ -75,20 +83,34 @@ class ItemController extends Controller
             throw ValidationException::withMessages(['item_name' => 'Enter an item name.']);
         }
 
+        $categoryId = ! empty($validated['item_category_id']) ? (int) $validated['item_category_id'] : null;
+        $hasCatCol = \Illuminate\Support\Facades\Schema::hasColumn('items_table', 'item_category_id');
         $item = self::findByNames([mb_strtolower($name)])->first();
         $created = false;
 
         if ($item) {
+            $upd = [];
             if ($item->item_status !== 'Active') {
-                $item->update(['item_status' => 'Active', 'item_updated_at' => now()]);
+                $upd['item_status'] = 'Active';
+            }
+            if ($hasCatCol && $categoryId && empty($item->item_category_id)) {
+                $upd['item_category_id'] = $categoryId;
+            }
+            if ($upd !== []) {
+                $upd['item_updated_at'] = now();
+                $item->update($upd);
             }
         } else {
-            $item = Item::create([
+            $payload = [
                 'item_name' => $name,
                 'item_status' => 'Active',
                 'item_created_at' => now(),
                 'item_updated_at' => now(),
-            ]);
+            ];
+            if ($hasCatCol && $categoryId) {
+                $payload['item_category_id'] = $categoryId;
+            }
+            $item = Item::create($payload);
             $created = true;
         }
 
@@ -134,14 +156,19 @@ class ItemController extends Controller
                 'max:255',
                 Rule::unique('items_table', 'item_name')->ignore($item->item_id, 'item_id'),
             ],
+            'item_category_id' => ['nullable', 'integer'],
             'item_status' => ['required', 'in:Active,Inactive'],
         ]);
 
-        $item->update([
+        $upd = [
             'item_name' => self::normalizeName($validated['item_name']),
             'item_status' => $validated['item_status'],
             'item_updated_at' => now(),
-        ]);
+        ];
+        if (\Illuminate\Support\Facades\Schema::hasColumn('items_table', 'item_category_id')) {
+            $upd['item_category_id'] = ! empty($validated['item_category_id']) ? (int) $validated['item_category_id'] : null;
+        }
+        $item->update($upd);
 
         return ProcurementPortal::redirect('file-maintenance.index', ['tab' => 'items'])->with('success', 'Item updated successfully.');
     }

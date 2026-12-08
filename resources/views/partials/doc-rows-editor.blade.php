@@ -23,9 +23,9 @@
         type="button"
         class="doc-rows-add-btn"
         data-doc-rows-add
-        title="{{ $count >= $max ? 'Maximum of '.$max.' rows' : 'Add item row' }}"
+        title="{{ $count >= $max ? 'Maximum of '.$max.' rows' : 'Add row' }}"
         @disabled($count >= $max)
-    >+ Add Item</button>
+    >+ Add Row</button>
 </div>
 
 @pushOnce('scripts')
@@ -222,7 +222,7 @@
         });
         root.querySelectorAll('[data-doc-rows-add]').forEach(function (btn) {
             btn.disabled = count >= l.max;
-            btn.title = count >= l.max ? ('Maximum of ' + l.max + ' rows') : 'Add item row';
+            btn.title = count >= l.max ? ('Maximum of ' + l.max + ' rows') : 'Add row';
         });
     }
 
@@ -317,7 +317,7 @@
             event.preventDefault();
             remove(root, hit.closest('[data-doc-row]'));
         }
-    });
+    }, true);
 
     document.addEventListener('mouseover', function (event) {
         var row = event.target && event.target.closest && event.target.closest('[data-doc-rows] tr[data-doc-row]');

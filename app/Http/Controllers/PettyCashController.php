@@ -33,6 +33,7 @@ class PettyCashController extends Controller
         $archiveView = $request->get('tab') === 'archive';
         $typeFilter = (string) $request->get('type', 'all');
         $statusFilter = (string) $request->get('status', 'all');
+        $dateFilter = trim((string) $request->get('date', ''));
         $search = trim((string) $request->get('search', ''));
 
         $query = DB::table('petty_cash_requests_table as pc')
@@ -44,6 +45,10 @@ class PettyCashController extends Controller
 
         if ($statusFilter !== '' && $statusFilter !== 'all') {
             $query->where('pc.petty_cash_status', $statusFilter);
+        }
+
+        if ($dateFilter !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateFilter)) {
+            $query->whereDate('pc.petty_cash_date_needed', $dateFilter);
         }
 
         if ($search !== '') {
@@ -69,6 +74,41 @@ class PettyCashController extends Controller
             ->count();
 
         $uoms = $this->availableUoms();
+        $aveCategoryId = null;
+        if (Schema::hasTable('equipment_categories_table')) {
+            $aveCat = DB::table('equipment_categories_table')
+                ->where(function ($q) {
+                    $q->whereRaw('LOWER(equipment_category_name) LIKE ?', ['%audio visual%'])
+                        ->orWhereRaw('LOWER(equipment_category_name) LIKE ?', ['%audio-visual%'])
+                        ->orWhereRaw('LOWER(equipment_category_name) = ?', ['ave'])
+                        ->orWhereRaw('LOWER(equipment_category_name) LIKE ?', ['%(ave)%']);
+                })
+                ->first(['equipment_category_id']);
+            if ($aveCat) {
+                $aveCategoryId = (int) $aveCat->equipment_category_id;
+            }
+        }
+
+        $aveItems = [];
+        if (Schema::hasTable('items_table')) {
+            $itemQ = DB::table('items_table')->where('item_status', 'Active');
+            if ($aveCategoryId && Schema::hasColumn('items_table', 'item_category_id')) {
+                $tagged = (clone $itemQ)
+                    ->where('item_category_id', $aveCategoryId)
+                    ->orderByRaw('LOWER(item_name) ASC')
+                    ->get(['item_id', 'item_name']);
+                $aveItems = ($tagged->isNotEmpty()
+                    ? $tagged
+                    : $itemQ->orderByRaw('LOWER(item_name) ASC')->get(['item_id', 'item_name'])
+                )->map(fn ($it) => ['id' => (string) $it->item_id, 'name' => (string) $it->item_name])->values()->all();
+            } else {
+                $aveItems = $itemQ->orderByRaw('LOWER(item_name) ASC')
+                    ->get(['item_id', 'item_name'])
+                    ->map(fn ($it) => ['id' => (string) $it->item_id, 'name' => (string) $it->item_name])
+                    ->values()
+                    ->all();
+            }
+        }
         $savedSignatures = UserSignatureLibrary::forUser((int) auth()->id());
 
         return view('purchaser.petty-cash.index', [
@@ -76,6 +116,7 @@ class PettyCashController extends Controller
             'archiveView' => $archiveView,
             'typeFilter' => $typeFilter,
             'statusFilter' => $statusFilter,
+            'dateFilter' => $dateFilter,
             'search' => $search,
             'activeCount' => $activeCount,
             'archiveCount' => $archiveCount,
@@ -85,6 +126,8 @@ class PettyCashController extends Controller
             'custodianName' => PettyCashSettings::custodianName(),
             'categories' => self::EXPENSE_CATEGORIES,
             'uoms' => $uoms,
+            'aveItems' => $aveItems,
+            'aveCategoryId' => $aveCategoryId,
             'savedSignatures' => $savedSignatures,
         ]);
     }
@@ -96,25 +139,68 @@ class PettyCashController extends Controller
 
         $validated = $request->validate([
             'request_type' => 'required|in:advance,reimbursement',
-            'expense_category' => 'required|string|max:80',
+            'expense_category' => 'nullable|string|max:80',
             'purpose' => 'required|string|max:'.InputLimits::NOTES,
             'payee_name' => 'required|string|max:120',
-            'expense_date' => 'required|date',
+            'expense_date' => 'required|date|after_or_equal:today',
             'petty_cash_fund_name' => 'nullable|string|max:120',
             'petty_cash_custodian_name' => 'nullable|string|max:120',
             'or_number' => 'nullable|string|max:40',
+            'requested_amount' => 'nullable|numeric|min:0.01|max:'.$limit,
             'requester_signature' => 'nullable|string',
+            'purchase_request_id' => 'nullable|integer|min:1',
             'items' => 'required|array|min:1',
             'items.*.item_description' => 'required|string|max:150',
             'items.*.unit' => 'required|string|max:30',
             'items.*.quantity' => 'required|numeric|min:1|max:999999',
-            'items.*.unit_cost' => 'required|numeric|min:0.01|max:'.InputLimits::COST,
+            'items.*.unit_cost' => 'nullable|numeric|min:0|max:'.InputLimits::COST,
             'attachments' => 'nullable|array|max:10',
             'attachments.*' => 'file|max:5120|mimes:jpg,jpeg,png,webp,pdf',
         ]);
 
-        $items = $this->normalizeItems($validated['items'], $validated['expense_category']);
-        $totalAmount = round(array_sum(array_column($items, 'line_total')), 2);
+        $items = $this->normalizeItems($validated['items'], (string) ($validated['expense_category'] ?? ''));
+
+        if ($validated['request_type'] === 'reimbursement') {
+            foreach ($items as $it) {
+                if ((float) ($it['unit_cost'] ?? 0) <= 0) {
+                    return back()->withInput()->with('error', 'Please enter a valid Unit Cost for every item in a Reimbursement request.');
+                }
+            }
+        }
+
+        $purchaseRequestId = (int) ($validated['purchase_request_id'] ?? 0) ?: null;
+        if ($purchaseRequestId && Schema::hasTable('purchase_requests_table') && Schema::hasTable('purchase_request_items_table')) {
+            $prRec = DB::table('purchase_requests_table')
+                ->where('pr_id', $purchaseRequestId)
+                ->where('pr_status', 'Approved')
+                ->first(['pr_id', 'pr_number']);
+            if ($prRec) {
+                $prItems = DB::table('purchase_request_items_table')
+                    ->where('pr_id', $purchaseRequestId)
+                    ->orderBy('pr_item_id')
+                    ->get(['item_name', 'unit', 'quantity'])
+                    ->filter(fn ($row) => trim((string) ($row->item_name ?? '')) !== '')
+                    ->values();
+                if ($prItems->isNotEmpty()) {
+                    if (count($items) !== $prItems->count()) {
+                        return back()->withInput()->with('error', 'Items cannot be added or removed when linked to approved Purchase Request '.$prRec->pr_number.'.');
+                    }
+                    foreach ($prItems as $idx => $prItem) {
+                        $qty = max(1, (int) ($prItem->quantity ?? 1));
+                        $unitCost = (float) ($items[$idx]['unit_cost'] ?? 0);
+                        $items[$idx]['item_name'] = mb_substr(trim((string) $prItem->item_name), 0, 150);
+                        $items[$idx]['unit'] = mb_substr(trim((string) ($prItem->unit ?? '')) ?: 'pcs', 0, 30);
+                        $items[$idx]['quantity'] = $qty;
+                        $items[$idx]['line_total'] = round($qty * $unitCost, 2);
+                    }
+                }
+            }
+        }
+
+        $itemsSum = round(array_sum(array_column($items, 'line_total')), 2);
+        $totalAmount = $validated['request_type'] === 'advance'
+            ? round((float) ($validated['requested_amount'] ?? $itemsSum), 2)
+            : $itemsSum;
 
         if ($totalAmount <= 0) {
             return back()->withInput()->with('error', 'Total petty cash amount must be greater than ₱0.00.');
@@ -143,7 +229,7 @@ class PettyCashController extends Controller
         $formNumber = $this->nextFormNumber();
         $status = $action === 'submit' ? 'Submitted' : 'Draft';
 
-        $pcId = DB::transaction(function () use ($validated, $items, $totalAmount, $now, $userId, $userName, $formNumber, $status, $action) {
+        $pcId = DB::transaction(function () use ($validated, $items, $totalAmount, $now, $userId, $userName, $formNumber, $status, $action, $purchaseRequestId) {
             $id = (int) DB::table('petty_cash_requests_table')->insertGetId([
                 'petty_cash_form_number' => $formNumber,
                 'petty_cash_type' => $validated['request_type'],
@@ -176,6 +262,20 @@ class PettyCashController extends Controller
                 ]);
             }
 
+            if ($purchaseRequestId && Schema::hasTable('purchase_requests_table')) {
+                $prUpdate = [
+                    'pr_status' => 'Petty Cash',
+                    'updated_at' => $now,
+                ];
+                if (Schema::hasColumn('purchase_requests_table', 'pr_petty_cash_id')) {
+                    $prUpdate['pr_petty_cash_id'] = $id;
+                }
+                DB::table('purchase_requests_table')
+                    ->where('pr_id', $purchaseRequestId)
+                    ->where('pr_status', 'Approved')
+                    ->update($prUpdate);
+            }
+
             return $id;
         });
 
@@ -184,13 +284,13 @@ class PettyCashController extends Controller
         if ($action === 'submit') {
             $typeLabel = $validated['request_type'] === 'reimbursement' ? 'Petty Cash Reimbursement' : 'Petty Cash Request';
             WorkflowNotifier::toRole(
-                WorkflowNotifier::ROLE_SCHOOL_ADMIN,
-                $typeLabel.' for Approval',
-                $formNumber.' (₱'.number_format($totalAmount, 2).') submitted by '.$userName.' for your approval.',
+                WorkflowNotifier::ROLE_PETTY_CASH_OFFICER,
+                $typeLabel.' Submitted',
+                $formNumber.' (₱'.number_format($totalAmount, 2).') submitted by '.$userName.' for review and fund release.',
                 'petty_cash',
                 'petty_cash',
                 $pcId,
-                '/school-admin/petty-cash?view_pc='.$pcId,
+                '/petty-cash?view_pc='.$pcId,
                 'Procurement'
             );
         }
@@ -198,7 +298,7 @@ class PettyCashController extends Controller
         return redirect()
             ->route('purchaser.pc.index')
             ->with('success', $action === 'submit'
-                ? $formNumber.' submitted to School Administrator for approval.'
+                ? $formNumber.' submitted to Petty Cash Officer.'
                 : $formNumber.' saved as draft.');
     }
 
@@ -218,27 +318,39 @@ class PettyCashController extends Controller
 
         $validated = $request->validate([
             'request_type' => 'required|in:advance,reimbursement',
-            'expense_category' => 'required|string|max:80',
+            'expense_category' => 'nullable|string|max:80',
             'purpose' => 'required|string|max:'.InputLimits::NOTES,
             'payee_name' => 'required|string|max:120',
-            'expense_date' => 'required|date',
+            'expense_date' => 'required|date|after_or_equal:today',
             'petty_cash_fund_name' => 'nullable|string|max:120',
             'petty_cash_custodian_name' => 'nullable|string|max:120',
             'or_number' => 'nullable|string|max:40',
+            'requested_amount' => 'nullable|numeric|min:0.01|max:'.$limit,
             'requester_signature' => 'nullable|string',
+            'purchase_request_id' => 'nullable|integer|min:1',
             'items' => 'required|array|min:1',
             'items.*.item_description' => 'required|string|max:150',
             'items.*.unit' => 'required|string|max:30',
             'items.*.quantity' => 'required|numeric|min:1|max:999999',
-            'items.*.unit_cost' => 'required|numeric|min:0.01|max:'.InputLimits::COST,
+            'items.*.unit_cost' => 'nullable|numeric|min:0|max:'.InputLimits::COST,
             'attachments' => 'nullable|array|max:10',
             'attachments.*' => 'file|max:5120|mimes:jpg,jpeg,png,webp,pdf',
             'delete_attachments' => 'nullable|array',
             'delete_attachments.*' => 'integer',
         ]);
 
-        $items = $this->normalizeItems($validated['items'], $validated['expense_category']);
-        $totalAmount = round(array_sum(array_column($items, 'line_total')), 2);
+        $items = $this->normalizeItems($validated['items'], (string) ($validated['expense_category'] ?? ''));
+        if ($validated['request_type'] === 'reimbursement') {
+            foreach ($items as $it) {
+                if ((float) ($it['unit_cost'] ?? 0) <= 0) {
+                    return back()->withInput()->with('error', 'Please enter a valid Unit Cost for every item in a Reimbursement request.');
+                }
+            }
+        }
+        $itemsSum = round(array_sum(array_column($items, 'line_total')), 2);
+        $totalAmount = $validated['request_type'] === 'advance'
+            ? round((float) ($validated['requested_amount'] ?? $itemsSum), 2)
+            : $itemsSum;
 
         if ($totalAmount <= 0) {
             return back()->withInput()->with('error', 'Total petty cash amount must be greater than ₱0.00.');
@@ -309,13 +421,13 @@ class PettyCashController extends Controller
         if ($action === 'submit') {
             $typeLabel = $validated['request_type'] === 'reimbursement' ? 'Petty Cash Reimbursement' : 'Petty Cash Request';
             WorkflowNotifier::toRole(
-                WorkflowNotifier::ROLE_SCHOOL_ADMIN,
-                $typeLabel.' for Approval',
-                $record->petty_cash_form_number.' (₱'.number_format($totalAmount, 2).') submitted by '.(auth()->user()->user_full_name ?? 'Purchaser').' for your approval.',
+                WorkflowNotifier::ROLE_PETTY_CASH_OFFICER,
+                $typeLabel.' Submitted',
+                $record->petty_cash_form_number.' (₱'.number_format($totalAmount, 2).') submitted by '.(auth()->user()->user_full_name ?? 'Purchaser').' for review and fund release.',
                 'petty_cash',
                 'petty_cash',
                 $id,
-                '/school-admin/petty-cash?view_pc='.$id,
+                '/petty-cash?view_pc='.$id,
                 'Procurement'
             );
         }
@@ -323,7 +435,7 @@ class PettyCashController extends Controller
         return redirect()
             ->route('purchaser.pc.index')
             ->with('success', $action === 'submit'
-                ? $record->petty_cash_form_number.' submitted to School Administrator for approval.'
+                ? $record->petty_cash_form_number.' submitted to Petty Cash Officer.'
                 : $record->petty_cash_form_number.' updated.');
     }
 
@@ -360,6 +472,17 @@ class PettyCashController extends Controller
         $record = DB::table('petty_cash_requests_table')->where('petty_cash_id', $id)->first();
         if (! $record) {
             return back()->with('error', 'Petty cash record not found.');
+        }
+
+        $rrDone = false;
+        if ($record->petty_cash_status === 'Released' && Schema::hasTable('receiving_reports_table')) {
+            $rrDone = DB::table('receiving_reports_table')
+                ->where('receiving_report_petty_cash_id', $id)
+                ->whereIn('receiving_report_status', ['Completed', 'Accepted'])
+                ->exists();
+        }
+        if ($record->petty_cash_status !== 'Completed' && ! $rrDone) {
+            return back()->with('error', 'Only completed petty cash records can be archived.');
         }
 
         DB::table('petty_cash_requests_table')
@@ -512,7 +635,7 @@ class PettyCashController extends Controller
             $record->petty_cash_requested_by,
             WorkflowNotifier::ROLE_PURCHASER,
             'Petty Cash Returned for Revision',
-            $record->petty_cash_form_number.' was returned by School Administrator: '.trim($validated['review_notes']),
+            $record->petty_cash_form_number.' was returned by Petty Cash Officer: '.trim($validated['review_notes']),
             'petty_cash_returned',
             'petty_cash',
             $id,
@@ -521,7 +644,7 @@ class PettyCashController extends Controller
         );
 
         return redirect()
-            ->route('school-admin.pc.index')
+            ->route('petty-cash.index')
             ->with('success', $record->petty_cash_form_number.' returned to Purchaser for revision.');
     }
 
@@ -548,7 +671,7 @@ class PettyCashController extends Controller
             $record->petty_cash_requested_by,
             WorkflowNotifier::ROLE_PURCHASER,
             'Petty Cash Request Rejected',
-            $record->petty_cash_form_number.' was rejected by School Administrator: '.trim($validated['review_notes']),
+            $record->petty_cash_form_number.' was rejected by Petty Cash Officer: '.trim($validated['review_notes']),
             'petty_cash_rejected',
             'petty_cash',
             $id,
@@ -557,7 +680,7 @@ class PettyCashController extends Controller
         );
 
         return redirect()
-            ->route('school-admin.pc.index')
+            ->route('petty-cash.index')
             ->with('success', $record->petty_cash_form_number.' rejected.');
     }
 
@@ -568,13 +691,16 @@ class PettyCashController extends Controller
     public function officerDashboard()
     {
         $base = DB::table('petty_cash_requests_table as pc')
-            ->where('pc.petty_cash_is_archived', 0)
-            ->whereNotIn('pc.petty_cash_status', ['Draft', 'Submitted', 'Minor Revision', 'Rejected']);
+            ->where(function ($q) {
+                $q->where('pc.petty_cash_is_archived', 0)
+                    ->orWhereIn('pc.petty_cash_status', ['Released', 'Liquidation Submitted', 'Liquidation Revision']);
+            })
+            ->whereNotIn('pc.petty_cash_status', ['Draft', 'Minor Revision', 'Rejected']);
 
         $allRows = (clone $base)->orderByDesc('pc.petty_cash_id')->get();
         $hydrated = $this->hydrateRequests($allRows);
 
-        $awaitingRelease = $hydrated->filter(fn ($r) => in_array($r->status, ['Approved', 'Ready for Release'], true))->values();
+        $awaitingRelease = $hydrated->filter(fn ($r) => in_array($r->status, ['Submitted', 'Approved', 'Ready for Release'], true))->values();
         $inProgress = $hydrated->filter(fn ($r) => in_array($r->status, ['Released', 'Liquidation Submitted', 'Liquidation Revision'], true))->values();
         $completed = $hydrated->filter(fn ($r) => $r->status === 'Completed')->values();
 
@@ -627,30 +753,53 @@ class PettyCashController extends Controller
 
     public function officerIndex(Request $request)
     {
-        $tab = (string) $request->get('tab', 'release');
+        $requestedTab = trim((string) $request->query('tab', ''));
+        $typeFilter = (string) $request->get('type', 'all');
+        $statusFilter = (string) $request->get('status', 'all');
+        $dateFilter = trim((string) $request->get('date', ''));
         $search = trim((string) $request->get('search', ''));
 
         $base = DB::table('petty_cash_requests_table as pc')
-            ->where('pc.petty_cash_is_archived', 0)
-            ->whereNotIn('pc.petty_cash_status', ['Draft', 'Submitted', 'Minor Revision', 'Rejected']);
+            ->where(function ($q) {
+                $q->where('pc.petty_cash_is_archived', 0)
+                    ->orWhereIn('pc.petty_cash_status', ['Released', 'Liquidation Submitted', 'Liquidation Revision']);
+            })
+            ->where('pc.petty_cash_status', '!=', 'Draft');
 
         $counts = [
-            'release' => (int) (clone $base)->whereIn('pc.petty_cash_status', ['Approved', 'Ready for Release'])->count(),
+            'release' => (int) (clone $base)->whereIn('pc.petty_cash_status', ['Submitted', 'Approved', 'Ready for Release'])->count(),
             'liquidation' => (int) (clone $base)->whereIn('pc.petty_cash_status', ['Released', 'Liquidation Submitted', 'Liquidation Revision'])->count(),
             'pending_verify' => (int) (clone $base)->where('pc.petty_cash_status', 'Liquidation Submitted')->count(),
             'completed' => (int) (clone $base)->where('pc.petty_cash_status', 'Completed')->count(),
             'all' => (int) (clone $base)->count(),
         ];
 
+        $tab = $requestedTab !== ''
+            ? $requestedTab
+            : ($counts['release'] > 0 ? 'release' : ($counts['liquidation'] > 0 ? 'liquidation' : 'all'));
+
         $query = clone $base;
         if ($tab === 'completed') {
             $query->where('pc.petty_cash_status', 'Completed');
-        } elseif ($tab === 'all' || $tab === 'liquidation') {
+        } elseif ($tab === 'liquidation') {
+            $query->whereIn('pc.petty_cash_status', ['Released', 'Liquidation Submitted', 'Liquidation Revision']);
+        } elseif ($tab === 'all') {
             $tab = 'all';
-            // show all post-approval records
         } else {
             $tab = 'release';
-            $query->whereIn('pc.petty_cash_status', ['Approved', 'Ready for Release']);
+            $query->whereIn('pc.petty_cash_status', ['Submitted', 'Approved', 'Ready for Release']);
+        }
+
+        if (in_array($typeFilter, ['advance', 'reimbursement'], true)) {
+            $query->where('pc.petty_cash_type', $typeFilter);
+        }
+
+        if ($statusFilter !== '' && $statusFilter !== 'all') {
+            $query->where('pc.petty_cash_status', $statusFilter);
+        }
+
+        if ($dateFilter !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateFilter)) {
+            $query->whereDate('pc.petty_cash_date_needed', $dateFilter);
         }
 
         if ($search !== '') {
@@ -670,6 +819,9 @@ class PettyCashController extends Controller
         return view('petty-cash-officer.index', [
             'requests' => $requests,
             'tab' => $tab,
+            'typeFilter' => $typeFilter,
+            'statusFilter' => $statusFilter,
+            'dateFilter' => $dateFilter,
             'search' => $search,
             'counts' => $counts,
             'limit' => PettyCashSettings::limit(),
@@ -683,8 +835,8 @@ class PettyCashController extends Controller
     public function markReady(Request $request, int $id)
     {
         $record = DB::table('petty_cash_requests_table')->where('petty_cash_id', $id)->first();
-        if (! $record || $record->petty_cash_status !== 'Approved') {
-            return back()->with('error', 'Only Approved requests can be marked ready for release.');
+        if (! $record || ! in_array($record->petty_cash_status, ['Submitted', 'Approved'], true)) {
+            return back()->with('error', 'Only pending requests can be marked ready for release.');
         }
 
         DB::table('petty_cash_requests_table')
@@ -714,7 +866,7 @@ class PettyCashController extends Controller
     public function markReleased(Request $request, int $id)
     {
         $record = DB::table('petty_cash_requests_table')->where('petty_cash_id', $id)->first();
-        if (! $record || ! in_array($record->petty_cash_status, ['Approved', 'Ready for Release'], true)) {
+        if (! $record || ! in_array($record->petty_cash_status, ['Submitted', 'Approved', 'Ready for Release'], true)) {
             return back()->with('error', 'This petty cash request is not ready for fund release.');
         }
 
@@ -757,6 +909,299 @@ class PettyCashController extends Controller
         );
 
         return back()->with('success', $record->petty_cash_form_number.' marked as Funds Released (₱'.number_format($releasedAmount, 2).'). Awaiting Purchaser Receiving Report & Accounting Liquidation.');
+    }
+
+    public function officerSubmitLiquidation(Request $request, int $id)
+    {
+        $record = DB::table('petty_cash_requests_table')->where('petty_cash_id', $id)->first();
+        if (! $record || ! in_array($record->petty_cash_status, ['Released', 'Liquidation Revision'], true)) {
+            return back()->with('error', 'This petty cash record is not eligible for liquidation submission.');
+        }
+
+        // Resolve linked Receiving Report (must be accepted/completed before liquidating)
+        $rr = null;
+        if (Schema::hasTable('receiving_reports_table')) {
+            $rrId = (int) ($record->petty_cash_receiving_report_id ?? 0);
+            if ($rrId > 0) {
+                $rr = DB::table('receiving_reports_table')->where('receiving_report_id', $rrId)->first();
+            } elseif (Schema::hasColumn('receiving_reports_table', 'receiving_report_petty_cash_id')) {
+                $rr = DB::table('receiving_reports_table')
+                    ->where('receiving_report_petty_cash_id', $id)
+                    ->orderByDesc('receiving_report_id')
+                    ->first();
+            }
+        }
+
+        $rrStatus = (string) ($rr->receiving_report_status ?? '');
+        if (! $rr || ! in_array($rrStatus, ['Completed', 'Accepted'], true)) {
+            return back()->with('error', 'Receiving Report must be accepted by the Receiving Officer before submitting Liquidation to Accounting.');
+        }
+
+        $releasedAmount = round((float) ($record->petty_cash_released_amount ?? $record->petty_cash_total_amount), 2);
+
+        $validated = $request->validate([
+            'or_number' => 'nullable|string|max:60',
+            'actual_spent' => 'nullable|numeric|min:0.01|max:'.$releasedAmount,
+            'item_unit_costs' => 'nullable|array',
+            'item_unit_costs.*' => 'nullable|numeric|min:0|max:'.InputLimits::COST,
+            'change_or_number' => 'nullable|string|max:60',
+            'liquidation_notes' => 'nullable|string|max:'.InputLimits::NOTES,
+            'receipt_files' => 'nullable|array|max:10',
+            'receipt_files.*' => 'file|max:5120|mimes:jpg,jpeg,png,webp,pdf',
+        ]);
+
+        $orNumber = trim((string) ($validated['or_number'] ?? ''));
+        if ($orNumber === '' && $record->petty_cash_type === 'reimbursement') {
+            $orNumber = trim((string) ($record->petty_cash_or_number ?? ''));
+        }
+        if ($orNumber === '' && ! empty($rr->receiving_report_or_number)) {
+            $orNumber = trim((string) $rr->receiving_report_or_number);
+        }
+        if ($orNumber === '') {
+            return back()->withInput()->with('error', 'Official Receipt (OR) No. is required before submitting Liquidation to Accounting.');
+        }
+
+        $existingPcAtts = DB::table('petty_cash_attachments_table')
+            ->where('petty_cash_id', $id)
+            ->orderBy('petty_cash_attachment_id')
+            ->get();
+        $hasRrOrFile = ! empty($rr->receiving_report_or_attachment_path);
+        $hasNewFiles = $request->hasFile('receipt_files') && count((array) $request->file('receipt_files')) > 0;
+        if (! $hasNewFiles && $existingPcAtts->isEmpty() && ! $hasRrOrFile) {
+            return back()->withInput()->with('error', 'Please upload at least one Official Receipt image or PDF.');
+        }
+
+        $pcItems = DB::table('petty_cash_request_items_table')
+            ->where('petty_cash_id', $id)
+            ->orderBy('petty_cash_item_id')
+            ->get();
+
+        $incomingCosts = is_array($validated['item_unit_costs'] ?? null) ? $validated['item_unit_costs'] : [];
+        $computedSpent = 0.0;
+        $updatedItemRows = [];
+        foreach ($pcItems as $it) {
+            $itId = (int) $it->petty_cash_item_id;
+            $qty = max(1, (float) ($it->quantity ?? 1));
+            $unitCost = array_key_exists($itId, $incomingCosts)
+                ? round((float) $incomingCosts[$itId], 2)
+                : (array_key_exists((string) $itId, $incomingCosts)
+                    ? round((float) $incomingCosts[(string) $itId], 2)
+                    : round((float) ($it->unit_cost ?? 0), 2));
+            $lineTotal = round($qty * $unitCost, 2);
+            $computedSpent += $lineTotal;
+            $updatedItemRows[] = [
+                'id' => $itId,
+                'item_name' => (string) $it->item_name,
+                'unit' => (string) ($it->unit ?? 'pcs'),
+                'quantity' => $qty,
+                'unit_cost' => $unitCost,
+                'line_total' => $lineTotal,
+            ];
+        }
+        $computedSpent = round($computedSpent, 2);
+
+        $actualSpent = $computedSpent > 0
+            ? $computedSpent
+            : round((float) ($validated['actual_spent'] ?? $releasedAmount), 2);
+
+        if ($actualSpent <= 0 || $actualSpent > $releasedAmount + 0.009) {
+            return back()->withInput()->with('error', 'Actual spent (₱'.number_format($actualSpent, 2).') must be between ₱0.01 and the released amount (₱'.number_format($releasedAmount, 2).').');
+        }
+
+        $changeReturned = round(max(0, $releasedAmount - $actualSpent), 2);
+        $changeOrNo = trim((string) ($validated['change_or_number'] ?? '')) ?: null;
+        $notes = trim((string) ($validated['liquidation_notes'] ?? '')) ?: null;
+        $now = now();
+        $officerName = (string) (auth()->user()->user_full_name ?? 'Petty Cash Officer');
+
+        $liqInfo = DB::transaction(function () use (
+            $request, $record, $rr, $id, $updatedItemRows, $releasedAmount, $actualSpent, $changeReturned,
+            $orNumber, $changeOrNo, $notes, $now, $officerName
+        ) {
+            foreach ($updatedItemRows as $uRow) {
+                DB::table('petty_cash_request_items_table')
+                    ->where('petty_cash_item_id', $uRow['id'])
+                    ->update([
+                        'unit_cost' => $uRow['unit_cost'],
+                        'line_total' => $uRow['line_total'],
+                    ]);
+            }
+
+            if ($request->hasFile('receipt_files')) {
+                $this->storeAttachments($request, $id, 'liquidation', 'receipt_files');
+            }
+
+            $existingLiqId = (int) ($record->petty_cash_liquidation_report_id ?? 0);
+            $existingLiq = $existingLiqId > 0
+                ? DB::table('liquidation_reports_table')->where('liquidation_report_id', $existingLiqId)->first()
+                : DB::table('liquidation_reports_table')
+                    ->where('liquidation_report_receiving_report_id', (int) $rr->receiving_report_id)
+                    ->where('liquidation_report_is_archived', 0)
+                    ->first();
+
+            $formNo = \App\Support\LrFormNumber::allocateOnSubmit($existingLiq?->liquidation_report_form_number ?? null);
+            $purposeLine = $record->petty_cash_form_number.' — '.trim((string) ($record->petty_cash_purpose ?? ''));
+            $dateReleased = $record->petty_cash_released_at
+                ? \Carbon\Carbon::parse($record->petty_cash_released_at)->toDateString()
+                : $now->toDateString();
+
+            $liqPayload = [
+                'liquidation_report_receiving_report_id' => (int) $rr->receiving_report_id,
+                'liquidation_report_employee_name' => (string) ($record->petty_cash_requested_by_name ?? 'Purchaser'),
+                'liquidation_report_cheque_number' => (string) $record->petty_cash_form_number,
+                'liquidation_report_purpose' => $purposeLine,
+                'liquidation_report_amount_advance' => $releasedAmount,
+                'liquidation_report_date_released' => $dateReleased,
+                'liquidation_report_date_submitted' => $now->toDateString(),
+                'liquidation_report_cash_returned_or_no' => $changeOrNo,
+                'liquidation_report_submitted_by_signature' => $officerName,
+                'liquidation_report_submitted_by_date' => $now->toDateString(),
+                'liquidation_report_status' => 'Submitted',
+                'liquidation_report_review_stage' => 'accounting',
+                'liquidation_report_submitted_by' => (int) auth()->id(),
+                'liquidation_report_submitted_at' => $now,
+                'liquidation_report_summary_amt_advanced' => $releasedAmount,
+                'liquidation_report_summary_actual_expense' => $actualSpent,
+                'liquidation_report_summary_balance' => $changeReturned,
+                'liquidation_report_is_archived' => 0,
+                'liquidation_report_updated_at' => $now,
+            ];
+            if (Schema::hasColumn('liquidation_reports_table', 'liquidation_report_form_number')) {
+                $liqPayload['liquidation_report_form_number'] = $formNo;
+            }
+            if (Schema::hasColumn('liquidation_reports_table', 'liquidation_report_revision_notes')) {
+                $liqPayload['liquidation_report_revision_notes'] = null;
+            }
+
+            if ($existingLiq) {
+                $liqId = (int) $existingLiq->liquidation_report_id;
+                DB::table('liquidation_reports_table')
+                    ->where('liquidation_report_id', $liqId)
+                    ->update($liqPayload);
+            } else {
+                $liqPayload['liquidation_report_created_by'] = (int) auth()->id();
+                $liqPayload['liquidation_report_created_at'] = $now;
+                $liqId = (int) DB::table('liquidation_reports_table')->insertGetId($liqPayload);
+            }
+
+            // Populate liquidation_report_items_table
+            DB::table('liquidation_report_items_table')->where('liquidation_report_id', $liqId)->delete();
+            $liqItemRows = [];
+            foreach ($updatedItemRows as $uRow) {
+                $lineActual = $uRow['line_total'] > 0 ? $uRow['line_total'] : (count($updatedItemRows) === 1 ? $actualSpent : 0);
+                $liqItemRows[] = [
+                    'liquidation_report_id' => $liqId,
+                    'liquidation_item_particulars' => $uRow['quantity'].' '.$uRow['unit'].' '.$uRow['item_name'],
+                    'liquidation_item_particulars_amount' => $uRow['line_total'] > 0 ? $uRow['line_total'] : null,
+                    'liquidation_item_actual_breakdown_amount' => $lineActual,
+                    'liquidation_item_actual_total_amount' => $lineActual,
+                    'liquidation_item_variance' => 0,
+                    'liquidation_item_ref_no' => $orNumber,
+                ];
+            }
+            if ($liqItemRows !== []) {
+                DB::table('liquidation_report_items_table')->insert($liqItemRows);
+            }
+
+            // Copy all Petty Cash attachments (including auto-fetched Reimbursement OR files) into Liquidation attachments
+            if (Schema::hasTable('liquidation_report_attachments_table')) {
+                $allPcAtts = DB::table('petty_cash_attachments_table')
+                    ->where('petty_cash_id', $id)
+                    ->orderBy('petty_cash_attachment_id')
+                    ->get();
+                $existingLiqAttNames = DB::table('liquidation_report_attachments_table')
+                    ->where('liquidation_report_id', $liqId)
+                    ->pluck('liquidation_attachment_original_name')
+                    ->map(fn ($n) => mb_strtolower((string) $n))
+                    ->all();
+
+                foreach ($allPcAtts as $att) {
+                    $origName = (string) $att->original_name;
+                    if (in_array(mb_strtolower($origName), $existingLiqAttNames, true)) {
+                        continue;
+                    }
+                    $srcPath = (string) $att->file_path;
+                    $destPath = $srcPath;
+                    if ($srcPath !== '' && Storage::disk('public')->exists($srcPath)) {
+                        $ext = pathinfo($origName, PATHINFO_EXTENSION);
+                        $newPath = 'liquidation/'.$liqId.'/'.uniqid('pc_or_', true).($ext ? '.'.$ext : '');
+                        if (Storage::disk('public')->copy($srcPath, $newPath)) {
+                            $destPath = $newPath;
+                        }
+                    }
+                    DB::table('liquidation_report_attachments_table')->insert([
+                        'liquidation_report_id' => $liqId,
+                        'liquidation_attachment_original_name' => $origName,
+                        'liquidation_attachment_path' => $destPath,
+                        'liquidation_attachment_mime_type' => $att->mime_type,
+                        'liquidation_attachment_size' => (int) ($att->file_size ?? 0),
+                        'liquidation_attachment_uploaded_by' => (int) auth()->id(),
+                        'liquidation_attachment_created_at' => $now,
+                    ]);
+                }
+
+                // Also auto-fetch & copy the linked Receiving Report's Official Receipt attachment (if present)
+                $rrOrPath = trim((string) ($rr->receiving_report_or_attachment_path ?? ''));
+                if ($rrOrPath !== '') {
+                    $rrOrName = trim((string) ($rr->receiving_report_or_attachment_name ?? '')) ?: basename($rrOrPath);
+                    if (! in_array(mb_strtolower($rrOrName), $existingLiqAttNames, true)) {
+                        $destPath = $rrOrPath;
+                        if (Storage::disk('public')->exists($rrOrPath)) {
+                            $ext = pathinfo($rrOrName, PATHINFO_EXTENSION);
+                            $newPath = 'liquidation/'.$liqId.'/'.uniqid('rr_or_', true).($ext ? '.'.$ext : '');
+                            if (Storage::disk('public')->copy($rrOrPath, $newPath)) {
+                                $destPath = $newPath;
+                            }
+                        }
+                        DB::table('liquidation_report_attachments_table')->insert([
+                            'liquidation_report_id' => $liqId,
+                            'liquidation_attachment_original_name' => $rrOrName,
+                            'liquidation_attachment_path' => $destPath,
+                            'liquidation_attachment_mime_type' => $rr->receiving_report_or_attachment_mime ?? null,
+                            'liquidation_attachment_size' => Storage::disk('public')->exists($rrOrPath) ? (int) Storage::disk('public')->size($rrOrPath) : 0,
+                            'liquidation_attachment_uploaded_by' => (int) auth()->id(),
+                            'liquidation_attachment_created_at' => $now,
+                        ]);
+                    }
+                }
+            }
+
+            $pcUpdate = [
+                'petty_cash_status' => 'Liquidation Submitted',
+                'petty_cash_liquidation_or_number' => $orNumber,
+                'petty_cash_actual_spent' => $actualSpent,
+                'petty_cash_change_amount' => $changeReturned,
+                'petty_cash_change_or_number' => $changeOrNo,
+                'petty_cash_liquidation_remarks' => $notes,
+                'petty_cash_liquidated_at' => $now,
+                'petty_cash_liquidation_revision_notes' => null,
+                'updated_at' => $now,
+            ];
+            if (Schema::hasColumn('petty_cash_requests_table', 'petty_cash_liquidation_report_id')) {
+                $pcUpdate['petty_cash_liquidation_report_id'] = $liqId;
+            }
+            DB::table('petty_cash_requests_table')
+                ->where('petty_cash_id', $id)
+                ->update($pcUpdate);
+
+            return ['liq_id' => $liqId, 'form_no' => $formNo];
+        });
+
+        $ref = $liqInfo['form_no'] ?: ('LIQ #'.$liqInfo['liq_id']);
+        WorkflowNotifier::toRole(
+            WorkflowNotifier::ROLE_ACCOUNTING,
+            'Petty Cash Liquidation Submitted for Verification',
+            $ref.' ('.$record->petty_cash_form_number.', ₱'.number_format($actualSpent, 2).') was submitted by '.$officerName.' for verification.',
+            'liquidation_submitted',
+            'liquidation_report',
+            $liqInfo['liq_id'],
+            '/accounting/liquidation-reports',
+            'Accounting'
+        );
+
+        return redirect()
+            ->route('petty-cash.index', ['tab' => 'liquidation'])
+            ->with('success', $ref.' submitted to Accounting for verification.');
     }
 
     public function verifyLiquidation(Request $request, int $id)
@@ -1021,15 +1466,30 @@ class PettyCashController extends Controller
             ->groupBy('petty_cash_id');
 
         $rrByPc = collect();
+        $rrItemsByRr = collect();
         $liqByRr = collect();
         if (\App\Support\PettyCashWorkflowSync::rrSupportsPettyCash()) {
+            $rrSelect = ['receiving_report_id', 'receiving_report_petty_cash_id', 'receiving_report_form_number', 'receiving_report_status'];
+            foreach ([
+                'receiving_report_received_from',
+                'receiving_report_or_number',
+                'receiving_report_or_amount',
+                'receiving_report_check_amount',
+                'receiving_report_change_amount',
+                'receiving_report_or_attachment_path',
+                'receiving_report_or_attachment_name',
+            ] as $optCol) {
+                if (Schema::hasColumn('receiving_reports_table', $optCol)) {
+                    $rrSelect[] = $optCol;
+                }
+            }
             $rrRows = DB::table('receiving_reports_table')
                 ->whereIn('receiving_report_petty_cash_id', $ids)
                 ->where(function ($q) {
                     $q->whereNull('receiving_report_is_archived')->orWhere('receiving_report_is_archived', 0);
                 })
                 ->orderByDesc('receiving_report_id')
-                ->get(['receiving_report_id', 'receiving_report_petty_cash_id', 'receiving_report_form_number', 'receiving_report_status']);
+                ->get($rrSelect);
 
             foreach ($rrRows as $rrRow) {
                 $pid = (int) $rrRow->receiving_report_petty_cash_id;
@@ -1039,6 +1499,24 @@ class PettyCashController extends Controller
             }
 
             $rrIds = $rrByPc->pluck('receiving_report_id')->filter()->values();
+            if ($rrIds->isNotEmpty() && Schema::hasTable('receiving_report_items_table')) {
+                $rrItemCols = ['receiving_report_item_id', 'receiving_report_id', 'receiving_report_item_article', 'receiving_report_item_unit', 'receiving_report_item_quantity'];
+                foreach ([
+                    'receiving_report_item_unit_price',
+                    'receiving_report_item_brand',
+                    'receiving_report_item_supplier_name',
+                    'receiving_report_item_serial_number',
+                ] as $optItemCol) {
+                    if (Schema::hasColumn('receiving_report_items_table', $optItemCol)) {
+                        $rrItemCols[] = $optItemCol;
+                    }
+                }
+                $rrItemsByRr = DB::table('receiving_report_items_table')
+                    ->whereIn('receiving_report_id', $rrIds->all())
+                    ->orderBy('receiving_report_item_id')
+                    ->get($rrItemCols)
+                    ->groupBy('receiving_report_id');
+            }
             if ($rrIds->isNotEmpty() && Schema::hasTable('liquidation_reports_table')) {
                 $liqRows = DB::table('liquidation_reports_table')
                     ->whereIn('liquidation_report_receiving_report_id', $rrIds->all())
@@ -1057,19 +1535,42 @@ class PettyCashController extends Controller
             }
         }
 
-        return $rows->map(function ($r) use ($itemsByPc, $attsByPc, $rrByPc, $liqByRr) {
+        return $rows->map(function ($r) use ($itemsByPc, $attsByPc, $rrByPc, $rrItemsByRr, $liqByRr) {
             $linkedRr = $rrByPc->get((int) $r->petty_cash_id);
             $linkedLiq = $linkedRr ? $liqByRr->get((int) $linkedRr->receiving_report_id) : null;
-            $rawItems = $itemsByPc->get($r->petty_cash_id, collect());
-            $items = $rawItems->map(fn ($it) => (object) [
-                'item_id' => (int) $it->petty_cash_item_id,
-                'item_description' => (string) $it->item_name,
-                'unit' => (string) $it->unit,
-                'quantity' => (float) $it->quantity,
-                'unit_cost' => (float) $it->unit_cost,
-                'subtotal' => (float) $it->line_total,
-                'expense_description' => (string) ($it->expense_description ?? ''),
-            ])->values();
+            $rrItemList = $linkedRr ? $rrItemsByRr->get((int) $linkedRr->receiving_report_id, collect())->values() : collect();
+            $rrFallbackSupplier = $linkedRr ? trim((string) ($linkedRr->receiving_report_received_from ?? '')) : '';
+            $rawItems = $itemsByPc->get($r->petty_cash_id, collect())->values();
+            $items = $rawItems->map(function ($it, $idx) use ($rrItemList, $rrFallbackSupplier) {
+                $itemKey = mb_strtolower(trim((string) $it->item_name));
+                $matchedRrItem = $rrItemList->first(fn ($ri) => mb_strtolower(trim((string) ($ri->receiving_report_item_article ?? ''))) === $itemKey)
+                    ?? $rrItemList->get($idx);
+                $qty = (float) $it->quantity;
+                $unitCost = (float) $it->unit_cost;
+                if ($unitCost <= 0 && $matchedRrItem && isset($matchedRrItem->receiving_report_item_unit_price) && (float) $matchedRrItem->receiving_report_item_unit_price > 0) {
+                    $unitCost = round((float) $matchedRrItem->receiving_report_item_unit_price, 2);
+                }
+                $subtotal = $unitCost > 0 ? round($qty * $unitCost, 2) : (float) $it->line_total;
+                $brand = $matchedRrItem ? trim((string) ($matchedRrItem->receiving_report_item_brand ?? '')) : '';
+                $supplierName = $matchedRrItem ? trim((string) ($matchedRrItem->receiving_report_item_supplier_name ?? '')) : '';
+                if ($supplierName === '') {
+                    $supplierName = $rrFallbackSupplier;
+                }
+                $serialNumber = $matchedRrItem ? trim((string) ($matchedRrItem->receiving_report_item_serial_number ?? '')) : '';
+
+                return (object) [
+                    'item_id' => (int) $it->petty_cash_item_id,
+                    'item_description' => (string) $it->item_name,
+                    'unit' => (string) $it->unit,
+                    'quantity' => $qty,
+                    'unit_cost' => $unitCost,
+                    'subtotal' => $subtotal,
+                    'brand' => $brand,
+                    'supplier_name' => $supplierName,
+                    'serial_number' => $serialNumber,
+                    'expense_description' => (string) ($it->expense_description ?? ''),
+                ];
+            })->values();
 
             $allAtts = $attsByPc->get($r->petty_cash_id, collect())->map(fn ($att) => (object) [
                 'attachment_id' => (int) $att->petty_cash_attachment_id,
@@ -1097,7 +1598,7 @@ class PettyCashController extends Controller
                 'released_amount' => $r->petty_cash_released_amount !== null ? (float) $r->petty_cash_released_amount : null,
                 'actual_spent' => $r->petty_cash_actual_spent !== null ? (float) $r->petty_cash_actual_spent : null,
                 'change_returned' => $r->petty_cash_change_amount !== null ? (float) $r->petty_cash_change_amount : null,
-                'or_number' => (string) ($r->petty_cash_liquidation_or_number ?: ($r->petty_cash_or_number ?? '')),
+                'or_number' => (string) ($r->petty_cash_liquidation_or_number ?: ($r->petty_cash_or_number ?: ($linkedRr->receiving_report_or_number ?? ''))),
                 'change_or_number' => (string) ($r->petty_cash_change_or_number ?? ''),
                 'review_notes' => (string) ($r->petty_cash_revision_notes ?? ''),
                 'release_notes' => (string) ($r->petty_cash_release_remarks ?? ''),
@@ -1118,6 +1619,13 @@ class PettyCashController extends Controller
                 'rr_id' => $linkedRr ? (int) $linkedRr->receiving_report_id : null,
                 'rr_form_number' => $linkedRr ? (string) ($linkedRr->receiving_report_form_number ?: ('RR #'.$linkedRr->receiving_report_id)) : null,
                 'rr_status' => $linkedRr ? (string) ($linkedRr->receiving_report_status ?? '') : null,
+                'rr_or_number' => $linkedRr ? trim((string) ($linkedRr->receiving_report_or_number ?? '')) : '',
+                'rr_or_attachment_name' => ($linkedRr && ! empty($linkedRr->receiving_report_or_attachment_path))
+                    ? (trim((string) ($linkedRr->receiving_report_or_attachment_name ?? '')) ?: basename((string) $linkedRr->receiving_report_or_attachment_path))
+                    : '',
+                'rr_or_attachment_url' => ($linkedRr && ! empty($linkedRr->receiving_report_or_attachment_path))
+                    ? Storage::url((string) $linkedRr->receiving_report_or_attachment_path)
+                    : '',
                 'liq_id' => $linkedLiq ? (int) $linkedLiq->liquidation_report_id : null,
                 'liq_form_number' => $linkedLiq ? (string) ($linkedLiq->liquidation_report_form_number ?: ('LIQ #'.$linkedLiq->liquidation_report_id)) : null,
                 'liq_status' => $linkedLiq ? (string) ($linkedLiq->liquidation_report_status ?? '') : null,

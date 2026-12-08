@@ -126,7 +126,7 @@
                                 @endif
                             </td>
                             <td class="max-w-sm px-4 py-3.5">
-                                <div class="font-medium text-slate-900">{{ $r->requester_name }} · <span class="text-slate-500">{{ $r->expense_category }}</span></div>
+                                <div class="font-medium text-slate-900">{{ $r->requester_name }}</div>
                                 <div class="mt-0.5 truncate text-[11px] text-slate-500">{{ $r->purpose }}</div>
                             </td>
                             <td class="whitespace-nowrap px-4 py-3.5 font-semibold text-slate-900">
@@ -174,7 +174,7 @@
                 <div class="flex items-center justify-between border-b border-slate-100 px-6 py-4">
                     <div>
                         <h3 class="text-base font-semibold text-slate-900" x-text="active ? active.pc_form_number : ''"></h3>
-                        <p class="mt-0.5 text-xs text-slate-500" x-text="active ? ((active.request_type === 'reimbursement' ? 'Petty Cash Reimbursement' : 'Petty Cash Request') + ' · ' + active.expense_category) : ''"></p>
+                        <p class="mt-0.5 text-xs text-slate-500" x-text="active ? (active.request_type === 'reimbursement' ? 'Petty Cash Reimbursement' : 'Petty Cash Request (Advance)') : ''"></p>
                     </div>
                     <button type="button" @click="modalOpen = false" class="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100">
                         <i data-lucide="x" class="h-4 w-4"></i>

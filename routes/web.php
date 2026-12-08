@@ -1084,12 +1084,6 @@ Route::middleware(['auth', 'school_admin'])
         Route::post('/oic/{oicId}/extend', [\App\Http\Controllers\OicManagementController::class, 'extend'])->whereNumber('oicId')->name('oic.extend');
         Route::post('/oic/{oicId}/revoke', [\App\Http\Controllers\OicManagementController::class, 'revoke'])->whereNumber('oicId')->name('oic.revoke');
 
-        // Purchase Request Approvals (Pre-Canvass)
-        Route::get('/purchase-requests', [\App\Http\Controllers\PurchaseRequestController::class, 'adminIndex'])->name('pr.index');
-        Route::post('/purchase-requests/{id}/approve', [\App\Http\Controllers\PurchaseRequestController::class, 'approve'])->whereNumber('id')->name('pr.approve');
-        Route::post('/purchase-requests/{id}/return', [\App\Http\Controllers\PurchaseRequestController::class, 'returnForRevision'])->whereNumber('id')->name('pr.return');
-        Route::post('/purchase-requests/{id}/reject', [\App\Http\Controllers\PurchaseRequestController::class, 'reject'])->whereNumber('id')->name('pr.reject');
-
         // Petty Cash & Reimbursement Approvals
         Route::get('/petty-cash', [\App\Http\Controllers\PettyCashController::class, 'adminIndex'])->name('pc.index');
         Route::post('/petty-cash/{id}/approve', [\App\Http\Controllers\PettyCashController::class, 'approve'])->whereNumber('id')->name('pc.approve');
@@ -2658,12 +2652,6 @@ Route::middleware([
         Route::post('/oic/{oicId}/extend', [\App\Http\Controllers\OicManagementController::class, 'extend'])->whereNumber('oicId')->name('oic.extend');
         Route::post('/oic/{oicId}/revoke', [\App\Http\Controllers\OicManagementController::class, 'revoke'])->whereNumber('oicId')->name('oic.revoke');
 
-        // Purchase Request Approvals (Pre-Canvass)
-        Route::get('/purchase-requests', [\App\Http\Controllers\PurchaseRequestController::class, 'adminIndex'])->name('pr.index');
-        Route::post('/purchase-requests/{id}/approve', [\App\Http\Controllers\PurchaseRequestController::class, 'approve'])->whereNumber('id')->name('pr.approve');
-        Route::post('/purchase-requests/{id}/return', [\App\Http\Controllers\PurchaseRequestController::class, 'returnForRevision'])->whereNumber('id')->name('pr.return');
-        Route::post('/purchase-requests/{id}/reject', [\App\Http\Controllers\PurchaseRequestController::class, 'reject'])->whereNumber('id')->name('pr.reject');
-
         // Petty Cash & Reimbursement Approvals
         Route::get('/petty-cash', [\App\Http\Controllers\PettyCashController::class, 'adminIndex'])->name('pc.index');
         Route::post('/petty-cash/{id}/approve', [\App\Http\Controllers\PettyCashController::class, 'approve'])->whereNumber('id')->name('pc.approve');
@@ -3104,6 +3092,9 @@ Route::middleware(['auth', 'petty_cash_officer'])
         Route::get('/', [\App\Http\Controllers\PettyCashController::class, 'officerIndex'])->name('index');
         Route::post('/{id}/ready', [\App\Http\Controllers\PettyCashController::class, 'markReady'])->whereNumber('id')->name('ready');
         Route::post('/{id}/release', [\App\Http\Controllers\PettyCashController::class, 'markReleased'])->whereNumber('id')->name('release');
+        Route::post('/{id}/return', [\App\Http\Controllers\PettyCashController::class, 'returnForRevision'])->whereNumber('id')->name('return');
+        Route::post('/{id}/reject', [\App\Http\Controllers\PettyCashController::class, 'reject'])->whereNumber('id')->name('reject');
+        Route::post('/{id}/submit-liquidation', [\App\Http\Controllers\PettyCashController::class, 'officerSubmitLiquidation'])->whereNumber('id')->name('submit-liquidation');
         Route::post('/{id}/verify-liquidation', [\App\Http\Controllers\PettyCashController::class, 'verifyLiquidation'])->whereNumber('id')->name('verify-liquidation');
         Route::post('/{id}/return-liquidation', [\App\Http\Controllers\PettyCashController::class, 'returnLiquidation'])->whereNumber('id')->name('return-liquidation');
         Route::post('/settings', [\App\Http\Controllers\PettyCashController::class, 'updateSettings'])->name('settings');

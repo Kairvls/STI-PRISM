@@ -303,9 +303,10 @@
             finish();
         },
 
+        existingDocRefs: @js($existingDocRefs ?? []),
         rrSubmitConfirmOpen: false,
         rrSubmitConfirmForm: null,
-        rrSubmitConfirmSummary: { title: 'Submit for Second Count?', receivedFrom: '—', itemCount: '—', destination: 'Receiving Officer (Second Count)', okLabel: 'Confirm & Submit' },
+        rrSubmitConfirmSummary: { title: 'Submit for Second Count?', receivedFrom: '—', itemCount: '—', destination: 'Receiving Officer (Second Count)', okLabel: 'Confirm & Submit', warnings: [] },
         batchCreateSubmitOpen: false,
         batchCreateSubmitStep: 'select',
         batchCreateSubmitItems: [],
@@ -542,24 +543,78 @@
                 return;
             }
 
+            if (window.rrClearInlineErrors) window.rrClearInlineErrors(form);
+
+            const fromVal = (form.querySelector('[name=receiving_report_received_from]')?.value || '').trim();
+            const invVal = (form.querySelector('[name=receiving_report_invoice_no]')?.value || '').trim();
+            const drVal = (form.querySelector('[name=receiving_report_dr_no]')?.value || '').trim();
+            const orNoInput = form.querySelector('[name=receiving_report_or_number]');
+            const orAmtInput = form.querySelector('[name=receiving_report_or_amount]');
+            const orVal = (orNoInput && !orNoInput.disabled ? (orNoInput.value || '') : '').trim();
+            const orAmtVal = (orAmtInput && !orAmtInput.disabled ? (orAmtInput.value || '') : '').trim();
+            const orNeedsMoney = !!(orNoInput && !orNoInput.disabled);
+
+            const inlineErrors = {};
+            if (!fromVal) {
+                inlineErrors.received_from = 'Please select or enter the supplier (Received from).';
+            }
+            if (!invVal && !drVal) {
+                inlineErrors.doc_ref = 'Please enter at least a Refer Invoice No. or a D.R. No.';
+            }
+            if (orNeedsMoney && !orVal) {
+                inlineErrors.or_number = 'Official Receipt (OR) number is required before submitting.';
+            }
+            if (orNeedsMoney && !orAmtVal) {
+                inlineErrors.or_amount = 'OR amount (actual spend) is required before submitting.';
+            }
+
             const orCard = form.querySelector('.rr-or-card');
             if (orCard && orCard.getAttribute('data-rr-or-attached') !== '1') {
-                orCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                orCard.classList.add('ring-2', 'ring-rose-400');
-                setTimeout(() => orCard.classList.remove('ring-2', 'ring-rose-400'), 2400);
-                if (typeof paayoSwal === 'function') {
-                    paayoSwal({
-                        tone: 'warning',
-                        title: 'Official Receipt required',
-                        text: 'Upload a photo or PDF of the Official Receipt before submitting for Second Count.',
-                    });
-                } else {
-                    alert('Upload a photo or PDF of the Official Receipt before submitting for Second Count.');
+                inlineErrors.or_file = 'Please upload a photo or PDF of the Official Receipt before submitting.';
+            }
+
+            const normRef = (v) => String(v || '').trim().toUpperCase().replace(/[\s\-_\/]+/g, '');
+            const normSup = (v) => String(v || '').trim().toLowerCase().replace(/\s+/g, ' ');
+            const editIdMatch = String(form.getAttribute('action') || '').match(/receiving-reports\/(\d+)/);
+            const currentEditId = editIdMatch ? Number(editIdMatch[1]) : 0;
+            const supKey = normSup(fromVal);
+            const dupWarnings = [];
+
+            if (supKey && Array.isArray(this.existingDocRefs)) {
+                if (orVal) {
+                    const orKey = normRef(orVal);
+                    const dupOr = this.existingDocRefs.find((r) => Number(r.id) !== currentEditId && normSup(r.supplier) === supKey && r.or_no && normRef(r.or_no) === orKey);
+                    if (dupOr) {
+                        inlineErrors.or_number = 'Official Receipt No. \u201C' + orVal + '\u201D for ' + fromVal + ' is already recorded in ' + dupOr.rr_no + '. Each Official Receipt can only be claimed once.';
+                    }
                 }
+                if (invVal) {
+                    const invKey = normRef(invVal);
+                    const dupInv = this.existingDocRefs.find((r) => Number(r.id) !== currentEditId && normSup(r.supplier) === supKey && r.invoice_no && normRef(r.invoice_no) === invKey);
+                    if (dupInv) {
+                        dupWarnings.push('Invoice No. \u201C' + invVal + '\u201D for ' + fromVal + ' already exists in ' + dupInv.rr_no + '. Confirm if this is a split or partial delivery.');
+                    }
+                }
+                if (drVal) {
+                    const drKey = normRef(drVal);
+                    const dupDr = this.existingDocRefs.find((r) => Number(r.id) !== currentEditId && normSup(r.supplier) === supKey && r.dr_no && normRef(r.dr_no) === drKey);
+                    if (dupDr) {
+                        dupWarnings.push('D.R. No. \u201C' + drVal + '\u201D for ' + fromVal + ' already exists in ' + dupDr.rr_no + '. Confirm if this is a split or partial delivery.');
+                    }
+                }
+            }
+
+            const overBudget = window.rrIsOverBudget && window.rrIsOverBudget(form);
+            if (Object.keys(inlineErrors).length > 0) {
+                if (window.rrShowInlineErrors) window.rrShowInlineErrors(form, inlineErrors);
+                return;
+            }
+            if (overBudget) {
+                const budgetBanner = form.querySelector('[data-rr-budget-error-banner]');
+                if (budgetBanner) budgetBanner.scrollIntoView({ behavior: 'smooth', block: 'center' });
                 return;
             }
 
-            const fromVal = (form.querySelector('[name=receiving_report_received_from]')?.value || '').trim();
             const articles = Array.from(form.querySelectorAll('input[name], textarea[name]'))
                 .filter(el => String(el.getAttribute('name') || '').endsWith('[article]'))
                 .map(el => String(el.value || '').trim())
@@ -571,6 +626,7 @@
                 itemCount: articles.length ? (articles.length + (articles.length === 1 ? ' item' : ' items')) : '—',
                 destination: 'Receiving Officer (Second Count)',
                 okLabel: isResubmit ? 'Confirm & Resubmit' : 'Confirm & Submit',
+                warnings: dupWarnings,
             };
             this.rrSubmitConfirmOpen = true;
         },
@@ -653,8 +709,8 @@
             const address = form.querySelector('[name=receiving_report_supplier_address_override]');
             const checkAmt = form.querySelector('[name=receiving_report_check_amount]');
             const orNo = form.querySelector('[name=receiving_report_or_number]');
-            if (from && data.received_from) from.value = data.received_from;
-            if (address && data.address) address.value = data.address;
+            if (from) from.value = data.received_from || '';
+            if (address) address.value = data.address || '';
             if (orNo && data.or_number) orNo.value = data.or_number;
             if (checkAmt && data.check_amount != null) {
                 checkAmt.value = data.check_amount;
@@ -712,9 +768,9 @@
                         ? numP.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
                         : '';
                 }
-                if (supplier && item.supplier_id) supplier.value = item.supplier_id;
-                if (supplierHidden && item.supplier_id) supplierHidden.value = item.supplier_id;
-                if (supplierNameInput && item.supplier_name) supplierNameInput.value = item.supplier_name;
+                if (supplier) supplier.value = item.supplier_id ? String(item.supplier_id) : '';
+                if (supplierHidden) supplierHidden.value = item.supplier_id ? String(item.supplier_id) : '';
+                if (supplierNameInput) supplierNameInput.value = item.supplier_name || '';
             }
             const isCa = this.isCashAdvance(this.selectedFundingKey);
             if (window.rrSetHeaderSupplierLocked) {
@@ -723,8 +779,14 @@
             if (window.rrSetSupplierEditable) {
                 window.rrSetSupplierEditable(form, isCa);
             }
+            if (window.rrSyncReceivedFromSuppliers && isCa) {
+                window.rrSyncReceivedFromSuppliers(form);
+            }
             if (window.rrApplyProcurementFieldLocks) {
                 window.rrApplyProcurementFieldLocks(form, isCa ? 'cash_advance' : 'direct');
+            }
+            if (window.rrSyncOrFromItems && isCa) {
+                window.rrSyncOrFromItems(form);
             }
             if (window.rrRefreshConditions) window.rrRefreshConditions(form);
         },
@@ -837,7 +899,6 @@
                 </div>
 
                 <form data-auto-filter
-                    data-list-panel="#purchaser-rr-list-panel"
                     method="GET"
                     action="{{ route(($pp ?? 'purchaser').'.rr.index') }}"
                     role="search"
@@ -907,7 +968,7 @@
             </div>
         </div>
 
-        <div id="purchaser-rr-list-panel" data-list-panel-root class="relative">
+        <div id="purchaser-rr-list-panel" class="relative">
         <div class="overflow-x-auto">
             <table class="w-full min-w-[1000px] text-sm">
                 <thead class="bg-gray-50/70">
@@ -1127,10 +1188,19 @@
                                                 'size' => 'sm',
                                                 'title' => 'Inherited from linked RIS',
                                             ])
-                                            @include('partials.payment-method-badge', [
-                                                'path' => $rr->authority_purchase_payment_path ?? ($rr->request_check_funding_type ?? null),
-                                                'size' => 'sm',
-                                            ])
+                                            @if(!empty($rr->receiving_report_petty_cash_id))
+                                                @php
+                                                    $pcIsReimb = strtolower((string) ($rr->petty_cash_type ?? '')) === 'reimbursement';
+                                                @endphp
+                                                <span class="inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-semibold {{ $pcIsReimb ? 'border-amber-200 bg-amber-50 text-amber-700' : 'border-blue-200 bg-blue-50 text-[#0025cc]' }}">
+                                                    {{ $pcIsReimb ? 'Reimbursement' : 'Petty Cash' }}
+                                                </span>
+                                            @else
+                                                @include('partials.payment-method-badge', [
+                                                    'path' => $rr->authority_purchase_payment_path ?? ($rr->request_check_funding_type ?? null),
+                                                    'size' => 'sm',
+                                                ])
+                                            @endif
                                         </div>
                                         @if(($rr->open_back_orders ?? 0) > 0 || ($rr->replacement_rows ?? 0) > 0)
                                             <p class="mt-0.5 text-xs text-gray-400">
@@ -1146,12 +1216,25 @@
                                 </div>
                             </td>
                             <td class="px-5 py-4">
-                                @include('partials.procurement-request-no', ['requestNo' => $rr->receiving_report_request_no ?? null, 'inline' => true, 'showLabel' => false])
-                                @if(blank($rr->receiving_report_request_no ?? null))
+                                @php
+                                    $rrDisplayReqNo = filled($rr->receiving_report_request_no ?? null)
+                                        ? $rr->receiving_report_request_no
+                                        : ($rr->petty_cash_form_number ?? null);
+                                @endphp
+                                @include('partials.procurement-request-no', ['requestNo' => $rrDisplayReqNo, 'inline' => true, 'showLabel' => false])
+                                @if(blank($rrDisplayReqNo))
                                     <span class="text-xs text-gray-400">—</span>
                                 @endif
                             </td>
-                            <td class="px-5 py-4 text-gray-600">{{ $rr->request_check_form_number ?? ($rr->petty_cash_form_number ?? '—') }}</td>
+                            <td class="px-5 py-4 text-gray-600">
+                                @if(filled($rr->request_check_form_number ?? null))
+                                    {{ $rr->request_check_form_number }}
+                                @elseif(!empty($rr->receiving_report_petty_cash_id))
+                                    <span class="text-xs text-gray-400">Petty Cash Voucher</span>
+                                @else
+                                    —
+                                @endif
+                            </td>
                             <td class="px-5 py-4 text-gray-600">{{ $rr->receiving_report_received_from ?: '—' }}</td>
                             <td class="whitespace-nowrap px-5 py-4 text-gray-600">{{ $rr->receiving_report_date ? \Carbon\Carbon::parse($rr->receiving_report_date)->format('M d, Y') : '—' }}</td>
                             <td class="px-5 py-4">
@@ -1175,6 +1258,9 @@
                                         }
                                     }
                                     $rrBackOrderQty = max(0, $rrOrderedTotal - min($rrGoodReceivedTotal, $rrOrderedTotal));
+                                    $rrIsPettyCash = ! empty($rr->receiving_report_petty_cash_id);
+                                    $rrPcLiquidated = $rrIsPettyCash && in_array((string) ($rr->petty_cash_status ?? ''), ['Liquidated', 'Completed', 'Approved'], true);
+                                    $rrIsPurchaserCa = ! $rrIsPettyCash && $rrIsCashAdvance;
                                     $rrBadge = match (true) {
                                         $rrRawStatus === 'Draft' => [
                                             'pill' => 'In Preparation',
@@ -1191,17 +1277,27 @@
                                             'sub' => $rrOrderedTotal > 0 ? ('Back Order '.$rrBackOrderQty.' of '.$rrOrderedTotal.' '.\Illuminate\Support\Str::plural('item', $rrOrderedTotal)) : 'With Back Order',
                                             'bg' => '#fffbeb', 'fg' => '#b45309', 'border' => '#fde68a', 'dot' => '#b45309',
                                         ],
-                                        in_array($rrRawStatus, ['Completed', 'Accepted', 'Delivered'], true) && $rrIsCashAdvance && empty($rr->has_liq) => [
+                                        in_array($rrRawStatus, ['Completed', 'Accepted', 'Delivered'], true) && $rrIsPettyCash && ! $rrPcLiquidated => [
+                                            'pill' => 'Completed',
+                                            'sub' => 'With Petty Cash Officer for Liquidation',
+                                            'bg' => '#ecfdf5', 'fg' => '#047857', 'border' => '#a7f3d0', 'dot' => '#059669',
+                                        ],
+                                        in_array($rrRawStatus, ['Completed', 'Accepted', 'Delivered'], true) && $rrIsPettyCash => [
+                                            'pill' => 'Completed',
+                                            'sub' => 'Liquidated & Verified',
+                                            'bg' => '#ecfdf5', 'fg' => '#047857', 'border' => '#a7f3d0', 'dot' => '#059669',
+                                        ],
+                                        in_array($rrRawStatus, ['Completed', 'Accepted', 'Delivered'], true) && $rrIsPurchaserCa && empty($rr->has_liq) => [
                                             'pill' => 'Needs Liquidation',
                                             'sub' => 'Verified · Create Liquidation Report',
                                             'bg' => '#fffbeb', 'fg' => '#b45309', 'border' => '#fde68a', 'dot' => '#b45309',
                                         ],
-                                        in_array($rrRawStatus, ['Completed', 'Accepted', 'Delivered'], true) && $rrIsCashAdvance && ($rr->liq_status ?? null) !== 'Approved' => [
+                                        in_array($rrRawStatus, ['Completed', 'Accepted', 'Delivered'], true) && $rrIsPurchaserCa && ($rr->liq_status ?? null) !== 'Approved' => [
                                             'pill' => 'For Verification',
                                             'sub' => in_array($rr->liq_status ?? '', ['Draft', 'Minor Revision'], true) ? 'Liquidation in progress' : 'With Accounting',
                                             'bg' => '#eff6ff', 'fg' => '#1d4ed8', 'border' => '#bfdbfe', 'dot' => '#1d4ed8',
                                         ],
-                                        in_array($rrRawStatus, ['Completed', 'Accepted', 'Delivered'], true) && $rrIsCashAdvance => [
+                                        in_array($rrRawStatus, ['Completed', 'Accepted', 'Delivered'], true) && $rrIsPurchaserCa => [
                                             'pill' => 'Completed',
                                             'sub' => 'Liquidated & Verified',
                                             'bg' => '#ecfdf5', 'fg' => '#047857', 'border' => '#a7f3d0', 'dot' => '#059669',
@@ -1242,6 +1338,7 @@
                                 @php
                                     $rrNeedsLiq = !$archiveView
                                         && $rr->receiving_report_status === 'Completed'
+                                        && empty($rr->receiving_report_petty_cash_id)
                                         && !empty($rr->requires_liquidation)
                                         && empty($rr->has_liq);
                                     $rrHasOpenBo = !$archiveView && ($rr->open_back_orders ?? 0) > 0;
@@ -1566,9 +1663,7 @@
                                         </template>
                                     </div>
                                 </div>
-                                <p class="mt-1.5 text-xs text-slate-500" x-show="selectedFundingKey && isCashAdvance(selectedFundingKey)" x-cloak>
-                                    Cash Advance RR — Official Receipt (OR) details are required.
-                                </p>
+                                <p class="mt-1.5 text-xs text-slate-500" x-show="selectedFundingKey && isCashAdvance(selectedFundingKey)" x-cloak x-text="(rfcPrefill[selectedFundingKey] && rfcPrefill[selectedFundingKey].is_petty_cash) ? 'Petty Cash RR — select each item’s supplier below (Received from auto-fills); Official Receipt (OR) details are required and auto-sync to Petty Cash Officer liquidation.' : 'Cash Advance RR — Official Receipt (OR) details are required.'"></p>
                             </div>
                             @include('partials.receiving-report-paper', [
                                 'editable' => true,
@@ -1654,6 +1749,14 @@
                         <span class="font-semibold text-[#0025cc]" x-text="rrSubmitConfirmSummary.destination"></span>
                     </div>
                 </div>
+                <template x-if="rrSubmitConfirmSummary.warnings && rrSubmitConfirmSummary.warnings.length > 0">
+                    <div class="mt-3 space-y-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
+                        <p class="font-semibold text-amber-800">Possible duplicate reference detected:</p>
+                        <template x-for="(w, wIdx) in rrSubmitConfirmSummary.warnings" :key="wIdx">
+                            <p class="leading-relaxed" x-text="w"></p>
+                        </template>
+                    </div>
+                </template>
                 <div class="mt-5 flex items-center justify-end gap-2">
                     <button
                         type="button"

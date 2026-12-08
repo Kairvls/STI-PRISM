@@ -95,6 +95,7 @@ class SupplierController extends Controller
             return response()->json([
                 'id' => (string) $supplierId,
                 'name' => $name !== '' ? $name : ('Supplier #'.$supplierId),
+                'address' => trim((string) ($request->input('company_address') ?? '')),
                 'contact_person' => $contact,
                 'type' => (string) $request->input('supplier_store_type', 'Physical Store'),
                 'blacklisted' => false,

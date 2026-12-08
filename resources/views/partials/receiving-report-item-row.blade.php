@@ -5,6 +5,8 @@
         $row = collect($rows)->firstWhere('receiving_report_item_id', $itemId) ?? $row;
     }
     $cellsEditable = $editable && !$isVerified;
+    $scEditable = !$editable && (bool) ($secondCountEditable ?? false) && !$isVerified && $itemId > 0;
+    $scRowAttr = $secondCountRowAttr ?? 'data-single-inspect-row';
     $qty = is_array($row) ? ($row['quantity'] ?? '') : ($row->receiving_report_item_quantity ?? '');
     $orderedQty = is_array($row) ? ($row['ordered_qty'] ?? '') : ($row->receiving_report_item_ordered_qty ?? '');
     $condition = is_array($row) ? ($row['condition'] ?? 'ok') : ($row->receiving_report_item_condition ?? 'ok');
@@ -48,6 +50,14 @@
     data-rr-standalone="{{ (!$orderedLocked && !$unitLocked) ? '1' : '0' }}"
     @if($editable) data-doc-row @endif
     @if($editable && $isVerified) data-doc-row-locked title="Verified at second count — this row cannot be deleted" @endif
+    @if($scEditable)
+        data-sc-row
+        data-sc-item-id="{{ $itemId }}"
+        data-ordered="{{ $orderedHasValue ? (int) $orderedQty : '' }}"
+        data-purchaser-rec="{{ ($qty !== '' && $qty !== null) ? (int) $qty : 0 }}"
+        data-sc-article="{{ $article ?: 'Item' }}"
+        {{ $scRowAttr }}
+    @endif
 >
     @php
         $receivedInt = ($qty !== '' && $qty !== null) ? (int) $qty : 0;
@@ -78,8 +88,25 @@
         }
         $roAllDamaged = $receivedInt > 0 && $damagedQty >= $receivedInt;
     @endphp
+    @php
+        $sm = (!$editable && is_array($spanMeta ?? null)) ? $spanMeta : null;
+        $skipItem = (bool) ($sm['skip_item'] ?? false);
+        $itemSpan = (int) ($sm['item_span'] ?? 1);
+        $skipUnit = (bool) ($sm['skip_unit'] ?? false);
+        $unitSpan = (int) ($sm['unit_span'] ?? 1);
+        $skipBrand = (bool) ($sm['skip_brand'] ?? false);
+        $brandSpan = (int) ($sm['brand_span'] ?? 1);
+        $skipSup = (bool) ($sm['skip_supplier'] ?? false);
+        $supSpan = (int) ($sm['supplier_span'] ?? 1);
+        $roOrdDisplay = $sm ? ($sm['has_ord'] ? $sm['ord_sum'] : '—') : ($orderedHasValue ? $orderedQty : '—');
+        $roRecDisplay = $sm ? ($sm['has_rec'] ? $sm['rec_sum'] : (($article !== '' || $orderedHasValue) ? '0' : '')) : ($qty !== '' && $qty !== null ? $qty : (($article !== '' || $orderedHasValue) ? '0' : ''));
+        $roDmgSum = $sm ? (int) $sm['dmg_sum'] : $damagedQty;
+        $roArticleDisplay = $sm ? ($sm['item_display'] ?? $article) : $article;
+    @endphp
+    @if(!$skipItem)
     <td
-        class="border border-black {{ $orderedLocked ? 'bg-slate-50/80' : '' }}"
+        @if($itemSpan > 1) rowspan="{{ $itemSpan }}" @endif
+        class="border border-black align-middle {{ $orderedLocked ? 'bg-slate-50/80' : '' }}"
         @if($orderedLocked) title="Ordered qty is locked from the purchase authority" @endif
         data-rr-ordered-cell
     >
@@ -92,37 +119,71 @@
             <input type="hidden" name="items[{{ $i }}][ordered_qty]" value="{{ $orderedQty }}" data-rr-ordered-input>
             <span data-rr-ordered-display class="block text-center text-[12px] font-semibold tabular-nums text-slate-800">{{ $orderedHasValue ? $orderedQty : '—' }}</span>
         @else
-            <span class="text-[12px] font-semibold tabular-nums">{{ $orderedHasValue ? $orderedQty : '—' }}</span>
+            <span class="text-[12px] font-semibold tabular-nums">{{ $roOrdDisplay }}</span>
         @endif
     </td>
-    <td class="border border-black bg-blue-50/20">
+    <td @if($itemSpan > 1) rowspan="{{ $itemSpan }}" @endif class="border border-black bg-blue-50/20 align-middle">
         @if($cellsEditable)
             <input type="number" {!! $rrQtyAttrs !!} name="items[{{ $i }}][quantity]" value="{{ $qty }}" placeholder="0" class="h-7 w-full border-0 bg-transparent text-center text-[12px] font-semibold tabular-nums text-slate-900 outline-none">
+        @elseif($scEditable)
+            <div class="flex flex-col items-center justify-center py-0.5">
+                <input
+                    type="number"
+                    min="0"
+                    @if($orderedHasValue) max="{{ (int) $orderedQty }}" @endif
+                    step="1"
+                    inputmode="numeric"
+                    name="received[{{ $itemId }}]"
+                    value="{{ $receivedInt }}"
+                    data-sc-rec-input
+                    class="h-7 w-full border-0 bg-transparent text-center text-[12px] font-semibold tabular-nums text-slate-900 outline-none focus:bg-blue-50/60"
+                >
+                <span data-sc-purchaser-hint class="hidden text-[9px] font-medium leading-none text-slate-400">Purchaser: {{ $receivedInt }}</span>
+            </div>
         @else
-            <span class="text-[12px] font-semibold tabular-nums">{{ $qty !== '' && $qty !== null ? $qty : (($article !== '' || $orderedHasValue) ? '0' : '') }}</span>
+            <span class="text-[12px] font-semibold tabular-nums">{{ $roRecDisplay }}</span>
         @endif
     </td>
-    <td class="border border-black bg-rose-50/15">
+    <td @if($itemSpan > 1) rowspan="{{ $itemSpan }}" @endif class="border border-black bg-rose-50/15 align-middle">
         @if($cellsEditable)
             <input type="number" {!! $rrQtyAttrs !!} name="items[{{ $i }}][damaged_qty]" value="{{ $damagedQty ?: '' }}" placeholder="0" title="Units received but damaged" class="h-7 w-full border-0 bg-transparent text-center text-[12px] tabular-nums outline-none {{ $damagedQty > 0 ? 'font-bold text-red-700' : 'font-semibold text-slate-900' }}">
+        @elseif($scEditable)
+            <input
+                type="number"
+                min="0"
+                max="{{ $receivedInt }}"
+                step="1"
+                inputmode="numeric"
+                name="damaged[{{ $itemId }}]"
+                value="{{ $damagedQty }}"
+                data-sc-dmg-input
+                title="Damaged units found at second count"
+                class="h-7 w-full border-0 bg-transparent text-center text-[12px] tabular-nums outline-none focus:bg-rose-50/70 {{ $damagedQty > 0 ? 'font-bold text-red-700' : 'font-semibold text-slate-900' }}"
+            >
         @else
-            <span class="text-[12px] tabular-nums {{ $damagedQty > 0 ? 'font-bold text-red-700' : 'font-semibold' }}">{{ $damagedQty > 0 ? $damagedQty : ($article !== '' ? '0' : '') }}</span>
+            <span class="text-[12px] tabular-nums {{ $roDmgSum > 0 ? 'font-bold text-red-700' : 'font-semibold' }}">{{ $roDmgSum > 0 ? $roDmgSum : ($article !== '' ? '0' : '') }}</span>
         @endif
     </td>
+    @endif
+    @if(!$skipUnit)
     <td
-        class="border border-black {{ $unitLocked ? 'bg-slate-50/80' : '' }}"
+        @if($unitSpan > 1) rowspan="{{ $unitSpan }}" @endif
+        class="border border-black align-middle {{ $unitLocked ? 'bg-slate-50/80' : '' }}"
         @if($unitLocked) title="Unit is locked from the purchase authority" @endif
         data-rr-unit-cell
     >
         @if($cellsEditable)
             <div data-rr-unit-picker class="{{ $unitLocked ? 'hidden' : '' }}">
-                @include('partials.procurement-uom-select', [
-                    'unit' => $unit,
-                    'inputName' => 'items['.$i.'][unit]',
-                    'uomNames' => $uomNames,
-                    'pp' => $pp ?? null,
-                    'buttonClass' => 'flex h-7 w-full min-w-0 items-center justify-between gap-0.5 border-0 bg-transparent px-1 text-center text-[11px] outline-none focus:ring-0',
-                ])
+                <input type="hidden" name="items[{{ $i }}][unit]" value="{{ $unit }}" data-rr-unit-single>
+                <button
+                    type="button"
+                    data-rr-unit-btn
+                    onclick="window.rrOpenUnitPicker && window.rrOpenUnitPicker(this)"
+                    class="flex min-h-[1.75rem] w-full items-center justify-between gap-0.5 bg-transparent px-1 py-0.5 text-center text-[11px] leading-snug outline-none hover:bg-slate-50"
+                >
+                    <span data-rr-unit-btn-label class="min-w-0 flex-1 truncate {{ trim((string) $unit) !== '' ? 'font-medium text-slate-800' : 'text-slate-400' }}">{{ trim((string) $unit) !== '' ? $unit : 'Unit' }}</span>
+                    <svg class="h-3 w-3 shrink-0 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m6 9 6 6 6-6"/></svg>
+                </button>
             </div>
             <div data-rr-unit-slots class="hidden"></div>
             <span data-rr-unit-display class="{{ $unitLocked ? 'block' : 'hidden' }} text-center text-[11px] text-slate-700">{{ $unitHasValue ? $unit : '—' }}</span>
@@ -130,8 +191,11 @@
             <span class="text-[11px]">{{ $unit }}</span>
         @endif
     </td>
+    @endif
+    @if(!$skipItem)
     <td
-        class="border border-black px-1.5 py-0.5 text-left {{ $articleLocked ? 'bg-slate-50/80' : '' }}"
+        @if($itemSpan > 1) rowspan="{{ $itemSpan }}" @endif
+        class="border border-black px-1.5 py-0.5 text-left align-middle {{ $articleLocked ? 'bg-slate-50/80' : '' }}"
         @if($articleLocked) title="Item is locked from the purchase authority" @endif
         data-rr-article-cell
     >
@@ -142,59 +206,96 @@
                 <input type="hidden" name="items[{{ $i }}][back_order_id]" value="{{ $backOrderId }}">
             @endif
         @else
-            <span class="block break-words [overflow-wrap:anywhere] text-[12px] leading-snug">{{ $article }}</span>
+            <span class="block break-words [overflow-wrap:anywhere] text-[12px] leading-snug">{{ $roArticleDisplay }}</span>
         @endif
         @if($replacement)
             <span class="block text-[10px] font-semibold {{ $replacement['new'] ? 'text-violet-700' : 'text-sky-700' }}">↳ {{ $replacement['label'] }}</span>
         @endif
-        @if($editable && $isVerified)
+        @if(($editable || ($secondCountEditable ?? false)) && $isVerified)
             <span class="block text-[10px] font-medium text-emerald-700">Verified at second count · locked</span>
         @endif
     </td>
+    @endif
+    @if(!$skipBrand)
     <td
-        class="border border-black px-1 py-0.5 {{ $brandLocked ? 'bg-slate-50/80' : '' }}"
-        @if($brandLocked) title="Brand is locked from the purchase authority (editable for Cash Advance only)" @endif
+        @if($brandSpan > 1) rowspan="{{ $brandSpan }}" @endif
+        class="border border-black px-1 py-0.5 align-middle {{ $brandLocked ? 'bg-slate-50/80' : '' }}"
+        @if($brandLocked) title="Brand is locked from the purchase authority (editable for Cash Advance / Petty Cash only)" @endif
         data-rr-brand-cell
     >
         @if($cellsEditable)
-            <textarea name="items[{{ $i }}][brand]" rows="1" data-rr-autogrow data-rr-brand-single maxlength="150" placeholder="Brand" @if($brandLocked) readonly @endif class="block min-h-[1.75rem] w-full resize-none overflow-hidden break-words [overflow-wrap:anywhere] border-0 bg-transparent py-1 text-center text-[11px] leading-snug outline-none {{ $brandLocked ? 'cursor-default text-slate-700' : '' }}">{{ $brand }}</textarea>
+            <input type="hidden" name="items[{{ $i }}][brand]" value="{{ $brand }}" data-rr-brand-single>
+            <button
+                type="button"
+                data-rr-brand-btn
+                onclick="window.rrOpenBrandPicker && window.rrOpenBrandPicker(this)"
+                class="{{ $brandLocked ? 'hidden' : 'flex' }} min-h-[1.75rem] w-full items-center justify-between gap-1 bg-transparent px-1 py-0.5 text-center text-[11px] leading-snug outline-none hover:bg-slate-50"
+            >
+                <span data-rr-brand-btn-label class="min-w-0 flex-1 break-words [overflow-wrap:anywhere] {{ trim((string) $brand) !== '' ? 'font-medium text-slate-800' : 'text-slate-400' }}">{{ trim((string) $brand) !== '' ? $brand : 'Select brand' }}</span>
+                <svg class="h-3 w-3 shrink-0 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m6 9 6 6 6-6"/></svg>
+            </button>
+            <span data-rr-brand-display class="{{ $brandLocked ? 'block' : 'hidden' }} break-words [overflow-wrap:anywhere] px-1 text-center text-[11px] leading-snug text-slate-700">{{ trim((string) $brand) !== '' ? $brand : '—' }}</span>
             <div data-rr-brand-slots class="hidden"></div>
+        @elseif($scEditable && trim((string) $brand) === '')
+            <input type="hidden" name="brands[{{ $itemId }}]" value="" data-sc-brand-input>
+            <button
+                type="button"
+                data-sc-brand-btn
+                onclick="window.rrScOpenBrandPicker && window.rrScOpenBrandPicker(this)"
+                class="flex min-h-[1.75rem] w-full items-center justify-between gap-1 bg-transparent px-1 py-0.5 text-center text-[11px] leading-snug outline-none hover:bg-slate-50"
+            >
+                <span data-sc-brand-label class="min-w-0 flex-1 break-words [overflow-wrap:anywhere] text-slate-400">Select brand</span>
+                <svg class="h-3 w-3 shrink-0 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m6 9 6 6 6-6"/></svg>
+            </button>
         @else
             <span class="block break-words [overflow-wrap:anywhere] text-[11px] leading-snug">{{ $brand !== '' ? $brand : '—' }}</span>
         @endif
     </td>
+    @endif
     @if($allowMultiSupplier && $editable && !$cellsEditable)
-        <td data-rr-supplier-col class="border border-black px-1 text-xs {{ ($isCashAdvanceRr ?? false) ? '' : 'hidden' }}">{{ $supplierName ?: '—' }}</td>
+        <td data-rr-supplier-col class="border border-black px-1 py-0.5 text-center text-[11px] leading-snug break-words [overflow-wrap:anywhere] {{ ($isCashAdvanceRr ?? false) ? '' : 'hidden' }}">{{ $supplierName ?: '—' }}</td>
     @elseif($allowMultiSupplier && $editable)
         <td
             data-rr-supplier-col
-            class="border border-black px-1 {{ $supplierLocked ? 'bg-slate-50/80' : '' }} {{ ($isCashAdvanceRr ?? false) ? '' : 'hidden' }}"
-            @if($supplierLocked) title="Supplier is locked (editable for Cash Advance only)" @endif
+            class="border border-black px-1 py-0.5 align-middle {{ $supplierLocked ? 'bg-slate-50/80' : '' }} {{ ($isCashAdvanceRr ?? false) ? '' : 'hidden' }}"
+            @if($supplierLocked) title="Supplier is locked (editable for Cash Advance / Petty Cash only)" @endif
             data-rr-supplier-cell
         >
             <select
                 data-rr-supplier-select
                 name="items[{{ $i }}][supplier_id]"
-                class="h-7 w-full border-0 bg-transparent text-xs outline-none {{ $supplierLocked ? 'hidden' : '' }}"
+                class="hidden"
                 @if($supplierLocked) disabled @endif
-                onchange="const o=this.options[this.selectedIndex]; const cell=this.closest('[data-rr-supplier-cell]'); const n=cell && cell.querySelector('[name$=\'[supplier_name]\']'); if(n) n.value=o.dataset.name||''; const h=cell && cell.querySelector('[data-rr-supplier-hidden]'); if(h) h.value=this.value; const d=cell && cell.querySelector('[data-rr-supplier-display]'); if(d) d.textContent=o.dataset.name||'—';"
+                onchange="window.rrOnSupplierSelectChange && window.rrOnSupplierSelectChange(this)"
             >
-                <option value="">—</option>
+                <option value="" data-name="" data-address="">—</option>
                 @foreach($suppliers as $supplier)
                     @php
                         $sName = $supplier->supplier_store_type === 'Physical Store'
                             ? ($supplier->company_name ?? '')
                             : ($supplier->shop_name ?? '');
+                        $sAddr = trim((string) ($supplier->company_address ?? $supplier->store_url ?? ''));
                     @endphp
-                    <option value="{{ $supplier->supplier_id }}" data-name="{{ $sName }}" {{ (string) $supplierId === (string) $supplier->supplier_id ? 'selected' : '' }}>{{ $sName }}</option>
+                    <option value="{{ $supplier->supplier_id }}" data-name="{{ $sName }}" data-address="{{ $sAddr }}" {{ (string) $supplierId === (string) $supplier->supplier_id ? 'selected' : '' }}>{{ $sName }}</option>
                 @endforeach
             </select>
+            <button
+                type="button"
+                data-rr-supplier-btn
+                onclick="window.rrOpenSupplierPicker && window.rrOpenSupplierPicker(this)"
+                class="{{ $supplierLocked ? 'hidden' : 'flex' }} min-h-[1.75rem] w-full items-center justify-between gap-1 bg-transparent px-1 py-0.5 text-center text-[11px] leading-snug outline-none hover:bg-slate-50"
+            >
+                <span data-rr-supplier-btn-label class="min-w-0 flex-1 break-words [overflow-wrap:anywhere] {{ $resolvedSupplierName !== '' ? 'font-medium text-slate-800' : 'text-slate-400' }}">{{ $resolvedSupplierName !== '' ? $resolvedSupplierName : 'Select supplier' }}</span>
+                <svg class="h-3 w-3 shrink-0 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m6 9 6 6 6-6"/></svg>
+            </button>
             <input type="hidden" data-rr-supplier-hidden name="items[{{ $i }}][supplier_id]" value="{{ $supplierId }}" @if(!$supplierLocked) disabled @endif>
-            <span data-rr-supplier-display class="{{ $supplierLocked ? 'block' : 'hidden' }} truncate px-1 text-center text-xs text-slate-700">{{ $resolvedSupplierName !== '' ? $resolvedSupplierName : '—' }}</span>
+            <span data-rr-supplier-display class="{{ $supplierLocked ? 'block' : 'hidden' }} break-words [overflow-wrap:anywhere] px-1 text-center text-[11px] leading-snug text-slate-700">{{ $resolvedSupplierName !== '' ? $resolvedSupplierName : '—' }}</span>
             <input type="hidden" name="items[{{ $i }}][supplier_name]" value="{{ $resolvedSupplierName }}">
         </td>
     @elseif($allowMultiSupplier && !$editable)
-        <td data-rr-supplier-col class="border border-black px-1 text-xs {{ ($isCashAdvanceRr ?? false) ? '' : 'hidden' }}">{{ $supplierName ?: '—' }}</td>
+        @if(!$skipSup)
+            <td @if($supSpan > 1) rowspan="{{ $supSpan }}" @endif data-rr-supplier-col class="border border-black px-1 py-0.5 text-center align-middle text-[11px] leading-snug break-words [overflow-wrap:anywhere] {{ ($isCashAdvanceRr ?? false) ? '' : 'hidden' }}">{{ $supplierName ?: '—' }}</td>
+        @endif
     @endif
     @if($cellsEditable)
         @php
@@ -208,7 +309,10 @@
             @if($unitPriceLocked) title="Unit cost is locked from the purchase authority (editable for Cash Advance only)" @endif
             data-rr-unit-price-cell
         >
-            <input type="text" inputmode="decimal" data-money name="items[{{ $i }}][unit_price]" value="{{ $unitPriceFormatted }}" placeholder="0.00" @if($unitPriceLocked) readonly @endif class="h-7 w-full border-0 bg-transparent text-right outline-none text-[11px] tabular-nums {{ $unitPriceLocked ? 'cursor-default text-slate-700' : '' }}">
+            <div data-rr-price-single-wrap>
+                <input type="text" inputmode="decimal" data-money data-rr-price-single name="items[{{ $i }}][unit_price]" value="{{ $unitPriceFormatted }}" placeholder="0.00" @if($unitPriceLocked) readonly @endif class="h-7 w-full border-0 bg-transparent text-right outline-none text-[11px] tabular-nums {{ $unitPriceLocked ? 'cursor-default text-slate-700' : '' }}">
+            </div>
+            <div data-rr-price-slots class="hidden"></div>
         </td>
     @else
         @php
@@ -216,10 +320,13 @@
         @endphp
         <td class="border border-black px-1.5 text-right text-xs tabular-nums">{{ $unitPriceRoClean !== '' && is_numeric($unitPriceRoClean) ? '₱'.number_format((float) $unitPriceRoClean, 2) : ($hasRowData ? '—' : '') }}</td>
     @endif
-    <td class="border border-black {{ $cellsEditable ? 'p-0 align-middle' : (count($roSerials) > 1 ? 'p-0 align-top' : 'px-1.5 py-1 align-middle text-center') }}" data-rr-serial-cell>
+    <td class="border border-black {{ ($cellsEditable || $scEditable) ? 'p-0 align-middle' : (count($roSerials) > 1 ? 'p-0 align-top' : 'px-1.5 py-1 align-middle text-center') }}" data-rr-serial-cell>
         @if($cellsEditable)
             <input type="hidden" name="items[{{ $i }}][serial_number]" value="{{ $serialNumber }}" data-rr-serial-hidden>
             <div data-rr-serial-slots></div>
+        @elseif($scEditable)
+            <input type="hidden" name="serial_numbers[{{ $itemId }}]" value="{{ $serialNumber }}" data-sc-serial-hidden>
+            <div data-sc-serial-slots></div>
         @elseif(count($roSerials) > 1)
             <div class="divide-y divide-black/30 text-center">
                 @foreach($roSerials as $sIdx => $sn)
@@ -236,7 +343,7 @@
         $goodQty = max(0, $receivedInt - $damagedQty);
         $roShowPerUnitCond = ! $cellsEditable && $receivedInt > 1 && $receivedInt <= 10 && ($roAllDamaged || $roDamagedIdx !== [] || count($roSerials) > 1);
     @endphp
-    <td class="border border-black {{ $cellsEditable ? 'p-0 align-middle' : ($roShowPerUnitCond ? 'p-0 align-top' : 'px-1.5 py-1 align-middle') }} text-center" data-rr-condition-cell>
+    <td class="border border-black {{ ($cellsEditable || $scEditable) ? 'p-0 align-middle' : ($roShowPerUnitCond ? 'p-0 align-top' : 'px-1.5 py-1 align-middle') }} text-center" data-rr-condition-cell>
         @if($cellsEditable)
             <input type="hidden" name="items[{{ $i }}][condition]" value="{{ $condition }}" data-rr-condition-input data-rr-condition-original="{{ $condition }}">
             <input type="hidden" name="items[{{ $i }}][condition_remarks]" value="{{ $conditionRemarks }}" data-rr-condition-remarks>
@@ -247,6 +354,21 @@
                     title="Worked out from Ordered, Received and Damaged"
                 >{{ $conditionLabel !== '' ? $conditionLabel : '—' }}</span>
             </div>
+        @elseif($scEditable)
+            @php
+                $scInitDmgUnits = [];
+                if ($damagedQty > 0) {
+                    if ($roDamagedIdx !== []) {
+                        $scInitDmgUnits = array_map(fn ($k) => ((int) $k) + 1, array_keys($roDamagedIdx));
+                        sort($scInitDmgUnits);
+                    }
+                    if (count($scInitDmgUnits) !== $damagedQty) {
+                        $scInitDmgUnits = range(1, min($damagedQty, max(1, $receivedInt)));
+                    }
+                }
+            @endphp
+            <input type="hidden" name="damaged_units[{{ $itemId }}]" value="{{ implode(',', $scInitDmgUnits) }}" data-sc-damaged-units-hidden>
+            <div data-sc-condition-slots class="flex flex-col items-center justify-center"></div>
         @elseif($roShowPerUnitCond)
             <div class="divide-y divide-black/25 text-center">
                 @for($uIdx = 0; $uIdx < $receivedInt; $uIdx++)
@@ -290,10 +412,20 @@
         @endif
     </td>
 </tr>
-@if(!$cellsEditable && $roShowPerUnitCond && $isMissing)
-    <tr class="bg-amber-50/70" data-rr-missing-row>
-        <td colspan="{{ ($allowMultiSupplier && ($isCashAdvanceRr ?? false)) ? 10 : 9 }}" class="border border-black px-3 py-1 text-right text-[11px] font-semibold text-amber-800">
-            {{ $missingQty > 0 ? $missingQty.' Missing '.($missingQty === 1 ? 'unit' : 'units') : 'Missing units' }} (Ordered {{ $orderedQty }}, Received {{ $receivedInt }}) · → Back Order
+@if($scEditable)
+    <tr data-sc-damage-remarks-row="{{ $itemId }}" class="bg-rose-50/40 {{ $damagedQty > 0 ? '' : 'hidden' }}">
+        <td colspan="{{ ($allowMultiSupplier && ($isCashAdvanceRr ?? false)) ? 10 : 9 }}" class="border border-black px-2.5 py-1.5 text-left">
+            <div class="flex items-center gap-2">
+                <span class="shrink-0 text-[10px] font-semibold uppercase tracking-wide text-rose-700">Damage remarks:</span>
+                <input
+                    type="text"
+                    maxlength="500"
+                    name="damaged_remarks[{{ $itemId }}]"
+                    value="{{ $damageRemarks }}"
+                    placeholder="e.g. cracked casing, missing accessory"
+                    class="h-7 min-w-0 flex-1 rounded border border-rose-200 bg-white px-2 text-xs text-slate-800 outline-none placeholder:text-slate-400 focus:border-rose-400"
+                >
+            </div>
         </td>
     </tr>
 @endif

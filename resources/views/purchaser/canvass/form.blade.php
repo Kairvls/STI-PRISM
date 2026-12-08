@@ -29,6 +29,9 @@
         'existingAttachmentCount' => $attachments->count(),
         'existingAttachmentBytes' => (int) $attachments->sum('canvass_attachment_size'),
         'isReturnedRevision' => ($mode === 'edit' && $canvass && (string) ($canvass->canvass_status ?? '') === \App\Support\CanvassWorkflow::STATUS_RETURNED),
+        'isPurchaseRequestLocked' => ! empty($linkedPurchaseRequestId),
+        'linkedPurchaseRequestId' => ! empty($linkedPurchaseRequestId) ? (int) $linkedPurchaseRequestId : null,
+        'linkedPurchaseRequestNumber' => ! empty($linkedPurchaseRequestNumber) ? (string) $linkedPurchaseRequestNumber : '',
         'purchaserName' => (string) (Auth::user()->user_full_name ?? 'Purchaser'),
         'todayDisplay' => now()->format('m/d/Y'),
         'quickStoreUrls' => [
@@ -64,16 +67,6 @@
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
-            <button
-                type="button"
-                @click="switchToPettyCash()"
-                class="inline-flex items-center gap-1.5 rounded-xl border border-amber-400 bg-amber-50 px-3.5 py-2 text-xs font-semibold text-amber-800 transition hover:bg-amber-100"
-                title="For purchases ₱{{ number_format((float) ($pettyCashLimit ?? 1000), 2) }} and below"
-            >
-                <i data-lucide="banknote" class="h-3.5 w-3.5"></i>
-                <span>Use Petty Cash (≤ ₱{{ number_format((float) ($pettyCashLimit ?? 1000), 0) }})</span>
-            </button>
-
             <button
                 type="button"
                 @click="openPreviewModal()"
@@ -164,6 +157,44 @@
             <input type="hidden" name="canvass_purchase_request_id" value="{{ (int) $linkedPurchaseRequestId }}">
         @endif
 
+        {{-- Procurement Urgency: inherited & locked when linked to an approved Purchase Request; editable otherwise --}}
+        @if(!empty($linkedPurchaseRequestId))
+            <input type="hidden" name="canvass_urgency" :value="urgency">
+            <div class="space-y-3 rounded-2xl border border-slate-200 bg-white px-5 py-3.5 shadow-sm">
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                    <div class="flex items-center gap-3">
+                        <span
+                            class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg"
+                            :style="urgency === 'Urgent'
+                                ? 'background-color: #ffe4e6; color: #e11d48;'
+                                : 'background-color: #ecfdf5; color: #059669;'"
+                        >
+                            <i x-show="urgency === 'Urgent'" data-lucide="triangle-alert" class="h-4 w-4"></i>
+                            <i x-show="urgency !== 'Urgent'" data-lucide="clock" class="h-4 w-4"></i>
+                        </span>
+                        <div>
+                            <div class="flex flex-wrap items-center gap-2">
+                                <span class="text-xs font-semibold text-slate-800">
+                                    Linked to {{ $linkedPurchaseRequestNumber ?: ('PR #' . $linkedPurchaseRequestId) }}
+                                </span>
+                                <span
+                                    class="inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
+                                    :class="urgency === 'Urgent' ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'"
+                                    x-text="urgency"
+                                ></span>
+                            </div>
+                            <p class="mt-0.5 text-[11px] text-slate-500">Items, units, quantities, and urgency are locked to the approved Purchase Request. Add supplier quotations and attachments below.</p>
+                        </div>
+                    </div>
+                </div>
+                @if(!empty($linkedPurchaseRequestNotes))
+                    <div class="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
+                        <div class="text-[10px] font-semibold uppercase tracking-wider text-amber-800">School Administrator Notes</div>
+                        <p class="mt-1 whitespace-pre-wrap leading-relaxed">{{ $linkedPurchaseRequestNotes }}</p>
+                    </div>
+                @endif
+            </div>
+        @else
         {{-- Procurement Urgency Radio Cards --}}
         <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
             <label class="mb-2.5 block text-xs font-semibold text-slate-800">
@@ -221,6 +252,7 @@
                 </label>
             </div>
         </div>
+        @endif
 
         {{-- ITEM SWITCHER (auto-switches to compact dropdown before wrapping onto a 2nd line) + ADD ITEM --}}
         <div
@@ -421,6 +453,7 @@
                 </button>
                 <button
                     type="button"
+                    x-show="!isPrScopeLocked()"
                     @click="addItem()"
                     :disabled="items.length >= 30"
                     class="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-[#0025cc] bg-white px-4 py-2 text-xs font-semibold text-[#0025cc] shadow-sm transition hover:!bg-[#0025cc] hover:!text-white disabled:cursor-not-allowed disabled:opacity-50"
@@ -511,9 +544,17 @@
 
                     {{-- STEP 1: REQUESTED ITEM --}}
                     <div>
-                        <div class="mb-3 flex items-center gap-2.5">
+                        <div class="mb-3 flex flex-wrap items-center gap-2.5">
                             <span class="flex h-6 w-6 items-center justify-center rounded-full bg-[#0025cc] text-xs font-bold text-white">1</span>
                             <h3 class="text-sm font-semibold text-slate-900">Requested item</h3>
+                            <span
+                                x-show="isPrScopeLocked()"
+                                x-cloak
+                                class="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600"
+                            >
+                                <svg class="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z"/></svg>
+                                <span>Approved from PR</span>
+                            </span>
                         </div>
 
                         <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
@@ -529,10 +570,10 @@
                                 <input type="hidden" :name="`items[${iIdx}][item_name]`" :value="item.item_name">
                                 <button
                                     type="button"
-                                    :disabled="isItemLocked(item)"
-                                    @click="if (!isItemLocked(item)) { open = !open; if (open) $nextTick(() => $refs.itemSearch?.focus()); }"
+                                    :disabled="isItemLocked(item) || isPrScopeLocked()"
+                                    @click="if (!isItemLocked(item) && !isPrScopeLocked()) { open = !open; if (open) $nextTick(() => $refs.itemSearch?.focus()); }"
                                     class="flex w-full items-center justify-between rounded-xl border border-slate-300 px-3 py-2 text-left text-sm outline-none transition focus:border-blue-500 disabled:cursor-not-allowed"
-                                    :class="isItemLocked(item) ? 'bg-slate-50 text-slate-600' : (item.item_id ? 'bg-white text-slate-900' : 'bg-white text-slate-400')"
+                                    :class="(isItemLocked(item) || isPrScopeLocked()) ? 'bg-slate-50 text-slate-600' : (item.item_id ? 'bg-white text-slate-900' : 'bg-white text-slate-400')"
                                     :style="itemFieldError(iIdx, 'item') ? 'border-color:#dc2626;' : ''"
                                 >
                                     <span class="truncate" x-text="itemDisplayName(item) || 'Select an item'"></span>
@@ -614,10 +655,10 @@
                                 <input type="hidden" :name="`items[${iIdx}][uom_id]`" :value="item.uom_id">
                                 <button
                                     type="button"
-                                    :disabled="isItemLocked(item)"
-                                    @click="if (!isItemLocked(item)) { open = !open; if (open) $nextTick(() => $refs.uomSearch?.focus()); }"
+                                    :disabled="isItemLocked(item) || isPrScopeLocked()"
+                                    @click="if (!isItemLocked(item) && !isPrScopeLocked()) { open = !open; if (open) $nextTick(() => $refs.uomSearch?.focus()); }"
                                     class="flex w-full items-center justify-between rounded-xl border border-slate-300 px-3 py-2 text-left text-sm outline-none transition focus:border-blue-500 disabled:cursor-not-allowed"
-                                    :class="isItemLocked(item) ? 'bg-slate-50 text-slate-600' : (item.uom_id ? 'bg-white text-slate-900' : 'bg-white text-slate-400')"
+                                    :class="(isItemLocked(item) || isPrScopeLocked()) ? 'bg-slate-50 text-slate-600' : (item.uom_id ? 'bg-white text-slate-900' : 'bg-white text-slate-400')"
                                     :style="itemFieldError(iIdx, 'uom') ? 'border-color:#dc2626;' : ''"
                                 >
                                     <span class="truncate" x-text="item.uom_id ? uomName(item.uom_id) : 'Select unit'"></span>
@@ -693,10 +734,10 @@
                                     step="1"
                                     :name="`items[${iIdx}][quantity]`"
                                     x-model="item.quantity"
-                                    :readonly="isItemLocked(item)"
+                                    :readonly="isItemLocked(item) || isPrScopeLocked()"
                                     placeholder="e.g. 5"
                                     class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-500"
-                                    :class="isItemLocked(item) ? 'cursor-not-allowed bg-slate-50 text-slate-600' : 'bg-white text-slate-900'"
+                                    :class="(isItemLocked(item) || isPrScopeLocked()) ? 'cursor-not-allowed bg-slate-50 text-slate-600' : 'bg-white text-slate-900'"
                                     :style="itemFieldError(iIdx, 'quantity') ? 'border-color:#dc2626;' : ''"
                                 >
                                 <p
@@ -1685,33 +1726,6 @@
             </div>
         </div>
 
-        {{-- PETTY CASH THRESHOLD GUARD NOTICE --}}
-        <div
-            x-cloak
-            x-show="isWithinPettyCashLimit()"
-            class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50/90 px-4 py-3 text-xs text-amber-900"
-        >
-            <div class="flex items-start gap-2.5">
-                <i data-lucide="banknote" class="mt-0.5 h-4 w-4 shrink-0 text-amber-600"></i>
-                <div>
-                    <p class="font-semibold text-amber-950">
-                        Total (<span x-text="previewLowestTotalText()"></span>) is within the Petty Cash limit (≤ ₱<span x-text="pettyCashLimit.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })"></span>)
-                    </p>
-                    <p class="mt-0.5 text-[11px] text-amber-800">
-                        Purchases at or below ₱<span x-text="pettyCashLimit.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })"></span> must be processed through Petty Cash instead of Purchase Canvass. Submit for Review is disabled.
-                    </p>
-                </div>
-            </div>
-            <button
-                type="button"
-                @click="switchToPettyCash()"
-                class="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-amber-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-amber-700"
-            >
-                <i data-lucide="arrow-right-circle" class="h-3.5 w-3.5"></i>
-                <span>Switch to Petty Cash</span>
-            </button>
-        </div>
-
         {{-- BOTTOM ACTION BAR --}}
         <input type="hidden" name="attachments_modified" :value="existingAttachmentsModified ? '1' : '0'">
         <div class="flex flex-wrap items-center justify-end gap-3">
@@ -1734,21 +1748,18 @@
                 <button
                     type="button"
                     @click="submitForm('submit')"
-                    :disabled="(isReturnedRevision && !hasRevisionChanges()) || isWithinPettyCashLimit()"
-                    :title="isWithinPettyCashLimit() ? 'Total is within the Petty Cash limit — use Petty Cash instead' : (isReturnedRevision && !hasRevisionChanges() ? 'Make at least one modification before resubmitting' : 'Submit for Review')"
+                    :disabled="!hasSelectedItem() || (isReturnedRevision && !hasRevisionChanges())"
+                    :title="!hasSelectedItem() ? 'Select at least one item before submitting' : (isReturnedRevision && !hasRevisionChanges() ? 'Make at least one modification before resubmitting' : 'Submit for Review & Approval')"
                     class="rounded-xl px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition disabled:cursor-not-allowed disabled:opacity-50"
-                    :style="((isReturnedRevision && !hasRevisionChanges()) || isWithinPettyCashLimit())
+                    :style="(!hasSelectedItem() || (isReturnedRevision && !hasRevisionChanges()))
                         ? 'background:#94a3b8;color:#ffffff;'
                         : 'background:#0025cc;color:#ffffff;'"
                 >
-                    Submit for Review
+                    Submit for Review &amp; Approval
                 </button>
             </div>
         </div>
     </form>
-
-    {{-- INLINE PETTY CASH / REIMBURSEMENT QUICK MODAL --}}
-    @include('purchaser.petty-cash.partials.quick-create-modal')
 
     {{-- PREVIEW REQUISITION SLIP MODAL (real RIS paper form) --}}
     @include('partials.ris-purchaser-sheet-styles')
@@ -2704,6 +2715,9 @@ function canvassBuilder(boot) {
         },
         todayDisplay: boot.todayDisplay || '',
         isReturnedRevision: Boolean(boot.isReturnedRevision || false),
+        isPurchaseRequestLocked: Boolean(boot.isPurchaseRequestLocked || false),
+        linkedPurchaseRequestId: boot.linkedPurchaseRequestId || null,
+        linkedPurchaseRequestNumber: boot.linkedPurchaseRequestNumber || '',
         existingAttachmentsModified: false,
         initialSnapshot: '',
         items: (boot.initial?.items || [{}]).map(normalizeItem),
@@ -2787,12 +2801,17 @@ function canvassBuilder(boot) {
             return this.revisionSnapshot() !== this.initialSnapshot;
         },
 
+        isPrScopeLocked() {
+            return Boolean(this.isPurchaseRequestLocked);
+        },
+
         isItemLocked(item) {
             return Boolean(item?.locked);
         },
 
         canRemoveItem(item) {
             if (!item) return false;
+            if (this.isPrScopeLocked()) return false;
             if (this.isItemLocked(item)) return false;
             if (this.isReturnedRevision && !item._isNew) return false;
             return true;
@@ -2846,6 +2865,7 @@ function canvassBuilder(boot) {
         },
 
         addItem() {
+            if (this.isPrScopeLocked()) return;
             if (this.items.length >= 30) return;
             this.items.push(normalizeItem({ _isNew: true }));
             this.activeItemIdx = this.items.length - 1;
@@ -3628,28 +3648,8 @@ function canvassBuilder(boot) {
             return Math.round(sum * 100) / 100;
         },
 
-        isWithinPettyCashLimit() {
-            const total = this.lowestTotalAmount();
-            return total > 0 && total <= this.pettyCashLimit;
-        },
-
-        switchToPettyCash() {
-            const prefillItems = (this.items || []).map(item => {
-                const cmp = this.itemComparisonSummary(item);
-                const lowest = cmp.find(r => r.isLowest);
-                const qty = Math.max(1, Math.round(Number(item.quantity) || 1));
-                const unitCost = lowest && lowest.total > 0 ? Math.round((lowest.total / qty) * 100) / 100 : '';
-                const desc = item.item_id ? this.itemName(item.item_id) : (item.item_name || '');
-                const unit = item.uom_id ? this.uomName(item.uom_id) : 'pcs';
-                return { item_description: desc, unit: unit || 'pcs', quantity: qty, unit_cost: unitCost };
-            }).filter(row => row.item_description || row.unit_cost);
-
-            window.dispatchEvent(new CustomEvent('open-canvass-petty-cash', {
-                detail: {
-                    purpose: this.purpose || '',
-                    items: prefillItems,
-                },
-            }));
+        hasSelectedItem() {
+            return (this.items || []).some(it => Boolean(it && (it.item_id || String(it.item_name || '').trim() !== '')));
         },
 
         previewLowestTotalText() {

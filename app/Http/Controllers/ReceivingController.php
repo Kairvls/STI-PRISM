@@ -124,7 +124,8 @@ class ReceivingController extends Controller
 
     public function reports(Request $request)
     {
-        $filter = $request->query('status', 'all');
+        $hasExplicitStatus = $request->query->has('status') && trim((string) $request->query('status', '')) !== '';
+        $filter = $hasExplicitStatus ? (string) $request->query('status') : 'queue';
         $focusKey = (string) $request->query('focus', '');
         $focusOption = ReceivingAttentionSummary::focusOptions()[$focusKey] ?? null;
         if ($focusOption) {
@@ -138,7 +139,7 @@ class ReceivingController extends Controller
             return view('receiving-officer.receiving-reports.index', [
                 'reports' => $empty,
                 'items' => collect(),
-                'filter' => $filter,
+                'filter' => 'all',
                 'counts' => ['all' => 0, 'queue' => 0, 'completed' => 0, 'returned' => 0],
                 'dateFilter' => trim((string) $request->query('date', '')),
                 'savedSignatures' => UserSignatureLibrary::forUser((int) Auth::id()),
@@ -146,7 +147,17 @@ class ReceivingController extends Controller
             ]);
         }
 
+        $counts = [
+            'all' => $this->countReceivingReports('all'),
+            'queue' => $this->countReceivingReports('queue'),
+            'completed' => $this->countReceivingReports('completed'),
+            'returned' => $this->countReceivingReports('returned'),
+        ];
+
         $recordRrId = max(0, (int) $request->query('rr', 0));
+        if (! $hasExplicitStatus && ! $focusOption && $recordRrId === 0) {
+            $filter = $counts['queue'] > 0 ? 'queue' : 'all';
+        }
         $query = $this->receivingReviewQuery();
         $this->applyRrActiveScope($query);
         if ($recordRrId > 0) {
@@ -222,12 +233,29 @@ class ReceivingController extends Controller
             $items = $itemsQuery->get()->groupBy('receiving_report_id');
         }
 
-        $counts = [
-            'all' => $this->countReceivingReports('all'),
-            'queue' => $this->countReceivingReports('queue'),
-            'completed' => $this->countReceivingReports('completed'),
-            'returned' => $this->countReceivingReports('returned'),
-        ];
+        $rrLiqStatus = [];
+        if (
+            $ids->isNotEmpty()
+            && Schema::hasTable('liquidation_reports_table')
+            && Schema::hasColumn('liquidation_reports_table', 'liquidation_report_receiving_report_id')
+        ) {
+            $liqRows = DB::table('liquidation_reports_table')
+                ->whereIn('liquidation_report_receiving_report_id', $ids)
+                ->when(
+                    Schema::hasColumn('liquidation_reports_table', 'liquidation_report_is_archived'),
+                    fn ($q) => $q->where(fn ($inner) => $inner->whereNull('liquidation_report_is_archived')->orWhere('liquidation_report_is_archived', 0))
+                )
+                ->orderBy('liquidation_report_id')
+                ->get(['liquidation_report_receiving_report_id', 'liquidation_report_status']);
+            foreach ($liqRows as $lr) {
+                $rrLiqStatus[(int) $lr->liquidation_report_receiving_report_id] = (string) ($lr->liquidation_report_status ?? '');
+            }
+        }
+        foreach ($reports->getCollection() as $rep) {
+            $rid = (int) $rep->receiving_report_id;
+            $rep->has_liq = array_key_exists($rid, $rrLiqStatus);
+            $rep->liq_status = $rrLiqStatus[$rid] ?? null;
+        }
 
         $dateFilter = $focusKey !== '' ? '' : trim((string) $request->query('date', ''));
         $savedSignatures = UserSignatureLibrary::forUser((int) Auth::id());
@@ -315,6 +343,22 @@ class ReceivingController extends Controller
                     }
                 });
                 $select[] = 'authority_to_purchase_table.authority_purchase_payment_path';
+            }
+            if (
+                Schema::hasColumn('receiving_reports_table', 'receiving_report_petty_cash_id')
+                && Schema::hasTable('petty_cash_requests_table')
+            ) {
+                $query->leftJoin(
+                    'petty_cash_requests_table',
+                    'receiving_reports_table.receiving_report_petty_cash_id',
+                    '=',
+                    'petty_cash_requests_table.petty_cash_id'
+                );
+                $select[] = 'petty_cash_requests_table.petty_cash_form_number';
+                $select[] = 'petty_cash_requests_table.petty_cash_type';
+                if (Schema::hasColumn('petty_cash_requests_table', 'petty_cash_status')) {
+                    $select[] = 'petty_cash_requests_table.petty_cash_status';
+                }
             }
             $query->select($select);
         }
@@ -477,6 +521,14 @@ class ReceivingController extends Controller
             'damaged.*' => ['nullable', 'integer', 'min:0', 'max:999999'],
             'damaged_remarks' => ['nullable', 'array'],
             'damaged_remarks.*' => ['nullable', 'string', 'max:500'],
+            'serial_numbers' => ['nullable', 'array'],
+            'serial_numbers.*' => ['nullable', 'string', 'max:2000'],
+            'brands' => ['nullable', 'array'],
+            'brands.*' => ['nullable', 'string', 'max:120'],
+            'sc_invoice_no' => ['nullable', 'array'],
+            'sc_invoice_no.*' => ['nullable', 'string', 'max:'.\App\Support\InputLimits::DOC_REF_NO],
+            'sc_dr_no' => ['nullable', 'array'],
+            'sc_dr_no.*' => ['nullable', 'string', 'max:'.\App\Support\InputLimits::DOC_REF_NO],
         ]);
 
         return DB::transaction(function () use ($request, $id) {
@@ -523,6 +575,15 @@ class ReceivingController extends Controller
                     $existing = is_array($decoded) ? $decoded : [];
                 }
                 $update['receiving_report_verification_photos'] = json_encode(array_values(array_merge($existing, $photoPaths)));
+            }
+
+            $scInv = preg_replace('/[^A-Za-z0-9\/\-]/', '', trim((string) data_get($request->input('sc_invoice_no', []), (int) $id, '')));
+            if ($scInv !== '' && trim((string) ($rr->receiving_report_invoice_no ?? '')) === '') {
+                $update['receiving_report_invoice_no'] = mb_substr($scInv, 0, \App\Support\InputLimits::DOC_REF_NO);
+            }
+            $scDr = preg_replace('/[^A-Za-z0-9\/\-]/', '', trim((string) data_get($request->input('sc_dr_no', []), (int) $id, '')));
+            if ($scDr !== '' && trim((string) ($rr->receiving_report_dr_no ?? '')) === '') {
+                $update['receiving_report_dr_no'] = mb_substr($scDr, 0, \App\Support\InputLimits::DOC_REF_NO);
             }
 
             DB::table('receiving_reports_table')->where('receiving_report_id', $id)->update($this->onlyExisting('receiving_reports_table', $update));
@@ -650,6 +711,14 @@ class ReceivingController extends Controller
             'damaged.*' => ['nullable', 'integer', 'min:0', 'max:999999'],
             'damaged_remarks' => ['nullable', 'array'],
             'damaged_remarks.*' => ['nullable', 'string', 'max:500'],
+            'serial_numbers' => ['nullable', 'array'],
+            'serial_numbers.*' => ['nullable', 'string', 'max:2000'],
+            'brands' => ['nullable', 'array'],
+            'brands.*' => ['nullable', 'string', 'max:120'],
+            'sc_invoice_no' => ['nullable', 'array'],
+            'sc_invoice_no.*' => ['nullable', 'string', 'max:'.\App\Support\InputLimits::DOC_REF_NO],
+            'sc_dr_no' => ['nullable', 'array'],
+            'sc_dr_no.*' => ['nullable', 'string', 'max:'.\App\Support\InputLimits::DOC_REF_NO],
         ]);
 
         $ids = collect($validated['rr_ids'])->map(fn ($v) => (int) $v)->unique()->values();
@@ -733,6 +802,15 @@ class ReceivingController extends Controller
                         $existing = is_array($decoded) ? $decoded : [];
                     }
                     $update['receiving_report_verification_photos'] = json_encode(array_values(array_merge($existing, $photoPaths)));
+                }
+
+                $scInv = preg_replace('/[^A-Za-z0-9\/\-]/', '', trim((string) data_get($request->input('sc_invoice_no', []), (int) $id, '')));
+                if ($scInv !== '' && trim((string) ($rr->receiving_report_invoice_no ?? '')) === '') {
+                    $update['receiving_report_invoice_no'] = mb_substr($scInv, 0, \App\Support\InputLimits::DOC_REF_NO);
+                }
+                $scDr = preg_replace('/[^A-Za-z0-9\/\-]/', '', trim((string) data_get($request->input('sc_dr_no', []), (int) $id, '')));
+                if ($scDr !== '' && trim((string) ($rr->receiving_report_dr_no ?? '')) === '') {
+                    $update['receiving_report_dr_no'] = mb_substr($scDr, 0, \App\Support\InputLimits::DOC_REF_NO);
                 }
 
                 DB::table('receiving_reports_table')->where('receiving_report_id', $id)->update($this->onlyExisting('receiving_reports_table', $update));
@@ -2020,16 +2098,35 @@ class ReceivingController extends Controller
 
         $hasVerified = Schema::hasColumn($table, 'receiving_report_item_verified');
         $hasConditionRemarks = Schema::hasColumn($table, 'receiving_report_item_condition_remarks');
+        $hasSerialColumn = Schema::hasColumn($table, 'receiving_report_item_serial_number');
+        $hasBrandColumn = Schema::hasColumn($table, 'receiving_report_item_brand');
         $received = (array) $request->input('received', []);
         $damaged = (array) $request->input('damaged', []);
         $damagedUnits = (array) $request->input('damaged_units', []);
         $remarks = (array) $request->input('damaged_remarks', []);
+        $serialNumbers = (array) $request->input('serial_numbers', []);
+        $brands = (array) $request->input('brands', []);
         $items = DB::table($table)->where('receiving_report_id', $rrId)->orderBy('receiving_report_item_id')->get();
         $parentQty = BackOrders::supported()
             ? DB::table(BackOrders::TABLE)
                 ->whereIn('back_order_id', $items->pluck('receiving_report_item_back_order_id')->filter()->all())
                 ->pluck('back_order_quantity', 'back_order_id')
             : collect();
+
+        $seenSerials = [];
+        if ($hasSerialColumn) {
+            foreach ($items as $existingItem) {
+                if ($hasVerified && !empty($existingItem->receiving_report_item_verified)) {
+                    foreach (preg_split('/[\r\n,;]+/', (string) ($existingItem->receiving_report_item_serial_number ?? ''), -1, PREG_SPLIT_NO_EMPTY) ?: [] as $part) {
+                        $k = mb_strtoupper(trim($part));
+                        if ($k !== '') {
+                            $seenSerials[$k] = trim($part);
+                        }
+                    }
+                }
+            }
+        }
+        $submittedSerials = [];
 
         $updates = [];
         foreach ($items->values() as $index => $item) {
@@ -2062,6 +2159,39 @@ class ReceivingController extends Controller
                 'receiving_report_item_damaged_qty' => $count,
                 'receiving_report_item_damage_remarks' => $count > 0 && $note !== '' ? mb_substr($note, 0, 500) : null,
             ];
+            if ($hasSerialColumn && array_key_exists($itemId, $serialNumbers)) {
+                $rawSerial = (string) ($serialNumbers[$itemId] ?? '');
+                $cleanSerials = [];
+                foreach (preg_split('/[\r\n,;]+/', $rawSerial, -1, PREG_SPLIT_NO_EMPTY) ?: [] as $part) {
+                    $trimmed = mb_substr(trim($part), 0, 20);
+                    if ($trimmed === '') {
+                        continue;
+                    }
+                    $upper = mb_strtoupper($trimmed);
+                    if (isset($seenSerials[$upper])) {
+                        return $line.': duplicate serial number "'.$trimmed.'" in this Receiving Report.';
+                    }
+                    $seenSerials[$upper] = $trimmed;
+                    $submittedSerials[$upper] = $trimmed;
+                    $cleanSerials[] = $trimmed;
+                }
+                if ($qty === 0) {
+                    $cleanSerials = [];
+                } elseif (count($cleanSerials) > $qty) {
+                    $cleanSerials = array_slice($cleanSerials, 0, $qty);
+                }
+                $row['receiving_report_item_serial_number'] = $cleanSerials !== [] ? implode("\n", $cleanSerials) : null;
+            }
+            if (
+                $hasBrandColumn
+                && trim((string) ($item->receiving_report_item_brand ?? '')) === ''
+                && array_key_exists($itemId, $brands)
+            ) {
+                $brandVal = trim((string) ($brands[$itemId] ?? ''));
+                if ($brandVal !== '') {
+                    $row['receiving_report_item_brand'] = mb_substr($brandVal, 0, 120);
+                }
+            }
             if (Schema::hasColumn($table, 'receiving_report_item_condition')) {
                 $row['receiving_report_item_condition'] = $limit !== null && $qty < (int) $limit ? 'short' : 'ok';
             }
@@ -2117,6 +2247,28 @@ class ReceivingController extends Controller
                 $row['receiving_report_item_verified'] = 1;
             }
             $updates[$itemId] = $row;
+        }
+
+        if ($hasSerialColumn && $submittedSerials !== []) {
+            $otherRows = DB::table('receiving_report_items_table as rri')
+                ->join('receiving_reports_table as rr', 'rr.receiving_report_id', '=', 'rri.receiving_report_id')
+                ->where('rri.receiving_report_id', '!=', $rrId)
+                ->whereNotNull('rri.receiving_report_item_serial_number')
+                ->where('rri.receiving_report_item_serial_number', '!=', '')
+                ->when(
+                    Schema::hasColumn('receiving_reports_table', 'receiving_report_is_archived'),
+                    fn ($q) => $q->where(fn ($w) => $w->whereNull('rr.receiving_report_is_archived')->orWhere('rr.receiving_report_is_archived', 0))
+                )
+                ->get(['rri.receiving_report_item_serial_number', 'rr.receiving_report_form_number', 'rr.receiving_report_id']);
+            foreach ($otherRows as $other) {
+                foreach (preg_split('/[\r\n,;]+/', (string) $other->receiving_report_item_serial_number, -1, PREG_SPLIT_NO_EMPTY) ?: [] as $part) {
+                    $k = mb_strtoupper(trim($part));
+                    if ($k !== '' && isset($submittedSerials[$k])) {
+                        $label = $other->receiving_report_form_number ?: ('RR #'.$other->receiving_report_id);
+                        return 'Duplicate serial number "'.$submittedSerials[$k].'" — already exists on '.$label.'.';
+                    }
+                }
+            }
         }
 
         return $updates;

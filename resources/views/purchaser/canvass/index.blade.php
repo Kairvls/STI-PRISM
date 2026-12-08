@@ -198,11 +198,11 @@
                 <thead class="bg-slate-50/80 text-left text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                     <tr>
                         <th class="py-3.5 pl-4 pr-2.5">Request No.</th>
-                        <th class="px-2.5 py-3.5">Submitted</th>
                         <th class="px-2.5 py-3.5">Items</th>
                         <th class="px-2.5 py-3.5">Suppliers</th>
-                        <th class="px-2.5 py-3.5">Status</th>
                         <th class="px-2.5 py-3.5">Details</th>
+                        <th class="px-2.5 py-3.5">Date</th>
+                        <th class="px-2.5 py-3.5">Status</th>
                         <th class="py-3.5 pl-2.5 pr-4 text-right">Actions</th>
                     </tr>
                 </thead>
@@ -222,15 +222,6 @@
                                 @endif
                                 @if (! empty($row->linked_ris_number))
                                     <div class="mt-0.5 whitespace-nowrap text-[10px] text-teal-700">{{ $row->linked_ris_number }}</div>
-                                @endif
-                            </td>
-                            <td class="whitespace-nowrap px-2.5 py-3 align-middle text-xs text-slate-600">
-                                @if ($row->canvass_submitted_at)
-                                    @php $submittedCarbon = \Carbon\Carbon::parse($row->canvass_submitted_at); @endphp
-                                    <div class="font-medium text-slate-700">{{ $submittedCarbon->format('M d, Y') }}</div>
-                                    <div class="text-[11px] text-slate-400">{{ $submittedCarbon->format('h:i A') }}</div>
-                                @else
-                                    <span class="text-slate-400">Not submitted</span>
                                 @endif
                             </td>
                             <td class="px-2.5 py-3 align-middle">
@@ -271,6 +262,23 @@
                                     </div>
                                 @endif
                             </td>
+                            <td class="whitespace-nowrap px-2.5 py-3 align-middle">
+                                <a
+                                    href="{{ route($routePrefix.'.canvass.show', $row->canvass_id) }}"
+                                    class="text-xs font-semibold text-blue-600 underline-offset-2 hover:underline"
+                                >
+                                    View items
+                                </a>
+                            </td>
+                            <td class="whitespace-nowrap px-2.5 py-3 align-middle text-xs text-slate-600">
+                                @if ($row->canvass_submitted_at)
+                                    @php $submittedCarbon = \Carbon\Carbon::parse($row->canvass_submitted_at); @endphp
+                                    <div class="font-medium text-slate-700">{{ $submittedCarbon->format('M d, Y') }}</div>
+                                    <div class="text-[11px] text-slate-400">{{ $submittedCarbon->format('h:i A') }}</div>
+                                @else
+                                    <span class="text-slate-400">Not submitted</span>
+                                @endif
+                            </td>
                             <td class="px-2.5 py-3 align-middle">
                                 <span
                                     class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-semibold"
@@ -284,14 +292,6 @@
                                         {{ $badge['secondary'] }}
                                     </div>
                                 @endif
-                            </td>
-                            <td class="whitespace-nowrap px-2.5 py-3 align-middle">
-                                <a
-                                    href="{{ route($routePrefix.'.canvass.show', $row->canvass_id) }}"
-                                    class="text-xs font-semibold text-blue-600 underline-offset-2 hover:underline"
-                                >
-                                    View items
-                                </a>
                             </td>
                             <td class="whitespace-nowrap py-3 pl-2.5 pr-4 text-right align-middle">
                                 <div class="inline-flex items-center justify-end gap-1.5">

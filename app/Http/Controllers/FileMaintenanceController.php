@@ -58,6 +58,17 @@ class FileMaintenanceController extends Controller
 
         if ($tab === 'items') {
             $query = Item::query()->select('items_table.*');
+            if (Schema::hasTable('equipment_categories_table') && Schema::hasColumn('items_table', 'item_category_id')) {
+                $query->leftJoin(
+                    'equipment_categories_table',
+                    'items_table.item_category_id',
+                    '=',
+                    'equipment_categories_table.equipment_category_id'
+                )->addSelect('equipment_categories_table.equipment_category_name');
+            }
+            $data['parentCategories'] = Schema::hasTable('equipment_categories_table')
+                ? ItemCategory::orderBy('equipment_category_name')->get()
+                : collect();
 
             if (Schema::hasTable('requisition_issue_slip_items_table')) {
                 $query->selectSub(

@@ -1904,6 +1904,19 @@ class AccountingController extends Controller
             $this->log('LIQ', (int) $id, 'Approved', 'Liquidation approved. Transaction completed.');
             $this->completeLinkedProcurementRequest($liq);
             \App\Support\PettyCashWorkflowSync::syncFromLiquidation($liq, 'approved', null, $name, Auth::id() ? (int) Auth::id() : null);
+            $linkedPcId = \App\Support\PettyCashWorkflowSync::pettyCashIdForLiquidation($liq);
+            if ($linkedPcId) {
+                WorkflowNotifier::toRole(
+                    WorkflowNotifier::ROLE_PETTY_CASH_OFFICER,
+                    'Petty Cash Liquidation Approved',
+                    ($liq->liquidation_report_form_number ?: ('LIQ #' . $id)) . ' was approved by Accounting. Petty Cash record is now Liquidated.',
+                    'liq_approved',
+                    'petty_cash',
+                    $linkedPcId,
+                    '/petty-cash?view_pc=' . $linkedPcId,
+                    'Procurement'
+                );
+            }
             $this->notifyPurchaser(
                 $liq->liquidation_report_submitted_by,
                 'Liquidation report approved',
@@ -1956,6 +1969,19 @@ class AccountingController extends Controller
                     $suffix = DocumentRevisionNotes::imagesSuffix($images);
                     $this->log('LIQ', (int) $id, 'Rejected', $validated['remarks']);
                     \App\Support\PettyCashWorkflowSync::syncFromLiquidation($liq, 'revision', $validated['remarks']);
+                    $linkedPcId = \App\Support\PettyCashWorkflowSync::pettyCashIdForLiquidation($liq);
+                    if ($linkedPcId) {
+                        WorkflowNotifier::toRole(
+                            WorkflowNotifier::ROLE_PETTY_CASH_OFFICER,
+                            'Petty Cash Liquidation Revision Required',
+                            ($liq->liquidation_report_form_number ?: ('LIQ #' . $id)) . ': ' . $validated['remarks'] . $suffix,
+                            'liq_revision',
+                            'petty_cash',
+                            $linkedPcId,
+                            '/petty-cash?tab=liquidation&view_pc=' . $linkedPcId,
+                            'Procurement'
+                        );
+                    }
                     $this->notifyPurchaser(
                         $liq->liquidation_report_submitted_by,
                         'Liquidation revision required',

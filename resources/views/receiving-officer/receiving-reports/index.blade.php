@@ -38,6 +38,8 @@
         batchScConfirmOpen: false,
         batchScConfirmStep: 'select',
         batchScSubmitting: false,
+        batchScDirty: false,
+        closeSignMode: 'single',
         syncBatchScSignatures() {
             const hidden = document.getElementById('scSigImage-batch');
             const src = hidden ? String(hidden.value || '') : '';
@@ -56,6 +58,7 @@
             });
         },
         openBatchSecondCount(prLabel, items) {
+            this.batchScDirty = false;
             this.batchScPr = prLabel || 'Receiving Reports';
             this.batchScItems = (Array.isArray(items) ? items : []).map((it) => ({
                 id: Number(it.id),
@@ -123,6 +126,19 @@
         openBatchScConfirm() {
             this.syncBatchScSignatures();
             this.refreshBatchScConditions();
+            const batchForm = this.$refs.batchScForm;
+            if (batchForm && typeof window.rrScHasDuplicateSerials === 'function') {
+                const dupes = window.rrScHasDuplicateSerials(batchForm);
+                if (dupes.length > 0) {
+                    const msg = 'Duplicate serial number' + (dupes.length > 1 ? 's' : '') + ' found: ' + dupes.join(', ') + '. Fix them before confirming.';
+                    if (typeof window.showMpToast === 'function') {
+                        showMpToast(msg, { title: 'Duplicate serial number', type: 'warning', timer: 4000 });
+                    } else {
+                        alert(msg);
+                    }
+                    return;
+                }
+            }
             const hidden = document.getElementById('scSigImage-batch');
             const hasSig = hidden && String(hidden.value || '').indexOf('data:image/') === 0;
             if (!hasSig) {
@@ -170,8 +186,21 @@
         closeSignConfirm: false,
         singleScConfirmOpen: false,
         singleScConfirmSubmitting: false,
-        singleScConfirmMeta: { id: null, rr: '', supplier: '', payment: '', purchaser: 'Purchaser', needsLiq: false, good: 0, missing: 0, damaged: 0 },
-        openSingleScConfirm(id, rrLabel, supplier, payment, purchaser, needsLiq) {
+        singleScConfirmMeta: { id: null, rr: '', supplier: '', payment: '', purchaser: 'Purchaser', needsLiq: false, isPettyCash: false, pettyCashType: 'advance', good: 0, missing: 0, damaged: 0 },
+        openSingleScConfirm(id, rrLabel, supplier, payment, purchaser, needsLiq, isPettyCash = false, pettyCashType = 'advance') {
+            const singleForm = document.querySelector('[data-second-count-form=' + JSON.stringify(String(id)) + ']');
+            if (singleForm && typeof window.rrScHasDuplicateSerials === 'function') {
+                const dupes = window.rrScHasDuplicateSerials(singleForm);
+                if (dupes.length > 0) {
+                    const msg = 'Duplicate serial number' + (dupes.length > 1 ? 's' : '') + ' found: ' + dupes.join(', ') + '. Fix them before confirming.';
+                    if (typeof window.showMpToast === 'function') {
+                        showMpToast(msg, { title: 'Duplicate serial number', type: 'warning', timer: 4000 });
+                    } else {
+                        alert(msg);
+                    }
+                    return;
+                }
+            }
             const hidden = document.getElementById('scSigImage-' + id);
             const hasSig = hidden && String(hidden.value || '').indexOf('data:image/') === 0;
             if (!hasSig) {
@@ -210,6 +239,8 @@
                 payment: payment || '',
                 purchaser: purchaser || 'Purchaser',
                 needsLiq: !!needsLiq,
+                isPettyCash: !!isPettyCash,
+                pettyCashType: pettyCashType || 'advance',
                 good: good,
                 missing: missing,
                 damaged: damaged,
@@ -239,12 +270,26 @@
                 this.signOpen = false;
                 return;
             }
+            this.closeSignMode = 'single';
+            this.closeSignConfirm = true;
+        },
+        requestCloseBatchSc() {
+            if (!this.batchScDirty) {
+                this.batchScOpen = false;
+                return;
+            }
+            this.closeSignMode = 'batch';
             this.closeSignConfirm = true;
         },
         confirmCloseSign() {
-            this.signDirty = false;
             this.closeSignConfirm = false;
-            this.signOpen = false;
+            if (this.closeSignMode === 'batch') {
+                this.batchScDirty = false;
+                this.batchScOpen = false;
+            } else {
+                this.signDirty = false;
+                this.signOpen = false;
+            }
         },
         cancelCloseSign() {
             this.closeSignConfirm = false;
@@ -306,7 +351,7 @@
             window.print();
         }
     }"
-    
+    @rr-sc-dirty.window="if (signOpen) signDirty = true; if (batchScOpen) batchScDirty = true;"
 >
     <div class="space-y-6">
         @php
@@ -627,6 +672,9 @@
                             @php
                                 $reviewable = in_array($rr->receiving_report_status, ['Pending','Submitted','Resubmitted','Under Review'], true);
                                 $displayStatus = \App\Support\ProcurementStatus::label($rr->receiving_report_status, 'rr');
+                                $isPettyCashRr = ! empty($rr->receiving_report_petty_cash_id);
+                                $pcvNo = trim((string) ($rr->petty_cash_form_number ?? ''));
+                                $pcvType = trim((string) ($rr->petty_cash_type ?? 'advance'));
                                 $requestNo = trim((string) ($rr->receiving_report_request_no ?? $rr->request_check_request_no ?? ''));
                             @endphp
                             <tr
@@ -645,20 +693,38 @@
                                             'size' => 'sm',
                                             'title' => 'Inherited from linked RIS',
                                         ])
-                                        @include('partials.payment-method-badge', [
-                                            'path' => $rr->authority_purchase_payment_path ?? ($rr->request_check_funding_type ?? null),
-                                            'size' => 'sm',
-                                        ])
+                                        @if($isPettyCashRr)
+                                            <span class="inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold {{ $pcvType === 'reimbursement' ? 'bg-purple-50 text-purple-700 ring-1 ring-inset ring-purple-200/80' : 'bg-blue-50 text-blue-700 ring-1 ring-inset ring-blue-200/80' }}">
+                                                {{ $pcvType === 'reimbursement' ? 'Reimbursement' : 'Petty Cash' }}
+                                            </span>
+                                        @else
+                                            @include('partials.payment-method-badge', [
+                                                'path' => $rr->authority_purchase_payment_path ?? ($rr->request_check_funding_type ?? null),
+                                                'size' => 'sm',
+                                            ])
+                                        @endif
                                     </div>
                                 </td>
                                 <td class="px-5 py-4">
                                     @if($requestNo !== '')
                                         @include('partials.procurement-request-no', ['requestNo' => $requestNo, 'inline' => true, 'showLabel' => false])
+                                    @elseif($isPettyCashRr && $pcvNo !== '')
+                                        <span class="inline-flex items-center rounded-lg border px-2.5 py-1 text-xs font-semibold tabular-nums {{ $pcvType === 'reimbursement' ? 'border-purple-200 bg-purple-50 text-purple-700' : 'border-blue-200 bg-blue-50 text-[#0025cc]' }}">
+                                            {{ $pcvNo }}
+                                        </span>
                                     @else
                                         <span class="text-slate-400">-</span>
                                     @endif
                                 </td>
-                                <td class="px-5 py-4 text-slate-600">{{ $rr->request_check_form_number ?? '-' }}</td>
+                                <td class="px-5 py-4 text-slate-600">
+                                    @if(!empty($rr->request_check_form_number))
+                                        {{ $rr->request_check_form_number }}
+                                    @elseif($isPettyCashRr)
+                                        <span class="text-xs text-slate-400">Petty Cash Voucher</span>
+                                    @else
+                                        -
+                                    @endif
+                                </td>
                                 <td class="px-5 py-4 text-slate-600">{{ $rr->receiving_report_received_from ?? '-' }}</td>
                                 <td class="whitespace-nowrap px-5 py-4 text-slate-600">
                                     @php
@@ -669,6 +735,11 @@
                                 <td class="px-5 py-4">
                                     @php
                                         $roRawStatus = trim((string) ($rr->receiving_report_status ?? ''));
+                                        $roIsCa = ! $isPettyCashRr && \App\Support\ProcurementPaymentPath::requiresLiquidation(
+                                            $rr->authority_purchase_payment_path ?? ($rr->request_check_funding_type ?? null)
+                                        );
+                                        $roPcLiquidated = $isPettyCashRr && in_array((string) ($rr->petty_cash_status ?? ''), ['Liquidated', 'Completed', 'Approved'], true);
+                                        $roCaLiquidated = $roIsCa && ($rr->liq_status ?? null) === 'Approved';
                                         $roBadge = match (true) {
                                             in_array($roRawStatus, ['Pending', 'Submitted', 'Resubmitted', 'Under Review', 'In Review'], true) => [
                                                 'pill' => 'For Second Count',
@@ -680,9 +751,19 @@
                                                 'sub' => 'Partial · Back Order created',
                                                 'bg' => '#fffbeb', 'fg' => '#b45309', 'border' => '#fde68a', 'dot' => '#b45309',
                                             ],
+                                            in_array($roRawStatus, ['Completed', 'Accepted', 'Delivered'], true) && $isPettyCashRr && ! $roPcLiquidated => [
+                                                'pill' => 'Completed',
+                                                'sub' => 'With Petty Cash Officer for Liquidation',
+                                                'bg' => '#ecfdf5', 'fg' => '#047857', 'border' => '#a7f3d0', 'dot' => '#059669',
+                                            ],
+                                            in_array($roRawStatus, ['Completed', 'Accepted', 'Delivered'], true) && $roIsCa && ! $roCaLiquidated => [
+                                                'pill' => 'Verified',
+                                                'sub' => 'Awaiting Purchaser Liquidation',
+                                                'bg' => '#eff6ff', 'fg' => '#1d4ed8', 'border' => '#bfdbfe', 'dot' => '#1d4ed8',
+                                            ],
                                             in_array($roRawStatus, ['Completed', 'Accepted', 'Delivered'], true) => [
                                                 'pill' => 'Completed',
-                                                'sub' => 'Verified by Receiving',
+                                                'sub' => ($roIsCa || $isPettyCashRr) ? 'Liquidated & Verified' : 'Verified by Receiving',
                                                 'bg' => '#ecfdf5', 'fg' => '#047857', 'border' => '#a7f3d0', 'dot' => '#047857',
                                             ],
                                             in_array($roRawStatus, ['Returned', 'Minor Revision', 'For revision'], true) => [
@@ -886,6 +967,7 @@
                         @input="if ($event.isTrusted) signDirty = true"
                         @change="if ($event.isTrusted) signDirty = true"
                         @pointerup="if ($event.isTrusted && $event.target && $event.target.tagName === 'CANVAS') signDirty = true"
+                        @click="if ($event.isTrusted && $event.target && $event.target.closest && ($event.target.closest('#roSigSlot-{{ $rr->receiving_report_id }} button') || $event.target.closest('button[title=\\'Remove photo\\']'))) signDirty = true"
                         class="relative my-auto w-full max-w-5xl rounded-2xl bg-white shadow-xl"
                         data-second-count-form="{{ $rr->receiving_report_id }}"
                     >
@@ -1049,272 +1131,45 @@
                                 @endphp
                                 @if($inspectLines->isNotEmpty())
                                     @php
-                                        $inspectInitRows = $inspectLines->map(function ($line) {
-                                            $ord = $line->receiving_report_item_ordered_qty !== null ? (int) $line->receiving_report_item_ordered_qty : null;
-                                            $qty = (int) ($line->receiving_report_item_quantity ?? 0);
-                                            $dmg = \App\Support\BackOrders::damagedQty($line);
-                                            $lineSerials = trim((string) ($line->receiving_report_item_serial_number ?? '')) !== ''
-                                                ? array_values(array_filter(array_map('trim', preg_split('/[\r\n,;]+/', (string) $line->receiving_report_item_serial_number) ?: []), fn ($s) => $s !== ''))
-                                                : [];
-                                            $dmgUnits = [];
-                                            if ($dmg > 0 && preg_match_all('/#(\d+)/', (string) ($line->receiving_report_item_condition_remarks ?? ''), $mDmg)) {
-                                                $dmgUnits = collect($mDmg[1])->map(fn ($n) => (int) $n)->filter(fn ($n) => $n >= 1 && $n <= $qty)->unique()->sort()->values()->all();
-                                            }
-                                            if ($dmg > 0 && count($dmgUnits) !== $dmg) {
-                                                $dmgUnits = range(1, min($dmg, max(1, $qty)));
-                                            }
-                                            return [
-                                                'id' => (int) $line->receiving_report_item_id,
-                                                'ordered' => $ord,
-                                                'delivered' => $qty,
-                                                'damaged' => $dmg,
-                                                'serials' => $lineSerials,
-                                                'damagedUnits' => $dmgUnits,
-                                            ];
-                                        })->values()->all();
+                                        $scIsPettyCash = ! empty($rr->receiving_report_petty_cash_id);
+                                        $scPcType = strtolower(trim((string) ($rr->petty_cash_type ?? 'advance')));
+                                        $scNeedsFurtherLiq = $scIsCa || $scIsPettyCash;
                                     @endphp
                                     <div
-                                        class="mt-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm shadow-slate-900/5"
-                                        x-data="{
-                                            rows: @js($inspectInitRows),
-                                            maxOrderedOf(r) {
-                                                if (r.ordered === null || r.ordered === '' || typeof r.ordered === 'undefined') return 999999;
-                                                return Math.max(0, Math.floor(Number(r.ordered) || 0));
-                                            },
-                                            clampDelivered(r, el, finalize = false) {
-                                                const raw = el ? String(el.value ?? '').trim() : String(r.delivered ?? '').trim();
-                                                if (raw === '' && !finalize) {
-                                                    r.delivered = 0;
-                                                    if (Number(r.damaged) > 0) r.damaged = 0;
-                                                    this.syncUnitsFromCount(r);
-                                                    return;
-                                                }
-                                                const maxOrd = this.maxOrderedOf(r);
-                                                let val = Math.floor(Number(raw));
-                                                if (!Number.isFinite(val) || val < 0) val = 0;
-                                                if (val > maxOrd) val = maxOrd;
-                                                r.delivered = val;
-                                                if (el && el.value !== String(val)) el.value = String(val);
-                                                let dmg = Math.floor(Number(r.damaged) || 0);
-                                                if (dmg < 0) dmg = 0;
-                                                if (dmg > val) r.damaged = val;
-                                                this.syncUnitsFromCount(r);
-                                            },
-                                            clampDamaged(r, el, finalize = false) {
-                                                const raw = el ? String(el.value ?? '').trim() : String(r.damaged ?? '').trim();
-                                                if (raw === '' && !finalize) {
-                                                    r.damaged = 0;
-                                                    this.syncUnitsFromCount(r);
-                                                    return;
-                                                }
-                                                const maxDmg = Math.min(this.maxOrderedOf(r), Math.max(0, Math.floor(Number(r.delivered) || 0)));
-                                                let val = Math.floor(Number(raw));
-                                                if (!Number.isFinite(val) || val < 0) val = 0;
-                                                if (val > maxDmg) val = maxDmg;
-                                                r.damaged = val;
-                                                if (el && el.value !== String(val)) el.value = String(val);
-                                                this.syncUnitsFromCount(r);
-                                            },
-                                            goodOf(r) {
-                                                const d = Math.max(0, Number(r.delivered) || 0);
-                                                const b = Math.max(0, Math.min(d, Number(r.damaged) || 0));
-                                                return Math.max(0, d - b);
-                                            },
-                                            missingOf(r) {
-                                                if (r.ordered === null || r.ordered === '') return 0;
-                                                const o = Math.max(0, Number(r.ordered) || 0);
-                                                const d = Math.max(0, Number(r.delivered) || 0);
-                                                return Math.max(0, o - d);
-                                            },
-                                            damagedOf(r) {
-                                                const d = Math.max(0, Number(r.delivered) || 0);
-                                                return Math.max(0, Math.min(d, Number(r.damaged) || 0));
-                                            },
-                                            isUnitDamaged(r, unitNum) {
-                                                return Array.isArray(r.damagedUnits) && r.damagedUnits.includes(unitNum);
-                                            },
-                                            toggleUnitDamaged(r, unitNum) {
-                                                if (!Array.isArray(r.damagedUnits)) r.damagedUnits = [];
-                                                const idx = r.damagedUnits.indexOf(unitNum);
-                                                if (idx >= 0) r.damagedUnits.splice(idx, 1);
-                                                else r.damagedUnits.push(unitNum);
-                                                r.damagedUnits.sort((a, b) => a - b);
-                                                r.damaged = r.damagedUnits.length;
-                                            },
-                                            syncUnitsFromCount(r) {
-                                                const d = Math.max(0, Number(r.delivered) || 0);
-                                                const target = Math.max(0, Math.min(d, Number(r.damaged) || 0));
-                                                if (!Array.isArray(r.damagedUnits)) r.damagedUnits = [];
-                                                r.damagedUnits = r.damagedUnits.filter((n) => n >= 1 && n <= d).sort((a, b) => a - b);
-                                                while (r.damagedUnits.length > target) r.damagedUnits.pop();
-                                                for (let u = 1; u <= d && r.damagedUnits.length < target; u++) {
-                                                    if (!r.damagedUnits.includes(u)) r.damagedUnits.push(u);
-                                                }
-                                                r.damagedUnits.sort((a, b) => a - b);
-                                            },
-                                            unitIndices(r) {
-                                                const d = Math.max(0, Math.min(10, Number(r.delivered) || 0));
-                                                return Array.from({ length: d }, (_, i) => i + 1);
-                                            },
-                                            get totalGood() { return this.rows.reduce((s, r) => s + this.goodOf(r), 0); },
-                                            get totalMissing() { return this.rows.reduce((s, r) => s + this.missingOf(r), 0); },
-                                            get totalDamaged() { return this.rows.reduce((s, r) => s + this.damagedOf(r), 0); },
-                                            get totalBackOrder() { return this.totalMissing + this.totalDamaged; }
-                                        }"
+                                        data-sc-summary="{{ $rr->receiving_report_id }}"
+                                        data-sc-ok-label="{{ $scNeedsFurtherLiq ? 'Second Count Verified' : 'Completed' }}"
+                                        data-sc-ok-tone="{{ $scNeedsFurtherLiq ? 'blue' : 'green' }}"
+                                        class="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm shadow-slate-900/5"
                                     >
-                                        <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-                                            <div>
-                                                <p class="text-sm font-semibold text-gray-800">Item inspection · second verification</p>
+                                        <div class="min-w-0">
+                                            <p class="text-sm font-semibold text-gray-800">Second count verification</p>
+                                            <p class="text-xs text-slate-500">
+                                                Edit <span class="font-semibold text-slate-700">REC.</span>, <span class="font-semibold text-slate-700">DMG.</span>, <span class="font-semibold text-slate-700">Serial No.</span>, or click <span class="font-semibold text-emerald-700">Good</span> / <span class="font-semibold text-rose-700">Damaged</span> directly on the Receiving Report below.
                                                 @if($verifiedCount > 0)
-                                                    <p class="text-xs text-gray-500">
-                                                        {{ $verifiedCount }} row{{ $verifiedCount === 1 ? ' was' : 's were' }} already verified earlier and {{ $verifiedCount === 1 ? 'is' : 'are' }} not shown.
-                                                    </p>
+                                                    <span class="text-slate-400">({{ $verifiedCount }} verified {{ $verifiedCount === 1 ? 'row is' : 'rows are' }} locked.)</span>
                                                 @endif
+                                            </p>
+                                        </div>
+                                        <div class="flex flex-wrap items-center gap-3 text-xs">
+                                            <div class="inline-flex items-center gap-1.5">
+                                                <span class="text-slate-500">Good to inventory:</span>
+                                                <span data-sc-summary-good class="inline-flex min-w-[1.75rem] items-center justify-center rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-bold tabular-nums text-emerald-700">0</span>
                                             </div>
-                                            <div class="inline-flex items-center gap-1.5 text-xs">
+                                            <div class="inline-flex items-center gap-1.5">
+                                                <span class="text-slate-500">Back Order:</span>
+                                                <span data-sc-summary-bo class="font-semibold text-emerald-700">None</span>
+                                            </div>
+                                            <div class="inline-flex items-center gap-1.5">
                                                 <span class="text-slate-500">Result:</span>
                                                 <span
+                                                    data-sc-summary-result
                                                     class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-bold"
-                                                    :style="totalBackOrder > 0 ? 'background:#fffbeb;color:#b45309;border-color:#fde68a;' : 'background:#ecfdf5;color:#047857;border-color:#a7f3d0;'"
+                                                    style="background:#ecfdf5;color:#047857;border-color:#a7f3d0;"
                                                 >
-                                                    <span class="h-1.5 w-1.5 rounded-full" :style="totalBackOrder > 0 ? 'background:#d97706;' : 'background:#059669;'"></span>
-                                                    <span x-text="totalBackOrder > 0 ? 'Partial Receive' : 'Completed'"></span>
+                                                    <span data-sc-summary-dot class="h-1.5 w-1.5 rounded-full" style="background:#059669;"></span>
+                                                    <span data-sc-summary-text>Completed</span>
                                                 </span>
                                             </div>
-                                        </div>
-                                        <div class="overflow-x-auto">
-                                            <table class="w-full text-sm">
-                                                <thead>
-                                                    <tr class="border-b border-gray-100 text-left text-xs uppercase tracking-wide text-gray-500">
-                                                        <th class="py-2 pr-3 font-medium">Article</th>
-                                                        <th class="py-2 pr-3 text-center font-medium">Ordered</th>
-                                                        <th class="py-2 pr-3 text-center font-medium">Purchaser count</th>
-                                                        <th class="w-24 py-2 pr-3 text-center font-medium">
-                                                            <span class="block">Delivered</span>
-                                                            <span class="block text-[10px] font-normal normal-case text-gray-400">Total arrived</span>
-                                                        </th>
-                                                        <th class="w-24 py-2 pr-3 text-center font-medium">
-                                                            <span class="block">Damaged</span>
-                                                            <span class="block text-[10px] font-normal normal-case text-gray-400">Of delivered</span>
-                                                        </th>
-                                                        <th class="w-24 py-2 pr-3 text-center font-medium">
-                                                            <span class="block">Good</span>
-                                                            <span class="block text-[10px] font-normal normal-case text-gray-400">To inventory</span>
-                                                        </th>
-                                                        <th class="py-2 pr-3 text-center font-medium">
-                                                            <span class="block">Back Order</span>
-                                                            <span class="block text-[10px] font-normal normal-case text-gray-400">Missing + damaged</span>
-                                                        </th>
-                                                        <th class="py-2 font-medium">Damage remarks</th>
-                                                    </tr>
-                                                </thead>
-                                                <tbody class="divide-y divide-gray-100">
-                                                    @foreach($inspectLines as $idx => $line)
-                                                        @php
-                                                            $lineQty = (int) ($line->receiving_report_item_quantity ?? 0);
-                                                            $lineOrdered = $line->receiving_report_item_ordered_qty;
-                                                            $lineDamaged = \App\Support\BackOrders::damagedQty($line);
-                                                            $lineLabel = $inspectLabels[(int) ($line->receiving_report_item_back_order_id ?? 0)] ?? null;
-                                                        @endphp
-                                                        <tr data-single-inspect-row data-ordered="{{ $lineOrdered !== null ? (int) $lineOrdered : '' }}" class="{{ $lineLabel ? 'bg-sky-50/50' : '' }}">
-                                                            <td class="py-2 pr-3 text-gray-800">
-                                                                {{ $line->receiving_report_item_article ?: 'Item' }}
-                                                                @if($lineLabel)
-                                                                    <span class="block text-[11px] font-semibold {{ $lineLabel['new'] ? 'text-violet-700' : 'text-sky-700' }}">{{ $lineLabel['label'] }}{{ filled($line->receiving_report_item_supplier_name ?? null) ? ' · '.$line->receiving_report_item_supplier_name : '' }}</span>
-                                                                @endif
-                                                            </td>
-                                                            <td class="py-2 pr-3 text-center font-medium text-gray-700">{{ $lineOrdered ?? '-' }}</td>
-                                                            <td class="py-2 pr-3 text-center text-xs text-gray-500">{{ $lineQty }} delivered{{ $lineDamaged > 0 ? ' · '.$lineDamaged.' damaged' : '' }}</td>
-                                                            <td class="py-2 pr-3">
-                                                                <input
-                                                                    type="number"
-                                                                    min="0"
-                                                                    @if($lineOrdered !== null) max="{{ (int) $lineOrdered }}" @endif
-                                                                    step="1"
-                                                                    inputmode="numeric"
-                                                                    name="received[{{ $line->receiving_report_item_id }}]"
-                                                                    x-model.number="rows[{{ $idx }}].delivered"
-                                                                    @keydown="if (['e','E','+','-','.'].includes($event.key)) $event.preventDefault()"
-                                                                    @input="clampDelivered(rows[{{ $idx }}], $event.target, false)"
-                                                                    @blur="clampDelivered(rows[{{ $idx }}], $event.target, true)"
-                                                                    value="{{ $lineQty }}"
-                                                                    class="h-9 w-full rounded-lg border border-gray-300 px-2 text-center text-sm"
-                                                                >
-                                                            </td>
-                                                            <td class="py-2 pr-3">
-                                                                <input
-                                                                    type="number"
-                                                                    min="0"
-                                                                    :max="Math.min(maxOrderedOf(rows[{{ $idx }}]), Math.max(0, Number(rows[{{ $idx }}].delivered) || 0))"
-                                                                    step="1"
-                                                                    inputmode="numeric"
-                                                                    name="damaged[{{ $line->receiving_report_item_id }}]"
-                                                                    x-model.number="rows[{{ $idx }}].damaged"
-                                                                    @keydown="if (['e','E','+','-','.'].includes($event.key)) $event.preventDefault()"
-                                                                    @input="clampDamaged(rows[{{ $idx }}], $event.target, false)"
-                                                                    @blur="clampDamaged(rows[{{ $idx }}], $event.target, true)"
-                                                                    value="{{ $lineDamaged }}"
-                                                                    class="h-9 w-full rounded-lg border border-gray-300 px-2 text-center text-sm"
-                                                                >
-                                                                <input type="hidden" name="damaged_units[{{ $line->receiving_report_item_id }}]" :value="(rows[{{ $idx }}].damagedUnits || []).join(',')">
-                                                            </td>
-                                                            <td class="py-2 pr-3 text-center">
-                                                                <span
-                                                                    class="inline-flex min-w-[2.25rem] items-center justify-center rounded-full border px-2 py-0.5 text-xs font-bold tabular-nums"
-                                                                    :style="goodOf(rows[{{ $idx }}]) > 0 ? 'background:#ecfdf5;color:#047857;border-color:#a7f3d0;' : 'background:#f1f5f9;color:#64748b;border-color:#cbd5e1;'"
-                                                                    x-text="goodOf(rows[{{ $idx }}])"
-                                                                ></span>
-                                                            </td>
-                                                            <td class="py-2 pr-3 text-center">
-                                                                <div class="inline-flex flex-wrap items-center justify-center gap-1">
-                                                                    <template x-if="missingOf(rows[{{ $idx }}]) > 0">
-                                                                        <span class="inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold" style="background:#fffbeb;color:#b45309;border-color:#fde68a;" x-text="missingOf(rows[{{ $idx }}]) + ' missing'"></span>
-                                                                    </template>
-                                                                    <template x-if="damagedOf(rows[{{ $idx }}]) > 0">
-                                                                        <span class="inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold" style="background:#fef2f2;color:#b91c1c;border-color:#fecaca;" x-text="damagedOf(rows[{{ $idx }}]) + ' damaged'"></span>
-                                                                    </template>
-                                                                    <template x-if="missingOf(rows[{{ $idx }}]) === 0 && damagedOf(rows[{{ $idx }}]) === 0">
-                                                                        <span class="inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold" style="background:#ecfdf5;color:#047857;border-color:#a7f3d0;">None</span>
-                                                                    </template>
-                                                                </div>
-                                                            </td>
-                                                            <td class="py-2">
-                                                                <input
-                                                                    type="text"
-                                                                    maxlength="500"
-                                                                    name="damaged_remarks[{{ $line->receiving_report_item_id }}]"
-                                                                    value="{{ $line->receiving_report_item_damage_remarks ?? '' }}"
-                                                                    placeholder="e.g. cracked casing"
-                                                                    class="h-9 w-full rounded-lg border border-gray-300 px-3 text-sm"
-                                                                >
-                                                            </td>
-                                                        </tr>
-                                                        <tr x-show="rows[{{ $idx }}].delivered > 0 && rows[{{ $idx }}].delivered <= 10 && (rows[{{ $idx }}].delivered > 1 || (rows[{{ $idx }}].serials && rows[{{ $idx }}].serials.length > 0))" class="bg-slate-50/70">
-                                                            <td colspan="8" class="px-3 py-2">
-                                                                <div class="flex flex-wrap items-center gap-2 text-xs">
-                                                                    <span class="font-semibold text-slate-500">Per-unit condition:</span>
-                                                                    <template x-for="uNum in unitIndices(rows[{{ $idx }}])" :key="'u-' + {{ $line->receiving_report_item_id }} + '-' + uNum">
-                                                                        <button
-                                                                            type="button"
-                                                                            @click="toggleUnitDamaged(rows[{{ $idx }}], uNum)"
-                                                                            class="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition"
-                                                                            :class="isUnitDamaged(rows[{{ $idx }}], uNum) ? 'border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100' : 'border-emerald-200 bg-white text-slate-700 hover:bg-emerald-50'"
-                                                                            title="Click to toggle Good / Damaged"
-                                                                        >
-                                                                            <span class="font-mono text-[11px]" x-text="(rows[{{ $idx }}].serials && rows[{{ $idx }}].serials[uNum - 1]) ? rows[{{ $idx }}].serials[uNum - 1] : ('Unit #' + uNum)"></span>
-                                                                            <span
-                                                                                class="rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none"
-                                                                                :class="isUnitDamaged(rows[{{ $idx }}], uNum) ? 'bg-rose-200/80 text-rose-800' : 'bg-emerald-100 text-emerald-700'"
-                                                                                x-text="isUnitDamaged(rows[{{ $idx }}], uNum) ? 'Damaged' : 'Good'"
-                                                                            ></span>
-                                                                        </button>
-                                                                    </template>
-                                                                </div>
-                                                            </td>
-                                                        </tr>
-                                                    @endforeach
-                                                </tbody>
-                                            </table>
                                         </div>
                                     </div>
                                 @endif
@@ -1322,6 +1177,8 @@
 
                             @include('partials.receiving-report-paper', [
                                 'editable' => false,
+                                'secondCountEditable' => true,
+                                'secondCountRowAttr' => 'data-single-inspect-row',
                                 'allowMultiSupplier' => true,
                                 'signSecondCount' => true,
                                 'hideInlineRemarks' => true,
@@ -1351,7 +1208,7 @@
                             <button type="button" @click="requestCloseSign()" class="rounded-lg px-4 py-2.5 text-sm font-medium text-gray-700 transition hover:text-gray-900">Cancel</button>
                             <button
                                 type="button"
-                                @click="openSingleScConfirm({{ $rr->receiving_report_id }}, @js($rr->receiving_report_form_number ?: 'RR-'.$rr->receiving_report_id), @js($rr->receiving_report_received_from ?: ($rr->supplier_name ?: 'Supplier')), @js($scFundLabel && $scFundLabel !== 'Not chosen' ? $scFundLabel : ''), @js(\App\Support\WorkflowNotifier::recipientName($rr->receiving_report_submitted_by ?? null, 'the Purchaser')), {{ $scIsCa ? 'true' : 'false' }})"
+                                @click="openSingleScConfirm({{ $rr->receiving_report_id }}, @js($rr->receiving_report_form_number ?: 'RR-'.$rr->receiving_report_id), @js($rr->receiving_report_received_from ?: ($rr->supplier_name ?: 'Supplier')), @js($scFundLabel && $scFundLabel !== 'Not chosen' ? $scFundLabel : ''), @js(\App\Support\WorkflowNotifier::recipientName($rr->receiving_report_submitted_by ?? null, 'the Purchaser')), {{ $scIsCa ? 'true' : 'false' }}, {{ !empty($rr->receiving_report_petty_cash_id) ? 'true' : 'false' }}, @js(strtolower(trim((string) ($rr->petty_cash_type ?? 'advance')))))"
                                 class="rounded-lg bg-[#0025cc] px-4 py-2.5 text-sm font-medium text-white transition hover:bg-blue-800"
                             >
                                 Confirm Second Count
@@ -1406,7 +1263,7 @@
                     class="rounded-xl border-2 p-4"
                     :style="(singleScConfirmMeta.missing + singleScConfirmMeta.damaged) > 0
                         ? 'background:#fffbeb;border-color:#f59e0b;'
-                        : (singleScConfirmMeta.needsLiq
+                        : ((singleScConfirmMeta.needsLiq || singleScConfirmMeta.isPettyCash)
                             ? 'background:#eff6ff;border-color:#2563eb;'
                             : 'background:#ecfdf5;border-color:#10b981;')"
                 >
@@ -1416,10 +1273,10 @@
                                 class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-white shadow-sm"
                                 :style="(singleScConfirmMeta.missing + singleScConfirmMeta.damaged) > 0
                                     ? 'background:#d97706;'
-                                    : (singleScConfirmMeta.needsLiq ? 'background:#2563eb;' : 'background:#059669;')"
+                                    : ((singleScConfirmMeta.needsLiq || singleScConfirmMeta.isPettyCash) ? 'background:#2563eb;' : 'background:#059669;')"
                             >
-                                <i data-lucide="check" class="h-4 w-4" x-show="(singleScConfirmMeta.missing + singleScConfirmMeta.damaged) === 0 && !singleScConfirmMeta.needsLiq"></i>
-                                <i data-lucide="file-text" class="h-4 w-4" x-show="(singleScConfirmMeta.missing + singleScConfirmMeta.damaged) === 0 && singleScConfirmMeta.needsLiq"></i>
+                                <i data-lucide="check" class="h-4 w-4" x-show="(singleScConfirmMeta.missing + singleScConfirmMeta.damaged) === 0 && !singleScConfirmMeta.needsLiq && !singleScConfirmMeta.isPettyCash"></i>
+                                <i data-lucide="file-text" class="h-4 w-4" x-show="(singleScConfirmMeta.missing + singleScConfirmMeta.damaged) === 0 && (singleScConfirmMeta.needsLiq || singleScConfirmMeta.isPettyCash)"></i>
                                 <i data-lucide="alert-triangle" class="h-4 w-4" x-show="(singleScConfirmMeta.missing + singleScConfirmMeta.damaged) > 0"></i>
                             </span>
                             <div>
@@ -1427,16 +1284,16 @@
                                     class="text-[10px] font-bold uppercase tracking-wider"
                                     :style="(singleScConfirmMeta.missing + singleScConfirmMeta.damaged) > 0
                                         ? 'color:#b45309;'
-                                        : (singleScConfirmMeta.needsLiq ? 'color:#1d4ed8;' : 'color:#047857;')"
+                                        : ((singleScConfirmMeta.needsLiq || singleScConfirmMeta.isPettyCash) ? 'color:#1d4ed8;' : 'color:#047857;')"
                                 >Inspection Result</p>
                                 <p
                                     class="text-base font-extrabold leading-tight"
                                     :style="(singleScConfirmMeta.missing + singleScConfirmMeta.damaged) > 0
                                         ? 'color:#92400e;'
-                                        : (singleScConfirmMeta.needsLiq ? 'color:#1e3a8a;' : 'color:#065f46;')"
+                                        : ((singleScConfirmMeta.needsLiq || singleScConfirmMeta.isPettyCash) ? 'color:#1e3a8a;' : 'color:#065f46;')"
                                     x-text="(singleScConfirmMeta.missing + singleScConfirmMeta.damaged) > 0
                                         ? 'Partial Receive (Back Order)'
-                                        : (singleScConfirmMeta.needsLiq ? 'Needs Liquidation Report' : 'Completed')"
+                                        : ((singleScConfirmMeta.needsLiq || singleScConfirmMeta.isPettyCash) ? 'Second Count Verified' : 'Completed')"
                                 ></p>
                             </div>
                         </div>
@@ -1444,20 +1301,28 @@
                             class="inline-flex items-center rounded-full px-3 py-1 text-xs font-bold text-white shadow-sm"
                             :style="(singleScConfirmMeta.missing + singleScConfirmMeta.damaged) > 0
                                 ? 'background:#d97706;'
-                                : (singleScConfirmMeta.needsLiq ? 'background:#2563eb;' : 'background:#059669;')"
+                                : ((singleScConfirmMeta.needsLiq || singleScConfirmMeta.isPettyCash) ? 'background:#2563eb;' : 'background:#059669;')"
                             x-text="(singleScConfirmMeta.missing + singleScConfirmMeta.damaged) > 0
                                 ? 'Incomplete'
-                                : (singleScConfirmMeta.needsLiq ? 'For Liquidation' : 'All Good')"
+                                : (singleScConfirmMeta.isPettyCash
+                                    ? 'With Petty Cash Officer'
+                                    : (singleScConfirmMeta.needsLiq ? 'For Liquidation' : 'All Good'))"
                         ></span>
                     </div>
                     <div class="mt-3 flex flex-wrap items-center gap-2 text-xs">
                         <span class="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-white px-2.5 py-1 font-semibold text-emerald-800">
                             Good to inventory: <span class="tabular-nums font-bold" x-text="singleScConfirmMeta.good"></span>
                         </span>
-                        <template x-if="(singleScConfirmMeta.missing + singleScConfirmMeta.damaged) === 0 && singleScConfirmMeta.needsLiq">
+                        <template x-if="(singleScConfirmMeta.missing + singleScConfirmMeta.damaged) === 0 && singleScConfirmMeta.needsLiq && !singleScConfirmMeta.isPettyCash">
                             <span class="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-white px-2.5 py-1 font-semibold text-blue-800">
                                 Cash Advance · Liquidation required next
                             </span>
+                        </template>
+                        <template x-if="(singleScConfirmMeta.missing + singleScConfirmMeta.damaged) === 0 && singleScConfirmMeta.isPettyCash">
+                            <span
+                                class="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-white px-2.5 py-1 font-semibold text-blue-800"
+                                x-text="singleScConfirmMeta.pettyCashType === 'reimbursement' ? 'Reimbursement · With Petty Cash Officer next' : 'Petty Cash · PCO Liquidation next'"
+                            ></span>
                         </template>
                         <template x-if="singleScConfirmMeta.missing > 0">
                             <span class="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-white px-2.5 py-1 font-semibold text-amber-800">
@@ -1479,13 +1344,22 @@
                         <li class="flex items-start gap-2">
                             <i data-lucide="send" class="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#0025cc]"></i>
                             <span>
-                                <span class="font-semibold text-slate-900">Purchaser (<span x-text="singleScConfirmMeta.purchaser"></span>):</span>
+                                <span
+                                    class="font-semibold text-slate-900"
+                                    x-text="(singleScConfirmMeta.missing + singleScConfirmMeta.damaged) === 0 && singleScConfirmMeta.isPettyCash
+                                        ? 'Petty Cash Officer:'
+                                        : ('Purchaser (' + singleScConfirmMeta.purchaser + '):')"
+                                ></span>
                                 <span
                                     x-text="(singleScConfirmMeta.missing + singleScConfirmMeta.damaged) > 0
                                         ? 'Sent back as Incomplete with open Back Order(s) for replacement delivery.'
-                                        : (singleScConfirmMeta.needsLiq
-                                            ? 'Second count verified — returned to Purchaser to file a Liquidation Report before this Cash Advance can close.'
-                                            : 'Marked Completed and returned to Purchaser records (no Liquidation required).')"
+                                        : (singleScConfirmMeta.isPettyCash
+                                            ? (singleScConfirmMeta.pettyCashType === 'reimbursement'
+                                                ? 'Second count verified — ready for Petty Cash Officer to process reimbursement & liquidation.'
+                                                : 'Second count verified — ready for Petty Cash Officer to liquidate and submit to Accounting.')
+                                            : (singleScConfirmMeta.needsLiq
+                                                ? 'Second count verified — returned to Purchaser to file a Liquidation Report before this Cash Advance can close.'
+                                                : 'Marked Completed and returned to Purchaser records (no Liquidation required).'))"
                                 ></span>
                             </span>
                         </li>
@@ -1813,10 +1687,10 @@
         x-show="batchScOpen"
         x-cloak
         class="fixed inset-0 z-50 overflow-y-auto"
-        @keydown.escape.window="if (batchScConfirmOpen) { batchScConfirmOpen = false; } else if (batchScOpen) { batchScOpen = false; }"
+        @keydown.escape.window="if (batchScConfirmOpen) { batchScConfirmOpen = false; } else if (batchScOpen) { closeSignConfirm ? cancelCloseSign() : requestCloseBatchSc(); }"
     >
-        <div class="fixed inset-0 bg-black/45" @click="batchScOpen = false"></div>
-        <div class="relative flex min-h-full items-start justify-center p-4 sm:p-6" @click="batchScOpen = false">
+        <div class="fixed inset-0 bg-black/45" @click="requestCloseBatchSc()"></div>
+        <div class="relative flex min-h-full items-start justify-center p-4 sm:p-6" @click="requestCloseBatchSc()">
             <div @click.stop class="relative my-auto w-full max-w-5xl overflow-hidden rounded-2xl bg-white shadow-2xl">
                 <div class="flex items-center justify-between gap-3 border-b border-slate-100 px-6 py-4">
                     <div class="flex items-center gap-3">
@@ -1830,7 +1704,7 @@
                     </div>
                     <button
                         type="button"
-                        @click="batchScOpen = false"
+                        @click="requestCloseBatchSc()"
                         class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
                         aria-label="Close"
                     >
@@ -1886,8 +1760,10 @@
                     method="POST"
                     action="{{ route('receiving.rr.batch-second-count') }}"
                     enctype="multipart/form-data"
-                    @click="setTimeout(() => syncBatchScSignatures(), 60)"
-                    @change="setTimeout(() => syncBatchScSignatures(), 60)"
+                    @input="if ($event.isTrusted) batchScDirty = true"
+                    @pointerup="if ($event.isTrusted && $event.target && $event.target.tagName === 'CANVAS') batchScDirty = true"
+                    @click="if ($event.isTrusted && $event.target && $event.target.closest && ($event.target.closest('#roSigSlot-batch button') || $event.target.closest('button[title=\\'Remove photo\\']'))) batchScDirty = true; setTimeout(() => syncBatchScSignatures(), 60)"
+                    @change="if ($event.isTrusted) batchScDirty = true; setTimeout(() => syncBatchScSignatures(), 60)"
                 >
                     @csrf
                     <input type="hidden" name="return_url" data-ro-return-url value="{{ request()->fullUrl() }}">
@@ -2042,177 +1918,47 @@
                                                     </span>
                                                 @endif
                                             </div>
+                                            @php
+                                                $bIsPettyCash = ! empty($batchRr->receiving_report_petty_cash_id);
+                                                $bNeedsLiq = $bIsPettyCash || \App\Support\ProcurementPaymentPath::requiresLiquidation(
+                                                    $batchRr->authority_purchase_payment_path ?? ($batchRr->request_check_funding_type ?? null)
+                                                );
+                                            @endphp
                                             <div
-                                                class="mt-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm shadow-slate-900/5"
-                                                x-data="{
-                                                    rows: @js($bInspectInitRows),
-                                                    maxOrderedOf(r) {
-                                                        if (r.ordered === null || r.ordered === '' || typeof r.ordered === 'undefined') return 999999;
-                                                        return Math.max(0, Math.floor(Number(r.ordered) || 0));
-                                                    },
-                                                    clampDelivered(r, el, finalize = false) {
-                                                        const raw = el ? String(el.value ?? '').trim() : String(r.delivered ?? '').trim();
-                                                        if (raw === '' && !finalize) {
-                                                            r.delivered = 0;
-                                                            if (Number(r.damaged) > 0) r.damaged = 0;
-                                                            this.syncUnitsFromCount(r);
-                                                            return;
-                                                        }
-                                                        const maxOrd = this.maxOrderedOf(r);
-                                                        let val = Math.floor(Number(raw));
-                                                        if (!Number.isFinite(val) || val < 0) val = 0;
-                                                        if (val > maxOrd) val = maxOrd;
-                                                        r.delivered = val;
-                                                        if (el && el.value !== String(val)) el.value = String(val);
-                                                        let dmg = Math.floor(Number(r.damaged) || 0);
-                                                        if (dmg < 0) dmg = 0;
-                                                        if (dmg > val) r.damaged = val;
-                                                        this.syncUnitsFromCount(r);
-                                                    },
-                                                    clampDamaged(r, el, finalize = false) {
-                                                        const raw = el ? String(el.value ?? '').trim() : String(r.damaged ?? '').trim();
-                                                        if (raw === '' && !finalize) {
-                                                            r.damaged = 0;
-                                                            this.syncUnitsFromCount(r);
-                                                            return;
-                                                        }
-                                                        const maxDmg = Math.min(this.maxOrderedOf(r), Math.max(0, Math.floor(Number(r.delivered) || 0)));
-                                                        let val = Math.floor(Number(raw));
-                                                        if (!Number.isFinite(val) || val < 0) val = 0;
-                                                        if (val > maxDmg) val = maxDmg;
-                                                        r.damaged = val;
-                                                        if (el && el.value !== String(val)) el.value = String(val);
-                                                        this.syncUnitsFromCount(r);
-                                                    },
-                                                    goodOf(r) { const d = Math.max(0, Number(r.delivered) || 0); const b = Math.max(0, Math.min(d, Number(r.damaged) || 0)); return Math.max(0, d - b); },
-                                                    missingOf(r) { if (r.ordered === null || r.ordered === '') return 0; return Math.max(0, (Math.max(0, Number(r.ordered) || 0)) - (Math.max(0, Number(r.delivered) || 0))); },
-                                                    damagedOf(r) { const d = Math.max(0, Number(r.delivered) || 0); return Math.max(0, Math.min(d, Number(r.damaged) || 0)); },
-                                                    isUnitDamaged(r, unitNum) { return Array.isArray(r.damagedUnits) && r.damagedUnits.includes(unitNum); },
-                                                    toggleUnitDamaged(r, unitNum) {
-                                                        if (!Array.isArray(r.damagedUnits)) r.damagedUnits = [];
-                                                        const idx = r.damagedUnits.indexOf(unitNum);
-                                                        if (idx >= 0) r.damagedUnits.splice(idx, 1);
-                                                        else r.damagedUnits.push(unitNum);
-                                                        r.damagedUnits.sort((a, b) => a - b);
-                                                        r.damaged = r.damagedUnits.length;
-                                                    },
-                                                    syncUnitsFromCount(r) {
-                                                        const d = Math.max(0, Number(r.delivered) || 0);
-                                                        const target = Math.max(0, Math.min(d, Number(r.damaged) || 0));
-                                                        if (!Array.isArray(r.damagedUnits)) r.damagedUnits = [];
-                                                        r.damagedUnits = r.damagedUnits.filter((n) => n >= 1 && n <= d).sort((a, b) => a - b);
-                                                        while (r.damagedUnits.length > target) r.damagedUnits.pop();
-                                                        for (let u = 1; u <= d && r.damagedUnits.length < target; u++) {
-                                                            if (!r.damagedUnits.includes(u)) r.damagedUnits.push(u);
-                                                        }
-                                                        r.damagedUnits.sort((a, b) => a - b);
-                                                    },
-                                                    unitIndices(r) { const d = Math.max(0, Math.min(10, Number(r.delivered) || 0)); return Array.from({ length: d }, (_, i) => i + 1); },
-                                                    get totalBackOrder() { return this.rows.reduce((s, r) => s + this.missingOf(r) + this.damagedOf(r), 0); }
-                                                }"
+                                                data-sc-summary="{{ $batchRr->receiving_report_id }}"
+                                                data-sc-ok-label="{{ $bNeedsLiq ? 'Second Count Verified' : 'Completed' }}"
+                                                data-sc-ok-tone="{{ $bNeedsLiq ? 'blue' : 'green' }}"
+                                                class="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm shadow-slate-900/5"
                                             >
-                                                <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-                                                    <div>
-                                                        <p class="text-sm font-semibold text-gray-800">Item inspection · second verification</p>
+                                                <div class="min-w-0">
+                                                    <p class="text-sm font-semibold text-gray-800">Second count verification</p>
+                                                    <p class="text-xs text-slate-500">
+                                                        Edit <span class="font-semibold text-slate-700">REC.</span>, <span class="font-semibold text-slate-700">DMG.</span>, <span class="font-semibold text-slate-700">Serial No.</span>, or click <span class="font-semibold text-emerald-700">Good</span> / <span class="font-semibold text-rose-700">Damaged</span> directly on the Receiving Report below.
                                                         @if($bVerifiedCount > 0)
-                                                            <p class="text-xs text-gray-500">{{ $bVerifiedCount }} row{{ $bVerifiedCount === 1 ? ' was' : 's were' }} already verified earlier and {{ $bVerifiedCount === 1 ? 'is' : 'are' }} not shown.</p>
+                                                            <span class="text-slate-400">({{ $bVerifiedCount }} verified {{ $bVerifiedCount === 1 ? 'row is' : 'rows are' }} locked.)</span>
                                                         @endif
+                                                    </p>
+                                                </div>
+                                                <div class="flex flex-wrap items-center gap-3 text-xs">
+                                                    <div class="inline-flex items-center gap-1.5">
+                                                        <span class="text-slate-500">Good to inventory:</span>
+                                                        <span data-sc-summary-good class="inline-flex min-w-[1.75rem] items-center justify-center rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-bold tabular-nums text-emerald-700">0</span>
                                                     </div>
-                                                    <div class="inline-flex items-center gap-1.5 text-xs">
+                                                    <div class="inline-flex items-center gap-1.5">
+                                                        <span class="text-slate-500">Back Order:</span>
+                                                        <span data-sc-summary-bo class="font-semibold text-emerald-700">None</span>
+                                                    </div>
+                                                    <div class="inline-flex items-center gap-1.5">
                                                         <span class="text-slate-500">Result:</span>
                                                         <span
+                                                            data-sc-summary-result
                                                             class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-bold"
-                                                            :style="totalBackOrder > 0 ? 'background:#fffbeb;color:#b45309;border-color:#fde68a;' : 'background:#ecfdf5;color:#047857;border-color:#a7f3d0;'"
+                                                            style="background:#ecfdf5;color:#047857;border-color:#a7f3d0;"
                                                         >
-                                                            <span class="h-1.5 w-1.5 rounded-full" :style="totalBackOrder > 0 ? 'background:#d97706;' : 'background:#059669;'"></span>
-                                                            <span x-text="totalBackOrder > 0 ? 'Partial Receive' : 'Completed'"></span>
+                                                            <span data-sc-summary-dot class="h-1.5 w-1.5 rounded-full" style="background:#059669;"></span>
+                                                            <span data-sc-summary-text>Completed</span>
                                                         </span>
                                                     </div>
-                                                </div>
-                                                <div class="overflow-x-auto">
-                                                    <table class="w-full text-sm">
-                                                        <thead>
-                                                            <tr class="border-b border-gray-100 text-left text-xs uppercase tracking-wide text-gray-500">
-                                                                <th class="py-2 pr-3 font-medium">Article</th>
-                                                                <th class="py-2 pr-3 text-center font-medium">Ordered</th>
-                                                                <th class="py-2 pr-3 text-center font-medium">Purchaser count</th>
-                                                                <th class="w-24 py-2 pr-3 text-center font-medium"><span class="block">Delivered</span><span class="block text-[10px] font-normal normal-case text-gray-400">Total arrived</span></th>
-                                                                <th class="w-24 py-2 pr-3 text-center font-medium"><span class="block">Damaged</span><span class="block text-[10px] font-normal normal-case text-gray-400">Of delivered</span></th>
-                                                                <th class="w-24 py-2 pr-3 text-center font-medium"><span class="block">Good</span><span class="block text-[10px] font-normal normal-case text-gray-400">To inventory</span></th>
-                                                                <th class="py-2 pr-3 text-center font-medium"><span class="block">Back Order</span><span class="block text-[10px] font-normal normal-case text-gray-400">Missing + damaged</span></th>
-                                                                <th class="py-2 font-medium">Damage remarks</th>
-                                                            </tr>
-                                                        </thead>
-                                                        <tbody class="divide-y divide-gray-100">
-                                                            @foreach($bInspectLines as $bIdx => $bLine)
-                                                                @php
-                                                                    $bLineQty = (int) ($bLine->receiving_report_item_quantity ?? 0);
-                                                                    $bLineOrd = $bLine->receiving_report_item_ordered_qty;
-                                                                    $bLineDmg = \App\Support\BackOrders::damagedQty($bLine);
-                                                                    $bLineLabel = $bInspectLabels[(int) ($bLine->receiving_report_item_back_order_id ?? 0)] ?? null;
-                                                                @endphp
-                                                                <tr data-batch-inspect-row data-ordered="{{ $bLineOrd !== null ? (int) $bLineOrd : '' }}" class="{{ $bLineLabel ? 'bg-sky-50/50' : '' }}">
-                                                                    <td class="py-2 pr-3 text-gray-800">
-                                                                        {{ $bLine->receiving_report_item_article ?: 'Item' }}
-                                                                        @if($bLineLabel)
-                                                                            <span class="block text-[11px] font-semibold {{ $bLineLabel['new'] ? 'text-violet-700' : 'text-sky-700' }}">{{ $bLineLabel['label'] }}{{ filled($bLine->receiving_report_item_supplier_name ?? null) ? ' · '.$bLine->receiving_report_item_supplier_name : '' }}</span>
-                                                                        @endif
-                                                                    </td>
-                                                                    <td class="py-2 pr-3 text-center font-medium text-gray-700">{{ $bLineOrd ?? '-' }}</td>
-                                                                    <td class="py-2 pr-3 text-center text-xs text-gray-500">{{ $bLineQty }} delivered{{ $bLineDmg > 0 ? ' · '.$bLineDmg.' damaged' : '' }}</td>
-                                                                    <td class="py-2 pr-3">
-                                                                        <input type="number" min="0" @if($bLineOrd !== null) max="{{ (int) $bLineOrd }}" @endif step="1" inputmode="numeric" name="received[{{ $bLine->receiving_report_item_id }}]" x-model.number="rows[{{ $bIdx }}].delivered" @keydown="if (['e','E','+','-','.'].includes($event.key)) $event.preventDefault()" @input="clampDelivered(rows[{{ $bIdx }}], $event.target, false)" @blur="clampDelivered(rows[{{ $bIdx }}], $event.target, true)" value="{{ $bLineQty }}" class="h-9 w-full rounded-lg border border-gray-300 px-2 text-center text-sm">
-                                                                    </td>
-                                                                    <td class="py-2 pr-3">
-                                                                        <input type="number" min="0" :max="Math.min(maxOrderedOf(rows[{{ $bIdx }}]), Math.max(0, Number(rows[{{ $bIdx }}].delivered) || 0))" step="1" inputmode="numeric" name="damaged[{{ $bLine->receiving_report_item_id }}]" x-model.number="rows[{{ $bIdx }}].damaged" @keydown="if (['e','E','+','-','.'].includes($event.key)) $event.preventDefault()" @input="clampDamaged(rows[{{ $bIdx }}], $event.target, false)" @blur="clampDamaged(rows[{{ $bIdx }}], $event.target, true)" value="{{ $bLineDmg }}" class="h-9 w-full rounded-lg border border-gray-300 px-2 text-center text-sm">
-                                                                        <input type="hidden" name="damaged_units[{{ $bLine->receiving_report_item_id }}]" :value="(rows[{{ $bIdx }}].damagedUnits || []).join(',')">
-                                                                    </td>
-                                                                    <td class="py-2 pr-3 text-center">
-                                                                        <span class="inline-flex min-w-[2.25rem] items-center justify-center rounded-full border px-2 py-0.5 text-xs font-bold tabular-nums" :style="goodOf(rows[{{ $bIdx }}]) > 0 ? 'background:#ecfdf5;color:#047857;border-color:#a7f3d0;' : 'background:#f1f5f9;color:#64748b;border-color:#cbd5e1;'" x-text="goodOf(rows[{{ $bIdx }}])"></span>
-                                                                    </td>
-                                                                    <td class="py-2 pr-3 text-center">
-                                                                        <div class="inline-flex flex-wrap items-center justify-center gap-1">
-                                                                            <template x-if="missingOf(rows[{{ $bIdx }}]) > 0">
-                                                                                <span class="inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold" style="background:#fffbeb;color:#b45309;border-color:#fde68a;" x-text="missingOf(rows[{{ $bIdx }}]) + ' missing'"></span>
-                                                                            </template>
-                                                                            <template x-if="damagedOf(rows[{{ $bIdx }}]) > 0">
-                                                                                <span class="inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold" style="background:#fef2f2;color:#b91c1c;border-color:#fecaca;" x-text="damagedOf(rows[{{ $bIdx }}]) + ' damaged'"></span>
-                                                                            </template>
-                                                                            <template x-if="missingOf(rows[{{ $bIdx }}]) === 0 && damagedOf(rows[{{ $bIdx }}]) === 0">
-                                                                                <span class="inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold" style="background:#ecfdf5;color:#047857;border-color:#a7f3d0;">None</span>
-                                                                            </template>
-                                                                        </div>
-                                                                    </td>
-                                                                    <td class="py-2">
-                                                                        <input type="text" maxlength="500" name="damaged_remarks[{{ $bLine->receiving_report_item_id }}]" value="{{ $bLine->receiving_report_item_damage_remarks ?? '' }}" placeholder="e.g. cracked casing" class="h-9 w-full rounded-lg border border-gray-300 px-3 text-sm">
-                                                                    </td>
-                                                                </tr>
-                                                                <tr x-show="rows[{{ $bIdx }}].delivered > 0 && rows[{{ $bIdx }}].delivered <= 10 && (rows[{{ $bIdx }}].delivered > 1 || (rows[{{ $bIdx }}].serials && rows[{{ $bIdx }}].serials.length > 0))" class="bg-slate-50/70">
-                                                                    <td colspan="8" class="px-3 py-2">
-                                                                        <div class="flex flex-wrap items-center gap-2 text-xs">
-                                                                            <span class="font-semibold text-slate-500">Per-unit condition:</span>
-                                                                            <template x-for="uNum in unitIndices(rows[{{ $bIdx }}])" :key="'bu-' + {{ $bLine->receiving_report_item_id }} + '-' + uNum">
-                                                                                <button
-                                                                                    type="button"
-                                                                                    @click="toggleUnitDamaged(rows[{{ $bIdx }}], uNum)"
-                                                                                    class="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition"
-                                                                                    :class="isUnitDamaged(rows[{{ $bIdx }}], uNum) ? 'border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100' : 'border-emerald-200 bg-white text-slate-700 hover:bg-emerald-50'"
-                                                                                    title="Click to toggle Good / Damaged"
-                                                                                >
-                                                                                    <span class="font-mono text-[11px]" x-text="(rows[{{ $bIdx }}].serials && rows[{{ $bIdx }}].serials[uNum - 1]) ? rows[{{ $bIdx }}].serials[uNum - 1] : ('Unit #' + uNum)"></span>
-                                                                                    <span
-                                                                                        class="rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none"
-                                                                                        :class="isUnitDamaged(rows[{{ $bIdx }}], uNum) ? 'bg-rose-200/80 text-rose-800' : 'bg-emerald-100 text-emerald-700'"
-                                                                                        x-text="isUnitDamaged(rows[{{ $bIdx }}], uNum) ? 'Damaged' : 'Good'"
-                                                                                    ></span>
-                                                                                </button>
-                                                                            </template>
-                                                                        </div>
-                                                                    </td>
-                                                                </tr>
-                                                            @endforeach
-                                                        </tbody>
-                                                    </table>
                                                 </div>
                                             </div>
                                         @endif
@@ -2220,6 +1966,8 @@
 
                                     @include('partials.receiving-report-paper', [
                                         'editable' => false,
+                                        'secondCountEditable' => true,
+                                        'secondCountRowAttr' => 'data-batch-inspect-row',
                                         'allowMultiSupplier' => true,
                                         'signSecondCount' => true,
                                         'hideInlineRemarks' => true,
@@ -2249,7 +1997,7 @@
                     </div>
 
                     <div class="flex items-center justify-end gap-2.5 border-t border-slate-200 bg-white px-6 py-4">
-                        <button type="button" @click="batchScOpen = false" class="rounded-lg px-4 py-2 text-sm font-medium text-slate-600 transition hover:text-slate-900">Cancel</button>
+                        <button type="button" @click="requestCloseBatchSc()" class="rounded-lg px-4 py-2 text-sm font-medium text-slate-600 transition hover:text-slate-900">Cancel</button>
                         <button
                             type="button"
                             @click="openBatchScConfirm()"

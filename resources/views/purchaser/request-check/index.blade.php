@@ -967,13 +967,14 @@
                                         <button
                                             type="button"
                                             @click="openView({{ $rfc->request_check_id }})"
-                                            class="relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition hover:opacity-90"
+                                            class="relative inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3 text-xs font-semibold transition hover:opacity-90"
                                             style="background:#0025cc;color:#ffffff;"
                                             data-tip="Create RR (after items are delivered)"
                                             data-tip-place="above"
                                             aria-label="Create RR (after items are delivered)"
                                         >
-                                            <i data-lucide="file-plus-2" class="h-4 w-4"></i>
+                                            <i data-lucide="file-plus-2" class="h-3.5 w-3.5"></i>
+                                            <span>Create RR</span>
                                             <span class="pointer-events-none absolute -right-0.5 -top-0.5 flex h-2.5 w-2.5">
                                                 <span class="absolute inline-flex h-full w-full animate-ping rounded-full opacity-75" style="background:#f59e0b;"></span>
                                                 <span class="relative inline-flex h-2.5 w-2.5 rounded-full ring-2 ring-white" style="background:#d97706;"></span>

@@ -3,8 +3,8 @@
         openModal: {{ ($errors->any() && old('items.0.item_name') !== null) ? "'create'" : 'null' }},
         discardConfirmOpen: false,
         formInitial: '',
-        form: { id: null, name: '', status: 'Active' },
-        rows: [{ name: '', status: 'Active' }],
+        form: { id: null, name: '', category_id: '', status: 'Active' },
+        rows: [{ name: '', category_id: '', status: 'Active' }],
         deleteTarget: { id: null, name: '' },
         maxRows: 20,
         isFormDirty() {
@@ -31,15 +31,15 @@
             this.openModal = null;
         },
         openCreate() {
-            this.form = { id: null, name: '', status: 'Active' };
-            this.rows = [{ name: '', status: 'Active' }];
+            this.form = { id: null, name: '', category_id: '', status: 'Active' };
+            this.rows = [{ name: '', category_id: '', status: 'Active' }];
             this.discardConfirmOpen = false;
             this.openModal = 'create';
             this.$nextTick(() => window.lucide && window.lucide.createIcons());
         },
         addRow() {
             if (this.rows.length >= this.maxRows) return;
-            this.rows.push({ name: '', status: 'Active' });
+            this.rows.push({ name: '', category_id: '', status: 'Active' });
             this.$nextTick(() => window.lucide && window.lucide.createIcons());
         },
         removeRow(index) {
@@ -47,7 +47,7 @@
             this.rows.splice(index, 1);
         },
         openEdit(record) {
-            this.form = { id: record.id, name: record.name, status: record.status };
+            this.form = { id: record.id, name: record.name, category_id: record.category_id ? String(record.category_id) : '', status: record.status };
             this.formInitial = JSON.stringify(this.form);
             this.discardConfirmOpen = false;
             this.openModal = 'edit';
@@ -170,6 +170,7 @@
                 <thead class="bg-gray-50/70">
                     <tr class="border-b border-gray-100">
                         <th class="px-5 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">Item Name</th>
+                        <th class="px-5 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">Classification</th>
                         <th class="px-5 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">Times Used</th>
                         <th class="px-5 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">Status</th>
                         <th class="px-5 py-3 text-center text-xs font-medium uppercase tracking-wide text-gray-500">Actions</th>
@@ -186,6 +187,13 @@
                                     </div>
                                     <p class="font-semibold text-gray-900">{{ $item->item_name }}</p>
                                 </div>
+                            </td>
+                            <td class="px-5 py-4">
+                                @if(!empty($item->equipment_category_name))
+                                    <span class="inline-flex rounded-full bg-blue-50 px-2.5 py-1 text-xs font-medium text-[#0025cc]">{{ $item->equipment_category_name }}</span>
+                                @else
+                                    <span class="text-xs text-gray-400">—</span>
+                                @endif
                             </td>
                             <td class="px-5 py-4 text-gray-600">
                                 {{ number_format((int) ($item->usage_count ?? 0)) }}
@@ -206,7 +214,7 @@
                                             title="In use — cannot edit"
                                             class="inline-flex h-9 w-9 cursor-not-allowed items-center justify-center rounded-lg bg-slate-200 text-slate-400"
                                         @else
-                                            @click="openEdit({ id: {{ $item->item_id }}, name: @js($item->item_name), status: @js($item->item_status) })"
+                                            @click="openEdit({ id: {{ $item->item_id }}, name: @js($item->item_name), category_id: {{ !empty($item->item_category_id) ? (int) $item->item_category_id : 'null' }}, status: @js($item->item_status) })"
                                             class="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-[#0025cc] text-white transition hover:bg-[#001db3]"
                                             title="Edit"
                                             aria-label="Edit"
@@ -235,7 +243,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="4" class="px-6 py-16 text-center">
+                            <td colspan="5" class="px-6 py-16 text-center">
                                 <div class="mx-auto flex h-12 w-12 items-center justify-center rounded-xl border border-gray-200 bg-gray-50 text-gray-400">
                                     <i data-lucide="package" class="h-5 w-5"></i>
                                 </div>
@@ -309,10 +317,19 @@
                                             <i data-lucide="trash-2" class="h-3.5 w-3.5"></i>
                                         </button>
                                     </div>
-                                    <div class="grid gap-3 sm:grid-cols-[1fr_8rem]">
+                                    <div class="grid gap-3 sm:grid-cols-[1fr_12rem_7.5rem]">
                                         <div>
                                             <label class="mb-1 block text-xs font-medium text-gray-600">Item Name <span class="text-red-500">*</span></label>
                                             <input type="text" :name="`items[${index}][item_name]`" x-model="row.name" required maxlength="255" placeholder="Enter item name" class="box-border h-10 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-800 outline-none transition placeholder:text-gray-400 focus:border-gray-300">
+                                        </div>
+                                        <div>
+                                            <label class="mb-1 block text-xs font-medium text-gray-600">Classification</label>
+                                            <select :name="`items[${index}][item_category_id]`" x-model="row.category_id" class="box-border h-10 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-800 outline-none transition focus:border-gray-300">
+                                                <option value="">None</option>
+                                                @foreach(($parentCategories ?? collect()) as $pCat)
+                                                    <option value="{{ $pCat->equipment_category_id }}">{{ $pCat->equipment_category_name }}</option>
+                                                @endforeach
+                                            </select>
                                         </div>
                                         <div>
                                             <label class="mb-1 block text-xs font-medium text-gray-600">Status <span class="text-red-500">*</span></label>
@@ -344,6 +361,15 @@
                             <div>
                                 <label class="mb-1.5 block text-xs font-medium text-gray-600">Item Name <span class="text-red-500">*</span></label>
                                 <input type="text" name="item_name" x-model="form.name" required maxlength="255" placeholder="Enter item name" class="box-border h-10 w-full rounded-lg border border-gray-200 bg-gray-50 px-3 text-sm text-gray-800 outline-none transition placeholder:text-gray-400 focus:border-gray-300 focus:bg-white">
+                            </div>
+                            <div>
+                                <label class="mb-1.5 block text-xs font-medium text-gray-600">Classification</label>
+                                <select name="item_category_id" x-model="form.category_id" class="box-border h-10 w-full rounded-lg border border-gray-200 bg-gray-50 px-3 text-sm text-gray-800 outline-none transition focus:border-gray-300 focus:bg-white">
+                                    <option value="">None</option>
+                                    @foreach(($parentCategories ?? collect()) as $pCat)
+                                        <option value="{{ $pCat->equipment_category_id }}">{{ $pCat->equipment_category_name }}</option>
+                                    @endforeach
+                                </select>
                             </div>
                             <div>
                                 <label class="mb-1.5 block text-xs font-medium text-gray-600">Status <span class="text-red-500">*</span></label>

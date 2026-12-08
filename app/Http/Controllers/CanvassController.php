@@ -310,6 +310,7 @@ class CanvassController extends Controller
         $selectedPrId = null;
         $selectedPurchaseRequestId = null;
         $selectedPurchaseRequestNumber = null;
+        $selectedPurchaseRequestNotes = null;
 
         if ($purchaseRequestId > 0 && Schema::hasTable('purchase_requests_table')) {
             $prRec = DB::table('purchase_requests_table')
@@ -320,6 +321,7 @@ class CanvassController extends Controller
             if ($prRec) {
                 $selectedPurchaseRequestId = (int) $prRec->pr_id;
                 $selectedPurchaseRequestNumber = (string) $prRec->pr_number;
+                $selectedPurchaseRequestNotes = trim((string) ($prRec->pr_review_notes ?? '')) ?: null;
                 $initialPurpose = (string) ($prRec->pr_purpose ?? '');
                 $initialUrgency = RisWorkflow::normalizeUrgency($prRec->pr_urgency ?? null);
 
@@ -332,16 +334,12 @@ class CanvassController extends Controller
                     if ($name === '') {
                         continue;
                     }
-                    $matchedItem = $catalogs['items']->first(
-                        fn ($it) => mb_strtolower(trim((string) $it->item_name)) === mb_strtolower($name)
-                    );
-                    $unitStr = mb_strtolower(trim((string) ($prItem->unit ?? '')));
-                    $matchedUom = $unitStr !== ''
-                        ? $catalogs['uoms']->first(fn ($u) => mb_strtolower(trim((string) ($u->uom_name ?? ''))) === $unitStr)
-                        : null;
+                    $matchedItem = $this->ensureCatalogItem($name, $catalogs);
+                    $unitRaw = trim((string) ($prItem->unit ?? '')) ?: 'pcs';
+                    $matchedUom = $this->ensureCatalogUom($unitRaw, $catalogs);
                     $initialItems[] = [
                         'item_id' => $matchedItem ? (string) $matchedItem->item_id : '',
-                        'item_name' => $name,
+                        'item_name' => $matchedItem ? (string) $matchedItem->item_name : $name,
                         'uom_id' => $matchedUom ? (string) $matchedUom->uom_id : '',
                         'quantity' => max(1, (int) ($prItem->quantity ?? 1)),
                         'collapsed' => false,
@@ -397,6 +395,7 @@ class CanvassController extends Controller
             'pettyCashLimit' => \App\Support\PettyCashSettings::limit(),
             'linkedPurchaseRequestId' => (int) old('canvass_purchase_request_id', $selectedPurchaseRequestId ?? 0) ?: null,
             'linkedPurchaseRequestNumber' => $selectedPurchaseRequestNumber,
+            'linkedPurchaseRequestNotes' => $selectedPurchaseRequestNotes,
             'initialState' => [
                 'procurement_request_id' => (string) old('canvass_procurement_request_id', $selectedPrId ? (string) $selectedPrId : ''),
                 'purpose' => (string) old('canvass_purpose', $initialPurpose),
@@ -413,6 +412,11 @@ class CanvassController extends Controller
 
         $action = $request->input('save_action') === 'draft' ? 'draft' : 'submit';
         $payload = $this->validateAndNormalize($request, $action === 'submit', 0, 0);
+
+        $purchaseRequestId = (int) $request->input('canvass_purchase_request_id', 0) ?: null;
+        if ($purchaseRequestId) {
+            $payload = $this->enforcePurchaseRequestScope($purchaseRequestId, $payload);
+        }
 
         $canvassId = DB::transaction(function () use ($payload, $action, $request) {
             $now = now();
@@ -617,14 +621,28 @@ class CanvassController extends Controller
             unset($oldItem);
         }
 
+        $editPrId = (int) old('canvass_purchase_request_id', (int) ($canvass->canvass_purchase_request_id ?? 0)) ?: null;
+        $editPrNumber = null;
+        $editPrNotes = null;
+        if ($editPrId && Schema::hasTable('purchase_requests_table')) {
+            $editPrRow = DB::table('purchase_requests_table')
+                ->where('pr_id', $editPrId)
+                ->first(['pr_number', 'pr_review_notes']);
+            if ($editPrRow) {
+                $editPrNumber = (string) ($editPrRow->pr_number ?? '');
+                $editPrNotes = trim((string) ($editPrRow->pr_review_notes ?? '')) ?: null;
+            }
+        }
+
         return view('purchaser.canvass.form', array_merge($catalogs, [
             'mode' => 'edit',
             'canvass' => $canvass,
             'attachments' => $loaded['attachments'],
             'savedSignatures' => $savedSignatures,
             'pettyCashLimit' => \App\Support\PettyCashSettings::limit(),
-            'linkedPurchaseRequestId' => (int) old('canvass_purchase_request_id', $selectedPurchaseRequestId ?? 0) ?: null,
-            'linkedPurchaseRequestNumber' => $selectedPurchaseRequestNumber,
+            'linkedPurchaseRequestId' => $editPrId,
+            'linkedPurchaseRequestNumber' => $editPrNumber,
+            'linkedPurchaseRequestNotes' => $editPrNotes,
             'initialState' => [
                 'procurement_request_id' => (string) old(
                     'canvass_procurement_request_id',
@@ -661,6 +679,11 @@ class CanvassController extends Controller
 
         $action = $request->input('save_action') === 'draft' ? 'draft' : 'submit';
         $payload = $this->validateAndNormalize($request, $action === 'submit', $existingAttCount, $existingAttBytes);
+
+        $linkedPrId = (int) ($canvass->canvass_purchase_request_id ?? 0);
+        if ($linkedPrId > 0) {
+            $payload = $this->enforcePurchaseRequestScope($linkedPrId, $payload);
+        }
 
         if ($action === 'submit'
             && (string) $canvass->canvass_status === CanvassWorkflow::STATUS_RETURNED
@@ -926,6 +949,148 @@ class CanvassController extends Controller
         if ($ownerId > 0 && $ownerId !== (int) Auth::id()) {
             abort(403, 'You do not have access to this canvass.');
         }
+    }
+
+    private function ensureCatalogItem(string $rawName, ?array &$catalogs = null): ?object
+    {
+        $name = trim(preg_replace('/\s+/u', ' ', $rawName) ?? '');
+        if ($name === '' || ! Schema::hasTable('items_table')) {
+            return null;
+        }
+        $lower = mb_strtolower($name);
+        if ($catalogs !== null && isset($catalogs['items'])) {
+            $found = $catalogs['items']->first(
+                fn ($it) => mb_strtolower(trim((string) $it->item_name)) === $lower
+            );
+            if ($found) {
+                return $found;
+            }
+        }
+
+        $existing = DB::table('items_table')
+            ->whereRaw('LOWER(item_name) = ?', [$lower])
+            ->first(['item_id', 'item_name', 'item_status']);
+
+        $now = now();
+        if ($existing) {
+            if (($existing->item_status ?? '') !== 'Active') {
+                DB::table('items_table')
+                    ->where('item_id', $existing->item_id)
+                    ->update(['item_status' => 'Active', 'item_updated_at' => $now]);
+            }
+            $entry = (object) ['item_id' => (int) $existing->item_id, 'item_name' => (string) $existing->item_name];
+        } else {
+            $id = DB::table('items_table')->insertGetId([
+                'item_name' => $name,
+                'item_status' => 'Active',
+                'item_created_at' => $now,
+                'item_updated_at' => $now,
+            ]);
+            $entry = (object) ['item_id' => (int) $id, 'item_name' => $name];
+        }
+
+        if ($catalogs !== null && isset($catalogs['items'])) {
+            $catalogs['items']->push($entry);
+            $catalogs['items'] = $catalogs['items']
+                ->sortBy(fn ($it) => mb_strtolower((string) $it->item_name))
+                ->values();
+        }
+
+        return $entry;
+    }
+
+    private function ensureCatalogUom(string $rawName, ?array &$catalogs = null): ?object
+    {
+        $name = trim(preg_replace('/\s+/u', ' ', $rawName) ?? '');
+        if ($name === '' || ! Schema::hasTable('uom_table')) {
+            return null;
+        }
+        $lower = mb_strtolower($name);
+        if ($catalogs !== null && isset($catalogs['uoms'])) {
+            $found = $catalogs['uoms']->first(
+                fn ($u) => mb_strtolower(trim((string) $u->uom_name)) === $lower
+            );
+            if ($found) {
+                return $found;
+            }
+        }
+
+        $existing = DB::table('uom_table')
+            ->whereRaw('LOWER(uom_name) = ?', [$lower])
+            ->first(['uom_id', 'uom_name']);
+
+        if ($existing) {
+            $entry = (object) ['uom_id' => (int) $existing->uom_id, 'uom_name' => (string) $existing->uom_name];
+        } else {
+            $now = now();
+            $insert = ['uom_name' => $name];
+            if (Schema::hasColumn('uom_table', 'uom_created_at')) {
+                $insert['uom_created_at'] = $now;
+            }
+            if (Schema::hasColumn('uom_table', 'uom_updated_at')) {
+                $insert['uom_updated_at'] = $now;
+            }
+            $id = DB::table('uom_table')->insertGetId($insert);
+            $entry = (object) ['uom_id' => (int) $id, 'uom_name' => $name];
+        }
+
+        if ($catalogs !== null && isset($catalogs['uoms'])) {
+            $catalogs['uoms']->push($entry);
+            $catalogs['uoms'] = $catalogs['uoms']
+                ->sortBy(fn ($u) => mb_strtolower((string) $u->uom_name))
+                ->values();
+        }
+
+        return $entry;
+    }
+
+    private function enforcePurchaseRequestScope(int $purchaseRequestId, array $payload): array
+    {
+        if (! Schema::hasTable('purchase_requests_table') || ! Schema::hasTable('purchase_request_items_table')) {
+            return $payload;
+        }
+
+        $prRec = DB::table('purchase_requests_table')
+            ->where('pr_id', $purchaseRequestId)
+            ->first(['pr_id', 'pr_number', 'pr_urgency']);
+
+        if (! $prRec) {
+            return $payload;
+        }
+
+        $prItems = DB::table('purchase_request_items_table')
+            ->where('pr_id', $purchaseRequestId)
+            ->orderBy('pr_item_id')
+            ->get(['pr_item_id', 'item_name', 'unit', 'quantity'])
+            ->filter(fn ($row) => trim((string) ($row->item_name ?? '')) !== '')
+            ->values();
+
+        if ($prItems->isEmpty()) {
+            return $payload;
+        }
+
+        if (count($payload['items'] ?? []) !== $prItems->count()) {
+            throw ValidationException::withMessages([
+                'items' => 'Items cannot be added or removed on a canvass linked to approved Purchase Request '.$prRec->pr_number.'.',
+            ]);
+        }
+
+        $payload['urgency'] = RisWorkflow::normalizeUrgency($prRec->pr_urgency ?? null);
+
+        $dummyCatalogs = null;
+        foreach ($prItems as $idx => $prItem) {
+            $name = trim((string) $prItem->item_name);
+            $unit = trim((string) ($prItem->unit ?? '')) ?: 'pcs';
+            $catItem = $this->ensureCatalogItem($name, $dummyCatalogs);
+            $catUom = $this->ensureCatalogUom($unit, $dummyCatalogs);
+
+            $payload['items'][$idx]['item_id'] = $catItem ? (int) $catItem->item_id : ($payload['items'][$idx]['item_id'] ?? null);
+            $payload['items'][$idx]['item_name'] = $catItem ? (string) $catItem->item_name : $name;
+            $payload['items'][$idx]['uom_id'] = $catUom ? (int) $catUom->uom_id : ($payload['items'][$idx]['uom_id'] ?? null);
+            $payload['items'][$idx]['quantity'] = max(1, (int) ($prItem->quantity ?? 1));
+        }
+
+        return $payload;
     }
 
     private function blankItemSeed(): array
@@ -1304,32 +1469,6 @@ class CanvassController extends Controller
 
         if ($normalizedItems === []) {
             $errors['items'] = 'Add at least one item to the canvass.';
-        }
-
-        if ($strict && $errors === [] && $normalizedItems !== []) {
-            $pettyCashLimit = \App\Support\PettyCashSettings::limit();
-            $lowestTotal = 0.0;
-            foreach ($normalizedItems as $item) {
-                $itemMin = null;
-                foreach ($item['suppliers'] as $sup) {
-                    foreach ($sup['offers'] as $offer) {
-                        $t = (float) CanvassWorkflow::computeOfferTotal(
-                            (float) $item['quantity'],
-                            (float) $offer['units_per_pack'],
-                            (float) $offer['unit_price']
-                        )['total_cost'];
-                        if ($t > 0 && ($itemMin === null || $t < $itemMin)) {
-                            $itemMin = $t;
-                        }
-                    }
-                }
-                if ($itemMin !== null) {
-                    $lowestTotal += $itemMin;
-                }
-            }
-            if ($lowestTotal > 0 && $lowestTotal <= $pettyCashLimit) {
-                $errors['items'] = 'Lowest estimated total (₱'.number_format($lowestTotal, 2).') is within the Petty Cash limit of ₱'.number_format($pettyCashLimit, 2).'. Please use Petty Cash instead of Purchase Canvass.';
-            }
         }
 
         if ($errors !== []) {

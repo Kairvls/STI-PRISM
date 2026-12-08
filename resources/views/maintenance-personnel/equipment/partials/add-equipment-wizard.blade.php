@@ -273,6 +273,22 @@
                                                                     <span x-show="rrLineCost(line) || (line.stocked_qty || 0) > 0" class="mx-1 text-slate-300">·</span>
                                                                     <span class="font-medium" :class="(line.remaining_qty || 0) > 0 ? 'text-amber-700' : 'text-slate-500'" x-text="(line.remaining_qty || 0) + ' left'"></span>
                                                                 </p>
+                                                                <p
+                                                                    x-show="rrLineSerials(line).length > 0"
+                                                                    x-cloak
+                                                                    class="mt-1 flex flex-wrap items-center gap-1 text-[11px]"
+                                                                    :title="rrLineSerials(line).join(', ')"
+                                                                >
+                                                                    <span class="font-semibold text-slate-400">SN:</span>
+                                                                    <template x-for="(sn, snIdx) in rrLineSerials(line).slice(0, 3)" :key="snIdx">
+                                                                        <span class="inline-flex items-center rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-700" x-text="sn"></span>
+                                                                    </template>
+                                                                    <span
+                                                                        x-show="rrLineSerials(line).length > 3"
+                                                                        class="inline-flex items-center rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-[#0025cc]"
+                                                                        x-text="'+' + (rrLineSerials(line).length - 3) + ' more'"
+                                                                    ></span>
+                                                                </p>
                                                             </div>
                                                             <div class="flex shrink-0 items-center gap-1.5">
                                                                 <span
@@ -424,6 +440,22 @@
                                             <div class="min-w-0 flex-1">
                                                 <p class="truncate text-sm font-medium text-slate-900" x-text="line.article"></p>
                                                 <p class="truncate text-[11px] text-slate-500" x-text="[line.rr_number, line.supplier_name, line.purchase_date ? ('Bought ' + line.purchase_date) : null].filter(Boolean).join(' · ')"></p>
+                                                <p
+                                                    x-show="rrLineSerials(line).length > 0"
+                                                    x-cloak
+                                                    class="mt-1 flex flex-wrap items-center gap-1 text-[10px]"
+                                                    :title="rrLineSerials(line).join(', ')"
+                                                >
+                                                    <span class="font-semibold text-slate-400">SN:</span>
+                                                    <template x-for="(sn, snIdx) in rrLineSerials(line).slice(0, 3)" :key="snIdx">
+                                                        <span class="inline-flex items-center rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-700" x-text="sn"></span>
+                                                    </template>
+                                                    <span
+                                                        x-show="rrLineSerials(line).length > 3"
+                                                        class="inline-flex items-center rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-[#0025cc]"
+                                                        x-text="'+' + (rrLineSerials(line).length - 3) + ' more'"
+                                                    ></span>
+                                                </p>
                                             </div>
                                             <span class="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600" x-text="(line.remaining_qty != null ? line.remaining_qty : line.quantity) + ' quantity available'"></span>
                                             <button
@@ -3155,6 +3187,15 @@
                         hasCost ? (this.formatPeso(line.unit_cost) + ' each') : '',
                         total != null && qty > 1 ? (this.formatPeso(total) + ' total') : '',
                     ].filter(Boolean).join(' · ');
+                },
+                rrLineSerials(line) {
+                    if (!line) return [];
+                    if (Array.isArray(line.serial_numbers) && line.serial_numbers.length > 0) {
+                        return line.serial_numbers.map((s) => String(s || '').trim()).filter(Boolean);
+                    }
+                    const raw = String(line.serial_number || '').trim();
+                    if (!raw) return [];
+                    return raw.split(/[\r\n,;]+/).map((s) => s.trim()).filter(Boolean);
                 },
                 isRrGroupOpen(group) {
                     if (Object.prototype.hasOwnProperty.call(this.rrExpanded, group.key)) {

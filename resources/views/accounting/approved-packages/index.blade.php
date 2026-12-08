@@ -307,7 +307,7 @@
                                     <div class="flex items-center justify-center">
                                         <button
                                             type="button"
-                                            class="relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition hover:opacity-85"
+                                            class="relative inline-flex shrink-0 items-center justify-center rounded-xl transition hover:opacity-85 {{ !empty($item->check_released) ? 'h-9 w-9' : 'h-8 gap-1.5 whitespace-nowrap px-3 text-xs font-semibold' }}"
                                             style="{{ !empty($item->check_released) ? 'background:#ffffff;border:1px solid #e2e8f0;color:#475569;' : (empty($item->check_ready) ? 'background:#eff6ff;color:#0025cc;' : 'background:#fffbeb;color:#d97706;') }}"
                                             data-tip="{{ !empty($item->check_released) ? 'View RFC & ATP' : (empty($item->check_ready) ? 'Release Check' : 'Mark as Released (after pickup)') }}"
                                             data-tip-place="above"
@@ -331,9 +331,11 @@
                                             @if(!empty($item->check_released))
                                                 <i data-lucide="eye" class="h-4 w-4"></i>
                                             @elseif(empty($item->check_ready))
-                                                <i data-lucide="banknote" class="h-4 w-4"></i>
+                                                <i data-lucide="banknote" class="h-3.5 w-3.5"></i>
+                                                <span>Release Check</span>
                                             @else
-                                                <i data-lucide="check-circle-2" class="h-4 w-4"></i>
+                                                <i data-lucide="check-circle-2" class="h-3.5 w-3.5"></i>
+                                                <span>Mark Released</span>
                                                 <span class="pointer-events-none absolute -right-0.5 -top-0.5 flex h-2.5 w-2.5">
                                                     <span class="absolute inline-flex h-full w-full animate-ping rounded-full opacity-75" style="background:#f59e0b;"></span>
                                                     <span class="relative inline-flex h-2.5 w-2.5 rounded-full ring-2 ring-white" style="background:#d97706;"></span>
@@ -592,7 +594,7 @@
                                                             <div class="flex items-center justify-center">
                                                                 <button
                                                                     type="button"
-                                                                    class="relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition hover:opacity-85"
+                                                                    class="relative inline-flex shrink-0 items-center justify-center rounded-xl transition hover:opacity-85 {{ !empty($item->check_released) ? 'h-9 w-9' : 'h-8 gap-1.5 whitespace-nowrap px-3 text-xs font-semibold' }}"
                                                                     style="{{ !empty($item->check_released) ? 'background:#ffffff;border:1px solid #e2e8f0;color:#475569;' : (empty($item->check_ready) ? 'background:#eff6ff;color:#0025cc;' : 'background:#fffbeb;color:#d97706;') }}"
                                                                     data-tip="{{ !empty($item->check_released) ? 'View RFC & ATP' : (empty($item->check_ready) ? 'Release Check' : 'Mark as Released (after pickup)') }}"
                                                                     data-tip-place="above"
@@ -616,9 +618,11 @@
                                                                     @if(!empty($item->check_released))
                                                                         <i data-lucide="eye" class="h-4 w-4"></i>
                                                                     @elseif(empty($item->check_ready))
-                                                                        <i data-lucide="banknote" class="h-4 w-4"></i>
+                                                                        <i data-lucide="banknote" class="h-3.5 w-3.5"></i>
+                                                                        <span>Release Check</span>
                                                                     @else
-                                                                        <i data-lucide="check-circle-2" class="h-4 w-4"></i>
+                                                                        <i data-lucide="check-circle-2" class="h-3.5 w-3.5"></i>
+                                                                        <span>Mark Released</span>
                                                                         <span class="pointer-events-none absolute -right-0.5 -top-0.5 flex h-2.5 w-2.5">
                                                                             <span class="absolute inline-flex h-full w-full animate-ping rounded-full opacity-75" style="background:#f59e0b;"></span>
                                                                             <span class="relative inline-flex h-2.5 w-2.5 rounded-full ring-2 ring-white" style="background:#d97706;"></span>

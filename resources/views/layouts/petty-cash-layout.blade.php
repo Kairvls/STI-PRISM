@@ -15,4 +15,5 @@
 
 @push('scripts')
     @include('layouts.partials.prism-toast')
+    @include('partials.purchaser-rich-tooltip')
 @endpush

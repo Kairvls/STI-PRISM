@@ -20,18 +20,20 @@
 @php
     $navCount = 'menu-count ml-auto flex h-[20px] min-w-[20px] items-center justify-center rounded-md bg-amber-400/15 px-1.5 text-[11px] font-semibold leading-none ring-1 ring-inset ring-amber-400/30 !text-amber-300';
     $pcReleaseCount = 0;
+    $pcLiqCount = 0;
     try {
         $pcReleaseCount = (int) \Illuminate\Support\Facades\DB::table('petty_cash_requests_table')
             ->where('petty_cash_is_archived', false)
-            ->whereIn('petty_cash_status', ['Approved', 'Ready for Release'])
+            ->whereIn('petty_cash_status', ['Submitted', 'Approved', 'Ready for Release'])
+            ->count();
+        $pcLiqCount = (int) \Illuminate\Support\Facades\DB::table('petty_cash_requests_table')
+            ->whereIn('petty_cash_status', ['Released', 'Liquidation Revision'])
             ->count();
     } catch (\Throwable $e) {
         $pcReleaseCount = 0;
+        $pcLiqCount = 0;
     }
-    $activeTab = request('tab', 'release');
-    if ($activeTab === 'liquidation') {
-        $activeTab = 'all';
-    }
+    $pcActionCount = $pcReleaseCount + $pcLiqCount;
 @endphp
 
 <div id="sidebar">
@@ -59,30 +61,14 @@
         <div class="menu-title mt-4">PETTY CASH</div>
 
         <a
-            href="{{ route('petty-cash.index', ['tab' => 'release']) }}"
-            class="menu-item {{ request()->routeIs('petty-cash.index') && $activeTab === 'release' ? 'active' : '' }}"
+            href="{{ route('petty-cash.index') }}"
+            class="menu-item {{ request()->routeIs('petty-cash.index') ? 'active' : '' }}"
         >
             <i data-lucide="banknote"></i>
-            <span>Fund Release Queue</span>
-            @if($pcReleaseCount > 0)
-                <span class="{{ $navCount }}" title="{{ $pcReleaseCount }} approved request(s) awaiting release">{{ $pcReleaseCount }}</span>
+            <span>Petty Cash Requests</span>
+            @if($pcActionCount > 0)
+                <span class="{{ $navCount }}" title="{{ $pcReleaseCount }} awaiting release · {{ $pcLiqCount }} awaiting liquidation">{{ $pcActionCount }}</span>
             @endif
-        </a>
-
-        <a
-            href="{{ route('petty-cash.index', ['tab' => 'completed']) }}"
-            class="menu-item {{ request()->routeIs('petty-cash.index') && $activeTab === 'completed' ? 'active' : '' }}"
-        >
-            <i data-lucide="check-circle-2"></i>
-            <span>Completed Records</span>
-        </a>
-
-        <a
-            href="{{ route('petty-cash.index', ['tab' => 'all']) }}"
-            class="menu-item {{ request()->routeIs('petty-cash.index') && $activeTab === 'all' ? 'active' : '' }}"
-        >
-            <i data-lucide="list"></i>
-            <span>All Requests</span>
         </a>
     </div>
 </div>

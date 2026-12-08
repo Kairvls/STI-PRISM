@@ -1,18 +1,38 @@
 @php
     $editable = $editable ?? false;
+    $secondCountEditable = (bool) ($secondCountEditable ?? false);
+    $secondCountRowAttr = $secondCountRowAttr ?? 'data-single-inspect-row';
     $allowMultiSupplier = $allowMultiSupplier ?? false;
     $suppliers = $suppliers ?? collect();
+    $rrBrandNames = $editable
+        ? (\Illuminate\Support\Facades\Schema::hasTable('brands_table')
+            ? \Illuminate\Support\Facades\DB::table('brands_table')
+                ->where('brand_status', 'Active')
+                ->orderByRaw('LOWER(brand_name) ASC')
+                ->pluck('brand_name')
+                ->map(fn ($b) => trim((string) $b))
+                ->filter()
+                ->values()
+                ->all()
+            : [])
+        : [];
     $signSecondCount = $signSecondCount ?? false;
     $showItemPhotos = $showItemPhotos ?? true;
     $hideInlineRemarks = $hideInlineRemarks ?? false;
     $rr = $rr ?? null;
+    $isPettyCashRr = ! empty($rr?->receiving_report_petty_cash_id);
     $paymentPath = $paymentPath
         ?? ($rr->authority_purchase_payment_path ?? null)
         ?? ($rr->request_check_funding_type ?? null);
     $paymentPath = \App\Support\ProcurementPaymentPath::normalize(is_string($paymentPath) ? $paymentPath : null);
-    $isCashAdvanceRr = \App\Support\ProcurementPaymentPath::requiresLiquidation($paymentPath);
+    if ($isPettyCashRr && ! $paymentPath) {
+        $paymentPath = \App\Support\ProcurementPaymentPath::CASH_ADVANCE;
+    }
+    $isCashAdvanceRr = $isPettyCashRr || \App\Support\ProcurementPaymentPath::requiresLiquidation($paymentPath);
     $fundingTypeLabel = $fundingTypeLabel
-        ?? ($paymentPath ? \App\Support\ProcurementPaymentPath::label($paymentPath) : null);
+        ?? ($isPettyCashRr
+            ? \App\Support\PettyCashWorkflowSync::labelForType($rr->petty_cash_type ?? null)
+            : ($paymentPath ? \App\Support\ProcurementPaymentPath::label($paymentPath) : null));
     $showOrCardExplicit = $showOrCard ?? null;
     $orAttachmentName = $rr?->receiving_report_or_attachment_name ?? null;
     $orAttachmentPath = $rr?->receiving_report_or_attachment_path ?? null;
@@ -101,6 +121,7 @@
 <div
     @if(!empty($printId)) id="{{ $printId }}" @endif
     @if($editable && !empty($rr?->receiving_report_id)) data-rr-edit-id="{{ (int) $rr->receiving_report_id }}" @endif
+    @if($secondCountEditable) data-sc-sheet="{{ (int) ($rr?->receiving_report_id ?? 0) }}" @endif
     class="rr-print-sheet mx-auto w-full max-w-[1095px] bg-white px-10 pb-[36px] pt-[42px] text-[13px] text-black shadow {{ $printClass ?? '' }}"
     style="min-height: 0; height: auto;"
 >
@@ -179,18 +200,33 @@
             <div class="flex items-end gap-2">
                 <span class="shrink-0">Received from: @if($editable)<span class="text-red-500">*</span>@endif</span>
                 @if($editable)
-                    <input
-                        type="text"
-                        name="receiving_report_received_from"
-                        value="{{ $fromValue }}"
-                        maxlength="{{ \App\Support\InputLimits::NAME }}"
-                        @if($rrHeaderSupplierLocked) readonly title="Locked to the approved ATP/RFC supplier (editable for Cash Advance only)" @endif
-                        class="h-7 flex-1 border-0 border-b border-black bg-transparent outline-none {{ $rrHeaderSupplierLocked ? 'cursor-default text-slate-700' : '' }}"
-                    >
+                    <div class="relative flex flex-1 items-end border-b border-black">
+                        <input
+                            type="text"
+                            name="receiving_report_received_from"
+                            value="{{ $fromValue }}"
+                            maxlength="{{ \App\Support\InputLimits::NAME }}"
+                            @if($rrHeaderSupplierLocked) readonly title="Locked to the approved ATP/RFC supplier (editable for Cash Advance / Petty Cash only)" @endif
+                            onclick="if (!this.readOnly) { window.rrOpenHeaderSupplierPicker && window.rrOpenHeaderSupplierPicker(this); }"
+                            class="h-7 min-w-0 flex-1 border-0 bg-transparent outline-none {{ $rrHeaderSupplierLocked ? 'cursor-default text-slate-700' : '' }}"
+                        >
+                        <button
+                            type="button"
+                            data-rr-header-supplier-btn
+                            onclick="window.rrOpenHeaderSupplierPicker && window.rrOpenHeaderSupplierPicker(this)"
+                            title="Select or add supplier"
+                            class="{{ $rrHeaderSupplierLocked ? 'hidden' : 'inline-flex' }} h-7 w-6 shrink-0 items-center justify-center text-slate-400 transition hover:text-[#0025cc]"
+                        >
+                            <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m6 9 6 6 6-6"/></svg>
+                        </button>
+                    </div>
                 @else
                     <span class="h-7 min-w-0 flex-1 overflow-hidden whitespace-nowrap border-b border-black leading-7">{{ $fromValue }}</span>
                 @endif
             </div>
+            @if($editable)
+                <p data-rr-err="received_from" class="!mt-1 hidden text-[11px] font-medium text-rose-600"></p>
+            @endif
             <div class="flex items-start gap-2">
                 <span class="shrink-0 leading-[1.75rem]">Address:</span>
                 <div class="min-w-0 flex-1">
@@ -210,21 +246,29 @@
         </div>
         <div class="space-y-3">
             <div class="flex items-end gap-2">
-                <span class="shrink-0">Refer Invoice No.:@if($editable) <span class="text-red-500">*</span>@endif</span>
+                <span class="shrink-0">Refer Invoice No.:</span>
                 @if($editable)
-                    <input type="text" name="receiving_report_invoice_no" value="{{ $invoiceValue }}" maxlength="{{ \App\Support\InputLimits::DOC_REF_NO }}" pattern="[A-Za-z0-9\/\-]*" title="Letters, numbers, - and / only · max {{ \App\Support\InputLimits::DOC_REF_NO }}" oninput="this.value = this.value.replace(/[^A-Za-z0-9\/\-]/g, '').slice(0, {{ \App\Support\InputLimits::DOC_REF_NO }});" class="h-7 flex-1 border-0 border-b border-black bg-transparent outline-none" autocomplete="off">
+                    <input type="text" name="receiving_report_invoice_no" value="{{ $invoiceValue }}" placeholder="e.g. SI-2026-00142" maxlength="{{ \App\Support\InputLimits::DOC_REF_NO }}" pattern="[A-Za-z0-9\/\-]*" title="Letters, numbers, - and / only · max {{ \App\Support\InputLimits::DOC_REF_NO }}" oninput="this.value = this.value.replace(/[^A-Za-z0-9\/\-]/g, '').slice(0, {{ \App\Support\InputLimits::DOC_REF_NO }});" class="h-7 flex-1 border-0 border-b border-black bg-transparent outline-none placeholder:text-xs placeholder:text-slate-400" autocomplete="off">
+                @elseif($secondCountEditable && trim((string) $invoiceValue) === '' && !empty($rr?->receiving_report_id))
+                    <input type="text" name="sc_invoice_no[{{ (int) $rr->receiving_report_id }}]" value="" placeholder="e.g. SI-2026-00142" maxlength="{{ \App\Support\InputLimits::DOC_REF_NO }}" pattern="[A-Za-z0-9\/\-]*" title="Letters, numbers, - and / only · max {{ \App\Support\InputLimits::DOC_REF_NO }}" oninput="this.value = this.value.replace(/[^A-Za-z0-9\/\-]/g, '').slice(0, {{ \App\Support\InputLimits::DOC_REF_NO }});" class="h-7 flex-1 border-0 border-b border-black bg-transparent outline-none placeholder:text-xs placeholder:text-slate-400" autocomplete="off">
                 @else
                     <span class="flex-1 border-b border-black">{{ $invoiceValue }}</span>
                 @endif
             </div>
             <div class="flex items-end gap-2">
-                <span class="shrink-0">D.R. No.:@if($editable) <span class="text-red-500">*</span>@endif</span>
+                <span class="shrink-0">D.R. No.:</span>
                 @if($editable)
-                    <input type="text" name="receiving_report_dr_no" value="{{ $drValue }}" maxlength="{{ \App\Support\InputLimits::DOC_REF_NO }}" pattern="[A-Za-z0-9\/\-]*" title="Letters, numbers, - and / only · max {{ \App\Support\InputLimits::DOC_REF_NO }}" oninput="this.value = this.value.replace(/[^A-Za-z0-9\/\-]/g, '').slice(0, {{ \App\Support\InputLimits::DOC_REF_NO }});" class="h-7 flex-1 border-0 border-b border-black bg-transparent outline-none" autocomplete="off">
+                    <input type="text" name="receiving_report_dr_no" value="{{ $drValue }}" placeholder="e.g. DR-2026-00089" maxlength="{{ \App\Support\InputLimits::DOC_REF_NO }}" pattern="[A-Za-z0-9\/\-]*" title="Letters, numbers, - and / only · max {{ \App\Support\InputLimits::DOC_REF_NO }}" oninput="this.value = this.value.replace(/[^A-Za-z0-9\/\-]/g, '').slice(0, {{ \App\Support\InputLimits::DOC_REF_NO }});" class="h-7 flex-1 border-0 border-b border-black bg-transparent outline-none placeholder:text-xs placeholder:text-slate-400" autocomplete="off">
+                @elseif($secondCountEditable && trim((string) $drValue) === '' && !empty($rr?->receiving_report_id))
+                    <input type="text" name="sc_dr_no[{{ (int) $rr->receiving_report_id }}]" value="" placeholder="e.g. DR-2026-00089" maxlength="{{ \App\Support\InputLimits::DOC_REF_NO }}" pattern="[A-Za-z0-9\/\-]*" title="Letters, numbers, - and / only · max {{ \App\Support\InputLimits::DOC_REF_NO }}" oninput="this.value = this.value.replace(/[^A-Za-z0-9\/\-]/g, '').slice(0, {{ \App\Support\InputLimits::DOC_REF_NO }});" class="h-7 flex-1 border-0 border-b border-black bg-transparent outline-none placeholder:text-xs placeholder:text-slate-400" autocomplete="off">
                 @else
                     <span class="flex-1 border-b border-black">{{ $drValue }}</span>
                 @endif
             </div>
+            @if($editable)
+                <p class="!mt-1 text-[10px] text-slate-400">Enter Refer Invoice No., D.R. No., or both.</p>
+                <p data-rr-err="doc_ref" class="!mt-0.5 hidden text-[11px] font-medium text-rose-600"></p>
+            @endif
             <div class="flex items-end gap-2">
                 <span class="shrink-0">Date:</span>
                 @if($editable)
@@ -360,6 +404,10 @@
             }"
             x-init="
                 window.addEventListener('rr-check-amount', (e) => { checkAmt = limitMoney(e.detail?.amount) });
+                window.addEventListener('rr-or-auto-amount', (e) => {
+                    if (e.detail && e.detail.sheet && !$el.closest('.rr-print-sheet')?.isSameNode(e.detail.sheet)) return;
+                    orAmt = limitMoney(e.detail?.amount ?? null);
+                });
                 window.addEventListener('rr-or-sync', (e) => {
                     if (!$el.closest('[x-ref=createForm]') && !$el.closest('form')?.querySelector('#batchOrFilesHost')) return;
                     applyOrFile(e.detail?.file || null);
@@ -451,6 +499,7 @@
                             autocomplete="off"
                             @if($orCardAlpine) :disabled="!({{ $orCardAlpine }})" @endif
                         >
+                        <p data-rr-err="or_number" class="mt-1 hidden text-[11px] font-medium text-rose-600"></p>
                     @else
                         <p class="mt-1 text-sm font-semibold text-slate-900">{{ $orNumberValue !== '' ? $orNumberValue : '—' }}</p>
                     @endif
@@ -492,6 +541,7 @@
                             style="color:#dc2626;"
                             x-text="'Exceeds funds amount by ' + fmt(overFundsAmt())"
                         ></p>
+                        <p data-rr-err="or_amount" class="mt-1 hidden text-[11px] font-medium text-rose-600"></p>
                     @else
                         <p class="mt-1 text-sm font-semibold tabular-nums text-slate-900">
                             {{ $orAmountValue !== '' && $orAmountValue !== null ? '₱'.number_format((float) $orAmountValue, 2) : '—' }}
@@ -533,6 +583,7 @@
                             @if($editable)<span class="text-red-500">*</span>@endif
                         </p>
                         <p class="truncate text-[11px] text-slate-500">Required to submit · 1 file · PDF, JPG, PNG, DOC, XLSX · max 10MB</p>
+                        <p data-rr-err="or_file" class="mt-1 hidden text-[11px] font-medium text-rose-600"></p>
                     </div>
                 </div>
                 <div x-show="!({{ $orCardAlpine }})" x-cloak class="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5">
@@ -621,6 +672,38 @@
                         <span class="text-[11px] text-slate-400">No OR attached</span>
                     @endif
                 </div>
+                @if(!$editable)
+                    @php
+                        $roHasOrDetails = filled($orNumberValue)
+                            || ($orAmountValue !== '' && $orAmountValue !== null)
+                            || ($checkAmountValue !== '' && $checkAmountValue !== null);
+                        $roCheckNum = ($checkAmountValue !== '' && $checkAmountValue !== null && is_numeric($checkAmountValue)) ? (float) $checkAmountValue : null;
+                        $roOrNum = ($orAmountValue !== '' && $orAmountValue !== null && is_numeric($orAmountValue)) ? (float) $orAmountValue : null;
+                        $roChangeNum = ($changeAmountValue !== '' && $changeAmountValue !== null && is_numeric($changeAmountValue))
+                            ? (float) $changeAmountValue
+                            : (($roCheckNum !== null && $roOrNum !== null) ? max(0, round($roCheckNum - $roOrNum, 2)) : null);
+                    @endphp
+                    @if($roHasOrDetails)
+                        <div class="grid grid-cols-2 gap-3 border-t border-slate-200/80 bg-white/70 px-3.5 py-2.5 text-left sm:grid-cols-4">
+                            <div>
+                                <div class="text-[10px] font-semibold uppercase tracking-wide text-slate-400">OR Number</div>
+                                <div class="mt-0.5 font-mono text-xs font-semibold text-slate-900">{{ filled($orNumberValue) ? $orNumberValue : '—' }}</div>
+                            </div>
+                            <div>
+                                <div class="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Check / Funds Amount</div>
+                                <div class="mt-0.5 text-xs font-semibold tabular-nums text-slate-800">{{ $roCheckNum !== null ? '₱'.number_format($roCheckNum, 2) : '—' }}</div>
+                            </div>
+                            <div>
+                                <div class="text-[10px] font-semibold uppercase tracking-wide text-slate-400">OR Amount (Actual Spend)</div>
+                                <div class="mt-0.5 text-xs font-semibold tabular-nums text-slate-900">{{ $roOrNum !== null ? '₱'.number_format($roOrNum, 2) : '—' }}</div>
+                            </div>
+                            <div>
+                                <div class="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Change (Return to Cashier)</div>
+                                <div class="mt-0.5 text-xs font-bold tabular-nums {{ ($roChangeNum ?? 0) > 0 ? 'text-amber-700' : 'text-emerald-700' }}">{{ $roChangeNum !== null ? '₱'.number_format($roChangeNum, 2) : '—' }}</div>
+                            </div>
+                        </div>
+                    @endif
+                @endif
             @endif
 
             {{-- Single shared file input + Cash Advance dropzone body --}}
@@ -812,20 +895,146 @@
                 <th rowspan="2" class="w-[108px] border border-black py-1 text-[10px] font-semibold">CONDITION</th>
             </tr>
             <tr>
-                <th class="w-[64px] border border-black bg-slate-50 py-1 text-[9.5px] font-bold tracking-tight text-slate-700" title="Ordered quantity (from purchase authority)">ORDERED</th>
-                <th class="w-[68px] border border-black bg-blue-50/70 py-1 text-[9.5px] font-bold tracking-tight text-[#0025cc]" title="Received quantity">RECEIVED @if($editable)<span class="text-red-500">*</span>@endif</th>
-                <th class="w-[64px] border border-black bg-rose-50/60 py-1 text-[9.5px] font-bold tracking-tight text-rose-700" title="Damaged units received">DAMAGED</th>
+                <th class="w-[52px] border border-black bg-slate-50 py-1 text-[9.5px] font-bold tracking-tight text-slate-700" title="Ordered quantity (from purchase authority)">ORD.</th>
+                <th class="w-[56px] border border-black bg-blue-50/70 py-1 text-[9.5px] font-bold tracking-tight text-[#0025cc]" title="Received quantity">REC. @if($editable)<span class="text-red-500">*</span>@endif</th>
+                <th class="w-[52px] border border-black bg-rose-50/60 py-1 text-[9.5px] font-bold tracking-tight text-rose-700" title="Damaged units received">DMG.</th>
             </tr>
         </thead>
+        @php
+            $rrRowSpans = [];
+            if (! $editable && ! $secondCountEditable && $rrRowCount > 0) {
+                $normMeta = [];
+                for ($ri = 0; $ri < $rrRowCount; $ri++) {
+                    $rObj = $oldItems[$ri] ?? $rows[$ri] ?? null;
+                    $rArt = trim((string) (is_array($rObj) ? ($rObj['article'] ?? '') : ($rObj->receiving_report_item_article ?? '')));
+                    $rBr = trim((string) (is_array($rObj) ? ($rObj['brand'] ?? '') : ($rObj->receiving_report_item_brand ?? '')));
+                    $rUnit = trim((string) (is_array($rObj) ? ($rObj['unit'] ?? '') : ($rObj->receiving_report_item_unit ?? '')));
+                    $rSup = trim((string) (is_array($rObj) ? ($rObj['supplier_name'] ?? '') : ($rObj->receiving_report_item_supplier_name ?? '')));
+                    $rOrd = is_array($rObj) ? ($rObj['ordered_qty'] ?? null) : ($rObj->receiving_report_item_ordered_qty ?? null);
+                    $rRec = is_array($rObj) ? ($rObj['quantity'] ?? null) : ($rObj->receiving_report_item_quantity ?? null);
+                    $rDmg = (int) (is_array($rObj) ? ($rObj['damaged_qty'] ?? 0) : ($rObj->receiving_report_item_damaged_qty ?? 0));
+
+                    $baseArt = $rArt;
+                    if ($rArt !== '' && $rBr !== '') {
+                        $stripped = preg_replace('/\s*\(\s*'.preg_quote($rBr, '/').'\s*\)\s*$/iu', '', $rArt);
+                        if (is_string($stripped) && trim($stripped) !== '') {
+                            $baseArt = trim($stripped);
+                        }
+                    }
+
+                    $normMeta[$ri] = [
+                        'art_raw' => $rArt,
+                        'art_base' => $baseArt,
+                        'item_key' => mb_strtolower($baseArt),
+                        'unit_key' => mb_strtolower($rUnit),
+                        'brand_key' => mb_strtolower($rBr),
+                        'sup_key' => mb_strtolower($rSup),
+                        'ord' => ($rOrd !== '' && $rOrd !== null) ? (int) $rOrd : null,
+                        'rec' => ($rRec !== '' && $rRec !== null) ? (int) $rRec : null,
+                        'dmg' => $rDmg,
+                    ];
+                }
+
+                for ($ri = 0; $ri < $rrRowCount; $ri++) {
+                    $cur = $normMeta[$ri];
+                    $prev = $ri > 0 ? $normMeta[$ri - 1] : null;
+
+                    $sameItem = $prev !== null && $cur['item_key'] !== '' && $cur['item_key'] === $prev['item_key'];
+                    $sameUnit = $sameItem && $cur['unit_key'] !== '' && $cur['unit_key'] === $prev['unit_key'];
+                    $sameBrand = $sameItem && $cur['brand_key'] !== '' && $cur['brand_key'] === $prev['brand_key'];
+                    $sameSup = $sameItem && $cur['sup_key'] !== '' && $cur['sup_key'] === $prev['sup_key'];
+
+                    $itemSpan = 1;
+                    $ordSum = $cur['ord'] ?? 0;
+                    $hasOrd = $cur['ord'] !== null;
+                    $recSum = $cur['rec'] ?? 0;
+                    $hasRec = $cur['rec'] !== null;
+                    $dmgSum = $cur['dmg'];
+                    if (! $sameItem && $cur['item_key'] !== '') {
+                        for ($rj = $ri + 1; $rj < $rrRowCount; $rj++) {
+                            if ($normMeta[$rj]['item_key'] !== $cur['item_key']) {
+                                break;
+                            }
+                            $itemSpan++;
+                            if ($normMeta[$rj]['ord'] !== null) {
+                                $ordSum += $normMeta[$rj]['ord'];
+                                $hasOrd = true;
+                            }
+                            if ($normMeta[$rj]['rec'] !== null) {
+                                $recSum += $normMeta[$rj]['rec'];
+                                $hasRec = true;
+                            }
+                            $dmgSum += $normMeta[$rj]['dmg'];
+                        }
+                    }
+
+                    $unitSpan = 1;
+                    if (! $sameUnit && $cur['item_key'] !== '' && $cur['unit_key'] !== '') {
+                        for ($rj = $ri + 1; $rj < $rrRowCount; $rj++) {
+                            if ($normMeta[$rj]['item_key'] !== $cur['item_key'] || $normMeta[$rj]['unit_key'] !== $cur['unit_key']) {
+                                break;
+                            }
+                            $unitSpan++;
+                        }
+                    }
+
+                    $brandSpan = 1;
+                    if (! $sameBrand && $cur['item_key'] !== '' && $cur['brand_key'] !== '') {
+                        for ($rj = $ri + 1; $rj < $rrRowCount; $rj++) {
+                            if ($normMeta[$rj]['item_key'] !== $cur['item_key'] || $normMeta[$rj]['brand_key'] !== $cur['brand_key']) {
+                                break;
+                            }
+                            $brandSpan++;
+                        }
+                    }
+
+                    $supSpan = 1;
+                    if (! $sameSup && $cur['item_key'] !== '' && $cur['sup_key'] !== '') {
+                        for ($rj = $ri + 1; $rj < $rrRowCount; $rj++) {
+                            if ($normMeta[$rj]['item_key'] !== $cur['item_key'] || $normMeta[$rj]['sup_key'] !== $cur['sup_key']) {
+                                break;
+                            }
+                            $supSpan++;
+                        }
+                    }
+
+                    $rrRowSpans[$ri] = [
+                        'skip_item' => $sameItem,
+                        'item_span' => $itemSpan,
+                        'item_display' => $itemSpan > 1 ? $cur['art_base'] : $cur['art_raw'],
+                        'has_ord' => $hasOrd,
+                        'ord_sum' => $ordSum,
+                        'has_rec' => $hasRec,
+                        'rec_sum' => $recSum,
+                        'dmg_sum' => $dmgSum,
+                        'skip_unit' => $sameUnit,
+                        'unit_span' => $unitSpan,
+                        'skip_brand' => $sameBrand,
+                        'brand_span' => $brandSpan,
+                        'skip_supplier' => $sameSup,
+                        'supplier_span' => $supSpan,
+                    ];
+                }
+            }
+        @endphp
         <tbody @if($editable) data-doc-rows-body @endif>
             @for($i = 0; $i < $rrRowCount; $i++)
-                @include('partials.receiving-report-item-row', ['i' => $i, 'row' => $oldItems[$i] ?? $rows[$i] ?? null])
+                @include('partials.receiving-report-item-row', [
+                    'i' => $i,
+                    'row' => $oldItems[$i] ?? $rows[$i] ?? null,
+                    'spanMeta' => $rrRowSpans[$i] ?? null,
+                ])
             @endfor
         </tbody>
     </table>
     @if($editable)
         <div
             data-rr-qty-error-banner
+            class="mt-2 hidden rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-left text-[11px] font-medium text-rose-700"
+            role="alert"
+        ></div>
+        <div
+            data-rr-budget-error-banner
             class="mt-2 hidden rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-left text-[11px] font-medium text-rose-700"
             role="alert"
         ></div>
@@ -846,6 +1055,17 @@
             @include('partials.doc-rows-editor', ['count' => $rrRowCount, 'max' => $rrMaxRows, 'min' => 1])
         </div>
     </div>
+    @elseif($secondCountEditable)
+        <div
+            data-sc-serial-dupe-banner
+            class="mt-2 hidden rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-left text-[11px] font-medium text-rose-700"
+            role="alert"
+        ></div>
+        <div
+            data-sc-bo-notice-banner
+            class="mt-2 hidden rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-left text-[11px] font-medium text-amber-800"
+            role="status"
+        ></div>
     @else
         @php
             $roBoNotices = [];
@@ -1212,6 +1432,39 @@
                     hint.textContent = 'Click ' + (damaged - taggedCount) + ' unit' + (damaged - taggedCount === 1 ? '' : 's') + ' to mark Damaged';
                     stack.appendChild(hint);
                 }
+            } else if (unitCount === 1) {
+                var isSingleDmg = damaged >= 1 || !!row._rrDamagedMap[0];
+                stack.className = 'flex flex-col items-center justify-center gap-1 px-1.5 py-1 ' + (isSingleDmg ? 'bg-rose-50/50' : '');
+                var sBtn = document.createElement('button');
+                sBtn.type = 'button';
+                sBtn.title = isSingleDmg
+                    ? 'Damaged — click to mark Good'
+                    : 'Good — click to mark Damaged';
+                sBtn.className = 'cursor-pointer rounded-full border px-2.5 py-0.5 text-[10px] font-semibold leading-none transition ' +
+                    (isSingleDmg
+                        ? 'border-rose-300 bg-rose-100 text-rose-700 hover:bg-rose-200'
+                        : 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700');
+                sBtn.textContent = isSingleDmg ? 'Damaged' : 'Good';
+                sBtn.addEventListener('click', function () {
+                    var nextDmg = isSingleDmg ? 0 : 1;
+                    if (nextDmg > 0) {
+                        row._rrDamagedMap[0] = true;
+                    } else {
+                        delete row._rrDamagedMap[0];
+                    }
+                    var dmgInputEl = row.querySelector('input[name$="[damaged_qty]"]');
+                    if (dmgInputEl) {
+                        dmgInputEl.value = nextDmg > 0 ? '1' : '';
+                    }
+                    refreshRow(row);
+                });
+                stack.appendChild(sBtn);
+                if (isMissing) {
+                    var missSpan = document.createElement('span');
+                    missSpan.className = 'inline-block rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold leading-tight text-amber-700';
+                    missSpan.textContent = missing > 0 ? (missing + ' Missing') : 'Missing';
+                    stack.appendChild(missSpan);
+                }
             } else {
                 stack.className = 'flex flex-col items-center justify-center gap-1 px-1.5 py-1';
                 var isSingleUnit = (ordered !== null && ordered === 1) || (ordered === null && received !== null && received <= 1);
@@ -1237,7 +1490,7 @@
         }
 
         // Full-width Missing sub-row directly under this item row when per-unit rows are shown
-        syncMissingBannerRow(row, showPerUnitCond && isMissing && !problem, missing, ordered, received);
+        syncMissingBannerRow(row, false, missing, ordered, received);
         syncStandaloneBrandUnitSlots(row, showPerUnitCond ? unitCount : 0);
         var sheetRoot = paperRoot(row);
         validateDuplicateSerials(sheetRoot);
@@ -1327,6 +1580,9 @@
         var unitCell = row.querySelector('[data-rr-unit-cell]');
         var unitPicker = row.querySelector('[data-rr-unit-picker]');
         var unitSlots = row.querySelector('[data-rr-unit-slots]');
+        var priceCell = row.querySelector('[data-rr-unit-price-cell]');
+        var priceSingle = row.querySelector('[data-rr-price-single]');
+        var priceSlots = row.querySelector('[data-rr-price-slots]');
 
         if (!brandCell || !brandSingle || !brandSlots || !unitCell || !unitPicker || !unitSlots) return;
 
@@ -1334,7 +1590,12 @@
             brandCell.removeAttribute('data-rr-per-unit-active');
             brandCell.classList.remove('p-0', 'align-top');
             brandCell.classList.add('px-1', 'py-0.5');
-            brandSingle.classList.remove('hidden');
+            var brandBtn = brandCell.querySelector('[data-rr-brand-btn]');
+            var brandDisp = brandCell.querySelector('[data-rr-brand-display]');
+            if (brandBtn && (!brandDisp || brandDisp.classList.contains('hidden'))) {
+                brandBtn.classList.remove('hidden');
+                brandBtn.classList.add('flex');
+            }
             brandSlots.classList.add('hidden');
             brandSlots.innerHTML = '';
 
@@ -1345,6 +1606,16 @@
             }
             unitSlots.classList.add('hidden');
             unitSlots.innerHTML = '';
+
+            if (priceCell && priceSingle && priceSlots) {
+                var priceSingleWrap = priceCell.querySelector('[data-rr-price-single-wrap]') || priceSingle;
+                priceCell.removeAttribute('data-rr-per-unit-active');
+                priceCell.classList.remove('p-0', 'align-top');
+                priceCell.classList.add('px-1');
+                priceSingleWrap.classList.remove('hidden');
+                priceSlots.classList.add('hidden');
+                priceSlots.innerHTML = '';
+            }
             return;
         }
 
@@ -1357,14 +1628,26 @@
             row._rrBrandVals.length = unitCount;
         }
 
+        if (priceSingle) {
+            if (!Array.isArray(row._rrPriceVals)) {
+                var initPrice = String(priceSingle.value || '').trim();
+                row._rrPriceVals = Array.from({ length: unitCount }, function () { return initPrice; });
+            } else {
+                while (row._rrPriceVals.length < unitCount) row._rrPriceVals.push('');
+                row._rrPriceVals.length = unitCount;
+            }
+        }
+
         var unitHiddenInput = unitPicker.querySelector('input[name$="[unit]"]');
-        var uomList = [];
+        var uomList = Array.isArray(window.__rrUomCatalog) && window.__rrUomCatalog.length
+            ? window.__rrUomCatalog.slice()
+            : @js(collect($uomNames ?? [])->values()->all());
         unitPicker.querySelectorAll('[data-uom-option]').forEach(function (el) {
             var v = String(el.getAttribute('data-uom-option') || el.textContent || '').trim();
             if (v && uomList.indexOf(v) === -1) uomList.push(v);
         });
         if (uomList.length === 0) {
-            uomList = ['unit', 'pc', 'pcs', 'set', 'box', 'pack', 'lot'];
+            uomList = ['pcs', 'unit', 'set', 'box', 'pack', 'lot'];
         }
         if (!Array.isArray(row._rrUnitVals)) {
             var initUnit = unitHiddenInput ? String(unitHiddenInput.value || '').trim() : '';
@@ -1376,6 +1659,126 @@
 
         renderMergedBrandSlots(row, brandCell, brandSingle, brandSlots);
         renderMergedUnitSlots(row, unitCell, unitPicker, unitSlots, unitHiddenInput, uomList);
+        if (priceCell && priceSingle && priceSlots) {
+            renderStandalonePriceSlots(row, priceCell, priceSingle, priceSlots);
+        }
+    }
+
+    function syncPriceSingleFromArray(row, priceSingle) {
+        if (!priceSingle) return;
+        var vals = (row._rrPriceVals || [])
+            .map(function (v) { return parseFloat(String(v || '').replace(/,/g, '')); })
+            .filter(function (n) { return !Number.isNaN(n) && n > 0; });
+        if (vals.length === 0) {
+            priceSingle.value = '';
+        } else {
+            var sum = vals.reduce(function (a, b) { return a + b; }, 0);
+            var avg = sum / Math.max(1, (row._rrPriceVals || []).length);
+            priceSingle.value = avg.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        }
+    }
+
+    function renderStandalonePriceSlots(row, priceCell, priceSingle, priceSlots) {
+        var priceSingleWrap = priceCell.querySelector('[data-rr-price-single-wrap]') || priceSingle;
+        priceCell.setAttribute('data-rr-per-unit-active', '1');
+        priceCell.classList.remove('px-1');
+        priceCell.classList.add('p-0', 'align-top');
+        priceSingleWrap.classList.add('hidden');
+        priceSlots.classList.remove('hidden');
+
+        // Preserve focus & avoid wiping inputs if the slot count hasn't changed
+        var existingInputs = priceSlots.querySelectorAll('[data-rr-price-slot-input]');
+        if (existingInputs.length === (row._rrPriceVals || []).length && existingInputs.length > 0) {
+            return;
+        }
+
+        priceSlots.innerHTML = '';
+
+        var wrap = document.createElement('div');
+        wrap.className = 'divide-y divide-black/25';
+        (row._rrPriceVals || []).forEach(function (val, idx) {
+            var sub = document.createElement('div');
+            sub.className = 'relative flex h-[36px] items-center px-1.5';
+            var peso = document.createElement('span');
+            peso.className = 'pointer-events-none mr-1 text-[10px] font-semibold text-slate-400';
+            peso.textContent = '₱';
+            var inp = document.createElement('input');
+            inp.type = 'text';
+            inp.inputMode = 'decimal';
+            inp.setAttribute('data-rr-price-slot-input', String(idx));
+            inp.value = val || '';
+            inp.placeholder = '0.00';
+            inp.className = 'h-7 min-w-0 flex-1 border-0 bg-transparent text-right text-[11px] tabular-nums text-slate-900 outline-none placeholder:text-slate-300';
+            inp.addEventListener('keydown', function (ev) {
+                if (ev.key === '.' && String(inp.value || '').indexOf('.') !== -1) {
+                    ev.preventDefault();
+                    var dIdx = String(inp.value).indexOf('.');
+                    inp.setSelectionRange(dIdx + 1, String(inp.value).length);
+                }
+            });
+            inp.addEventListener('input', function (ev) {
+                ev.stopPropagation();
+                var v = String(inp.value || '');
+                var caret = typeof inp.selectionStart === 'number' ? inp.selectionStart : v.length;
+                var dotPos = v.indexOf('.');
+                var editingInt = dotPos === -1 || caret <= dotPos;
+
+                var c = v.replace(/[^0-9.]/g, '');
+                var d = c.indexOf('.');
+                if (d !== -1) c = c.slice(0, d + 1) + c.slice(d + 1).replace(/\./g, '').slice(0, 2);
+                var parts = c.split('.');
+                var intRaw = (parts[0] || '').replace(/^0+(?=\d)/, '').slice(0, 8);
+                var hasDot = parts.length > 1;
+                var decRaw = hasDot ? parts[1] : '00';
+
+                if (!intRaw && (!hasDot || decRaw === '' || /^0+$/.test(decRaw))) {
+                    inp.value = '';
+                    row._rrPriceVals[idx] = '';
+                    syncPriceSingleFromArray(row, priceSingle);
+                    return;
+                }
+
+                var intPart = intRaw || '0';
+                var intFmt = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+                var formatted = intFmt + '.' + decRaw;
+                inp.value = formatted;
+                row._rrPriceVals[idx] = formatted;
+                syncPriceSingleFromArray(row, priceSingle);
+
+                if (editingInt) {
+                    var digitsBefore = v.slice(0, caret).replace(/[^0-9]/g, '').length;
+                    var targetDigits = Math.min(digitsBefore, intPart.length);
+                    var nc = 0, seen = 0;
+                    while (nc < intFmt.length && seen < targetDigits) {
+                        if (/\d/.test(intFmt[nc])) seen++;
+                        nc++;
+                    }
+                    inp.setSelectionRange(nc, nc);
+                } else {
+                    var decOffset = Math.max(0, caret - dotPos - 1);
+                    var nc2 = Math.min(formatted.length, intFmt.length + 1 + decOffset);
+                    inp.setSelectionRange(nc2, nc2);
+                }
+            });
+            inp.addEventListener('change', function (ev) {
+                ev.stopPropagation();
+            });
+            inp.addEventListener('blur', function () {
+                var n = parseFloat(String(inp.value || '').replace(/,/g, ''));
+                if (!Number.isNaN(n) && n > 0) {
+                    inp.value = n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                    row._rrPriceVals[idx] = inp.value;
+                } else {
+                    inp.value = '';
+                    row._rrPriceVals[idx] = '';
+                }
+                syncPriceSingleFromArray(row, priceSingle);
+            });
+            sub.appendChild(peso);
+            sub.appendChild(inp);
+            wrap.appendChild(sub);
+        });
+        priceSlots.appendChild(wrap);
     }
 
     function syncBrandSingleFromArray(row, brandSingle) {
@@ -1392,6 +1795,8 @@
         brandCell.classList.remove('px-1', 'py-0.5');
         brandCell.classList.add('p-0', 'align-top');
         brandSingle.classList.add('hidden');
+        var brandBtn = brandCell.querySelector('[data-rr-brand-btn]');
+        if (brandBtn) { brandBtn.classList.add('hidden'); brandBtn.classList.remove('flex'); }
         brandSlots.classList.remove('hidden');
 
         var groups = computeMergeGroups(row._rrBrandVals);
@@ -1410,76 +1815,57 @@
                 merged.textContent = g.value;
                 merged.addEventListener('click', function () {
                     renderMergedBrandSlots(row, brandCell, brandSingle, brandSlots, g.key);
-                    var firstInp = brandSlots.querySelector('[data-rr-brand-slot-input="' + g.indices[0] + '"]');
-                    if (firstInp) firstInp.focus();
                 });
                 wrap.appendChild(merged);
             } else {
                 g.indices.forEach(function (idx) {
+                    var val = row._rrBrandVals[idx] || '';
                     var sub = document.createElement('div');
                     sub.className = 'flex h-[36px] items-center justify-center px-1';
-                    var inp = document.createElement('input');
-                    inp.type = 'text';
-                    inp.maxLength = 60;
-                    inp.value = row._rrBrandVals[idx] || '';
-                    inp.placeholder = 'Brand';
-                    inp.setAttribute('data-rr-brand-slot-input', String(idx));
-                    inp.className = 'h-7 w-full border-0 bg-transparent text-center text-[11px] text-slate-900 outline-none placeholder:text-slate-300';
-                    inp.addEventListener('input', function () {
-                        row._rrBrandVals[idx] = inp.value;
-                        syncBrandSingleFromArray(row, brandSingle);
-                        clearTimeout(row._rrBrandMergeTimer);
-                        var curKey = inp.value.trim().toLowerCase();
-                        var prevKey = idx > 0 ? String(row._rrBrandVals[idx - 1] || '').trim().toLowerCase() : '';
-                        var nextKey = idx + 1 < row._rrBrandVals.length ? String(row._rrBrandVals[idx + 1] || '').trim().toLowerCase() : '';
-                        if (curKey !== '' && (curKey === prevKey || curKey === nextKey)) {
-                            row._rrBrandMergeTimer = setTimeout(function () {
-                                row._rrBrandVals[idx] = inp.value.trim();
+                    var btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.setAttribute('data-rr-brand-slot-input', String(idx));
+                    btn.className = 'flex h-7 w-full items-center justify-between gap-1 bg-transparent px-1 text-center text-[11px] leading-tight outline-none hover:bg-slate-50';
+                    var lbl = document.createElement('span');
+                    lbl.className = 'min-w-0 flex-1 truncate ' + (String(val || '').trim() ? 'font-medium text-slate-800' : 'text-slate-400');
+                    lbl.textContent = String(val || '').trim() || 'Select brand';
+                    var chev = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+                    chev.setAttribute('class', 'h-3 w-3 shrink-0 text-slate-400');
+                    chev.setAttribute('fill', 'none');
+                    chev.setAttribute('stroke', 'currentColor');
+                    chev.setAttribute('viewBox', '0 0 24 24');
+                    var path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+                    path.setAttribute('stroke-linecap', 'round');
+                    path.setAttribute('stroke-linejoin', 'round');
+                    path.setAttribute('stroke-width', '2');
+                    path.setAttribute('d', 'm6 9 6 6 6-6');
+                    chev.appendChild(path);
+                    btn.appendChild(lbl);
+                    btn.appendChild(chev);
+                    btn.addEventListener('click', function () {
+                        if (window.rrOpenBrandPickerForSlot) {
+                            window.rrOpenBrandPickerForSlot(btn, row._rrBrandVals[idx] || '', function (picked) {
+                                row._rrBrandVals[idx] = picked;
                                 syncBrandSingleFromArray(row, brandSingle);
                                 renderMergedBrandSlots(row, brandCell, brandSingle, brandSlots);
-                            }, 450);
+                            });
                         }
                     });
-                    inp.addEventListener('keydown', function (ev) {
-                        if (ev.key === 'Enter') {
-                            ev.preventDefault();
-                            clearTimeout(row._rrBrandMergeTimer);
-                            row._rrBrandVals[idx] = inp.value.trim();
-                            syncBrandSingleFromArray(row, brandSingle);
-                            renderMergedBrandSlots(row, brandCell, brandSingle, brandSlots);
-                            var nextInp = brandSlots.querySelector('[data-rr-brand-slot-input="' + (idx + 1) + '"]');
-                            if (nextInp) nextInp.focus();
-                        }
-                    });
-                    inp.addEventListener('blur', function () {
-                        clearTimeout(row._rrBrandMergeTimer);
-                        row._rrBrandVals[idx] = inp.value.trim();
-                        syncBrandSingleFromArray(row, brandSingle);
-                        setTimeout(function () {
-                            var active = document.activeElement;
-                            var activeSlotIdx = active && active.hasAttribute && active.hasAttribute('data-rr-brand-slot-input')
-                                ? active.getAttribute('data-rr-brand-slot-input')
-                                : null;
-                            renderMergedBrandSlots(row, brandCell, brandSingle, brandSlots);
-                            if (activeSlotIdx !== null) {
-                                var refocus = brandSlots.querySelector('[data-rr-brand-slot-input="' + activeSlotIdx + '"]');
-                                if (refocus) refocus.focus();
-                            }
-                        }, 30);
-                    });
-                    sub.appendChild(inp);
+                    sub.appendChild(btn);
                     wrap.appendChild(sub);
                 });
             }
         });
 
         brandSlots.appendChild(wrap);
+        syncBrandSingleFromArray(row, brandSingle);
     }
 
     function syncUnitSingleFromArray(row, unitHiddenInput) {
         if (!unitHiddenInput) return;
         var first = (row._rrUnitVals || []).find(function (v) { return String(v || '').trim() !== ''; }) || '';
         unitHiddenInput.value = first;
+        unitHiddenInput.dispatchEvent(new Event('input', { bubbles: true }));
     }
 
     function renderMergedUnitSlots(row, unitCell, unitPicker, unitSlots, unitHiddenInput, uomList, unmergeKey) {
@@ -1504,42 +1890,50 @@
                 merged.textContent = g.value;
                 merged.addEventListener('click', function () {
                     renderMergedUnitSlots(row, unitCell, unitPicker, unitSlots, unitHiddenInput, uomList, g.key);
-                    var firstSel = unitSlots.querySelector('[data-rr-unit-slot-input="' + g.indices[0] + '"]');
-                    if (firstSel) firstSel.focus();
                 });
                 wrap.appendChild(merged);
             } else {
                 g.indices.forEach(function (idx) {
+                    var val = row._rrUnitVals[idx] || '';
                     var sub = document.createElement('div');
-                    sub.className = 'flex h-[36px] items-center justify-center px-0.5';
-                    var sel = document.createElement('select');
-                    sel.setAttribute('data-rr-unit-slot-input', String(idx));
-                    sel.className = 'h-7 w-full border-0 bg-transparent text-center text-[11px] text-slate-800 outline-none';
-                    var ph = document.createElement('option');
-                    ph.value = '';
-                    ph.textContent = 'Unit';
-                    sel.appendChild(ph);
-                    uomList.forEach(function (u) {
-                        var opt = document.createElement('option');
-                        opt.value = u;
-                        opt.textContent = u;
-                        if (String(row._rrUnitVals[idx] || '').toLowerCase() === u.toLowerCase()) {
-                            opt.selected = true;
+                    sub.className = 'flex h-[36px] items-center justify-center px-1';
+                    var btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.setAttribute('data-rr-unit-slot-input', String(idx));
+                    btn.className = 'flex h-7 w-full items-center justify-between gap-0.5 bg-transparent px-1 text-center text-[11px] leading-tight outline-none hover:bg-slate-50';
+                    var lbl = document.createElement('span');
+                    lbl.className = 'min-w-0 flex-1 truncate ' + (String(val || '').trim() ? 'font-medium text-slate-800' : 'text-slate-400');
+                    lbl.textContent = String(val || '').trim() || 'Unit';
+                    var chev = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+                    chev.setAttribute('class', 'h-3 w-3 shrink-0 text-slate-400');
+                    chev.setAttribute('fill', 'none');
+                    chev.setAttribute('stroke', 'currentColor');
+                    chev.setAttribute('viewBox', '0 0 24 24');
+                    var path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+                    path.setAttribute('stroke-linecap', 'round');
+                    path.setAttribute('stroke-linejoin', 'round');
+                    path.setAttribute('stroke-width', '2');
+                    path.setAttribute('d', 'm6 9 6 6 6-6');
+                    chev.appendChild(path);
+                    btn.appendChild(lbl);
+                    btn.appendChild(chev);
+                    btn.addEventListener('click', function () {
+                        if (window.rrOpenUnitPickerForSlot) {
+                            window.rrOpenUnitPickerForSlot(btn, row._rrUnitVals[idx] || '', function (picked) {
+                                row._rrUnitVals[idx] = picked;
+                                syncUnitSingleFromArray(row, unitHiddenInput);
+                                renderMergedUnitSlots(row, unitCell, unitPicker, unitSlots, unitHiddenInput, uomList);
+                            });
                         }
-                        sel.appendChild(opt);
                     });
-                    sel.addEventListener('change', function () {
-                        row._rrUnitVals[idx] = sel.value;
-                        syncUnitSingleFromArray(row, unitHiddenInput);
-                        renderMergedUnitSlots(row, unitCell, unitPicker, unitSlots, unitHiddenInput, uomList);
-                    });
-                    sub.appendChild(sel);
+                    sub.appendChild(btn);
                     wrap.appendChild(sub);
                 });
             }
         });
 
         unitSlots.appendChild(wrap);
+        syncUnitSingleFromArray(row, unitHiddenInput);
     }
 
     function validateDuplicateSerials(sheet) {
@@ -1726,7 +2120,7 @@
             single.placeholder = 'SN-001';
             single.setAttribute('data-rr-serial-slot-input', '0');
             single.setAttribute('data-rr-autogrow', '');
-            single.className = 'block w-full resize-none overflow-hidden break-words [overflow-wrap:anywhere] border-0 bg-transparent px-1.5 py-0 text-center font-mono text-[12px] leading-[1.35] outline-none';
+            single.className = 'block w-full resize-none overflow-hidden break-words [overflow-wrap:anywhere] border-0 bg-transparent px-1.5 py-0 text-center font-mono text-[12px] leading-[1.35] outline-none placeholder:font-sans placeholder:text-slate-300';
             single.addEventListener('keydown', function (ev) {
                 if (ev.key === 'Enter') ev.preventDefault();
             });
@@ -1783,7 +2177,7 @@
                 inp.rows = 1;
                 inp.maxLength = 20;
                 inp.value = (serials[slotIndex] || '').slice(0, 20);
-                inp.placeholder = 'Serial no.';
+                inp.placeholder = 'SN-001';
                 inp.setAttribute('data-rr-serial-slot-input', String(slotIndex));
                 inp.setAttribute('data-rr-autogrow', '');
                 inp.className = 'block w-full resize-none overflow-hidden break-words [overflow-wrap:anywhere] border-0 bg-transparent py-0 text-center font-mono text-[12px] leading-[1.35] outline-none placeholder:font-sans placeholder:text-slate-300';
@@ -2161,6 +2555,14 @@
         if (!td) return;
         var picker = td.querySelector('[data-rr-unit-picker]');
         var display = td.querySelector('[data-rr-unit-display]');
+        var lbl = td.querySelector('[data-rr-unit-btn-label]');
+        var val = String(unitInput.value ?? '').trim();
+        if (lbl) {
+            lbl.textContent = val || 'Unit';
+            lbl.classList.toggle('font-medium', !!val);
+            lbl.classList.toggle('text-slate-800', !!val);
+            lbl.classList.toggle('text-slate-400', !val);
+        }
         if (picker) picker.classList.remove('hidden');
         if (display) {
             display.classList.add('hidden');
@@ -2184,6 +2586,10 @@
                 from.removeAttribute('title');
             }
         }
+        scope.querySelectorAll('[data-rr-header-supplier-btn]').forEach(function (btn) {
+            btn.classList.toggle('hidden', isLocked);
+            btn.classList.toggle('inline-flex', !isLocked);
+        });
         var addr = scope.querySelector('[name="receiving_report_supplier_address_override"]');
         if (addr) {
             var lockAddr = isLocked && String(addr.value || '').trim() !== '';
@@ -2239,12 +2645,29 @@
             var brandTd = row.querySelector('[data-rr-brand-cell]');
             if (brandEl) {
                 var lockBrand = isDirect;
-                brandEl.readOnly = lockBrand;
-                brandEl.classList.toggle('cursor-default', lockBrand);
-                brandEl.classList.toggle('text-slate-700', lockBrand);
+                var brandVal = String(brandEl.value || '').trim();
+                var brandBtn = brandTd ? brandTd.querySelector('[data-rr-brand-btn]') : null;
+                var brandBtnLabel = brandTd ? brandTd.querySelector('[data-rr-brand-btn-label]') : null;
+                var brandDisp = brandTd ? brandTd.querySelector('[data-rr-brand-display]') : null;
+                if (brandBtnLabel) {
+                    brandBtnLabel.textContent = brandVal || 'Select brand';
+                    brandBtnLabel.classList.toggle('font-medium', !!brandVal);
+                    brandBtnLabel.classList.toggle('text-slate-800', !!brandVal);
+                    brandBtnLabel.classList.toggle('text-slate-400', !brandVal);
+                }
+                if (brandDisp) {
+                    brandDisp.textContent = brandVal || '—';
+                }
+                if (lockBrand) {
+                    if (brandBtn) { brandBtn.classList.add('hidden'); brandBtn.classList.remove('flex'); }
+                    if (brandDisp) { brandDisp.classList.remove('hidden'); brandDisp.classList.add('block'); }
+                } else {
+                    if (brandBtn) { brandBtn.classList.remove('hidden'); brandBtn.classList.add('flex'); }
+                    if (brandDisp) { brandDisp.classList.add('hidden'); brandDisp.classList.remove('block'); }
+                }
                 if (brandTd) {
                     brandTd.classList.toggle('bg-slate-50/80', lockBrand);
-                    if (lockBrand) brandTd.title = 'Brand is locked from the purchase authority (editable for Cash Advance only)';
+                    if (lockBrand) brandTd.title = 'Brand is locked from the purchase authority (editable for Cash Advance / Petty Cash only)';
                     else brandTd.removeAttribute('title');
                 }
             }
@@ -2282,6 +2705,8 @@
 
         scope.querySelectorAll('[data-rr-supplier-cell]').forEach(function (td) {
             var sel = td.querySelector('[data-rr-supplier-select]');
+            var btn = td.querySelector('[data-rr-supplier-btn]');
+            var btnLabel = td.querySelector('[data-rr-supplier-btn-label]');
             var hidden = td.querySelector('[data-rr-supplier-hidden]');
             var display = td.querySelector('[data-rr-supplier-display]');
             var nameInput = td.querySelector('[name$="[supplier_name]"]');
@@ -2292,22 +2717,1094 @@
             if (hidden && sel) hidden.value = sel.value || '';
             if (nameInput && label) nameInput.value = label;
             if (display) display.textContent = label || '—';
+            if (btnLabel) {
+                btnLabel.textContent = label || 'Select supplier';
+                btnLabel.classList.toggle('font-medium', !!label);
+                btnLabel.classList.toggle('text-slate-800', !!label);
+                btnLabel.classList.toggle('text-slate-400', !label);
+            }
 
             if (canEdit) {
-                if (sel) { sel.disabled = false; sel.classList.remove('hidden'); }
+                if (sel) { sel.disabled = false; }
+                if (btn) { btn.classList.remove('hidden'); btn.classList.add('flex'); }
                 if (hidden) hidden.disabled = true;
                 if (display) { display.classList.add('hidden'); display.classList.remove('block'); }
                 td.classList.remove('bg-slate-50/80');
                 td.removeAttribute('title');
             } else {
-                if (sel) { sel.disabled = true; sel.classList.add('hidden'); }
+                if (sel) { sel.disabled = true; }
+                if (btn) { btn.classList.add('hidden'); btn.classList.remove('flex'); }
                 if (hidden) hidden.disabled = false;
                 if (display) { display.classList.remove('hidden'); display.classList.add('block'); }
                 td.classList.add('bg-slate-50/80');
-                td.title = 'Supplier is locked (editable for Cash Advance only)';
+                td.title = 'Supplier is locked (editable for Cash Advance / Petty Cash only)';
             }
         });
     };
+
+    window.rrSyncReceivedFromSuppliers = function (root) {
+        var sheet = (root && root.classList && root.classList.contains('rr-print-sheet')) ? root : paperRoot(root);
+        if (!sheet || sheet.dataset.rrSupplierVisible !== '1') return;
+        var names = [];
+        var addrs = [];
+        sheet.querySelectorAll('[data-rr-supplier-cell]').forEach(function (td) {
+            var sel = td.querySelector('[data-rr-supplier-select]');
+            if (!sel || !sel.value) return;
+            var opt = sel.options[sel.selectedIndex];
+            var nm = String((opt && opt.dataset && opt.dataset.name) || (opt && opt.textContent) || '').trim();
+            var ad = String((opt && opt.dataset && opt.dataset.address) || '').trim();
+            if (nm && names.indexOf(nm) === -1) {
+                names.push(nm);
+                addrs.push(ad);
+            }
+        });
+        var from = sheet.querySelector('[name="receiving_report_received_from"]');
+        var addr = sheet.querySelector('[name="receiving_report_supplier_address_override"]');
+        if (from && names.length > 0) {
+            from.value = names.join(', ');
+            from.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+        if (addr && names.length > 0) {
+            if (names.length === 1) {
+                if (addrs[0]) addr.value = addrs[0];
+            } else {
+                addr.value = 'Multiple suppliers';
+            }
+        }
+    };
+
+    window.rrOnSupplierSelectChange = function (sel) {
+        if (!sel) return;
+        var opt = sel.selectedIndex >= 0 ? sel.options[sel.selectedIndex] : null;
+        var label = String((opt && opt.dataset && opt.dataset.name) || '').trim();
+        var cell = sel.closest('[data-rr-supplier-cell]');
+        if (cell) {
+            var n = cell.querySelector('[name$="[supplier_name]"]');
+            if (n) n.value = label;
+            var h = cell.querySelector('[data-rr-supplier-hidden]');
+            if (h) h.value = sel.value || '';
+            var d = cell.querySelector('[data-rr-supplier-display]');
+            if (d) d.textContent = label || '—';
+            var bl = cell.querySelector('[data-rr-supplier-btn-label]');
+            if (bl) {
+                bl.textContent = label || 'Select supplier';
+                bl.classList.toggle('font-medium', !!label);
+                bl.classList.toggle('text-slate-800', !!label);
+                bl.classList.toggle('text-slate-400', !label);
+            }
+        }
+        window.rrSyncReceivedFromSuppliers(sel);
+    };
+
+    (function initRrSupplierPicker() {
+        if (window.__rrSupplierPickerInit) return;
+        window.__rrSupplierPickerInit = true;
+        var activeBtn = null;
+        var activeSel = null;
+        var activeHeaderSheet = null;
+        var menu = null;
+        var quickStoreUrl = @js(route('purchaser.suppliers.quick-store'));
+        var csrfToken = @js(csrf_token());
+
+        function closeMenu() {
+            if (menu) menu.classList.add('hidden');
+            activeBtn = null;
+            activeSel = null;
+            activeHeaderSheet = null;
+        }
+
+        function applySupplierToAllRows(sheet, supplierId, supplierName, supplierAddr) {
+            if (!sheet) return;
+            sheet.querySelectorAll('[data-rr-supplier-select]').forEach(function (s) {
+                s.value = supplierId;
+                var cell = s.closest('[data-rr-supplier-cell]');
+                if (cell) {
+                    var n = cell.querySelector('[name$="[supplier_name]"]');
+                    if (n) n.value = supplierName;
+                    var h = cell.querySelector('[data-rr-supplier-hidden]');
+                    if (h) h.value = supplierId;
+                    var d = cell.querySelector('[data-rr-supplier-display]');
+                    if (d) d.textContent = supplierName || '—';
+                    var bl = cell.querySelector('[data-rr-supplier-btn-label]');
+                    if (bl) {
+                        bl.textContent = supplierName || 'Select supplier';
+                        bl.classList.toggle('font-medium', !!supplierName);
+                        bl.classList.toggle('text-slate-800', !!supplierName);
+                        bl.classList.toggle('text-slate-400', !supplierName);
+                    }
+                }
+            });
+            var from = sheet.querySelector('[name="receiving_report_received_from"]');
+            if (from) {
+                from.value = supplierName;
+                from.dispatchEvent(new Event('input', { bubbles: true }));
+            }
+            var addr = sheet.querySelector('[name="receiving_report_supplier_address_override"]');
+            if (addr && supplierAddr) addr.value = supplierAddr;
+        }
+
+        function selectSupplierOption(id, name, address) {
+            if (activeHeaderSheet) {
+                applySupplierToAllRows(activeHeaderSheet, id, name, address);
+                return;
+            }
+            if (!activeSel) return;
+            activeSel.value = id;
+            window.rrOnSupplierSelectChange(activeSel);
+        }
+
+        function readOptions(sel) {
+            var list = [];
+            if (!sel) return list;
+            Array.from(sel.options).forEach(function (o) {
+                if (!o.value) return;
+                list.push({
+                    id: String(o.value),
+                    name: String((o.dataset && o.dataset.name) || o.textContent || '').trim(),
+                    address: String((o.dataset && o.dataset.address) || '').trim(),
+                });
+            });
+            return list;
+        }
+
+        function ensureMenu() {
+            if (menu) return menu;
+            menu = document.createElement('div');
+            menu.id = 'rrSupplierPickerMenu';
+            menu.className = 'fixed z-[12000] hidden w-72 overflow-hidden rounded-xl border border-slate-200 bg-white text-left shadow-[0_18px_48px_rgba(15,23,42,0.24)]';
+            menu.innerHTML =
+                '<div class="border-b border-slate-100 p-2.5">' +
+                    '<input type="text" data-rr-sp-search placeholder="Search suppliers..." class="w-full rounded-lg border border-blue-400 bg-white px-2.5 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-[#0025cc] focus:outline-none">' +
+                '</div>' +
+                '<div data-rr-sp-list class="max-h-48 overflow-y-auto py-1"></div>' +
+                '<div class="border-t border-slate-100 bg-slate-50/80 p-2.5 space-y-1.5">' +
+                    '<div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Add New Supplier</div>' +
+                    '<input type="text" data-rr-sp-new-name placeholder="Supplier / store name" class="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-[#0025cc] focus:outline-none">' +
+                    '<div class="flex items-center gap-1.5">' +
+                        '<input type="text" data-rr-sp-new-addr placeholder="Address (optional)" class="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-[#0025cc] focus:outline-none">' +
+                        '<button type="button" data-rr-sp-add-btn class="shrink-0 whitespace-nowrap rounded-lg bg-[#0025cc] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#001da8] disabled:cursor-not-allowed disabled:opacity-40">Add</button>' +
+                    '</div>' +
+                    '<p data-rr-sp-dupe class="hidden text-[11px] font-medium text-amber-700">Already exists — click “Use existing” to select it.</p>' +
+                    '<p data-rr-sp-err class="hidden text-[11px] font-medium text-rose-600"></p>' +
+                '</div>';
+            document.body.appendChild(menu);
+
+            var searchInp = menu.querySelector('[data-rr-sp-search]');
+            var listEl = menu.querySelector('[data-rr-sp-list]');
+            var newNameInp = menu.querySelector('[data-rr-sp-new-name]');
+            var newAddrInp = menu.querySelector('[data-rr-sp-new-addr]');
+            var addBtn = menu.querySelector('[data-rr-sp-add-btn]');
+            var dupeEl = menu.querySelector('[data-rr-sp-dupe]');
+            var errEl = menu.querySelector('[data-rr-sp-err]');
+
+            function findDupe(rawName) {
+                var norm = String(rawName || '').trim().replace(/\s+/g, ' ').toLowerCase();
+                if (!norm || !activeSel) return null;
+                return readOptions(activeSel).find(function (o) {
+                    return o.name.replace(/\s+/g, ' ').toLowerCase() === norm;
+                }) || null;
+            }
+
+            function syncAddBtn() {
+                var nm = String(newNameInp.value || '').trim();
+                var dupe = findDupe(nm);
+                addBtn.disabled = !nm;
+                if (dupe) {
+                    addBtn.textContent = 'Use existing';
+                    addBtn.className = 'shrink-0 whitespace-nowrap rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-amber-700';
+                    dupeEl.classList.remove('hidden');
+                } else {
+                    addBtn.textContent = 'Add';
+                    addBtn.className = 'shrink-0 whitespace-nowrap rounded-lg bg-[#0025cc] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#001da8] disabled:cursor-not-allowed disabled:opacity-40';
+                    dupeEl.classList.add('hidden');
+                }
+            }
+
+            function renderList() {
+                if (!activeSel) return;
+                var q = String(searchInp.value || '').trim().toLowerCase();
+                var curVal = String(activeSel.value || '');
+                var opts = readOptions(activeSel).filter(function (o) {
+                    return !q || o.name.toLowerCase().indexOf(q) !== -1;
+                });
+                listEl.innerHTML = '';
+                if (!opts.length) {
+                    var empty = document.createElement('div');
+                    empty.className = 'px-3 py-3 text-center text-[11px] text-slate-400';
+                    empty.textContent = 'No matching suppliers found.';
+                    listEl.appendChild(empty);
+                    return;
+                }
+                opts.forEach(function (o) {
+                    var b = document.createElement('button');
+                    b.type = 'button';
+                    var selected = curVal === o.id;
+                    b.className = 'flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition hover:bg-slate-50 ' + (selected ? 'bg-blue-50/70 font-semibold text-[#0025cc]' : 'text-slate-700');
+                    var sp = document.createElement('span');
+                    sp.className = 'min-w-0 flex-1 break-words';
+                    sp.textContent = o.name;
+                    b.appendChild(sp);
+                    if (selected) {
+                        var ck = document.createElement('span');
+                        ck.className = 'shrink-0 text-[11px] font-bold';
+                        ck.textContent = '✓';
+                        b.appendChild(ck);
+                    }
+                    b.addEventListener('click', function () {
+                        selectSupplierOption(o.id, o.name, o.address);
+                        closeMenu();
+                    });
+                    listEl.appendChild(b);
+                });
+            }
+
+            searchInp.addEventListener('input', renderList);
+            newNameInp.addEventListener('input', function () {
+                errEl.classList.add('hidden');
+                syncAddBtn();
+            });
+            newNameInp.addEventListener('keydown', function (ev) {
+                if (ev.key === 'Enter') { ev.preventDefault(); addBtn.click(); }
+            });
+            newAddrInp.addEventListener('keydown', function (ev) {
+                if (ev.key === 'Enter') { ev.preventDefault(); addBtn.click(); }
+            });
+
+            addBtn.addEventListener('click', async function () {
+                if (!activeSel) return;
+                var nm = String(newNameInp.value || '').trim();
+                if (!nm) return;
+                var dupe = findDupe(nm);
+                if (dupe) {
+                    selectSupplierOption(dupe.id, dupe.name, dupe.address);
+                    closeMenu();
+                    return;
+                }
+                addBtn.disabled = true;
+                addBtn.textContent = '...';
+                errEl.classList.add('hidden');
+                try {
+                    var res = await fetch(quickStoreUrl, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Accept': 'application/json',
+                            'X-CSRF-TOKEN': csrfToken,
+                        },
+                        body: JSON.stringify({
+                            supplier_store_type: 'Physical Store',
+                            company_name: nm,
+                            company_address: String(newAddrInp.value || '').trim() || null,
+                        }),
+                    });
+                    var data = await res.json().catch(function () { return {}; });
+                    if (!res.ok) {
+                        var firstErr = (data && data.errors) ? Object.values(data.errors).flat()[0] : null;
+                        errEl.textContent = firstErr || (data && data.message) || 'Could not add supplier.';
+                        errEl.classList.remove('hidden');
+                        syncAddBtn();
+                        return;
+                    }
+                    var newId = String(data.id || '');
+                    var newLabel = String(data.name || nm);
+                    var newAddr = String(data.address || newAddrInp.value || '').trim();
+                    document.querySelectorAll('[data-rr-supplier-select]').forEach(function (s) {
+                        if (!Array.from(s.options).some(function (opt) { return String(opt.value) === newId; })) {
+                            var opt = document.createElement('option');
+                            opt.value = newId;
+                            opt.textContent = newLabel;
+                            opt.dataset.name = newLabel;
+                            opt.dataset.address = newAddr;
+                            s.appendChild(opt);
+                        }
+                    });
+                    selectSupplierOption(newId, newLabel, newAddr);
+                    closeMenu();
+                } catch (e) {
+                    errEl.textContent = 'Network error while adding supplier.';
+                    errEl.classList.remove('hidden');
+                    syncAddBtn();
+                }
+            });
+
+            document.addEventListener('click', function (ev) {
+                if (!menu || menu.classList.contains('hidden')) return;
+                if (menu.contains(ev.target)) return;
+                if (activeBtn && activeBtn.contains(ev.target)) return;
+                closeMenu();
+            });
+            document.addEventListener('keydown', function (ev) {
+                if (ev.key === 'Escape' && menu && !menu.classList.contains('hidden')) closeMenu();
+            });
+
+            menu._rrRender = function () {
+                searchInp.value = '';
+                newNameInp.value = '';
+                newAddrInp.value = '';
+                errEl.classList.add('hidden');
+                dupeEl.classList.add('hidden');
+                renderList();
+                syncAddBtn();
+                setTimeout(function () { searchInp.focus(); }, 10);
+            };
+            return menu;
+        }
+
+        window.rrOpenSupplierPicker = function (btn) {
+            if (!btn) return;
+            var cell = btn.closest('[data-rr-supplier-cell]');
+            var sel = cell ? cell.querySelector('[data-rr-supplier-select]') : null;
+            if (!sel || sel.disabled) return;
+            var m = ensureMenu();
+            if (activeBtn === btn && !m.classList.contains('hidden')) {
+                closeMenu();
+                return;
+            }
+            activeBtn = btn;
+            activeSel = sel;
+            activeHeaderSheet = null;
+            var rect = btn.getBoundingClientRect();
+            var menuH = 340;
+            var spaceBelow = window.innerHeight - rect.bottom;
+            var openUp = spaceBelow < menuH && rect.top > spaceBelow;
+            var top = openUp ? Math.max(12, rect.top - menuH - 6) : Math.min(window.innerHeight - 60, rect.bottom + 6);
+            var left = Math.min(Math.max(12, rect.left), Math.max(12, window.innerWidth - 300));
+            m.style.top = Math.round(top) + 'px';
+            m.style.left = Math.round(left) + 'px';
+            m.classList.remove('hidden');
+            m._rrRender();
+        };
+
+        window.rrOpenHeaderSupplierPicker = function (triggerEl) {
+            if (!triggerEl) return;
+            var sheet = triggerEl.closest('.rr-print-sheet');
+            if (!sheet) return;
+            var fromInp = sheet.querySelector('[name="receiving_report_received_from"]');
+            if (fromInp && fromInp.readOnly) return;
+            var firstSel = sheet.querySelector('[data-rr-supplier-select]');
+            if (!firstSel) return;
+            var m = ensureMenu();
+            if (activeBtn === triggerEl && !m.classList.contains('hidden')) {
+                closeMenu();
+                return;
+            }
+            activeBtn = triggerEl;
+            activeSel = firstSel;
+            activeHeaderSheet = sheet;
+            var rect = triggerEl.getBoundingClientRect();
+            var menuH = 340;
+            var spaceBelow = window.innerHeight - rect.bottom;
+            var openUp = spaceBelow < menuH && rect.top > spaceBelow;
+            var top = openUp ? Math.max(12, rect.top - menuH - 6) : Math.min(window.innerHeight - 60, rect.bottom + 6);
+            var left = Math.min(Math.max(12, rect.left), Math.max(12, window.innerWidth - 300));
+            m.style.top = Math.round(top) + 'px';
+            m.style.left = Math.round(left) + 'px';
+            m.classList.remove('hidden');
+            m._rrRender();
+        };
+    })();
+
+    (function initRrBrandPicker() {
+        if (window.__rrBrandPickerInit) return;
+        window.__rrBrandPickerInit = true;
+        window.__rrBrandCatalog = Array.isArray(window.__rrBrandCatalog) && window.__rrBrandCatalog.length
+            ? window.__rrBrandCatalog
+            : @js($rrBrandNames);
+        var activeBtn = null;
+        var activeInp = null;
+        var activeSlotCallback = null;
+        var activeSlotValue = '';
+        var menu = null;
+        var quickStoreUrl = @js(route('purchaser.brands.quick-store'));
+        var csrfToken = @js(csrf_token());
+
+        function closeMenu() {
+            if (menu) menu.classList.add('hidden');
+            activeBtn = null;
+            activeInp = null;
+            activeSlotCallback = null;
+            activeSlotValue = '';
+        }
+
+        function applyPickedBrand(value) {
+            if (typeof activeSlotCallback === 'function') {
+                activeSlotCallback(String(value || '').trim());
+                return;
+            }
+            if (activeBtn) setBrandOnCell(activeBtn.closest('[data-rr-brand-cell]'), value);
+        }
+
+        function setBrandOnCell(cell, value) {
+            if (!cell) return;
+            var val = String(value || '').trim();
+            var inp = cell.querySelector('[data-rr-brand-single]');
+            if (inp) {
+                inp.value = val;
+                inp.dispatchEvent(new Event('input', { bubbles: true }));
+            }
+            var lbl = cell.querySelector('[data-rr-brand-btn-label]');
+            if (lbl) {
+                lbl.textContent = val || 'Select brand';
+                lbl.classList.toggle('font-medium', !!val);
+                lbl.classList.toggle('text-slate-800', !!val);
+                lbl.classList.toggle('text-slate-400', !val);
+            }
+            var disp = cell.querySelector('[data-rr-brand-display]');
+            if (disp) disp.textContent = val || '—';
+        }
+
+        function ensureMenu() {
+            if (menu) return menu;
+            menu = document.createElement('div');
+            menu.id = 'rrBrandPickerMenu';
+            menu.className = 'fixed z-[12000] hidden w-64 overflow-hidden rounded-xl border border-slate-200 bg-white text-left shadow-[0_18px_48px_rgba(15,23,42,0.24)]';
+            menu.innerHTML =
+                '<div class="border-b border-slate-100 p-2.5">' +
+                    '<input type="text" data-rr-br-search placeholder="Search brands..." class="w-full rounded-lg border border-blue-400 bg-white px-2.5 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-[#0025cc] focus:outline-none">' +
+                '</div>' +
+                '<div data-rr-br-list class="max-h-48 overflow-y-auto py-1"></div>' +
+                '<div class="border-t border-slate-100 bg-slate-50/80 p-2.5 space-y-1.5">' +
+                    '<div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Add New Brand</div>' +
+                    '<div class="flex items-center gap-1.5">' +
+                        '<input type="text" data-rr-br-new placeholder="New brand name" class="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-[#0025cc] focus:outline-none">' +
+                        '<button type="button" data-rr-br-add-btn class="shrink-0 whitespace-nowrap rounded-lg bg-[#0025cc] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#001da8] disabled:cursor-not-allowed disabled:opacity-40">Add</button>' +
+                    '</div>' +
+                    '<p data-rr-br-dupe class="hidden text-[11px] font-medium text-amber-700">Already exists — click “Use existing” to select it.</p>' +
+                    '<p data-rr-br-err class="hidden text-[11px] font-medium text-rose-600"></p>' +
+                '</div>';
+            document.body.appendChild(menu);
+
+            var searchInp = menu.querySelector('[data-rr-br-search]');
+            var listEl = menu.querySelector('[data-rr-br-list]');
+            var newInp = menu.querySelector('[data-rr-br-new]');
+            var addBtn = menu.querySelector('[data-rr-br-add-btn]');
+            var dupeEl = menu.querySelector('[data-rr-br-dupe]');
+            var errEl = menu.querySelector('[data-rr-br-err]');
+
+            function findDupe(rawName) {
+                var norm = String(rawName || '').trim().replace(/\s+/g, ' ').toLowerCase();
+                if (!norm) return null;
+                return (window.__rrBrandCatalog || []).find(function (b) {
+                    return String(b || '').trim().replace(/\s+/g, ' ').toLowerCase() === norm;
+                }) || null;
+            }
+
+            function syncAddBtn() {
+                var nm = String(newInp.value || '').trim();
+                var dupe = findDupe(nm);
+                addBtn.disabled = !nm;
+                if (dupe) {
+                    addBtn.textContent = 'Use existing';
+                    addBtn.className = 'shrink-0 whitespace-nowrap rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-amber-700';
+                    dupeEl.classList.remove('hidden');
+                } else {
+                    addBtn.textContent = 'Add';
+                    addBtn.className = 'shrink-0 whitespace-nowrap rounded-lg bg-[#0025cc] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#001da8] disabled:cursor-not-allowed disabled:opacity-40';
+                    dupeEl.classList.add('hidden');
+                }
+            }
+
+            function renderList() {
+                var q = String(searchInp.value || '').trim().toLowerCase();
+                var curVal = typeof activeSlotCallback === 'function'
+                    ? String(activeSlotValue || '').trim()
+                    : (activeInp ? String(activeInp.value || '').trim() : '');
+                var opts = (window.__rrBrandCatalog || []).filter(function (b) {
+                    return !q || String(b || '').toLowerCase().indexOf(q) !== -1;
+                });
+                listEl.innerHTML = '';
+                if (curVal !== '' && !q) {
+                    var clr = document.createElement('button');
+                    clr.type = 'button';
+                    clr.className = 'flex w-full items-center justify-between px-3 py-1.5 text-left text-[11px] font-medium text-slate-400 transition hover:bg-slate-50 hover:text-slate-600';
+                    clr.textContent = 'Clear brand';
+                    clr.addEventListener('click', function () {
+                        applyPickedBrand('');
+                        closeMenu();
+                    });
+                    listEl.appendChild(clr);
+                }
+                if (!opts.length) {
+                    var empty = document.createElement('div');
+                    empty.className = 'px-3 py-3 text-center text-[11px] text-slate-400';
+                    empty.textContent = 'No matching brands found.';
+                    listEl.appendChild(empty);
+                    return;
+                }
+                opts.forEach(function (bName) {
+                    var b = document.createElement('button');
+                    b.type = 'button';
+                    var selected = curVal.toLowerCase() === String(bName).toLowerCase();
+                    b.className = 'flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition hover:bg-slate-50 ' + (selected ? 'bg-blue-50/70 font-semibold text-[#0025cc]' : 'text-slate-700');
+                    var sp = document.createElement('span');
+                    sp.className = 'min-w-0 flex-1 break-words';
+                    sp.textContent = bName;
+                    b.appendChild(sp);
+                    if (selected) {
+                        var ck = document.createElement('span');
+                        ck.className = 'shrink-0 text-[11px] font-bold';
+                        ck.textContent = '✓';
+                        b.appendChild(ck);
+                    }
+                    b.addEventListener('click', function () {
+                        applyPickedBrand(bName);
+                        closeMenu();
+                    });
+                    listEl.appendChild(b);
+                });
+            }
+
+            searchInp.addEventListener('input', renderList);
+            newInp.addEventListener('input', function () {
+                errEl.classList.add('hidden');
+                syncAddBtn();
+            });
+            newInp.addEventListener('keydown', function (ev) {
+                if (ev.key === 'Enter') { ev.preventDefault(); addBtn.click(); }
+            });
+
+            addBtn.addEventListener('click', async function () {
+                if (!activeBtn) return;
+                var nm = String(newInp.value || '').trim();
+                if (!nm) return;
+                var dupe = findDupe(nm);
+                if (dupe) {
+                    applyPickedBrand(dupe);
+                    closeMenu();
+                    return;
+                }
+                addBtn.disabled = true;
+                addBtn.textContent = '...';
+                errEl.classList.add('hidden');
+                try {
+                    var res = await fetch(quickStoreUrl, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Accept': 'application/json',
+                            'X-CSRF-TOKEN': csrfToken,
+                        },
+                        body: JSON.stringify({ brand_name: nm }),
+                    });
+                    var data = await res.json().catch(function () { return {}; });
+                    if (!res.ok) {
+                        var firstErr = (data && data.errors) ? Object.values(data.errors).flat()[0] : null;
+                        errEl.textContent = firstErr || (data && data.message) || 'Could not add brand.';
+                        errEl.classList.remove('hidden');
+                        syncAddBtn();
+                        return;
+                    }
+                    var label = String(data.label || nm).trim();
+                    if (!(window.__rrBrandCatalog || []).some(function (b) { return String(b).toLowerCase() === label.toLowerCase(); })) {
+                        window.__rrBrandCatalog.push(label);
+                        window.__rrBrandCatalog.sort(function (a, b) { return String(a).localeCompare(String(b)); });
+                    }
+                    applyPickedBrand(label);
+                    closeMenu();
+                } catch (e) {
+                    errEl.textContent = 'Network error while adding brand.';
+                    errEl.classList.remove('hidden');
+                    syncAddBtn();
+                }
+            });
+
+            document.addEventListener('click', function (ev) {
+                if (!menu || menu.classList.contains('hidden')) return;
+                if (menu.contains(ev.target)) return;
+                if (activeBtn && activeBtn.contains(ev.target)) return;
+                closeMenu();
+            });
+            document.addEventListener('keydown', function (ev) {
+                if (ev.key === 'Escape' && menu && !menu.classList.contains('hidden')) closeMenu();
+            });
+
+            menu._rrRender = function () {
+                searchInp.value = '';
+                newInp.value = '';
+                errEl.classList.add('hidden');
+                dupeEl.classList.add('hidden');
+                renderList();
+                syncAddBtn();
+                setTimeout(function () { searchInp.focus(); }, 10);
+            };
+            return menu;
+        }
+
+        window.rrOpenBrandPicker = function (btn) {
+            if (!btn) return;
+            var cell = btn.closest('[data-rr-brand-cell]');
+            var inp = cell ? cell.querySelector('[data-rr-brand-single]') : null;
+            if (!inp) return;
+            var m = ensureMenu();
+            if (activeBtn === btn && !m.classList.contains('hidden')) {
+                closeMenu();
+                return;
+            }
+            activeBtn = btn;
+            activeInp = inp;
+            activeSlotCallback = null;
+            activeSlotValue = '';
+            var rect = btn.getBoundingClientRect();
+            var menuH = 310;
+            var spaceBelow = window.innerHeight - rect.bottom;
+            var openUp = spaceBelow < menuH && rect.top > spaceBelow;
+            var top = openUp ? Math.max(12, rect.top - menuH - 6) : Math.min(window.innerHeight - 60, rect.bottom + 6);
+            var left = Math.min(Math.max(12, rect.left), Math.max(12, window.innerWidth - 270));
+            m.style.top = Math.round(top) + 'px';
+            m.style.left = Math.round(left) + 'px';
+            m.classList.remove('hidden');
+            m._rrRender();
+        };
+
+        window.rrOpenBrandPickerForSlot = function (btn, currentValue, onPick) {
+            if (!btn) return;
+            var m = ensureMenu();
+            if (activeBtn === btn && !m.classList.contains('hidden')) {
+                closeMenu();
+                return;
+            }
+            activeBtn = btn;
+            activeInp = null;
+            activeSlotValue = String(currentValue || '');
+            activeSlotCallback = onPick;
+            var rect = btn.getBoundingClientRect();
+            var menuH = 310;
+            var spaceBelow = window.innerHeight - rect.bottom;
+            var openUp = spaceBelow < menuH && rect.top > spaceBelow;
+            var top = openUp ? Math.max(12, rect.top - menuH - 6) : Math.min(window.innerHeight - 60, rect.bottom + 6);
+            var left = Math.min(Math.max(12, rect.left), Math.max(12, window.innerWidth - 270));
+            m.style.top = Math.round(top) + 'px';
+            m.style.left = Math.round(left) + 'px';
+            m.classList.remove('hidden');
+            m._rrRender();
+        };
+    })();
+
+    (function initRrUnitPicker() {
+        if (window.__rrUnitPickerInit) return;
+        window.__rrUnitPickerInit = true;
+        var initialUnits = @js(collect($uomNames ?? [])->values()->all());
+        window.__rrUomCatalog = Array.isArray(window.__rrUomCatalog) && window.__rrUomCatalog.length
+            ? window.__rrUomCatalog
+            : (initialUnits.length ? initialUnits : ['pcs', 'unit', 'set', 'box', 'pack', 'lot']);
+        var activeBtn = null;
+        var activeInp = null;
+        var activeSlotCallback = null;
+        var activeSlotValue = '';
+        var menu = null;
+        var quickStoreUrl = @js(\Illuminate\Support\Facades\Route::has(($pp ?? \App\Support\ProcurementPortal::prefix()).'.uom.quick-store')
+            ? route(($pp ?? \App\Support\ProcurementPortal::prefix()).'.uom.quick-store')
+            : route('purchaser.uom.quick-store'));
+        var csrfToken = @js(csrf_token());
+
+        function closeMenu() {
+            if (menu) menu.classList.add('hidden');
+            activeBtn = null;
+            activeInp = null;
+            activeSlotCallback = null;
+            activeSlotValue = '';
+        }
+
+        function syncUnitCellLabel(cell, value) {
+            if (!cell) return;
+            var val = String(value || '').trim();
+            var lbl = cell.querySelector('[data-rr-unit-btn-label]');
+            if (lbl) {
+                lbl.textContent = val || 'Unit';
+                lbl.classList.toggle('font-medium', !!val);
+                lbl.classList.toggle('text-slate-800', !!val);
+                lbl.classList.toggle('text-slate-400', !val);
+            }
+            var disp = cell.querySelector('[data-rr-unit-display]');
+            if (disp) disp.textContent = val || '—';
+        }
+
+        function setUnitOnCell(cell, value) {
+            if (!cell) return;
+            var val = String(value || '').trim();
+            var inp = cell.querySelector('[data-rr-unit-single]');
+            if (inp) {
+                inp.value = val;
+                inp.dispatchEvent(new Event('input', { bubbles: true }));
+            }
+            syncUnitCellLabel(cell, val);
+        }
+
+        function applyPickedUnit(value) {
+            if (typeof activeSlotCallback === 'function') {
+                activeSlotCallback(String(value || '').trim());
+                return;
+            }
+            if (activeBtn) setUnitOnCell(activeBtn.closest('[data-rr-unit-cell]'), value);
+        }
+
+        document.addEventListener('input', function (ev) {
+            var target = ev.target;
+            if (!target || !target.hasAttribute || !target.hasAttribute('data-rr-unit-single')) return;
+            syncUnitCellLabel(target.closest('[data-rr-unit-cell]'), target.value);
+        }, true);
+
+        window.addEventListener('prism-uom-added', function (ev) {
+            var name = String((ev && ev.detail && ev.detail.name) || '').trim();
+            if (!name) return;
+            if (!(window.__rrUomCatalog || []).some(function (u) { return String(u).toLowerCase() === name.toLowerCase(); })) {
+                window.__rrUomCatalog.push(name);
+                window.__rrUomCatalog.sort(function (a, b) { return String(a).localeCompare(String(b), undefined, { sensitivity: 'base' }); });
+            }
+        });
+
+        function ensureMenu() {
+            if (menu) return menu;
+            menu = document.createElement('div');
+            menu.id = 'rrUnitPickerMenu';
+            menu.className = 'fixed z-[12000] hidden w-64 overflow-hidden rounded-xl border border-slate-200 bg-white text-left shadow-[0_18px_48px_rgba(15,23,42,0.24)]';
+            menu.innerHTML =
+                '<div class="border-b border-slate-100 p-2.5">' +
+                    '<input type="text" data-rr-uom-search placeholder="Search units..." class="w-full rounded-lg border border-blue-400 bg-white px-2.5 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-[#0025cc] focus:outline-none">' +
+                '</div>' +
+                '<div data-rr-uom-list class="max-h-48 overflow-y-auto py-1"></div>' +
+                '<div class="border-t border-slate-100 bg-slate-50/80 p-2.5 space-y-1.5">' +
+                    '<div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Add New Unit</div>' +
+                    '<div class="flex items-center gap-1.5">' +
+                        '<input type="text" data-rr-uom-new placeholder="New unit name" maxlength="50" class="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-[#0025cc] focus:outline-none">' +
+                        '<button type="button" data-rr-uom-add-btn class="shrink-0 whitespace-nowrap rounded-lg bg-[#0025cc] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#001da8] disabled:cursor-not-allowed disabled:opacity-40">Add</button>' +
+                    '</div>' +
+                    '<p data-rr-uom-dupe class="hidden text-[11px] font-medium text-amber-700">Already exists — click “Use existing” to select it.</p>' +
+                    '<p data-rr-uom-err class="hidden text-[11px] font-medium text-rose-600"></p>' +
+                '</div>';
+            document.body.appendChild(menu);
+
+            var searchInp = menu.querySelector('[data-rr-uom-search]');
+            var listEl = menu.querySelector('[data-rr-uom-list]');
+            var newInp = menu.querySelector('[data-rr-uom-new]');
+            var addBtn = menu.querySelector('[data-rr-uom-add-btn]');
+            var dupeEl = menu.querySelector('[data-rr-uom-dupe]');
+            var errEl = menu.querySelector('[data-rr-uom-err]');
+
+            function findDupe(rawName) {
+                var norm = String(rawName || '').trim().replace(/\s+/g, ' ').toLowerCase();
+                if (!norm) return null;
+                return (window.__rrUomCatalog || []).find(function (u) {
+                    return String(u || '').trim().replace(/\s+/g, ' ').toLowerCase() === norm;
+                }) || null;
+            }
+
+            function syncAddBtn() {
+                var nm = String(newInp.value || '').trim();
+                var dupe = findDupe(nm);
+                addBtn.disabled = !nm;
+                if (dupe) {
+                    addBtn.textContent = 'Use existing';
+                    addBtn.className = 'shrink-0 whitespace-nowrap rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-amber-700';
+                    dupeEl.classList.remove('hidden');
+                } else {
+                    addBtn.textContent = 'Add';
+                    addBtn.className = 'shrink-0 whitespace-nowrap rounded-lg bg-[#0025cc] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#001da8] disabled:cursor-not-allowed disabled:opacity-40';
+                    dupeEl.classList.add('hidden');
+                }
+            }
+
+            function renderList() {
+                var q = String(searchInp.value || '').trim().toLowerCase();
+                var curVal = typeof activeSlotCallback === 'function'
+                    ? String(activeSlotValue || '').trim()
+                    : (activeInp ? String(activeInp.value || '').trim() : '');
+                var opts = (window.__rrUomCatalog || []).filter(function (u) {
+                    return !q || String(u || '').toLowerCase().indexOf(q) !== -1;
+                });
+                listEl.innerHTML = '';
+                if (curVal !== '' && !q) {
+                    var clr = document.createElement('button');
+                    clr.type = 'button';
+                    clr.className = 'flex w-full items-center justify-between px-3 py-1.5 text-left text-[11px] font-medium text-slate-400 transition hover:bg-slate-50 hover:text-slate-600';
+                    clr.textContent = 'Clear unit';
+                    clr.addEventListener('click', function () {
+                        applyPickedUnit('');
+                        closeMenu();
+                    });
+                    listEl.appendChild(clr);
+                }
+                if (!opts.length) {
+                    var empty = document.createElement('div');
+                    empty.className = 'px-3 py-3 text-center text-[11px] text-slate-400';
+                    empty.textContent = 'No matching units found.';
+                    listEl.appendChild(empty);
+                    return;
+                }
+                opts.forEach(function (uName) {
+                    var b = document.createElement('button');
+                    b.type = 'button';
+                    var selected = curVal.toLowerCase() === String(uName).toLowerCase();
+                    b.className = 'flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition hover:bg-slate-50 ' + (selected ? 'bg-blue-50/70 font-semibold text-[#0025cc]' : 'text-slate-700');
+                    var sp = document.createElement('span');
+                    sp.className = 'min-w-0 flex-1 break-words';
+                    sp.textContent = uName;
+                    b.appendChild(sp);
+                    if (selected) {
+                        var ck = document.createElement('span');
+                        ck.className = 'shrink-0 text-[11px] font-bold';
+                        ck.textContent = '✓';
+                        b.appendChild(ck);
+                    }
+                    b.addEventListener('click', function () {
+                        applyPickedUnit(uName);
+                        closeMenu();
+                    });
+                    listEl.appendChild(b);
+                });
+            }
+
+            searchInp.addEventListener('input', renderList);
+            newInp.addEventListener('input', function () {
+                errEl.classList.add('hidden');
+                syncAddBtn();
+            });
+            newInp.addEventListener('keydown', function (ev) {
+                if (ev.key === 'Enter') { ev.preventDefault(); addBtn.click(); }
+            });
+
+            addBtn.addEventListener('click', async function () {
+                if (!activeBtn) return;
+                var nm = String(newInp.value || '').trim();
+                if (!nm) return;
+                var dupe = findDupe(nm);
+                if (dupe) {
+                    applyPickedUnit(dupe);
+                    closeMenu();
+                    return;
+                }
+                addBtn.disabled = true;
+                addBtn.textContent = '...';
+                errEl.classList.add('hidden');
+                try {
+                    var res = await fetch(quickStoreUrl, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Accept': 'application/json',
+                            'X-CSRF-TOKEN': csrfToken,
+                        },
+                        body: JSON.stringify({ uom_name: nm }),
+                    });
+                    var data = await res.json().catch(function () { return {}; });
+                    if (!res.ok) {
+                        var firstErr = (data && data.errors) ? Object.values(data.errors).flat()[0] : null;
+                        errEl.textContent = firstErr || (data && data.message) || 'Could not add unit.';
+                        errEl.classList.remove('hidden');
+                        syncAddBtn();
+                        return;
+                    }
+                    var label = String(data.label || nm).trim();
+                    if (!(window.__rrUomCatalog || []).some(function (u) { return String(u).toLowerCase() === label.toLowerCase(); })) {
+                        window.__rrUomCatalog.push(label);
+                        window.__rrUomCatalog.sort(function (a, b) { return String(a).localeCompare(String(b), undefined, { sensitivity: 'base' }); });
+                    }
+                    window.dispatchEvent(new CustomEvent('prism-uom-added', { detail: { name: label } }));
+                    applyPickedUnit(label);
+                    closeMenu();
+                } catch (e) {
+                    errEl.textContent = 'Network error while adding unit.';
+                    errEl.classList.remove('hidden');
+                    syncAddBtn();
+                }
+            });
+
+            document.addEventListener('click', function (ev) {
+                if (!menu || menu.classList.contains('hidden')) return;
+                if (menu.contains(ev.target)) return;
+                if (activeBtn && activeBtn.contains(ev.target)) return;
+                closeMenu();
+            });
+            document.addEventListener('keydown', function (ev) {
+                if (ev.key === 'Escape' && menu && !menu.classList.contains('hidden')) closeMenu();
+            });
+
+            menu._rrRender = function () {
+                searchInp.value = '';
+                newInp.value = '';
+                errEl.classList.add('hidden');
+                dupeEl.classList.add('hidden');
+                renderList();
+                syncAddBtn();
+                setTimeout(function () { searchInp.focus(); }, 10);
+            };
+            return menu;
+        }
+
+        window.rrOpenUnitPicker = function (btn) {
+            if (!btn) return;
+            var cell = btn.closest('[data-rr-unit-cell]');
+            var inp = cell ? cell.querySelector('[data-rr-unit-single]') : null;
+            if (!inp) return;
+            var m = ensureMenu();
+            if (activeBtn === btn && !m.classList.contains('hidden')) {
+                closeMenu();
+                return;
+            }
+            activeBtn = btn;
+            activeInp = inp;
+            activeSlotCallback = null;
+            activeSlotValue = '';
+            var rect = btn.getBoundingClientRect();
+            var menuH = 310;
+            var spaceBelow = window.innerHeight - rect.bottom;
+            var openUp = spaceBelow < menuH && rect.top > spaceBelow;
+            var top = openUp ? Math.max(12, rect.top - menuH - 6) : Math.min(window.innerHeight - 60, rect.bottom + 6);
+            var left = Math.min(Math.max(12, rect.left), Math.max(12, window.innerWidth - 270));
+            m.style.top = Math.round(top) + 'px';
+            m.style.left = Math.round(left) + 'px';
+            m.classList.remove('hidden');
+            m._rrRender();
+        };
+
+        window.rrOpenUnitPickerForSlot = function (btn, currentValue, onPick) {
+            if (!btn) return;
+            var m = ensureMenu();
+            if (activeBtn === btn && !m.classList.contains('hidden')) {
+                closeMenu();
+                return;
+            }
+            activeBtn = btn;
+            activeInp = null;
+            activeSlotValue = String(currentValue || '');
+            activeSlotCallback = onPick;
+            var rect = btn.getBoundingClientRect();
+            var menuH = 310;
+            var spaceBelow = window.innerHeight - rect.bottom;
+            var openUp = spaceBelow < menuH && rect.top > spaceBelow;
+            var top = openUp ? Math.max(12, rect.top - menuH - 6) : Math.min(window.innerHeight - 60, rect.bottom + 6);
+            var left = Math.min(Math.max(12, rect.left), Math.max(12, window.innerWidth - 270));
+            m.style.top = Math.round(top) + 'px';
+            m.style.left = Math.round(left) + 'px';
+            m.classList.remove('hidden');
+            m._rrRender();
+        };
+    })();
+
+    window.rrSyncOrFromItems = function (root) {
+        var sheet = (root && root.classList && root.classList.contains('rr-print-sheet')) ? root : paperRoot(root);
+        if (!sheet || sheet.dataset.rrSupplierVisible !== '1') return;
+
+        var total = 0;
+        var hasAnyPrice = false;
+        sheet.querySelectorAll('[data-rr-row]').forEach(function (row) {
+            var qEl = row.querySelector('[name$="[quantity]"]');
+            var pEl = row.querySelector('[name$="[unit_price]"]');
+            var q = qEl ? parseFloat(String(qEl.value || '').replace(/,/g, '')) : 0;
+            var p = pEl ? parseFloat(String(pEl.value || '').replace(/,/g, '')) : 0;
+            if (!Number.isNaN(p) && p > 0) hasAnyPrice = true;
+            if (!Number.isNaN(q) && q > 0 && !Number.isNaN(p) && p > 0) {
+                total += q * p;
+            }
+        });
+        total = Math.round(total * 100) / 100;
+
+        var orInp = sheet.querySelector('[name="receiving_report_or_amount"]');
+        var orVal = orInp ? parseFloat(String(orInp.value || '').replace(/,/g, '')) : NaN;
+        var hasOr = !Number.isNaN(orVal) && orVal > 0;
+
+        var checkInp = sheet.querySelector('[name="receiving_report_check_amount"]');
+        var checkVal = checkInp ? parseFloat(String(checkInp.value || '').replace(/,/g, '')) : NaN;
+        var hasCheck = !Number.isNaN(checkVal) && checkVal > 0;
+
+        var masterCap = hasOr ? orVal : (hasCheck ? checkVal : NaN);
+        var capLabel = hasOr ? 'OR Amount' : 'released funds';
+        var over = !Number.isNaN(masterCap) && masterCap > 0 && hasAnyPrice && total > masterCap + 0.009;
+        sheet.dataset.rrOverBudget = over ? '1' : '0';
+
+        var banner = sheet.querySelector('[data-rr-budget-error-banner]');
+        if (banner) {
+            if (over) {
+                var fmtPeso = function (v) { return '₱' + Number(v).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
+                banner.textContent = 'Items total (' + fmtPeso(total) + ') exceeds the ' + capLabel + ' of ' + fmtPeso(masterCap) + '. Please adjust the unit cost(s).';
+                banner.classList.remove('hidden');
+            } else {
+                banner.textContent = '';
+                banner.classList.add('hidden');
+            }
+        }
+        sheet.querySelectorAll('[data-rr-unit-price-cell]').forEach(function (td) {
+            td.classList.toggle('bg-rose-50', over);
+        });
+    };
+
+    window.rrIsOverBudget = function (root) {
+        var sheet = (root && root.classList && root.classList.contains('rr-print-sheet')) ? root : (root && root.querySelector ? root.querySelector('.rr-print-sheet') : null);
+        if (!sheet) return false;
+        window.rrSyncOrFromItems(sheet);
+        return sheet.dataset.rrOverBudget === '1';
+    };
+
+    window.rrClearInlineErrors = function (root) {
+        var scope = root || document;
+        scope.querySelectorAll('[data-rr-err]').forEach(function (el) {
+            el.textContent = '';
+            el.classList.add('hidden');
+        });
+        var orCard = scope.querySelector('.rr-or-card');
+        if (orCard) orCard.classList.remove('ring-2', 'ring-rose-400');
+    };
+
+    window.rrShowInlineErrors = function (root, errors) {
+        var scope = root || document;
+        window.rrClearInlineErrors(scope);
+        var firstEl = null;
+        Object.keys(errors || {}).forEach(function (key) {
+            var msg = errors[key];
+            if (!msg) return;
+            var el = scope.querySelector('[data-rr-err="' + key + '"]');
+            if (el) {
+                el.textContent = msg;
+                el.classList.remove('hidden');
+                if (!firstEl) firstEl = el;
+            }
+            if (key === 'or_file' || key === 'or_number' || key === 'or_amount') {
+                var orCard = scope.querySelector('.rr-or-card');
+                if (orCard) {
+                    orCard.classList.add('ring-2', 'ring-rose-400');
+                    if (orCard._x_dataStack && orCard._x_dataStack[0]) {
+                        orCard._x_dataStack[0].orOpen = true;
+                    }
+                }
+            }
+        });
+        if (firstEl) {
+            firstEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+        return !!firstEl;
+    };
+
+    if (!window.__rrOrAutoSyncBound) {
+        window.__rrOrAutoSyncBound = true;
+        var onBudgetFieldChange = function (ev) {
+            var t = ev.target;
+            if (!t || !t.name) return;
+            if (t.name.endsWith('[unit_price]') || t.name.endsWith('[quantity]') || t.name === 'receiving_report_or_amount') {
+                window.rrSyncOrFromItems(t);
+            }
+            var sheet = paperRoot(t);
+            if (!sheet) return;
+            var errMap = {
+                receiving_report_received_from: 'received_from',
+                receiving_report_invoice_no: 'doc_ref',
+                receiving_report_dr_no: 'doc_ref',
+                receiving_report_or_number: 'or_number',
+                receiving_report_or_amount: 'or_amount',
+                or_attachment: 'or_file',
+            };
+            var k = errMap[t.name];
+            if (k) {
+                var eEl = sheet.querySelector('[data-rr-err="' + k + '"]');
+                if (eEl) { eEl.textContent = ''; eEl.classList.add('hidden'); }
+                if (k === 'or_file' || k === 'or_number' || k === 'or_amount') {
+                    var oc = sheet.querySelector('.rr-or-card');
+                    if (oc) oc.classList.remove('ring-2', 'ring-rose-400');
+                }
+            }
+        };
+        document.addEventListener('input', onBudgetFieldChange);
+        document.addEventListener('change', onBudgetFieldChange);
+    }
 
     window.rrRefreshConditions = function (root) {
         var scope = root || document;
@@ -2445,3 +3942,589 @@
 })();
 </script>
 @endPushOnce
+@if($secondCountEditable)
+@pushOnce('scripts')
+<script>
+(function () {
+    if (window.__rrSecondCountEditorInit) return;
+    window.__rrSecondCountEditorInit = true;
+
+    function parseSerials(raw) {
+        return String(raw || '')
+            .split(/[\r\n,;]+/)
+            .map(function (s) { return s.trim(); })
+            .filter(function (s) { return s !== ''; });
+    }
+
+    function parseDamagedUnits(raw, rec) {
+        var out = [];
+        String(raw || '').split(/[\s,;]+/).forEach(function (part) {
+            var n = parseInt(part, 10);
+            if (!isNaN(n) && n >= 1 && n <= rec && out.indexOf(n) === -1) out.push(n);
+        });
+        out.sort(function (a, b) { return a - b; });
+        return out;
+    }
+
+    function autoGrow(ta) {
+        if (!ta) return;
+        ta.style.height = 'auto';
+        ta.style.height = Math.max(18, ta.scrollHeight) + 'px';
+    }
+
+    function validateSheetSerials(sheet) {
+        if (!sheet) return [];
+        var inputs = Array.prototype.slice.call(sheet.querySelectorAll('[data-sc-serial-input]'));
+        var counts = {};
+        inputs.forEach(function (inp) {
+            var k = String(inp.value || '').trim().toUpperCase();
+            if (k !== '') counts[k] = (counts[k] || 0) + 1;
+        });
+        var dbMap = (window.__rrDbSerials && typeof window.__rrDbSerials === 'object') ? window.__rrDbSerials : {};
+        var sheetRrId = String(sheet.getAttribute('data-sc-sheet') || '');
+        var dupes = [];
+        var messages = [];
+        inputs.forEach(function (inp) {
+            var raw = String(inp.value || '').trim();
+            var k = raw.toUpperCase();
+            var dbEntry = k !== '' ? (dbMap[k] || null) : null;
+            var dbOwner = '';
+            if (dbEntry && dbEntry.label && (!dbEntry.rr_id || String(dbEntry.rr_id) !== sheetRrId)) {
+                dbOwner = String(dbEntry.label);
+            }
+            var isDupe = k !== '' && (counts[k] > 1 || dbOwner !== '');
+            var wrap = inp.parentElement;
+            inp.classList.toggle('text-rose-700', isDupe);
+            inp.classList.toggle('font-semibold', isDupe);
+            if (wrap && wrap.hasAttribute('data-sc-serial-subrow')) {
+                wrap.classList.toggle('bg-rose-50', isDupe);
+                wrap.classList.toggle('ring-1', isDupe);
+                wrap.classList.toggle('ring-inset', isDupe);
+                wrap.classList.toggle('ring-rose-400', isDupe);
+            }
+            if (isDupe && dupes.indexOf(raw) === -1) {
+                dupes.push(raw);
+                messages.push(raw + (dbOwner ? ' (already exists on ' + dbOwner + ')' : ' (entered more than once)'));
+            }
+        });
+        var banner = sheet.querySelector('[data-sc-serial-dupe-banner]');
+        if (banner) {
+            if (messages.length > 0) {
+                banner.textContent = 'Duplicate serial ' + (messages.length === 1 ? 'number: ' : 'numbers: ') + messages.join(' · ') + '. Each unit must have a unique serial number.';
+                banner.classList.remove('hidden');
+            } else {
+                banner.textContent = '';
+                banner.classList.add('hidden');
+            }
+        }
+        return dupes;
+    }
+
+    window.rrScHasDuplicateSerials = function (root) {
+        var sheets = root ? root.querySelectorAll('[data-sc-sheet]') : document.querySelectorAll('[data-sc-sheet]');
+        var all = [];
+        sheets.forEach(function (s) {
+            validateSheetSerials(s).forEach(function (d) {
+                if (all.indexOf(d) === -1) all.push(d);
+            });
+        });
+        return all;
+    };
+
+    function updateSheetSummary(sheet) {
+        if (!sheet) return;
+        var totalGood = 0, totalMissing = 0, totalDamaged = 0;
+        var boNotices = [];
+        sheet.querySelectorAll('tr[data-sc-row]').forEach(function (row) {
+            var ordAttr = row.getAttribute('data-ordered');
+            var ord = (ordAttr !== null && ordAttr !== '') ? Math.max(0, parseInt(ordAttr, 10) || 0) : null;
+            var recEl = row.querySelector('[data-sc-rec-input]');
+            var dmgEl = row.querySelector('[data-sc-dmg-input]');
+            var rec = recEl ? Math.max(0, parseInt(recEl.value, 10) || 0) : 0;
+            var dmg = dmgEl ? Math.max(0, Math.min(rec, parseInt(dmgEl.value, 10) || 0)) : 0;
+            var good = Math.max(0, rec - dmg);
+            var miss = ord !== null ? Math.max(0, ord - rec) : 0;
+            totalGood += good;
+            totalDamaged += dmg;
+            totalMissing += miss;
+            var art = row.getAttribute('data-sc-article') || 'Item';
+            if (miss > 0) boNotices.push(miss + ' Missing (' + art + ')');
+            if (dmg > 0) boNotices.push(dmg + ' Damaged (' + art + ')');
+        });
+        var boBanner = sheet.querySelector('[data-sc-bo-notice-banner]');
+        if (boBanner) {
+            if (boNotices.length > 0) {
+                boBanner.textContent = 'Back Order notice: ' + boNotices.join(' · ') + ' — missing and damaged units will be logged as Back Orders.';
+                boBanner.classList.remove('hidden');
+            } else {
+                boBanner.textContent = '';
+                boBanner.classList.add('hidden');
+            }
+        }
+        var totalBo = totalMissing + totalDamaged;
+        var rrId = sheet.getAttribute('data-sc-sheet') || '';
+        var scope = sheet.closest('[data-batch-sc-slide]') || sheet.closest('form') || document;
+        var summaryEl = scope.querySelector('[data-sc-summary="' + rrId + '"]');
+        if (summaryEl) {
+            var resBadge = summaryEl.querySelector('[data-sc-summary-result]');
+            var resDot = summaryEl.querySelector('[data-sc-summary-dot]');
+            var resText = summaryEl.querySelector('[data-sc-summary-text]');
+            var goodEl = summaryEl.querySelector('[data-sc-summary-good]');
+            var boEl = summaryEl.querySelector('[data-sc-summary-bo]');
+            var okLabel = summaryEl.getAttribute('data-sc-ok-label') || 'Completed';
+            var okTone = summaryEl.getAttribute('data-sc-ok-tone') || 'green';
+            if (resBadge) {
+                resBadge.setAttribute('style', totalBo > 0
+                    ? 'background:#fffbeb;color:#b45309;border-color:#fde68a;'
+                    : (okTone === 'blue'
+                        ? 'background:#eff6ff;color:#1d4ed8;border-color:#bfdbfe;'
+                        : 'background:#ecfdf5;color:#047857;border-color:#a7f3d0;'));
+            }
+            if (resDot) {
+                resDot.setAttribute('style', totalBo > 0 ? 'background:#d97706;' : (okTone === 'blue' ? 'background:#2563eb;' : 'background:#059669;'));
+            }
+            if (resText) resText.textContent = totalBo > 0 ? 'Partial Receive' : okLabel;
+            if (goodEl) goodEl.textContent = String(totalGood);
+            if (boEl) {
+                if (totalBo === 0) {
+                    boEl.textContent = 'None';
+                    boEl.className = 'font-semibold text-emerald-700';
+                } else {
+                    var parts = [];
+                    if (totalMissing > 0) parts.push(totalMissing + ' missing');
+                    if (totalDamaged > 0) parts.push(totalDamaged + ' damaged');
+                    boEl.textContent = parts.join(' · ');
+                    boEl.className = 'font-semibold text-amber-700';
+                }
+            }
+        }
+    }
+
+    function syncSerialHiddenFromSlots(row) {
+        var hidden = row.querySelector('[data-sc-serial-hidden]');
+        var slots = row.querySelector('[data-sc-serial-slots]');
+        if (!hidden || !slots) return;
+        var vals = [];
+        slots.querySelectorAll('[data-sc-serial-input]').forEach(function (inp) {
+            var v = String(inp.value || '').replace(/[\r\n]+/g, '').trim().slice(0, 20);
+            if (v !== '') vals.push(v);
+        });
+        hidden.value = vals.join('\n');
+    }
+
+    function renderScRow(row, forceSerials) {
+        var sheet = row.closest('[data-sc-sheet]');
+        var itemId = row.getAttribute('data-sc-item-id');
+        var ordAttr = row.getAttribute('data-ordered');
+        var maxOrd = (ordAttr !== null && ordAttr !== '') ? Math.max(0, parseInt(ordAttr, 10) || 0) : 999999;
+        var purchaserRec = parseInt(row.getAttribute('data-purchaser-rec') || '0', 10) || 0;
+        var recEl = row.querySelector('[data-sc-rec-input]');
+        var dmgEl = row.querySelector('[data-sc-dmg-input]');
+        var hintEl = row.querySelector('[data-sc-purchaser-hint]');
+        var serialHidden = row.querySelector('[data-sc-serial-hidden]');
+        var serialSlots = row.querySelector('[data-sc-serial-slots]');
+        var dmgUnitsHidden = row.querySelector('[data-sc-damaged-units-hidden]');
+        var condSlots = row.querySelector('[data-sc-condition-slots]');
+        if (!recEl || !dmgEl || !serialSlots || !condSlots) return;
+
+        var rec = parseInt(recEl.value, 10);
+        if (isNaN(rec) || rec < 0) rec = 0;
+        if (rec > maxOrd) rec = maxOrd;
+        if (String(recEl.value) !== '' && Number(recEl.value) !== rec) recEl.value = String(rec);
+        dmgEl.max = String(rec);
+
+        var dmg = parseInt(dmgEl.value, 10);
+        if (isNaN(dmg) || dmg < 0) dmg = 0;
+        if (dmg > rec) dmg = rec;
+        if (String(dmgEl.value) !== '' && Number(dmgEl.value) !== dmg) dmgEl.value = String(dmg);
+        dmgEl.classList.toggle('font-bold', dmg > 0);
+        dmgEl.classList.toggle('text-red-700', dmg > 0);
+        dmgEl.classList.toggle('font-semibold', dmg === 0);
+        dmgEl.classList.toggle('text-slate-900', dmg === 0);
+
+        if (hintEl) {
+            hintEl.classList.toggle('hidden', rec === purchaserRec);
+        }
+
+        // Sync damagedUnits array to match dmg count
+        if (!Array.isArray(row._scDmgUnits)) {
+            row._scDmgUnits = parseDamagedUnits(dmgUnitsHidden ? dmgUnitsHidden.value : '', rec);
+        }
+        row._scDmgUnits = row._scDmgUnits.filter(function (n) { return n >= 1 && n <= rec; }).sort(function (a, b) { return a - b; });
+        while (row._scDmgUnits.length > dmg) row._scDmgUnits.pop();
+        for (var u = 1; u <= rec && row._scDmgUnits.length < dmg; u++) {
+            if (row._scDmgUnits.indexOf(u) === -1) row._scDmgUnits.push(u);
+        }
+        row._scDmgUnits.sort(function (a, b) { return a - b; });
+        if (dmgUnitsHidden) dmgUnitsHidden.value = row._scDmgUnits.join(',');
+
+        // Show/hide Damage remarks row
+        var remRow = sheet ? sheet.querySelector('tr[data-sc-damage-remarks-row="' + itemId + '"]') : null;
+        if (remRow) {
+            remRow.classList.toggle('hidden', dmg <= 0);
+        }
+
+        // Render Serial slots (skip rebuild if qty & mode unchanged to preserve cursor focus)
+        var expanded = row.dataset.scSerialExpanded === '1';
+        var renderKey = rec + ':' + (expanded ? '1' : '0');
+        if (forceSerials || serialSlots.dataset.scRenderKey !== renderKey) {
+            var curSerials = parseSerials(serialHidden ? serialHidden.value : '');
+            serialSlots.innerHTML = '';
+            serialSlots.dataset.scRenderKey = renderKey;
+            var serialCell = serialSlots.closest('td');
+            if (serialCell) {
+                serialCell.classList.toggle('align-top', rec > 1 && (rec <= 10 || expanded));
+                serialCell.classList.toggle('align-middle', !(rec > 1 && (rec <= 10 || expanded)));
+            }
+            if (rec === 0) {
+                var dash = document.createElement('span');
+                dash.className = 'block py-1 text-center text-[11px] text-slate-400';
+                dash.textContent = '—';
+                serialSlots.appendChild(dash);
+            } else if (rec === 1) {
+                var sWrap = document.createElement('div');
+                sWrap.setAttribute('data-sc-serial-subrow', '0');
+                sWrap.className = 'flex min-h-[32px] items-center justify-center px-1.5 py-0.5';
+                var single = document.createElement('textarea');
+                single.rows = 1;
+                single.maxLength = 20;
+                single.value = (curSerials[0] || '').slice(0, 20);
+                single.placeholder = 'SN-001';
+                single.setAttribute('data-sc-serial-input', '0');
+                single.className = 'block w-full resize-none overflow-hidden break-words [overflow-wrap:anywhere] border-0 bg-transparent py-0 text-center font-mono text-[12px] leading-[1.35] outline-none placeholder:font-sans placeholder:text-slate-300';
+                single.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') ev.preventDefault(); });
+                single.addEventListener('input', function () {
+                    var clean = single.value.replace(/[\r\n]+/g, '').slice(0, 20);
+                    if (single.value !== clean) single.value = clean;
+                    syncSerialHiddenFromSlots(row);
+                    autoGrow(single);
+                    validateSheetSerials(sheet);
+                });
+                sWrap.appendChild(single);
+                serialSlots.appendChild(sWrap);
+                autoGrow(single);
+            } else if (rec > 10 && !expanded) {
+                var cWrap = document.createElement('div');
+                cWrap.className = 'flex items-center justify-center px-1.5 py-1.5';
+                var cBtn = document.createElement('button');
+                cBtn.type = 'button';
+                cBtn.className = 'inline-flex items-center gap-1 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold text-slate-700 hover:bg-slate-100';
+                cBtn.textContent = curSerials.length > 0 ? (curSerials.length + ' / ' + rec + ' serials · Edit') : ('Edit serials (' + rec + ')');
+                cBtn.addEventListener('click', function () {
+                    row.dataset.scSerialExpanded = '1';
+                    renderScRow(row, true);
+                });
+                cWrap.appendChild(cBtn);
+                serialSlots.appendChild(cWrap);
+            } else {
+                var list = document.createElement('div');
+                list.className = 'divide-y divide-black/25';
+                for (var idx = 0; idx < rec; idx++) {
+                    (function (slotIdx) {
+                        var sub = document.createElement('div');
+                        sub.setAttribute('data-sc-serial-subrow', String(slotIdx));
+                        sub.className = 'flex min-h-[36px] items-center justify-center px-1.5 py-1';
+                        var inp = document.createElement('textarea');
+                        inp.rows = 1;
+                        inp.maxLength = 20;
+                        inp.value = (curSerials[slotIdx] || '').slice(0, 20);
+                        inp.placeholder = 'SN-001';
+                        inp.setAttribute('data-sc-serial-input', String(slotIdx));
+                        inp.className = 'block w-full resize-none overflow-hidden break-words [overflow-wrap:anywhere] border-0 bg-transparent py-0 text-center font-mono text-[12px] leading-[1.35] outline-none placeholder:font-sans placeholder:text-slate-300';
+                        inp.addEventListener('keydown', function (ev) {
+                            if (ev.key === 'Enter') {
+                                ev.preventDefault();
+                                var nextInp = serialSlots.querySelector('[data-sc-serial-input="' + (slotIdx + 1) + '"]');
+                                if (nextInp) nextInp.focus();
+                            }
+                        });
+                        inp.addEventListener('input', function () {
+                            var clean = inp.value.replace(/[\r\n]+/g, '').slice(0, 20);
+                            if (inp.value !== clean) inp.value = clean;
+                            syncSerialHiddenFromSlots(row);
+                            autoGrow(inp);
+                            validateSheetSerials(sheet);
+                        });
+                        sub.appendChild(inp);
+                        list.appendChild(sub);
+                        autoGrow(inp);
+                    })(idx);
+                }
+                serialSlots.appendChild(list);
+            }
+        }
+
+        // Render Condition slots
+        condSlots.innerHTML = '';
+        var condCell = condSlots.closest('td');
+        var showPerUnit = rec > 1 && (rec <= 10 || expanded);
+        if (condCell) {
+            condCell.classList.toggle('align-top', showPerUnit);
+            condCell.classList.toggle('align-middle', !showPerUnit);
+        }
+        var miss = (ordAttr !== null && ordAttr !== '') ? Math.max(0, maxOrd - rec) : 0;
+        if (rec === 0) {
+            condSlots.className = 'flex flex-col items-center justify-center gap-1 px-1.5 py-1';
+            var sp0 = document.createElement('span');
+            sp0.className = 'inline-block rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold leading-tight text-amber-700';
+            sp0.textContent = miss > 0 ? (miss + ' Missing') : 'None';
+            condSlots.appendChild(sp0);
+        } else if (rec === 1) {
+            var isDmg1 = row._scDmgUnits.indexOf(1) !== -1;
+            condSlots.className = 'flex flex-col items-center justify-center gap-1 px-1.5 py-1 ' + (isDmg1 ? 'bg-rose-50/50' : '');
+            var b1 = document.createElement('button');
+            b1.type = 'button';
+            b1.title = isDmg1 ? 'Damaged — click to mark Good' : 'Good — click to mark Damaged';
+            b1.className = 'cursor-pointer rounded-full border px-2.5 py-0.5 text-[10px] font-semibold leading-none transition ' +
+                (isDmg1
+                    ? 'border-rose-300 bg-rose-100 text-rose-700 hover:bg-rose-200'
+                    : 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700');
+            b1.textContent = isDmg1 ? 'Damaged' : 'Good';
+            b1.addEventListener('click', function () {
+                if (isDmg1) {
+                    row._scDmgUnits = [];
+                    dmgEl.value = '0';
+                } else {
+                    row._scDmgUnits = [1];
+                    dmgEl.value = '1';
+                }
+                renderScRow(row, false);
+                window.dispatchEvent(new CustomEvent('rr-sc-dirty'));
+            });
+            condSlots.appendChild(b1);
+            if (miss > 0) {
+                var m1 = document.createElement('span');
+                m1.className = 'inline-block rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold leading-tight text-amber-700';
+                m1.textContent = miss + ' Missing';
+                condSlots.appendChild(m1);
+            }
+        } else if (showPerUnit) {
+            condSlots.className = 'w-full text-left';
+            var cList = document.createElement('div');
+            cList.className = 'divide-y divide-black/25';
+            for (var uIdx = 1; uIdx <= rec; uIdx++) {
+                (function (uNum) {
+                    var isDmg = row._scDmgUnits.indexOf(uNum) !== -1;
+                    var sub = document.createElement('div');
+                    sub.className = 'flex h-[36px] items-center justify-center px-1.5 ' + (isDmg ? 'bg-rose-50/50' : '');
+                    var btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.title = isDmg ? 'Damaged — click to mark Good' : 'Good — click to mark Damaged';
+                    btn.className = 'cursor-pointer rounded-full border px-2.5 py-0.5 text-[10px] font-semibold leading-none transition ' +
+                        (isDmg
+                            ? 'border-rose-300 bg-rose-100 text-rose-700 hover:bg-rose-200'
+                            : 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700');
+                    btn.textContent = isDmg ? 'Damaged' : 'Good';
+                    btn.addEventListener('click', function () {
+                        var pos = row._scDmgUnits.indexOf(uNum);
+                        if (pos >= 0) row._scDmgUnits.splice(pos, 1);
+                        else row._scDmgUnits.push(uNum);
+                        row._scDmgUnits.sort(function (a, b) { return a - b; });
+                        dmgEl.value = String(row._scDmgUnits.length);
+                        renderScRow(row, false);
+                        window.dispatchEvent(new CustomEvent('rr-sc-dirty'));
+                    });
+                    sub.appendChild(btn);
+                    cList.appendChild(sub);
+                })(uIdx);
+            }
+            condSlots.appendChild(cList);
+        } else {
+            condSlots.className = 'flex flex-col items-center justify-center gap-1 px-1.5 py-1';
+            var goodQ = Math.max(0, rec - dmg);
+            if (goodQ > 0) {
+                var gs = document.createElement('span');
+                gs.className = 'inline-block rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold leading-tight text-emerald-700';
+                gs.textContent = goodQ + ' Good';
+                condSlots.appendChild(gs);
+            }
+            if (dmg > 0) {
+                var ds = document.createElement('span');
+                ds.className = 'inline-block rounded bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold leading-tight text-rose-700';
+                ds.textContent = dmg + ' Damaged';
+                condSlots.appendChild(ds);
+            }
+            if (miss > 0) {
+                var ms = document.createElement('span');
+                ms.className = 'inline-block rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold leading-tight text-amber-700';
+                ms.textContent = miss + ' Missing';
+                condSlots.appendChild(ms);
+            }
+        }
+
+        validateSheetSerials(sheet);
+        updateSheetSummary(sheet);
+    }
+
+    function initAllSheets() {
+        document.querySelectorAll('[data-sc-sheet]').forEach(function (sheet) {
+            sheet.querySelectorAll('tr[data-sc-row]').forEach(function (row) {
+                if (!row.dataset.scBound) {
+                    row.dataset.scBound = '1';
+                    var recEl = row.querySelector('[data-sc-rec-input]');
+                    var dmgEl = row.querySelector('[data-sc-dmg-input]');
+                    [recEl, dmgEl].forEach(function (inp) {
+                        if (!inp) return;
+                        inp.addEventListener('keydown', function (ev) {
+                            if (['e', 'E', '+', '-', '.'].indexOf(ev.key) !== -1) ev.preventDefault();
+                        });
+                        inp.addEventListener('input', function () { renderScRow(row, false); });
+                        inp.addEventListener('blur', function () {
+                            if (String(inp.value).trim() === '') inp.value = '0';
+                            renderScRow(row, false);
+                        });
+                    });
+                }
+                renderScRow(row, true);
+            });
+            updateSheetSummary(sheet);
+        });
+    }
+
+    window.rrScInit = initAllSheets;
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initAllSheets);
+    } else {
+        initAllSheets();
+    }
+
+    (function initScBrandPicker() {
+        var catalog = @js(\Illuminate\Support\Facades\Schema::hasTable('brands_table')
+            ? \Illuminate\Support\Facades\DB::table('brands_table')
+                ->where('brand_status', 'Active')
+                ->orderByRaw('LOWER(brand_name) ASC')
+                ->pluck('brand_name')
+                ->map(fn ($b) => trim((string) $b))
+                ->filter()
+                ->values()
+                ->all()
+            : []);
+        var menu = null;
+        var activeBtn = null;
+        var activeInp = null;
+
+        function closeMenu() {
+            if (menu) menu.classList.add('hidden');
+            activeBtn = null;
+            activeInp = null;
+        }
+
+        function setBrand(val) {
+            if (!activeBtn || !activeInp) return;
+            var clean = String(val || '').trim();
+            if (activeInp.value !== clean) {
+                window.dispatchEvent(new CustomEvent('rr-sc-dirty'));
+            }
+            activeInp.value = clean;
+            var lbl = activeBtn.querySelector('[data-sc-brand-label]');
+            if (lbl) {
+                lbl.textContent = clean || 'Select brand';
+                lbl.classList.toggle('font-medium', !!clean);
+                lbl.classList.toggle('text-slate-800', !!clean);
+                lbl.classList.toggle('text-slate-400', !clean);
+            }
+        }
+
+        function ensureMenu() {
+            if (menu) return menu;
+            menu = document.createElement('div');
+            menu.id = 'rrScBrandPickerMenu';
+            menu.className = 'fixed z-[12000] hidden w-60 overflow-hidden rounded-xl border border-slate-200 bg-white text-left shadow-[0_18px_48px_rgba(15,23,42,0.24)]';
+            menu.innerHTML =
+                '<div class="border-b border-slate-100 p-2.5">' +
+                    '<input type="text" data-sc-br-search placeholder="Search brands..." class="w-full rounded-lg border border-blue-400 bg-white px-2.5 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-[#0025cc] focus:outline-none">' +
+                '</div>' +
+                '<div data-sc-br-list class="max-h-52 overflow-y-auto py-1"></div>';
+            document.body.appendChild(menu);
+
+            var searchInp = menu.querySelector('[data-sc-br-search]');
+            var listEl = menu.querySelector('[data-sc-br-list]');
+
+            function renderList() {
+                var q = String(searchInp.value || '').trim().toLowerCase();
+                var curVal = activeInp ? String(activeInp.value || '').trim() : '';
+                var opts = catalog.filter(function (b) {
+                    return !q || String(b || '').toLowerCase().indexOf(q) !== -1;
+                });
+                listEl.innerHTML = '';
+                if (curVal !== '' && !q) {
+                    var clr = document.createElement('button');
+                    clr.type = 'button';
+                    clr.className = 'flex w-full items-center justify-between px-3 py-1.5 text-left text-[11px] font-medium text-slate-400 transition hover:bg-slate-50 hover:text-slate-600';
+                    clr.textContent = 'Clear brand';
+                    clr.addEventListener('click', function () { setBrand(''); closeMenu(); });
+                    listEl.appendChild(clr);
+                }
+                if (!opts.length) {
+                    var empty = document.createElement('div');
+                    empty.className = 'px-3 py-3 text-center text-[11px] text-slate-400';
+                    empty.textContent = 'No matching brands found.';
+                    listEl.appendChild(empty);
+                    return;
+                }
+                opts.forEach(function (bName) {
+                    var b = document.createElement('button');
+                    b.type = 'button';
+                    var selected = curVal.toLowerCase() === String(bName).toLowerCase();
+                    b.className = 'flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition hover:bg-slate-50 ' + (selected ? 'bg-blue-50/70 font-semibold text-[#0025cc]' : 'text-slate-700');
+                    var sp = document.createElement('span');
+                    sp.className = 'min-w-0 flex-1 break-words';
+                    sp.textContent = bName;
+                    b.appendChild(sp);
+                    if (selected) {
+                        var ck = document.createElement('span');
+                        ck.className = 'shrink-0 text-[11px] font-bold';
+                        ck.textContent = '✓';
+                        b.appendChild(ck);
+                    }
+                    b.addEventListener('click', function () { setBrand(bName); closeMenu(); });
+                    listEl.appendChild(b);
+                });
+            }
+
+            searchInp.addEventListener('input', renderList);
+            document.addEventListener('click', function (ev) {
+                if (!menu || menu.classList.contains('hidden')) return;
+                if (menu.contains(ev.target)) return;
+                if (activeBtn && activeBtn.contains(ev.target)) return;
+                closeMenu();
+            });
+            document.addEventListener('keydown', function (ev) {
+                if (ev.key === 'Escape' && menu && !menu.classList.contains('hidden')) closeMenu();
+            });
+            menu._scRender = function () {
+                searchInp.value = '';
+                renderList();
+                setTimeout(function () { searchInp.focus(); }, 10);
+            };
+            return menu;
+        }
+
+        window.rrScOpenBrandPicker = function (btn) {
+            if (!btn) return;
+            var cell = btn.closest('td');
+            var inp = cell ? cell.querySelector('[data-sc-brand-input]') : null;
+            if (!inp) return;
+            var m = ensureMenu();
+            if (activeBtn === btn && !m.classList.contains('hidden')) {
+                closeMenu();
+                return;
+            }
+            activeBtn = btn;
+            activeInp = inp;
+            var rect = btn.getBoundingClientRect();
+            var menuH = 260;
+            var spaceBelow = window.innerHeight - rect.bottom;
+            var openUp = spaceBelow < menuH && rect.top > spaceBelow;
+            var top = openUp ? Math.max(12, rect.top - menuH - 6) : Math.min(window.innerHeight - 60, rect.bottom + 6);
+            var left = Math.min(Math.max(12, rect.left), Math.max(12, window.innerWidth - 256));
+            m.style.top = Math.round(top) + 'px';
+            m.style.left = Math.round(left) + 'px';
+            m.classList.remove('hidden');
+            m._scRender();
+        };
+    })();
+})();
+</script>
+@endPushOnce
+@endif

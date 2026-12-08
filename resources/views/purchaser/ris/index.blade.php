@@ -4824,8 +4824,8 @@
                         <th class="px-3 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">Urgency</th>
                         <th class="px-3 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">Requested By</th>
                         <th class="px-3 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">Documents</th>
+                        <th class="px-3 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">Date</th>
                         <th class="px-3 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">Status</th>
-                        <th class="px-3 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">Submitted</th>
                         <th class="py-3 pl-3 pr-5 text-center text-xs font-medium uppercase tracking-wide text-gray-500">Actions</th>
                     </tr>
                 </thead>
@@ -4919,6 +4919,15 @@
                                 @endif
                             </td>
 
+                            <td class="whitespace-nowrap px-3 py-3.5">
+                                @if(!empty($ris->ris_submitted_at))
+                                    <p class="text-sm text-gray-700">{{ \Carbon\Carbon::parse($ris->ris_submitted_at)->format('M d, Y') }}</p>
+                                    <p class="mt-1 text-xs text-gray-400">{{ \Carbon\Carbon::parse($ris->ris_submitted_at)->format('h:i A') }}</p>
+                                @else
+                                    <span class="text-xs text-gray-400">Not submitted</span>
+                                @endif
+                            </td>
+
                             <td class="max-w-[11rem] px-3 py-3.5 text-left">
                                 @include('admin.partials.ris-status-badge', ['ris' => $ris, 'wrap' => true])
                                 @if($pendingHandover = $handoverOutgoing->get((int) $ris->ris_id))
@@ -4931,15 +4940,6 @@
                                         <i data-lucide="user-x" class="h-3 w-3"></i>
                                         Declined by {{ $declinedHandover->to_name ?: 'co-worker' }}
                                     </p>
-                                @endif
-                            </td>
-
-                            <td class="whitespace-nowrap px-3 py-3.5">
-                                @if(!empty($ris->ris_submitted_at))
-                                    <p class="text-sm text-gray-700">{{ \Carbon\Carbon::parse($ris->ris_submitted_at)->format('M d, Y') }}</p>
-                                    <p class="mt-1 text-xs text-gray-400">{{ \Carbon\Carbon::parse($ris->ris_submitted_at)->format('h:i A') }}</p>
-                                @else
-                                    <span class="text-xs text-gray-400">Not submitted</span>
                                 @endif
                             </td>
 

@@ -298,36 +298,6 @@
         </div>
 
         {{-- ===================================================== --}}
-        {{-- PURCHASE REQUESTS (Pre-Canvass Approval)              --}}
-        {{-- ===================================================== --}}
-        @php
-            $prAttention = 0;
-            try {
-                if (\Illuminate\Support\Facades\Schema::hasTable('purchase_requests_table')) {
-                    $prQ = \Illuminate\Support\Facades\DB::table('purchase_requests_table')
-                        ->where('pr_is_archived', 0)
-                        ->whereIn('pr_status', ['Minor Revision', 'Approved']);
-                    if (! \App\Support\RoleAccess::isAdmin()) {
-                        $prQ->where('pr_requested_by', (int) auth()->id());
-                    }
-                    $prAttention = (int) $prQ->count();
-                }
-            } catch (\Throwable $e) {
-                $prAttention = 0;
-            }
-        @endphp
-        <a
-            href="{{ route('purchaser.pr.index') }}"
-            class="menu-item mt-1 {{ request()->routeIs('purchaser.pr.*') ? 'active' : '' }}"
-        >
-            <i data-lucide="file-plus-2" class="h-5 w-5"></i>
-            <span>Purchase Requests</span>
-            @if($prAttention > 0)
-                <span class="{{ $navCount }}" title="{{ $prAttention }} purchase request(s) ready to canvass or needing revision">{{ $prAttention }}</span>
-            @endif
-        </a>
-
-        {{-- ===================================================== --}}
         {{-- PURCHASE CANVASS --}}
         {{-- ===================================================== --}}
         @php

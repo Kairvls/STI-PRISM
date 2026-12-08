@@ -20,6 +20,8 @@
         initialSnapshot: '',
         editFund: false,
         submitAction: 'submit',
+        linkedPrId: '',
+        linkedPrNumber: '',
         limit: {{ (float) $pcLimit }},
         form: {
             request_type: 'advance',
@@ -53,6 +55,8 @@
                     }))
                     : [{ item_description: '', unit: 'pcs', quantity: 1, unit_cost: '' }],
             };
+            this.linkedPrId = (detail && detail.purchase_request_id) ? String(detail.purchase_request_id) : '';
+            this.linkedPrNumber = (detail && detail.purchase_request_number) ? String(detail.purchase_request_number) : '';
             this.initialSnapshot = JSON.stringify(this.form);
             this.dirty = false;
             this.editFund = false;
@@ -166,9 +170,18 @@
                     @csrf
                     <input type="hidden" name="action" x-model="submitAction">
                     <input type="hidden" name="requester_signature" x-model="form.requester_signature">
+                    <input type="hidden" name="purchase_request_id" :value="linkedPrId">
 
                     {{-- Scrollable Body --}}
                     <div class="flex-1 space-y-5 overflow-y-auto px-6 py-5">
+                        <template x-if="linkedPrId">
+                            <div class="flex items-center gap-2.5 rounded-xl border border-blue-200 bg-blue-50/70 px-3.5 py-2.5 text-xs text-blue-900">
+                                <i data-lucide="link-2" class="h-4 w-4 shrink-0 text-[#0025cc]"></i>
+                                <span>
+                                    Linked to <strong class="font-semibold" x-text="linkedPrNumber || ('PR #' + linkedPrId)"></strong> — submitting this Petty Cash request will fulfill and link that Purchase Request.
+                                </span>
+                            </div>
+                        </template>
                         {{-- Request Type Selector --}}
                         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
                             <label
@@ -206,71 +219,15 @@
                             </label>
                         </div>
 
-                        {{-- Compact Fund & Custodian Bar (expandable on click) --}}
-                        <div class="rounded-xl border border-slate-200/80 bg-slate-50/70 px-3.5 py-2.5">
-                            <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
-                                <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-slate-600">
-                                    <span>
-                                        <span class="text-slate-400">Fund:</span>
-                                        <span class="font-medium text-slate-800" x-text="form.petty_cash_fund_name || 'Not set'"></span>
-                                    </span>
-                                    <span class="hidden text-slate-300 sm:inline">•</span>
-                                    <span>
-                                        <span class="text-slate-400">Custodian:</span>
-                                        <span class="font-medium text-slate-800" x-text="form.petty_cash_custodian_name || 'Petty Cash Officer'"></span>
-                                    </span>
-                                </div>
-                                <button
-                                    type="button"
-                                    @click="editFund = !editFund"
-                                    class="text-[11px] font-semibold text-[#0025cc] hover:underline"
-                                    x-text="editFund ? 'Done' : 'Edit'"
-                                ></button>
-                            </div>
-
-                            <div x-show="editFund" x-cloak class="mt-3 grid grid-cols-1 gap-3 border-t border-slate-200/80 pt-3 sm:grid-cols-2">
-                                <div>
-                                    <label class="mb-1 block text-[11px] font-medium text-slate-600">Petty Cash Fund</label>
-                                    <input
-                                        type="text"
-                                        name="petty_cash_fund_name"
-                                        data-no-max-limit
-                                        x-model="form.petty_cash_fund_name"
-                                        class="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-800 focus:border-[#0025cc] focus:outline-none"
-                                    >
-                                </div>
-                                <div>
-                                    <label class="mb-1 block text-[11px] font-medium text-slate-600">Petty Cash Custodian / Officer</label>
-                                    <input
-                                        type="text"
-                                        name="petty_cash_custodian_name"
-                                        data-no-max-limit
-                                        x-model="form.petty_cash_custodian_name"
-                                        placeholder="Petty Cash Officer"
-                                        class="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-800 focus:border-[#0025cc] focus:outline-none"
-                                    >
-                                </div>
-                            </div>
-                        </div>
+                        {{-- Hidden Fund & Custodian defaults (configured by Petty Cash Officer) --}}
+                        <input type="hidden" name="petty_cash_fund_name" :value="form.petty_cash_fund_name">
+                        <input type="hidden" name="petty_cash_custodian_name" :value="form.petty_cash_custodian_name">
 
                         {{-- Section 1: Expense Details --}}
                         <div class="space-y-3.5">
                             <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Expense Details</div>
 
-                            <div class="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
-                                <div>
-                                    <label class="mb-1.5 block text-xs font-medium text-slate-700">Expense Category <span class="text-rose-500">*</span></label>
-                                    <select
-                                        name="expense_category"
-                                        x-model="form.expense_category"
-                                        required
-                                        class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 focus:border-[#0025cc] focus:outline-none"
-                                    >
-                                        @foreach($pcCategories as $cat)
-                                            <option value="{{ $cat }}">{{ $cat }}</option>
-                                        @endforeach
-                                    </select>
-                                </div>
+                            <div class="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
                                 <div>
                                     <label class="mb-1.5 block text-xs font-medium text-slate-700">Date <span class="text-rose-500">*</span></label>
                                     <input
@@ -322,10 +279,21 @@
 
                         {{-- Section 2: Line Items --}}
                         <div class="space-y-2.5">
-                            <div class="flex items-center justify-between">
-                                <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Items &amp; Breakdown</span>
+                            <div class="flex items-center justify-between gap-2">
+                                <div class="flex items-center gap-2">
+                                    <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Items &amp; Breakdown</span>
+                                    <span
+                                        x-show="linkedPrId"
+                                        x-cloak
+                                        class="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600"
+                                    >
+                                        <i data-lucide="lock" class="h-2.5 w-2.5"></i>
+                                        <span>Approved from PR</span>
+                                    </span>
+                                </div>
                                 <button
                                     type="button"
+                                    x-show="!linkedPrId"
                                     @click="addItem()"
                                     class="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50/50 px-2.5 py-1 text-[11px] font-semibold text-[#0025cc] transition hover:bg-blue-50"
                                 >
@@ -335,10 +303,10 @@
 
                             <div class="overflow-hidden rounded-xl border border-slate-200 bg-white">
                                 <div class="hidden border-b border-slate-100 bg-slate-50/80 px-3.5 py-2 text-[11px] font-medium text-slate-500 sm:grid sm:grid-cols-[minmax(0,1fr)_88px_72px_136px_32px] sm:gap-2.5">
-                                    <span>Item Description</span>
+                                    <span>Item</span>
                                     <span>Unit</span>
                                     <span>Qty</span>
-                                    <span>Unit Cost</span>
+                                    <span x-text="form.request_type === 'reimbursement' ? 'Unit Cost' : 'Est. Unit Cost'"></span>
                                     <span></span>
                                 </div>
 
@@ -351,9 +319,11 @@
                                                     type="text"
                                                     :name="'items[' + idx + '][item_description]'"
                                                     x-model="item.item_description"
+                                                    :readonly="Boolean(linkedPrId)"
                                                     required
                                                     placeholder="e.g. Door knob, bond paper"
-                                                    class="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-[#0025cc] focus:outline-none"
+                                                    class="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs placeholder:text-slate-400 focus:border-[#0025cc] focus:outline-none"
+                                                    :class="linkedPrId ? 'cursor-not-allowed bg-slate-50 text-slate-600' : 'bg-white text-slate-800'"
                                                 >
                                             </div>
                                             <div class="col-span-4 sm:col-span-1">
@@ -362,10 +332,12 @@
                                                     type="text"
                                                     :name="'items[' + idx + '][unit]'"
                                                     x-model="item.unit"
+                                                    :readonly="Boolean(linkedPrId)"
                                                     required
                                                     list="canvassPcUomList"
                                                     placeholder="pcs"
-                                                    class="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-slate-800 focus:border-[#0025cc] focus:outline-none"
+                                                    class="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs focus:border-[#0025cc] focus:outline-none"
+                                                    :class="linkedPrId ? 'cursor-not-allowed bg-slate-50 text-slate-600' : 'bg-white text-slate-800'"
                                                 >
                                             </div>
                                             <div class="col-span-3 sm:col-span-1">
@@ -376,27 +348,62 @@
                                                     min="1"
                                                     :name="'items[' + idx + '][quantity]'"
                                                     x-model="item.quantity"
+                                                    :readonly="Boolean(linkedPrId)"
                                                     required
                                                     placeholder="1"
-                                                    class="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-slate-800 focus:border-[#0025cc] focus:outline-none"
+                                                    class="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs focus:border-[#0025cc] focus:outline-none"
+                                                    :class="linkedPrId ? 'cursor-not-allowed bg-slate-50 text-slate-600' : 'bg-white text-slate-800'"
                                                 >
                                             </div>
                                             <div class="col-span-4 sm:col-span-1">
-                                                <label class="mb-1 block text-[11px] font-medium text-slate-500 sm:hidden">Unit Cost</label>
-                                                <input
-                                                    type="number"
-                                                    step="0.01"
-                                                    min="0.01"
-                                                    :name="'items[' + idx + '][unit_cost]'"
-                                                    x-model="item.unit_cost"
-                                                    required
-                                                    placeholder="0.00"
-                                                    class="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-slate-800 focus:border-[#0025cc] focus:outline-none"
+                                                <label class="mb-1 block text-[11px] font-medium text-slate-500 sm:hidden" x-text="form.request_type === 'reimbursement' ? 'Unit Cost' : 'Est. Unit Cost'"></label>
+                                                <div
+                                                    class="relative"
+                                                    x-data="{
+                                                        disp: (item.unit_cost !== '' && item.unit_cost !== null && item.unit_cost !== undefined && !Number.isNaN(parseFloat(item.unit_cost)))
+                                                            ? parseFloat(item.unit_cost).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+                                                            : '',
+                                                        onInp(e) {
+                                                            let c = String(e.target.value || '').replace(/[^0-9.]/g, '');
+                                                            const d = c.indexOf('.');
+                                                            if (d !== -1) c = c.slice(0, d + 1) + c.slice(d + 1).replace(/\./g, '').slice(0, 2);
+                                                            const parts = c.split('.');
+                                                            const intRaw = (parts[0] || '').replace(/^0+(?=\d)/, '');
+                                                            const intFmt = intRaw ? intRaw.replace(/\B(?=(\d{3})+(?!\d))/g, ',') : '';
+                                                            this.disp = parts.length > 1 ? (intFmt || '0') + '.' + parts[1] : intFmt;
+                                                            item.unit_cost = c === '' ? '' : (parts.length > 1 ? (intRaw || '0') + '.' + parts[1] : (intRaw || '0'));
+                                                        },
+                                                        onBlr() {
+                                                            const n = parseFloat(item.unit_cost);
+                                                            if (!Number.isNaN(n) && n > 0) {
+                                                                item.unit_cost = n.toFixed(2);
+                                                                this.disp = n.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                                                            } else {
+                                                                item.unit_cost = '';
+                                                                this.disp = '';
+                                                            }
+                                                        }
+                                                    }"
                                                 >
+                                                    <span class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-2.5 text-xs font-semibold text-slate-400">₱</span>
+                                                    <input type="hidden" :name="'items[' + idx + '][unit_cost]'" :value="item.unit_cost">
+                                                    <input
+                                                        type="text"
+                                                        inputmode="decimal"
+                                                        data-no-max-limit
+                                                        x-model="disp"
+                                                        @input="onInp($event)"
+                                                        @blur="onBlr()"
+                                                        required
+                                                        placeholder="0.00"
+                                                        class="w-full rounded-lg border border-slate-200 bg-white py-1.5 pl-6 pr-2.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-[#0025cc] focus:outline-none"
+                                                    >
+                                                </div>
                                             </div>
                                             <div class="col-span-1 flex justify-end self-end sm:self-center">
                                                 <button
                                                     type="button"
+                                                    x-show="!linkedPrId"
                                                     @click="requestRemoveItem(idx)"
                                                     :disabled="form.items.length <= 1"
                                                     class="rounded-lg p-1.5 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 disabled:cursor-not-allowed disabled:opacity-30"
@@ -421,13 +428,13 @@
                             </div>
                         </div>
 
-                        {{-- Section 3: Attachments --}}
-                        <div class="space-y-2">
-                            <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Supporting Documents</div>
+                        {{-- Section 3: Official Receipt Upload (Reimbursement only) --}}
+                        <div x-show="form.request_type === 'reimbursement'" x-cloak class="space-y-2">
+                            <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Official Receipt <span class="text-rose-500">*</span></div>
                             @include('partials.multi-file-upload', [
                                 'name' => 'attachments[]',
-                                'title' => 'Official Receipt / Supporting Documents',
-                                'subtitle' => 'Required for Reimbursement · Optional for Advance · PDF or image, up to 10 files (5 MB max).',
+                                'title' => 'Official Receipt Upload',
+                                'subtitle' => 'Required for Reimbursement · PDF or image, up to 10 files (5 MB max).',
                                 'maxFiles' => 10,
                                 'maxMb' => 5,
                                 'accept' => '.pdf,.jpg,.jpeg,.png,.webp',
@@ -462,7 +469,7 @@
                                 :disabled="totalAmount() > limit || totalAmount() <= 0"
                                 class="rounded-xl bg-[#0025cc] px-5 py-2 text-xs font-semibold text-white transition hover:bg-[#001da8] disabled:cursor-not-allowed disabled:opacity-40"
                             >
-                                Submit to School Admin
+                                Submit to Petty Cash Officer
                             </button>
                         </div>
                     </div>
