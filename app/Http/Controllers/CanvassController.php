@@ -302,13 +302,59 @@ class CanvassController extends Controller
 
         $catalogs = $this->loadFormCatalogs();
         $replacementRequestId = (int) $request->query('replacement_request', 0);
+        $purchaseRequestId = (int) $request->query('purchase_request', 0);
 
         $initialItems = [];
         $initialPurpose = '';
         $initialUrgency = RisWorkflow::URGENCY_NON_URGENT;
         $selectedPrId = null;
+        $selectedPurchaseRequestId = null;
+        $selectedPurchaseRequestNumber = null;
 
-        if ($replacementRequestId > 0) {
+        if ($purchaseRequestId > 0 && Schema::hasTable('purchase_requests_table')) {
+            $prRec = DB::table('purchase_requests_table')
+                ->where('pr_id', $purchaseRequestId)
+                ->where('pr_is_archived', 0)
+                ->where('pr_status', 'Approved')
+                ->first();
+            if ($prRec) {
+                $selectedPurchaseRequestId = (int) $prRec->pr_id;
+                $selectedPurchaseRequestNumber = (string) $prRec->pr_number;
+                $initialPurpose = (string) ($prRec->pr_purpose ?? '');
+                $initialUrgency = RisWorkflow::normalizeUrgency($prRec->pr_urgency ?? null);
+
+                $prItems = DB::table('purchase_request_items_table')
+                    ->where('pr_id', $selectedPurchaseRequestId)
+                    ->orderBy('pr_item_id')
+                    ->get();
+                foreach ($prItems as $prItem) {
+                    $name = trim((string) ($prItem->item_name ?? ''));
+                    if ($name === '') {
+                        continue;
+                    }
+                    $matchedItem = $catalogs['items']->first(
+                        fn ($it) => mb_strtolower(trim((string) $it->item_name)) === mb_strtolower($name)
+                    );
+                    $unitStr = mb_strtolower(trim((string) ($prItem->unit ?? '')));
+                    $matchedUom = $unitStr !== ''
+                        ? $catalogs['uoms']->first(fn ($u) => mb_strtolower(trim((string) ($u->uom_name ?? ''))) === $unitStr)
+                        : null;
+                    $initialItems[] = [
+                        'item_id' => $matchedItem ? (string) $matchedItem->item_id : '',
+                        'item_name' => $name,
+                        'uom_id' => $matchedUom ? (string) $matchedUom->uom_id : '',
+                        'quantity' => max(1, (int) ($prItem->quantity ?? 1)),
+                        'collapsed' => false,
+                        'suppliers' => [
+                            ['supplier_id' => '', 'payment_method' => '', 'offers' => [['brand_id' => '', 'offer_uom_id' => '', 'units_per_pack' => '1', 'unit_price' => '']]],
+                            ['supplier_id' => '', 'payment_method' => '', 'offers' => [['brand_id' => '', 'offer_uom_id' => '', 'units_per_pack' => '1', 'unit_price' => '']]],
+                        ],
+                    ];
+                }
+            }
+        }
+
+        if ($initialItems === [] && $replacementRequestId > 0) {
             $pr = $catalogs['replacementRequests']->firstWhere('procurement_request_id', $replacementRequestId);
             if ($pr) {
                 $selectedPrId = (int) $pr->procurement_request_id;
@@ -349,6 +395,8 @@ class CanvassController extends Controller
             'attachments' => collect(),
             'savedSignatures' => $savedSignatures,
             'pettyCashLimit' => \App\Support\PettyCashSettings::limit(),
+            'linkedPurchaseRequestId' => (int) old('canvass_purchase_request_id', $selectedPurchaseRequestId ?? 0) ?: null,
+            'linkedPurchaseRequestNumber' => $selectedPurchaseRequestNumber,
             'initialState' => [
                 'procurement_request_id' => (string) old('canvass_procurement_request_id', $selectedPrId ? (string) $selectedPrId : ''),
                 'purpose' => (string) old('canvass_purpose', $initialPurpose),
@@ -370,8 +418,17 @@ class CanvassController extends Controller
             $now = now();
             $isSubmit = $action === 'submit';
 
+            $purchaseRequestId = (int) $request->input('canvass_purchase_request_id', 0) ?: null;
             $requestNo = null;
-            if (! empty($payload['procurement_request_id']) && Schema::hasColumn('procurement_requests_table', 'procurement_request_number')) {
+            if ($purchaseRequestId && Schema::hasTable('purchase_requests_table')) {
+                $prNo = DB::table('purchase_requests_table')
+                    ->where('pr_id', $purchaseRequestId)
+                    ->value('pr_number');
+                if ($prNo) {
+                    $requestNo = (string) $prNo;
+                }
+            }
+            if (! $requestNo && ! empty($payload['procurement_request_id']) && Schema::hasColumn('procurement_requests_table', 'procurement_request_number')) {
                 $requestNo = DB::table('procurement_requests_table')
                     ->where('procurement_request_id', $payload['procurement_request_id'])
                     ->value('procurement_request_number');
@@ -382,7 +439,7 @@ class CanvassController extends Controller
 
             $canvassNumber = $isSubmit ? CanvassWorkflow::allocateNumber() : null;
 
-            $id = DB::table('canvass_table')->insertGetId([
+            $insertPayload = [
                 'canvass_number' => $canvassNumber,
                 'canvass_request_no' => $requestNo,
                 'canvass_procurement_request_id' => $payload['procurement_request_id'],
@@ -396,7 +453,22 @@ class CanvassController extends Controller
                 'canvass_is_archived' => false,
                 'canvass_created_at' => $now,
                 'canvass_updated_at' => $now,
-            ]);
+            ];
+            if ($purchaseRequestId && Schema::hasColumn('canvass_table', 'canvass_purchase_request_id')) {
+                $insertPayload['canvass_purchase_request_id'] = $purchaseRequestId;
+            }
+
+            $id = DB::table('canvass_table')->insertGetId($insertPayload);
+
+            if ($purchaseRequestId && Schema::hasTable('purchase_requests_table')) {
+                DB::table('purchase_requests_table')
+                    ->where('pr_id', $purchaseRequestId)
+                    ->update([
+                        'pr_canvass_id' => (int) $id,
+                        'pr_status' => 'Canvassed',
+                        'updated_at' => $now,
+                    ]);
+            }
 
             $this->persistItems((int) $id, $payload['items'], $now);
             $this->storeAttachments((int) $id, $request->file('canvass_attachments', []));
@@ -551,6 +623,8 @@ class CanvassController extends Controller
             'attachments' => $loaded['attachments'],
             'savedSignatures' => $savedSignatures,
             'pettyCashLimit' => \App\Support\PettyCashSettings::limit(),
+            'linkedPurchaseRequestId' => (int) old('canvass_purchase_request_id', $selectedPurchaseRequestId ?? 0) ?: null,
+            'linkedPurchaseRequestNumber' => $selectedPurchaseRequestNumber,
             'initialState' => [
                 'procurement_request_id' => (string) old(
                     'canvass_procurement_request_id',

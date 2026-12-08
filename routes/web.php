@@ -1084,6 +1084,12 @@ Route::middleware(['auth', 'school_admin'])
         Route::post('/oic/{oicId}/extend', [\App\Http\Controllers\OicManagementController::class, 'extend'])->whereNumber('oicId')->name('oic.extend');
         Route::post('/oic/{oicId}/revoke', [\App\Http\Controllers\OicManagementController::class, 'revoke'])->whereNumber('oicId')->name('oic.revoke');
 
+        // Purchase Request Approvals (Pre-Canvass)
+        Route::get('/purchase-requests', [\App\Http\Controllers\PurchaseRequestController::class, 'adminIndex'])->name('pr.index');
+        Route::post('/purchase-requests/{id}/approve', [\App\Http\Controllers\PurchaseRequestController::class, 'approve'])->whereNumber('id')->name('pr.approve');
+        Route::post('/purchase-requests/{id}/return', [\App\Http\Controllers\PurchaseRequestController::class, 'returnForRevision'])->whereNumber('id')->name('pr.return');
+        Route::post('/purchase-requests/{id}/reject', [\App\Http\Controllers\PurchaseRequestController::class, 'reject'])->whereNumber('id')->name('pr.reject');
+
         // Petty Cash & Reimbursement Approvals
         Route::get('/petty-cash', [\App\Http\Controllers\PettyCashController::class, 'adminIndex'])->name('pc.index');
         Route::post('/petty-cash/{id}/approve', [\App\Http\Controllers\PettyCashController::class, 'approve'])->whereNumber('id')->name('pc.approve');
@@ -2651,6 +2657,12 @@ Route::middleware([
         Route::post('/oic', [\App\Http\Controllers\OicManagementController::class, 'store'])->name('oic.store');
         Route::post('/oic/{oicId}/extend', [\App\Http\Controllers\OicManagementController::class, 'extend'])->whereNumber('oicId')->name('oic.extend');
         Route::post('/oic/{oicId}/revoke', [\App\Http\Controllers\OicManagementController::class, 'revoke'])->whereNumber('oicId')->name('oic.revoke');
+
+        // Purchase Request Approvals (Pre-Canvass)
+        Route::get('/purchase-requests', [\App\Http\Controllers\PurchaseRequestController::class, 'adminIndex'])->name('pr.index');
+        Route::post('/purchase-requests/{id}/approve', [\App\Http\Controllers\PurchaseRequestController::class, 'approve'])->whereNumber('id')->name('pr.approve');
+        Route::post('/purchase-requests/{id}/return', [\App\Http\Controllers\PurchaseRequestController::class, 'returnForRevision'])->whereNumber('id')->name('pr.return');
+        Route::post('/purchase-requests/{id}/reject', [\App\Http\Controllers\PurchaseRequestController::class, 'reject'])->whereNumber('id')->name('pr.reject');
 
         // Petty Cash & Reimbursement Approvals
         Route::get('/petty-cash', [\App\Http\Controllers\PettyCashController::class, 'adminIndex'])->name('pc.index');

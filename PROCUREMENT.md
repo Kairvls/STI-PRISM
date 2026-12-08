@@ -19,3 +19,32 @@ Authority to Purchase (ATP) / Purchase Order (PO) — Admin/President approves t
 Disbursement (Request for Check / Petty Cash) — Accounting or Petty Cash Officer releases funds.
 Receiving Report (RR) & Back Orders — Receiving Officer inspects and verifies delivered items.
 Liquidation Report — Purchaser submits Official Receipts & unused cash to Accounting (for Cash Advance / Petty Cash).
+
+
+If you have to choose one decision:
+
+Add the lightweight Purchase Request (PR) step in front of Canvass, and keep your existing Canvass → RIS → ATP → Disbursement → RR → Liquidation flow intact.
+
+Why this is the best single choice
+Audit & defense-proof: It satisfies the real-world "mananghid una" rule—School Admin approves the need before the Purchaser spends time canvassing suppliers.
+Zero breakage: You don't risk breaking RIS, ATP, President approvals, Receiving Reports, Back Orders, Liquidation Reports, or your PDF/Record packages.
+Every document has a clear, non-overlapping purpose:
+Purchase Request (PR) → Approval of what is needed and why (before canvassing)
+Canvass → Supplier quotes & price comparison
+RIS → Formal priced requisition (escalated to President when required)
+ATP → Final purchase authorization & payment method
+Request Checks / Petty Cash → Fund release
+Receiving & Fulfillment → Physical delivery verification & back orders
+Liquidation Reports → Receipt & cash settlement with Accounting
+
+
+Correct Chronological Order
+Purchase Requests (Pre-canvass approval from School Admin)
+Canvass (Supplier quotes & price comparison)
+Requisition Slip (Formal priced requisition from approved Canvass)
+Authority to Purchase (Approval to buy & payment method)
+Request Checks (Fund release for > ₱1,000)
+Petty Cash (Fund release for ≤ ₱1,000)
+Receiving & Fulfillment (Receiving Reports & Back Orders)
+Liquidation Reports (Receipt & cash settlement with Accounting)
+Archives (Compiled Records & Purchase History)

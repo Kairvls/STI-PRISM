@@ -909,43 +909,43 @@
         @endif
 
         <div class="overflow-x-auto">
-            <table class="w-full min-w-[960px] text-xs">
+            <table class="w-full text-xs">
                 <thead class="bg-slate-50/80">
                     <tr class="border-b border-slate-200/80 text-left text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                        <th class="px-5 py-3">Item</th>
-                        <th class="px-4 py-3">Receiving Report</th>
-                        <th class="px-4 py-3">Payment</th>
-                        <th class="px-4 py-3">Supplier</th>
-                        <th class="px-4 py-3 whitespace-nowrap">Expected</th>
-                        <th class="px-4 py-3">Status</th>
-                        <th class="px-5 py-3 text-right">Actions</th>
+                        <th class="py-3 pl-4 pr-2.5">Item</th>
+                        <th class="px-2.5 py-3">Receiving Report</th>
+                        <th class="px-2.5 py-3">Payment</th>
+                        <th class="px-2.5 py-3">Supplier</th>
+                        <th class="px-2.5 py-3 whitespace-nowrap">Expected</th>
+                        <th class="px-2.5 py-3">Status</th>
+                        <th class="py-3 pl-2.5 pr-4 text-right">Actions</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-200/70 bg-white">
                     @forelse($backOrders as $bo)
                         <tr class="align-top transition hover:bg-slate-50/70">
-                            <td class="px-5 py-3.5">
-                                <p class="max-w-[200px] truncate text-sm font-semibold text-slate-900" title="{{ $bo->back_order_article }}">{{ $bo->back_order_article }}</p>
-                                <p class="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs">
+                            <td class="py-3 pl-4 pr-2.5">
+                                <p class="max-w-[175px] truncate text-xs font-semibold text-slate-900" title="{{ $bo->back_order_article }}">{{ $bo->back_order_article }}</p>
+                                <p class="mt-0.5 flex flex-wrap items-center gap-1 text-[11px]">
                                     <span class="font-semibold {{ $bo->back_order_type === 'damaged' ? 'text-rose-700' : 'text-amber-700' }}">{{ (int) $bo->back_order_quantity }} {{ $bo->back_order_unit ?: 'pcs' }} {{ strtolower(BackOrders::TYPES[$bo->back_order_type] ?? $bo->back_order_type) }}</span>
                                     <span class="text-slate-300">·</span>
                                     <span class="font-semibold tabular-nums text-slate-800">₱{{ number_format((float) $bo->back_order_unit_price, 2) }}</span>
                                 </p>
-                                <p class="mt-0.5 whitespace-nowrap font-mono text-[11px] text-slate-400">
+                                <p class="mt-0.5 whitespace-nowrap font-mono text-[10px] text-slate-400">
                                     {{ \App\Support\BackOrderNumber::label($bo) }}
                                     @if($bo->is_replacement_line)
                                         <span class="font-sans">· replacement</span>
                                     @endif
                                 </p>
                             </td>
-                            <td class="whitespace-nowrap px-4 py-3.5 text-slate-600">
+                            <td class="whitespace-nowrap px-2.5 py-3 text-slate-600">
                                 @if($canManage)
                                     <a href="{{ \App\Support\ProcurementPortal::route('rr.index', ['view_rr' => $bo->back_order_root_receiving_report_id]) }}" class="font-semibold tabular-nums text-[#0025cc] hover:underline">{{ $bo->root_rr_number ?: 'RR #'.$bo->back_order_root_receiving_report_id }}</a>
                                 @else
                                     <p class="font-semibold tabular-nums text-slate-800">{{ $bo->root_rr_number ?: 'RR #'.$bo->back_order_root_receiving_report_id }}</p>
                                 @endif
                                 @if($bo->authority_purchase_form_number)
-                                    <p class="mt-0.5 text-[11px] tabular-nums text-slate-500">{{ $bo->authority_purchase_form_number }}</p>
+                                    <p class="mt-0.5 text-[10px] tabular-nums text-slate-500">{{ $bo->authority_purchase_form_number }}</p>
                                 @endif
                                 @if($bo->root_rr_status)
                                     @php $rrPill = $rrStatusPill($bo->root_rr_status); @endphp
@@ -957,10 +957,10 @@
                                     </p>
                                 @endif
                             </td>
-                            <td class="whitespace-nowrap px-4 py-3.5">
+                            <td class="whitespace-nowrap px-2.5 py-3">
                                 @if(!empty($bo->payment_label))
                                     @php $payPill = $paymentPill($bo->payment_label); @endphp
-                                    <span class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-semibold" style="background:{{ $payPill['bg'] }};color:{{ $payPill['color'] }};border-color:{{ $payPill['border'] }};">
+                                    <span class="inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-semibold" style="background:{{ $payPill['bg'] }};color:{{ $payPill['color'] }};border-color:{{ $payPill['border'] }};">
                                         <span class="h-1.5 w-1.5 rounded-full" style="background:{{ $payPill['dot'] }};"></span>
                                         {{ $payPill['label'] }}
                                     </span>
@@ -968,16 +968,16 @@
                                     <span class="text-slate-400">—</span>
                                 @endif
                             </td>
-                            <td class="px-4 py-3.5 text-slate-600">
-                                <p class="max-w-[160px] truncate font-medium text-slate-800" title="{{ $bo->back_order_supplier_name ?: '—' }}">{{ $bo->back_order_supplier_name ?: '—' }}</p>
+                            <td class="px-2.5 py-3 text-slate-600">
+                                <p class="max-w-[125px] truncate font-medium text-slate-800" title="{{ $bo->back_order_supplier_name ?: '—' }}">{{ $bo->back_order_supplier_name ?: '—' }}</p>
                                 @if($bo->back_order_replacement_item_id)
-                                    <p class="mt-1 inline-flex max-w-[160px] truncate rounded-full px-2 py-0.5 text-[10px] font-semibold {{ $bo->is_new_supplier ? 'bg-violet-50 text-violet-700' : 'bg-sky-50 text-sky-700' }}" title="{{ $bo->is_new_supplier ? 'New supplier: '.$bo->back_order_replacement_supplier_name : 'Same supplier' }}">
+                                    <p class="mt-1 inline-flex max-w-[125px] truncate rounded-full px-2 py-0.5 text-[10px] font-semibold {{ $bo->is_new_supplier ? 'bg-violet-50 text-violet-700' : 'bg-sky-50 text-sky-700' }}" title="{{ $bo->is_new_supplier ? 'New supplier: '.$bo->back_order_replacement_supplier_name : 'Same supplier' }}">
                                         {{ $bo->is_new_supplier ? 'New: '.$bo->back_order_replacement_supplier_name : 'Same supplier' }}
                                     </p>
-                                    <p class="mt-0.5 whitespace-nowrap text-[11px] tabular-nums text-slate-500">{{ (int) $bo->back_order_replacement_quantity }} × ₱{{ number_format((float) $bo->back_order_replacement_unit_price, 2) }}</p>
+                                    <p class="mt-0.5 whitespace-nowrap text-[10px] tabular-nums text-slate-500">{{ (int) $bo->back_order_replacement_quantity }} × ₱{{ number_format((float) $bo->back_order_replacement_unit_price, 2) }}</p>
                                 @endif
                             </td>
-                            <td class="whitespace-nowrap px-4 py-3.5">
+                            <td class="whitespace-nowrap px-2.5 py-3">
                                 @if($bo->is_cash_advance)
                                     <span class="text-slate-400">—</span>
                                 @elseif(!empty($bo->back_order_expected_delivery_date))
@@ -995,7 +995,7 @@
                                     </span>
                                 @endif
                             </td>
-                            <td class="px-4 py-3.5">
+                            <td class="px-2.5 py-3">
                                 @php
                                     $st = $statusMeta[$bo->back_order_status] ?? [
                                         'label' => BackOrders::statusLabel($bo->back_order_status),
@@ -1003,19 +1003,19 @@
                                         'bg' => '#f8fafc', 'color' => '#475569', 'border' => '#e2e8f0', 'dot' => '#64748b',
                                     ];
                                 @endphp
-                                <span class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-bold" style="background:{{ $st['bg'] }};color:{{ $st['color'] }};border-color:{{ $st['border'] }};">
+                                <span class="inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-bold" style="background:{{ $st['bg'] }};color:{{ $st['color'] }};border-color:{{ $st['border'] }};">
                                     <span class="h-1.5 w-1.5 rounded-full" style="background:{{ $st['dot'] }};"></span>
                                     {{ $st['label'] }}
                                 </span>
                                 @if(!empty($st['sub']))
-                                    <p class="mt-1 whitespace-nowrap text-[11px] font-medium text-slate-500">{{ $st['sub'] }}</p>
+                                    <p class="mt-1 text-[10px] font-medium leading-snug text-slate-500">{{ $st['sub'] }}</p>
                                 @endif
                                 @if($bo->back_order_refund_amount !== null)
-                                    <p class="mt-0.5 whitespace-nowrap text-[11px] font-medium tabular-nums text-slate-600">Refunded ₱{{ number_format((float) $bo->back_order_refund_amount, 2) }}</p>
+                                    <p class="mt-0.5 whitespace-nowrap text-[10px] font-medium tabular-nums text-slate-600">Refunded ₱{{ number_format((float) $bo->back_order_refund_amount, 2) }}</p>
                                 @endif
                             </td>
-                            <td class="whitespace-nowrap px-5 py-3.5 text-right">
-                                <div class="inline-flex items-center justify-end gap-1.5">
+                            <td class="whitespace-nowrap py-3 pl-2.5 pr-4 text-right">
+                                <div class="inline-flex items-center justify-end gap-1">
                                     <button
                                         type="button"
                                         @click="openDetail({{ $bo->back_order_id }})"

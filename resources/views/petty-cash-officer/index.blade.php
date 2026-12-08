@@ -536,17 +536,47 @@
                 <div class="flex-1 overflow-y-auto p-6">
                     <form x-show="settingsTab === 'settings'" method="POST" action="{{ route('petty-cash.settings') }}" class="space-y-4">
                         @csrf
-                        <div>
+                        <div
+                            x-data="{
+                                raw: @js(number_format((float) $limit, 2, '.', '')),
+                                display: @js(number_format((float) $limit, 2, '.', ',')),
+                                onInput(e) {
+                                    let cleaned = String(e.target.value || '').replace(/[^0-9.]/g, '');
+                                    const dotIdx = cleaned.indexOf('.');
+                                    if (dotIdx !== -1) {
+                                        cleaned = cleaned.slice(0, dotIdx + 1) + cleaned.slice(dotIdx + 1).replace(/\./g, '').slice(0, 2);
+                                    }
+                                    const parts = cleaned.split('.');
+                                    const intRaw = (parts[0] || '').replace(/^0+(?=\d)/, '');
+                                    const intFormatted = intRaw ? intRaw.replace(/\B(?=(\d{3})+(?!\d))/g, ',') : '';
+                                    this.display = parts.length > 1 ? (intFormatted || '0') + '.' + parts[1] : intFormatted;
+                                    this.raw = cleaned === '' ? '' : (parts.length > 1 ? (intRaw || '0') + '.' + parts[1] : (intRaw || '0'));
+                                },
+                                onBlur() {
+                                    const num = parseFloat(this.raw);
+                                    if (!Number.isNaN(num) && num >= 1) {
+                                        this.raw = num.toFixed(2);
+                                        this.display = num.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                                    }
+                                }
+                            }"
+                        >
                             <label class="mb-1 block text-xs font-semibold text-slate-700">Petty Cash Limit (₱) <span class="text-rose-500">*</span></label>
-                            <input
-                                type="number"
-                                step="0.01"
-                                min="1"
-                                name="petty_cash_limit"
-                                value="{{ number_format((float) $limit, 2, '.', '') }}"
-                                required
-                                class="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-900 focus:border-[#0025cc] focus:outline-none"
-                            >
+                            <input type="hidden" name="petty_cash_limit" :value="raw">
+                            <div class="relative">
+                                <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-slate-500">₱</span>
+                                <input
+                                    type="text"
+                                    inputmode="decimal"
+                                    data-no-max-limit
+                                    x-model="display"
+                                    @input="onInput($event)"
+                                    @blur="onBlur()"
+                                    required
+                                    placeholder="1,000.00"
+                                    class="w-full rounded-xl border border-slate-200 py-2 pl-7 pr-3 text-xs font-semibold tabular-nums text-slate-900 focus:border-[#0025cc] focus:outline-none"
+                                >
+                            </div>
                             <p class="mt-1 text-[11px] text-slate-500">Purchases at or below this limit use Petty Cash; purchases above go through Purchase Canvass.</p>
                         </div>
 

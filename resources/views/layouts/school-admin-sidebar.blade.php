@@ -174,7 +174,29 @@
             $canvassApprovalsActive = request()->is('school-admin/canvass-review*')
                 || request()->is('school-admin/procurement-review*')
                 || request()->is('school-admin/digital-signatures/sign-ris*');
+            $saPrPending = 0;
+            try {
+                if (\Illuminate\Support\Facades\Schema::hasTable('purchase_requests_table')) {
+                    $saPrPending = (int) \Illuminate\Support\Facades\DB::table('purchase_requests_table')
+                        ->where('pr_is_archived', 0)
+                        ->where('pr_status', 'Submitted')
+                        ->count();
+                }
+            } catch (\Throwable $e) {
+                $saPrPending = 0;
+            }
         @endphp
+        <a
+            href="{{ route('school-admin.pr.index') }}"
+            class="menu-item {{ request()->is('school-admin/purchase-requests*') ? 'active' : '' }}"
+        >
+            <i data-lucide="file-plus-2"></i>
+            <span>Purchase Requests</span>
+            @if($saPrPending > 0)
+                <span class="{{ $navCount }}" title="{{ $saPrPending }} purchase request(s) awaiting pre-canvass approval">{{ $saPrPending }}</span>
+            @endif
+        </a>
+
         <a
             href="{{ route('school-admin.canvass-review.index', ['filter' => $saCanvassPending > 0 ? 'pending' : 'all']) }}"
             class="menu-item {{ $canvassApprovalsActive ? 'active' : '' }}"

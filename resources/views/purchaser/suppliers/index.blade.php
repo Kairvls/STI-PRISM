@@ -323,6 +323,47 @@
                                     >
                                         <i data-lucide="pencil" class="h-4 w-4"></i>
                                     </button>
+                                    @if($supplierStatus === 'Active')
+                                        <form
+                                            method="POST"
+                                            action="{{ route(($pp ?? 'purchaser').'.suppliers.deactivate', $supplier->supplier_id) }}"
+                                            class="inline-flex"
+                                            data-pur-confirm="Deactivate {{ $supplierName }}? It will be hidden from new Canvass, RIS, ATP, and RR selections, while past records remain intact."
+                                            data-pur-confirm-title="Deactivate Supplier"
+                                            data-pur-confirm-ok="Deactivate"
+                                        >
+                                            @csrf
+                                            @method('PATCH')
+                                            <button
+                                                type="submit"
+                                                class="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-rose-200 bg-rose-50 text-rose-600 transition hover:bg-rose-100 hover:text-rose-700"
+                                                title="Deactivate supplier"
+                                                aria-label="Deactivate supplier"
+                                            >
+                                                <i data-lucide="power-off" class="h-4 w-4"></i>
+                                            </button>
+                                        </form>
+                                    @else
+                                        <form
+                                            method="POST"
+                                            action="{{ route(($pp ?? 'purchaser').'.suppliers.activate', $supplier->supplier_id) }}"
+                                            class="inline-flex"
+                                            data-pur-confirm="Reactivate {{ $supplierName }} so it can be selected in new procurement requests again?"
+                                            data-pur-confirm-title="Reactivate Supplier"
+                                            data-pur-confirm-ok="Reactivate"
+                                        >
+                                            @csrf
+                                            @method('PATCH')
+                                            <button
+                                                type="submit"
+                                                class="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 transition hover:bg-emerald-100 hover:text-emerald-800"
+                                                title="Reactivate supplier"
+                                                aria-label="Reactivate supplier"
+                                            >
+                                                <i data-lucide="rotate-ccw" class="h-4 w-4"></i>
+                                            </button>
+                                        </form>
+                                    @endif
                                 </div>
                             </td>
                         </tr>

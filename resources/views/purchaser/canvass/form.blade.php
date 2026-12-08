@@ -160,6 +160,9 @@
         <input type="hidden" name="save_action" x-model="saveAction">
         <input type="hidden" name="canvass_purchaser_signature" x-model="signatureData">
         <input type="hidden" name="canvass_procurement_request_id" x-model="procurementRequestId">
+        @if(!empty($linkedPurchaseRequestId))
+            <input type="hidden" name="canvass_purchase_request_id" value="{{ (int) $linkedPurchaseRequestId }}">
+        @endif
 
         {{-- Procurement Urgency Radio Cards --}}
         <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
