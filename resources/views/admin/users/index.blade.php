@@ -1028,9 +1028,9 @@
                         </div>
                     </div>
                     <div>
-                        <label class="pur-label">Primary role <span class="text-red-500">*</span> <span class="font-normal text-gray-400">(used for Office 365 login)</span></label>
+                        <label class="pur-label">System role <span class="text-red-500">*</span> <span class="font-normal text-gray-400">(used for Office 365 login)</span></label>
                         <select name="primary_role" id="createUserRole" class="pur-select mt-1.5" required>
-                            <option value="">Select primary role...</option>
+                            <option value="">Select role...</option>
                             @foreach($roles as $role)
                                 @php
                                     $createRoleId = (int) $role->role_id;

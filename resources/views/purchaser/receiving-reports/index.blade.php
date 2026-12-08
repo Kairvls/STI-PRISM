@@ -242,6 +242,7 @@
         fundingLabel(fundingKey) {
             const data = this.rfcPrefill[String(fundingKey || '')];
             if (!data) return '';
+            if (data.is_petty_cash) return (data.payment_label || 'Petty Cash') + ' RR';
             if (data.payment_path === this.cashAdvancePath) return 'Cash Advance RR';
             if (data.payment_path === 'cash_installment') return 'Cash Installment RR';
             if (data.payment_path === 'direct_payment' || data.payment_path === 'request_for_check') return 'Direct Payment RR';
@@ -651,8 +652,10 @@
             const from = form.querySelector('[name=receiving_report_received_from]');
             const address = form.querySelector('[name=receiving_report_supplier_address_override]');
             const checkAmt = form.querySelector('[name=receiving_report_check_amount]');
+            const orNo = form.querySelector('[name=receiving_report_or_number]');
             if (from && data.received_from) from.value = data.received_from;
             if (address && data.address) address.value = data.address;
+            if (orNo && data.or_number) orNo.value = data.or_number;
             if (checkAmt && data.check_amount != null) {
                 checkAmt.value = data.check_amount;
                 checkAmt.dispatchEvent(new Event('input', { bubbles: true }));
@@ -1148,7 +1151,7 @@
                                     <span class="text-xs text-gray-400">—</span>
                                 @endif
                             </td>
-                            <td class="px-5 py-4 text-gray-600">{{ $rr->request_check_form_number ?? '—' }}</td>
+                            <td class="px-5 py-4 text-gray-600">{{ $rr->request_check_form_number ?? ($rr->petty_cash_form_number ?? '—') }}</td>
                             <td class="px-5 py-4 text-gray-600">{{ $rr->receiving_report_received_from ?: '—' }}</td>
                             <td class="whitespace-nowrap px-5 py-4 text-gray-600">{{ $rr->receiving_report_date ? \Carbon\Carbon::parse($rr->receiving_report_date)->format('M d, Y') : '—' }}</td>
                             <td class="px-5 py-4">
@@ -1734,7 +1737,13 @@
                                             @include('partials.procurement-request-no', ['requestNo' => $rr->receiving_report_request_no, 'inline' => true, 'showLabel' => false])
                                         @endif
                                     </div>
-                                    <p class="mt-0.5 text-sm text-gray-500">RFC: {{ $rr->request_check_form_number ?? '—' }}</p>
+                                    <p class="mt-0.5 text-sm text-gray-500">
+                                        @if(!empty($rr->receiving_report_petty_cash_id))
+                                            Petty Cash: {{ $rr->petty_cash_form_number ?? ('PCV #'.$rr->receiving_report_petty_cash_id) }}
+                                        @else
+                                            RFC: {{ $rr->request_check_form_number ?? '—' }}
+                                        @endif
+                                    </p>
                                 </div>
                             </div>
                             @if($rr->receiving_report_revision_notes)

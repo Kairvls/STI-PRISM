@@ -105,7 +105,7 @@
         @php
             $handoverInbox = \App\Support\DraftHandover::incomingCounts();
             $menuCounts = \App\Support\PurchaserSidebarCounts::counts();
-            $navCount = 'menu-count ml-auto mr-2 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#0025cc] px-1.5 text-[10px] font-bold leading-none !text-white';
+            $navCount = 'menu-count ml-auto mr-2 flex h-[20px] min-w-[20px] items-center justify-center rounded-md bg-amber-400/15 px-1.5 text-[11px] font-semibold leading-none ring-1 ring-inset ring-amber-400/30 !text-amber-300';
         @endphp
 
         <div class="menu-title" id="dashboard-section">
@@ -435,46 +435,52 @@
 
 
         {{-- ===================================================== --}}
-        {{-- RECEIVING REPORTS --}}
+        {{-- RECEIVING & FULFILLMENT (Receiving Reports + Back Orders) --}}
         {{-- ===================================================== --}}
 
-        <a
-            href="{{ route('purchaser.rr.index') }}"
-            class="menu-item mt-1 {{ request()->routeIs('purchaser.rr*') ? 'active' : '' }}"
-        >
+        @php
+            $receivingGroupActive = request()->routeIs('purchaser.rr*') || request()->routeIs('purchaser.bo*');
+            $receivingGroupCount = (int) ($menuCounts['rr'] ?? 0) + (int) ($menuCounts['back_orders'] ?? 0);
+        @endphp
 
-            <i
-                data-lucide="package-check"
-                class="h-5 w-5"
-            ></i>
+        <div class="menu-group mt-1 {{ $receivingGroupActive ? 'is-open' : '' }}" data-menu-group>
+            <button
+                type="button"
+                class="menu-item menu-group-toggle {{ $receivingGroupActive ? 'active-parent' : '' }}"
+                data-menu-group-toggle
+                aria-expanded="{{ $receivingGroupActive ? 'true' : 'false' }}"
+            >
+                <i data-lucide="package-check" class="h-5 w-5"></i>
+                <span>Receiving &amp; Fulfillment</span>
+                @if($receivingGroupCount > 0)
+                    <span class="{{ $navCount }}" title="{{ $receivingGroupCount }} item(s) needing attention">{{ $receivingGroupCount }}</span>
+                @endif
+                <i data-lucide="chevron-down" class="menu-group-chevron h-4 w-4"></i>
+            </button>
+            <div class="menu-sub" @if(! $receivingGroupActive) hidden @endif>
+                <a
+                    href="{{ route('purchaser.rr.index') }}"
+                    class="menu-sub-item {{ request()->routeIs('purchaser.rr*') ? 'active' : '' }}"
+                >
+                    <i data-lucide="package-check" class="h-4 w-4"></i>
+                    <span>Receiving Reports</span>
+                    @if($menuCounts['rr'] > 0)
+                        <span class="{{ $navCount }}" title="{{ $menuCounts['rr'] }} not viewed yet">{{ $menuCounts['rr'] }}</span>
+                    @endif
+                </a>
 
-            <span>
-                Receiving Reports
-            </span>
-
-            @if($menuCounts['rr'] > 0)
-                <span class="{{ $navCount }}" title="{{ $menuCounts['rr'] }} not viewed yet">{{ $menuCounts['rr'] }}</span>
-            @endif
-
-        </a>
-
-        <a
-            href="{{ route('purchaser.bo.index') }}"
-            class="menu-item mt-1 {{ request()->routeIs('purchaser.bo*') ? 'active' : '' }}"
-        >
-            <i
-                data-lucide="package-x"
-                class="h-5 w-5"
-            ></i>
-
-            <span>
-                Back Orders
-            </span>
-
-            @if($menuCounts['back_orders'] > 0)
-                <span class="{{ $navCount }}" title="{{ $menuCounts['back_orders'] }} not viewed yet">{{ $menuCounts['back_orders'] }}</span>
-            @endif
-        </a>
+                <a
+                    href="{{ route('purchaser.bo.index') }}"
+                    class="menu-sub-item {{ request()->routeIs('purchaser.bo*') ? 'active' : '' }}"
+                >
+                    <i data-lucide="package-x" class="h-4 w-4"></i>
+                    <span>Back Orders</span>
+                    @if($menuCounts['back_orders'] > 0)
+                        <span class="{{ $navCount }}" title="{{ $menuCounts['back_orders'] }} not viewed yet">{{ $menuCounts['back_orders'] }}</span>
+                    @endif
+                </a>
+            </div>
+        </div>
 
         {{-- ===================================================== --}}
         {{-- LIQUIDATION REPORTS --}}
@@ -515,7 +521,7 @@
                 aria-expanded="{{ $recordsGroupActive ? 'true' : 'false' }}"
             >
                 <i data-lucide="folder-archive" class="h-5 w-5"></i>
-                <span>Records</span>
+                <span>Archives</span>
                 <i data-lucide="chevron-down" class="menu-group-chevron h-4 w-4"></i>
             </button>
             <div class="menu-sub" @if(! $recordsGroupActive) hidden @endif>

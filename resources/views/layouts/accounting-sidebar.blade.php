@@ -23,7 +23,7 @@
         @php
             $accCounts = \App\Support\AccountingSidebarCounts::counts();
             $packageCount = \App\Support\AccountingDashboard::approvedPackageCount();
-            $navCount = 'menu-count';
+            $navCount = 'menu-count ml-auto flex h-[20px] min-w-[20px] items-center justify-center rounded-md bg-amber-400/15 px-1.5 text-[11px] font-semibold leading-none ring-1 ring-inset ring-amber-400/30 !text-amber-300';
         @endphp
         <a
             href="/accounting/approved-packages"
@@ -163,17 +163,18 @@
     .menu-item .menu-count {
         margin-left: auto;
         display: inline-flex;
-        height: 18px;
-        min-width: 18px;
+        height: 20px;
+        min-width: 20px;
         align-items: center;
         justify-content: center;
-        border-radius: 999px;
-        background: #0025cc;
+        border-radius: 6px;
+        background: rgba(251, 191, 36, 0.15);
+        border: 1px solid rgba(251, 191, 36, 0.3);
         padding: 0 6px;
-        font-size: 10px;
-        font-weight: 700;
+        font-size: 11px;
+        font-weight: 600;
         line-height: 1;
-        color: #ffffff !important;
+        color: #fcd34d !important;
     }
     .menu-item:hover { color: #ffffff; background: transparent; }
     .menu-item:hover svg { color: #ffffff; stroke: #ffffff; }

@@ -539,22 +539,25 @@
 
 .menu-count {
     margin-left: auto;
-    min-width: 18px;
-    height: 18px;
+    min-width: 20px;
+    height: 20px;
     padding: 0 6px;
-    border-radius: 999px;
-    background: #f59e0b;
-    color: #fff !important;
-    font-size: 10px;
-    font-weight: 700;
+    border-radius: 6px;
+    background: rgba(251, 191, 36, 0.15);
+    border: 1px solid rgba(251, 191, 36, 0.3);
+    color: #fcd34d !important;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1;
     display: inline-flex;
     align-items: center;
     justify-content: center;
 }
 
 .menu-item.active .menu-count {
-    background: #f59e0b;
-    color: #0f172a !important;
+    background: rgba(251, 191, 36, 0.2);
+    border-color: rgba(251, 191, 36, 0.4);
+    color: #fde68a !important;
 }
 
 /* ======================================

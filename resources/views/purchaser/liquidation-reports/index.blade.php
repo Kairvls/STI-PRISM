@@ -723,7 +723,7 @@
                                     <option value="">Select RR</option>
                                     @foreach($eligibleRrs as $rr)
                                         <option value="{{ $rr->receiving_report_id }}" {{ old('liquidation_report_receiving_report_id', $selectedRrId ?? '') == $rr->receiving_report_id ? 'selected' : '' }}>
-                                            {{ $rr->receiving_report_form_number }} @if($rr->request_check_form_number)· {{ $rr->request_check_form_number }}@endif
+                                            {{ $rr->receiving_report_form_number }}@if($rr->request_check_form_number) · {{ $rr->request_check_form_number }}@elseif(!empty($rr->petty_cash_form_number)) · {{ $rr->petty_cash_form_number }} (Petty Cash)@endif
                                         </option>
                                     @endforeach
                                 </select>

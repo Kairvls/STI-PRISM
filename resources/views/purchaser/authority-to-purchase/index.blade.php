@@ -1553,13 +1553,34 @@
                         <h2 class="text-base font-semibold text-gray-950">
                             {{ $archiveView ? 'Archived ATP' : 'ATP Records' }}
                         </h2>
-                        <span class="rounded-full bg-gray-100 px-2.5 py-1 text-[11px] font-semibold text-gray-500">
+                        <span id="purchaser-atp-total-count" data-list-sync-for="#purchaser-atp-list-panel" class="rounded-full bg-gray-100 px-2.5 py-1 text-[11px] font-semibold text-gray-500">
                             {{ $atps->total() }}
                         </span>
                     </div>
                 </div>
 
-                <form data-auto-filter data-list-panel="#purchaser-atp-list-panel" method="GET" class="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+                @php
+                    $atpBaseUrl = $archiveView
+                        ? route(($pp ?? 'purchaser').'.atp.index', ['view' => 'archive'])
+                        : route(($pp ?? 'purchaser').'.atp.index');
+                    $atpFilterDate = trim((string) request('date', request('date_from', '')));
+                    $selectedAtpUrgency = (string) request('urgency', '');
+                    $atpUrgencyOptions = [
+                        '' => 'All urgency',
+                        \App\Support\RisWorkflow::URGENCY_URGENT => 'Urgent',
+                        \App\Support\RisWorkflow::URGENCY_NON_URGENT => 'Non-Urgent',
+                    ];
+                    if ($selectedAtpUrgency !== '' && ! array_key_exists($selectedAtpUrgency, $atpUrgencyOptions)) {
+                        $selectedAtpUrgency = '';
+                    }
+                @endphp
+                <form
+                    action="{{ $atpBaseUrl }}"
+                    data-auto-filter
+                    data-list-panel="#purchaser-atp-list-panel"
+                    method="GET"
+                    class="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center"
+                >
                     @if($archiveView)
                         <input type="hidden" name="view" value="archive">
                     @endif
@@ -1575,7 +1596,7 @@
                             type="text"
                             name="search"
                             value="{{ request('search') }}"
-                            placeholder="Search ATP, RIS, supplier..."
+                            placeholder="Search ATP, RIS, supplier, item..."
                             class="box-border h-9 w-full rounded-lg border border-gray-200 bg-gray-50 pl-10 pr-4 text-sm leading-none text-gray-700 outline-none transition focus:border-gray-300 focus:bg-white sm:w-64"
                         >
                     </div>
@@ -1588,6 +1609,62 @@
                         <option value="Rejected" {{ request('status') === 'Rejected' ? 'selected' : '' }}>Rejected</option>
                     </select>
 
+                    <select name="urgency" class="box-border h-9 rounded-lg border border-gray-200 bg-gray-50 px-3 text-sm leading-none text-gray-600 outline-none transition focus:border-gray-300 focus:bg-white">
+                        @foreach($atpUrgencyOptions as $uVal => $uLabel)
+                            <option value="{{ $uVal }}" {{ $selectedAtpUrgency === $uVal ? 'selected' : '' }}>{{ $uLabel }}</option>
+                        @endforeach
+                    </select>
+
+                    <div class="relative shrink-0" x-data="{ atpDate: @js($atpFilterDate) }">
+                        <button
+                            type="button"
+                            x-on:click="
+                                const input = $refs.atpDateInput;
+                                if (!input) return;
+                                try {
+                                    if (typeof input.showPicker === 'function') input.showPicker();
+                                    else { input.focus(); input.click(); }
+                                } catch (e) { input.focus(); }
+                            "
+                            :class="atpDate !== '' ? 'border-[#0025cc] bg-blue-50 text-[#0025cc]' : 'border-gray-200 bg-white text-gray-600 hover:bg-gray-50 hover:text-gray-900'"
+                            class="inline-flex h-9 w-9 items-center justify-center rounded-lg border transition"
+                            :title="atpDate !== '' ? ('Date ' + atpDate + ' — click to change') : 'Filter by date'"
+                            aria-label="Filter by date"
+                        >
+                            <i data-lucide="calendar" class="h-4 w-4"></i>
+                        </button>
+                        <input
+                            type="date"
+                            name="date"
+                            x-ref="atpDateInput"
+                            x-model="atpDate"
+                            x-on:change="
+                                const form = $el.closest('form');
+                                if (form && typeof form.requestSubmit === 'function') form.requestSubmit();
+                                else if (form) form.submit();
+                            "
+                            class="sr-only"
+                            tabindex="-1"
+                        >
+                        <button
+                            type="button"
+                            x-show="atpDate !== ''"
+                            x-cloak
+                            x-on:click="
+                                atpDate = '';
+                                if ($refs.atpDateInput) $refs.atpDateInput.value = '';
+                                const form = $el.closest('form');
+                                if (form && typeof form.requestSubmit === 'function') form.requestSubmit();
+                                else if (form) form.submit();
+                            "
+                            class="absolute -right-1.5 -top-1.5 inline-flex h-4 w-4 items-center justify-center rounded-full bg-slate-700 text-[10px] font-bold leading-none text-white shadow"
+                            title="Clear date filter"
+                            aria-label="Clear date filter"
+                        >
+                            ×
+                        </button>
+                    </div>
+
                     <button
                         type="submit"
                         class="box-border inline-flex h-9 shrink-0 items-center justify-center gap-2 rounded-lg bg-[#0025cc] px-4 text-[13px] font-semibold leading-none text-white transition hover:bg-blue-800"
@@ -1596,9 +1673,9 @@
                         Apply
                     </button>
 
-                    @if(request()->filled('search') || request()->filled('status'))
+                    @if(request()->filled('search') || request()->filled('status') || request()->filled('urgency') || $atpFilterDate !== '')
                         <a
-                            href="{{ $archiveView ? route(($pp ?? 'purchaser').'.atp.index', ['view' => 'archive']) : route(($pp ?? 'purchaser').'.atp.index') }}"
+                            href="{{ $atpBaseUrl }}"
                             class="box-border inline-flex h-9 shrink-0 items-center justify-center rounded-lg border border-gray-200 px-4 text-sm font-medium leading-none text-gray-600 transition hover:bg-gray-50"
                         >
                             Clear
@@ -2555,9 +2632,9 @@
 
 
     {{-- ========================================================= --}}
-    {{-- VIEW ATP MODALS (paper preview, same direction as RIS) --}}
+    {{-- VIEW & EDIT ATP MODALS (synced with soft-nav list panel)  --}}
     {{-- ========================================================= --}}
-
+    <div id="purchaser-atp-modals" data-list-sync-for="#purchaser-atp-list-panel">
     @foreach($atps as $atp)
 
         @php
@@ -3094,6 +3171,7 @@
         @endif
 
     @endforeach
+    </div>
 
     <div id="purDocSignatureDock" class="hidden" aria-hidden="true">
         @include('purchaser.partials.document-signature-panel', ['savedSignatures' => $savedSignatures ?? collect()])

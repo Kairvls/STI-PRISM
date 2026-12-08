@@ -391,9 +391,7 @@ class BackOrderController extends Controller
             abort_if(! $rr, 404);
             PurchaserDocumentAccess::assertOwns($rr, 'rr');
 
-            if (! ProcurementPaymentPath::allowsMultiSupplier($bo->back_order_payment_path)) {
-                return back()->with('error', 'Refunds apply only to payment methods whose policy allows refund & replacement from another supplier.');
-            }
+            $isCashAdvance = ProcurementPaymentPath::allowsMultiSupplier($bo->back_order_payment_path);
             if (! in_array($rr->receiving_report_status, self::REPLACEMENT_RR_STATUSES, true)) {
                 return back()->with('error', 'Refunds can only be recorded after Receiving finishes the second count.');
             }
@@ -417,13 +415,24 @@ class BackOrderController extends Controller
                 return back()->with('error', $e->getMessage());
             }
 
+            $refNo = filled($request->input('back_order_refund_reference'))
+                ? trim((string) $request->input('back_order_refund_reference'))
+                : null;
+            $isInstallment = ProcurementPaymentPath::normalize($bo->back_order_payment_path) === ProcurementPaymentPath::CASH_INSTALLMENT;
+
+            $cashNote = $isCashAdvance
+                ? 'Refund of ₱'.number_format($amount, 2).' received for '.(int) $bo->back_order_quantity.' '.($bo->back_order_unit ?: 'unit').'(s) – buy a replacement or close and return the cash to the cashier.'
+                : ($isInstallment
+                    ? 'Supplier refund / credit memo of ₱'.number_format($amount, 2).' recorded for '.(int) $bo->back_order_quantity.' '.($bo->back_order_unit ?: 'unit').'(s) — Accounting notified to adjust installment balance.'
+                    : 'Supplier refund / credit memo of ₱'.number_format($amount, 2).' recorded for '.(int) $bo->back_order_quantity.' '.($bo->back_order_unit ?: 'unit').'(s) — Accounting notified for reconciliation.');
+
             $update = [
-                'back_order_status' => BackOrders::STATUS_REFUNDED,
+                'back_order_status' => $isCashAdvance ? BackOrders::STATUS_REFUNDED : BackOrders::STATUS_REFUNDED_CLOSED,
                 'back_order_refund_amount' => $amount,
-                'back_order_refund_reference' => filled($request->input('back_order_refund_reference')) ? trim((string) $request->input('back_order_refund_reference')) : null,
+                'back_order_refund_reference' => $refNo,
                 'back_order_refund_images' => BackOrders::encodeFiles($stored),
                 'back_order_cash_difference' => $amount,
-                'back_order_cash_note' => 'Refund of ₱'.number_format($amount, 2).' received for '.(int) $bo->back_order_quantity.' '.($bo->back_order_unit ?: 'unit').'(s) – buy a replacement or close and return the cash to the cashier.',
+                'back_order_cash_note' => $cashNote,
                 'back_order_updated_by' => auth()->id(),
                 'back_order_updated_at' => now(),
             ];
@@ -434,6 +443,41 @@ class BackOrderController extends Controller
                 $update['back_order_reason'] = 'out_of_stock';
             }
             DB::table(BackOrders::TABLE)->where('back_order_id', $bo->back_order_id)->update($update);
+
+            if (! $isCashAdvance) {
+                $nextRrStatus = BackOrders::rrStatusAfterCount($rr);
+                if ($nextRrStatus === 'Completed' && $rr->receiving_report_status !== 'Completed') {
+                    DB::table('receiving_reports_table')
+                        ->where('receiving_report_id', $rr->receiving_report_id)
+                        ->update([
+                            'receiving_report_status' => 'Completed',
+                            'receiving_report_updated_at' => now(),
+                        ]);
+                    if (class_exists(\App\Support\ProcurementCompletion::class)) {
+                        \App\Support\ProcurementCompletion::syncFromRr((int) $rr->receiving_report_id);
+                    }
+                }
+
+                $rrLabel = $rr->receiving_report_form_number ?: ('RR #'.$rr->receiving_report_id);
+                $paymentLabel = ProcurementPaymentPath::label($bo->back_order_payment_path) ?: 'Direct Payment';
+                $refSuffix = $refNo ? (' (Ref: '.$refNo.')') : '';
+                WorkflowNotifier::toRole(
+                    WorkflowNotifier::ROLE_ACCOUNTING,
+                    'Supplier Refund / Credit Memo Recorded',
+                    ($bo->back_order_number ?: ('BO #'.$bo->back_order_id)).' on '.$rrLabel.' ('.$paymentLabel.'): ₱'.number_format($amount, 2).' refunded/credited'.$refSuffix.'. '.($isInstallment ? 'Please review installment balance adjustment.' : 'Please reconcile refund.'),
+                    'back_order_refund',
+                    'RR',
+                    (int) $rr->receiving_report_id,
+                    '/accounting/receiving-reports',
+                    'Procurement'
+                );
+
+                $msg = $nextRrStatus === 'Completed'
+                    ? 'Refund / credit memo of ₱'.number_format($amount, 2).' recorded. Back order closed, RR marked Completed, and Accounting has been notified.'
+                    : 'Refund / credit memo of ₱'.number_format($amount, 2).' recorded. Back order closed and Accounting has been notified.';
+
+                return back()->with('success', $msg);
+            }
 
             return back()->with('success', 'Refund of ₱'.number_format($amount, 2).' recorded. You can now buy a replacement or close this back order and return the refund to the cashier.');
         });
@@ -719,8 +763,7 @@ class BackOrderController extends Controller
             $bo->rr_full => 'The RR already has '.self::MAX_RR_ROWS.' rows.',
             default => null,
         };
-        $bo->can_refund = $bo->is_cash_advance
-            && in_array($bo->back_order_status, [BackOrders::STATUS_OPEN, BackOrders::STATUS_WAITING_RESTOCK], true);
+        $bo->can_refund = in_array($bo->back_order_status, [BackOrders::STATUS_OPEN, BackOrders::STATUS_WAITING_RESTOCK], true);
         $bo->can_undo = $bo->back_order_status === BackOrders::STATUS_RECEIVING
             && !empty($bo->back_order_replacement_item_id)
             && empty($verifiedRows[(int) $bo->back_order_replacement_item_id])

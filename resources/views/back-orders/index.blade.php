@@ -1039,7 +1039,7 @@
                                             @click="openRefund({{ $bo->back_order_id }})"
                                             @disabled(!$bo->can_replace)
                                             class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 transition hover:bg-emerald-100 hover:text-emerald-800 disabled:cursor-not-allowed disabled:opacity-40"
-                                            title="{{ $bo->can_replace ? 'Record supplier refund' : $bo->replace_blocked_reason }}"
+                                            title="{{ $bo->can_replace ? ($bo->is_cash_advance ? 'Record supplier refund' : 'Record supplier refund / credit memo') : $bo->replace_blocked_reason }}"
                                             aria-label="Record refund"
                                         ><i data-lucide="banknote" class="h-3.5 w-3.5"></i></button>
                                     @endif
@@ -1758,15 +1758,18 @@
                             <div>
                                 <div class="flex items-start justify-between gap-3 border-b border-gray-100 px-5 py-4">
                                     <div class="min-w-0">
-                                        <h3 class="text-base font-semibold text-gray-900">Record supplier refund</h3>
+                                        <h3 class="text-base font-semibold text-gray-900" x-text="current.is_cash_advance ? 'Record supplier refund' : 'Record supplier refund / credit memo'"></h3>
                                         <p class="mt-0.5 truncate text-xs text-gray-500" x-text="current.quantity + ' ' + (current.unit || 'pcs') + ' · ' + current.article"></p>
                                     </div>
                                     <button type="button" @click="requestCloseRefund()" class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-gray-200 bg-gray-50 text-gray-500 transition hover:bg-gray-100 hover:text-gray-700" aria-label="Close"><i data-lucide="x" class="h-4 w-4"></i></button>
                                 </div>
                                 <div class="space-y-3.5 px-5 py-4">
-                                    <p class="rounded-lg border border-sky-100 bg-sky-50/70 px-3 py-2 text-xs leading-relaxed text-sky-800">
-                                        The back order stays open and the RR stays Incomplete until you buy and record the replacement delivery.
-                                    </p>
+                                    <p
+                                        class="rounded-lg border border-sky-100 bg-sky-50/70 px-3 py-2 text-xs leading-relaxed text-sky-800"
+                                        x-text="current.is_cash_advance
+                                            ? 'The back order stays open and the RR stays Incomplete until you buy and record the replacement delivery (or close and return the cash).'
+                                            : 'Recording this refund or credit memo closes the back order without replacement and notifies Accounting to reconcile or adjust the installment balance.'"
+                                    ></p>
                                     <div class="grid grid-cols-2 gap-2.5">
                                         <div>
                                             <div class="mb-1 flex items-baseline justify-between gap-1">

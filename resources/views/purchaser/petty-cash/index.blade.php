@@ -61,8 +61,8 @@
             'Minor Revision' => ['bg-amber-50 text-amber-800', 'Needs Revision'],
             'Approved' => ['bg-indigo-50 text-indigo-700', 'Approved · For Release'],
             'Ready for Release' => ['bg-violet-50 text-violet-700', 'Ready for Pickup'],
-            'Released' => ['bg-amber-100 text-amber-900', 'Released · Needs Liquidation'],
-            'Liquidation Submitted' => ['bg-sky-50 text-sky-700', 'Liquidation Under Review'],
+            'Released' => ['bg-amber-100 text-amber-900', 'Released · Needs RR / Liquidation'],
+            'Liquidation Submitted' => ['bg-sky-50 text-sky-700', 'Liquidation Under Accounting Review'],
             'Liquidation Revision' => ['bg-rose-50 text-rose-700', 'Liquidation Needs Revision'],
             'Completed' => ['bg-emerald-50 text-emerald-700', 'Completed'],
             'Rejected' => ['bg-rose-50 text-rose-700', 'Rejected'],
@@ -198,7 +198,7 @@
                         <th class="px-4 py-3">Type</th>
                         <th class="px-4 py-3">Category &amp; Purpose</th>
                         <th class="px-4 py-3">Amount</th>
-                        <th class="px-4 py-3">Liquidation</th>
+                        <th class="px-4 py-3">RR &amp; Liquidation</th>
                         <th class="px-4 py-3">Status</th>
                         <th class="px-5 py-3 text-center">Actions</th>
                     </tr>
@@ -230,6 +230,20 @@
                                 @endif
                             </td>
                             <td class="whitespace-nowrap px-4 py-3.5">
+                                @if(!empty($r->rr_id))
+                                    <div class="mb-1 flex flex-wrap items-center gap-1">
+                                        <a href="/purchaser/receiving-reports?view_rr={{ (int) $r->rr_id }}" class="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700 hover:bg-slate-200">
+                                            {{ $r->rr_form_number }} · {{ $r->rr_status }}
+                                        </a>
+                                    </div>
+                                @endif
+                                @if(!empty($r->liq_id))
+                                    <div class="mb-1 flex flex-wrap items-center gap-1">
+                                        <a href="/purchaser/liquidation-reports?view_liq={{ (int) $r->liq_id }}" class="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700 hover:bg-indigo-100">
+                                            {{ $r->liq_form_number }} · {{ $r->liq_status }}
+                                        </a>
+                                    </div>
+                                @endif
                                 @if($r->actual_spent !== null)
                                     <div class="font-medium text-slate-800">Spent: ₱{{ number_format((float) $r->actual_spent, 2) }}</div>
                                     @if((float) ($r->change_returned ?? 0) > 0)
@@ -237,8 +251,8 @@
                                     @else
                                         <div class="mt-0.5 text-[10px] text-emerald-600">No change (exact)</div>
                                     @endif
-                                @else
-                                    <span class="text-[11px] text-slate-400">Not liquidated yet</span>
+                                @elseif(empty($r->rr_id) && empty($r->liq_id))
+                                    <span class="text-[11px] text-slate-400">{{ $r->status === 'Released' ? 'Needs Receiving Report' : 'Not started' }}</span>
                                 @endif
                             </td>
                             <td class="whitespace-nowrap px-4 py-3.5">
@@ -269,15 +283,47 @@
                                     @endif
 
                                     @if(in_array($r->status, ['Released', 'Liquidation Revision'], true) && ! $archiveView)
-                                        <button
-                                            type="button"
-                                            @click="openLiquidationModal({{ (int) $r->pc_id }})"
-                                            class="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-semibold text-white transition hover:bg-emerald-700"
-                                            title="Submit Petty Cash Liquidation Report"
-                                        >
-                                            <i data-lucide="receipt-text" class="h-3.5 w-3.5"></i>
-                                            <span>Liquidate</span>
-                                        </button>
+                                        @php
+                                            $rrDone = !empty($r->rr_id) && in_array($r->rr_status, ['Completed', 'Accepted'], true);
+                                            $rrActive = !empty($r->rr_id) && !in_array($r->rr_status, ['Returned', 'Rejected'], true);
+                                        @endphp
+                                        @if(! $rrActive)
+                                            <a
+                                                href="/purchaser/receiving-reports?selected_pc={{ (int) $r->pc_id }}"
+                                                class="inline-flex items-center gap-1 rounded-lg bg-[#0025cc] px-2.5 py-1.5 text-[11px] font-semibold text-white transition hover:bg-[#001da8]"
+                                                title="Create Receiving Report (required before Liquidation)"
+                                            >
+                                                <i data-lucide="package-check" class="h-3.5 w-3.5"></i>
+                                                <span>Create RR</span>
+                                            </a>
+                                        @elseif(! $rrDone)
+                                            <a
+                                                href="/purchaser/receiving-reports?view_rr={{ (int) $r->rr_id }}"
+                                                class="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] font-semibold text-amber-800 transition hover:bg-amber-100"
+                                                title="Awaiting Receiving Officer verification before Liquidation"
+                                            >
+                                                <i data-lucide="clock" class="h-3.5 w-3.5"></i>
+                                                <span>RR {{ $r->rr_status }}</span>
+                                            </a>
+                                        @elseif(empty($r->liq_id) || $r->status === 'Liquidation Revision')
+                                            <a
+                                                href="{{ !empty($r->liq_id) ? '/purchaser/liquidation-reports?view_liq='.(int) $r->liq_id : '/purchaser/liquidation-reports?selected_rr='.(int) $r->rr_id }}"
+                                                class="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-semibold text-white transition hover:bg-emerald-700"
+                                                title="Submit Liquidation Report to Accounting"
+                                            >
+                                                <i data-lucide="receipt-text" class="h-3.5 w-3.5"></i>
+                                                <span>{{ !empty($r->liq_id) ? 'Revise Liquidation' : 'Liquidate' }}</span>
+                                            </a>
+                                        @else
+                                            <a
+                                                href="/purchaser/liquidation-reports?view_liq={{ (int) $r->liq_id }}"
+                                                class="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-[11px] font-semibold text-indigo-700 transition hover:bg-indigo-100"
+                                                title="View Liquidation Report"
+                                            >
+                                                <i data-lucide="file-text" class="h-3.5 w-3.5"></i>
+                                                <span>View LIQ</span>
+                                            </a>
+                                        @endif
                                     @endif
 
                                     @if(! $archiveView && in_array($r->status, ['Draft', 'Completed', 'Rejected'], true))
@@ -329,19 +375,26 @@
             x-cloak
             x-show="formModalOpen"
             x-transition.opacity
-            @keydown.escape.window="attemptCloseFormModal()"
+            data-no-backdrop-close
+            @keydown.escape.window="if (formModalOpen && !discardModalOpen && !removeItemModalOpen) attemptCloseFormModal()"
             @click.self="attemptCloseFormModal()"
             class="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[1px]"
         >
-            <div class="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
-                <div class="flex items-center justify-between border-b border-slate-100 px-6 py-4">
+            <div class="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+                {{-- Header --}}
+                <div class="flex shrink-0 items-start justify-between gap-4 border-b border-slate-100 px-6 py-4">
                     <div>
-                        <h3 class="text-base font-semibold text-slate-900" x-text="form.pc_id ? ('Edit ' + form.pc_form_number) : 'New Petty Cash / Reimbursement'"></h3>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <h3 class="text-base font-semibold text-slate-900" x-text="form.pc_id ? ('Edit ' + form.pc_form_number) : 'New Petty Cash / Reimbursement'"></h3>
+                            <span class="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-600">
+                                Limit ≤ ₱{{ number_format((float) $limit, 2) }}
+                            </span>
+                        </div>
                         <p class="mt-0.5 text-xs text-slate-500">
-                            Handles purchases ≤ ₱{{ number_format((float) $limit, 2) }}. Official Receipt and Liquidation Report are required to close.
+                            After release: Receiving Report (Receiving Officer) → Liquidation Report (Accounting).
                         </p>
                     </div>
-                    <button type="button" @click="attemptCloseFormModal()" class="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700">
+                    <button type="button" @click="attemptCloseFormModal()" class="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700">
                         <i data-lucide="x" class="h-4 w-4"></i>
                     </button>
                 </div>
@@ -352,7 +405,7 @@
                     enctype="multipart/form-data"
                     @input="formDirty = true"
                     @change="formDirty = true"
-                    class="flex-1 overflow-y-auto px-6 py-5 space-y-4"
+                    class="flex min-h-0 flex-1 flex-col"
                 >
                     @csrf
                     <template x-if="form.pc_id">
@@ -361,270 +414,328 @@
                     <input type="hidden" name="action" x-model="formSubmitAction">
                     <input type="hidden" name="requester_signature" x-model="form.requester_signature">
 
-                    {{-- Request Type Selector --}}
-                    <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                        <label
-                            class="cursor-pointer rounded-xl border p-3.5 transition"
-                            :class="form.request_type === 'advance' ? 'border-[#0025cc] bg-blue-50/50 ring-1 ring-[#0025cc]' : 'border-slate-200 hover:bg-slate-50'"
-                        >
-                            <input type="radio" name="request_type" value="advance" x-model="form.request_type" class="sr-only">
-                            <div class="flex items-center gap-2 text-xs font-semibold text-slate-900">
-                                <span class="h-2.5 w-2.5 rounded-full" :class="form.request_type === 'advance' ? 'bg-[#0025cc]' : 'bg-slate-300'"></span>
-                                Petty Cash Request (Advance)
-                            </div>
-                            <p class="mt-1 text-[11px] text-slate-500">Request funds first → School Admin approves → Officer releases cash → Purchase &amp; liquidate with OR.</p>
-                        </label>
-
-                        <label
-                            class="cursor-pointer rounded-xl border p-3.5 transition"
-                            :class="form.request_type === 'reimbursement' ? 'border-purple-600 bg-purple-50/50 ring-1 ring-purple-600' : 'border-slate-200 hover:bg-slate-50'"
-                        >
-                            <input type="radio" name="request_type" value="reimbursement" x-model="form.request_type" class="sr-only">
-                            <div class="flex items-center gap-2 text-xs font-semibold text-slate-900">
-                                <span class="h-2.5 w-2.5 rounded-full" :class="form.request_type === 'reimbursement' ? 'bg-purple-600' : 'bg-slate-300'"></span>
-                                Reimbursement (Already Paid)
-                            </div>
-                            <p class="mt-1 text-[11px] text-slate-500">Bought with own money + Official Receipt → School Admin approves → Officer releases exact OR amount → Liquidate.</p>
-                        </label>
-                    </div>
-
-                    {{-- Fund & Custodian --}}
-                    <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                        <div>
-                            <label class="mb-1 block text-xs font-semibold text-slate-700">Petty Cash Fund</label>
-                            <input
-                                type="text"
-                                name="petty_cash_fund_name"
-                                data-no-max-limit
-                                x-model="form.petty_cash_fund_name"
-                                class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-800 focus:border-[#0025cc] focus:bg-white focus:outline-none"
+                    {{-- Scrollable Body --}}
+                    <div class="flex-1 space-y-5 overflow-y-auto px-6 py-5">
+                        {{-- Request Type Selector --}}
+                        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                            <label
+                                class="flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 transition"
+                                :class="form.request_type === 'advance' ? 'border-[#0025cc] bg-blue-50/40 ring-1 ring-[#0025cc]' : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50/60'"
                             >
+                                <input type="radio" name="request_type" value="advance" x-model="form.request_type" class="sr-only">
+                                <span
+                                    class="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition"
+                                    :class="form.request_type === 'advance' ? 'border-[#0025cc] bg-[#0025cc]' : 'border-slate-300 bg-white'"
+                                >
+                                    <span class="h-1.5 w-1.5 rounded-full bg-white" x-show="form.request_type === 'advance'"></span>
+                                </span>
+                                <div class="min-w-0">
+                                    <div class="text-xs font-semibold text-slate-900">Petty Cash Request (Advance)</div>
+                                    <p class="mt-0.5 text-[11px] leading-relaxed text-slate-500">Request cash upfront, buy items, then submit Receiving Report &amp; Liquidation.</p>
+                                </div>
+                            </label>
+
+                            <label
+                                class="flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 transition"
+                                :class="form.request_type === 'reimbursement' ? 'border-purple-600 bg-purple-50/40 ring-1 ring-purple-600' : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50/60'"
+                            >
+                                <input type="radio" name="request_type" value="reimbursement" x-model="form.request_type" class="sr-only">
+                                <span
+                                    class="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition"
+                                    :class="form.request_type === 'reimbursement' ? 'border-purple-600 bg-purple-600' : 'border-slate-300 bg-white'"
+                                >
+                                    <span class="h-1.5 w-1.5 rounded-full bg-white" x-show="form.request_type === 'reimbursement'"></span>
+                                </span>
+                                <div class="min-w-0">
+                                    <div class="text-xs font-semibold text-slate-900">Reimbursement (Already Paid)</div>
+                                    <p class="mt-0.5 text-[11px] leading-relaxed text-slate-500">Paid out of pocket; after release, submit Receiving Report &amp; Liquidation.</p>
+                                </div>
+                            </label>
                         </div>
-                        <div>
-                            <label class="mb-1 block text-xs font-semibold text-slate-700">Petty Cash Custodian / Officer</label>
-                            <input
-                                type="text"
-                                name="petty_cash_custodian_name"
-                                data-no-max-limit
-                                x-model="form.petty_cash_custodian_name"
-                                placeholder="Petty Cash Officer"
-                                class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-800 focus:border-[#0025cc] focus:bg-white focus:outline-none"
-                            >
-                        </div>
-                    </div>
 
-                    {{-- Category / Date / Payee --}}
-                    <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                        <div>
-                            <label class="mb-1 block text-xs font-semibold text-slate-700">Expense Category <span class="text-rose-500">*</span></label>
-                            <select
-                                name="expense_category"
-                                x-model="form.expense_category"
-                                required
-                                class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 focus:border-[#0025cc] focus:outline-none"
-                            >
-                                @foreach($categories as $cat)
-                                    <option value="{{ $cat }}">{{ $cat }}</option>
+                        {{-- Compact Fund & Custodian Bar (expandable on click) --}}
+                        <div x-data="{ editFund: false }" class="rounded-xl border border-slate-200/80 bg-slate-50/70 px-3.5 py-2.5">
+                            <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+                                <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-slate-600">
+                                    <span>
+                                        <span class="text-slate-400">Fund:</span>
+                                        <span class="font-medium text-slate-800" x-text="form.petty_cash_fund_name || 'Not set'"></span>
+                                    </span>
+                                    <span class="hidden text-slate-300 sm:inline">•</span>
+                                    <span>
+                                        <span class="text-slate-400">Custodian:</span>
+                                        <span class="font-medium text-slate-800" x-text="form.petty_cash_custodian_name || 'Petty Cash Officer'"></span>
+                                    </span>
+                                </div>
+                                <button
+                                    type="button"
+                                    @click="editFund = !editFund"
+                                    class="text-[11px] font-semibold text-[#0025cc] hover:underline"
+                                    x-text="editFund ? 'Done' : 'Edit'"
+                                ></button>
+                            </div>
+
+                            <div x-show="editFund" x-cloak class="mt-3 grid grid-cols-1 gap-3 border-t border-slate-200/80 pt-3 sm:grid-cols-2">
+                                <div>
+                                    <label class="mb-1 block text-[11px] font-medium text-slate-600">Petty Cash Fund</label>
+                                    <input
+                                        type="text"
+                                        name="petty_cash_fund_name"
+                                        data-no-max-limit
+                                        x-model="form.petty_cash_fund_name"
+                                        class="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-800 focus:border-[#0025cc] focus:outline-none"
+                                    >
+                                </div>
+                                <div>
+                                    <label class="mb-1 block text-[11px] font-medium text-slate-600">Petty Cash Custodian / Officer</label>
+                                    <input
+                                        type="text"
+                                        name="petty_cash_custodian_name"
+                                        data-no-max-limit
+                                        x-model="form.petty_cash_custodian_name"
+                                        placeholder="Petty Cash Officer"
+                                        class="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-800 focus:border-[#0025cc] focus:outline-none"
+                                    >
+                                </div>
+                            </div>
+                        </div>
+
+                        {{-- Section 1: Expense Details --}}
+                        <div class="space-y-3.5">
+                            <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Expense Details</div>
+
+                            <div class="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
+                                <div>
+                                    <label class="mb-1.5 block text-xs font-medium text-slate-700">Expense Category <span class="text-rose-500">*</span></label>
+                                    <select
+                                        name="expense_category"
+                                        x-model="form.expense_category"
+                                        required
+                                        class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 focus:border-[#0025cc] focus:outline-none"
+                                    >
+                                        @foreach($categories as $cat)
+                                            <option value="{{ $cat }}">{{ $cat }}</option>
+                                        @endforeach
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="mb-1.5 block text-xs font-medium text-slate-700">Date <span class="text-rose-500">*</span></label>
+                                    <input
+                                        type="date"
+                                        name="expense_date"
+                                        x-model="form.expense_date"
+                                        required
+                                        class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 focus:border-[#0025cc] focus:outline-none"
+                                    >
+                                </div>
+                                <div>
+                                    <label class="mb-1.5 block text-xs font-medium text-slate-700">Payee / Purchaser <span class="text-rose-500">*</span></label>
+                                    <input
+                                        type="text"
+                                        name="payee_name"
+                                        x-model="form.payee_name"
+                                        required
+                                        class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 focus:border-[#0025cc] focus:outline-none"
+                                    >
+                                </div>
+                            </div>
+
+                            <div>
+                                <label class="mb-1.5 block text-xs font-medium text-slate-700">Purpose / Justification <span class="text-rose-500">*</span></label>
+                                <textarea
+                                    name="purpose"
+                                    x-model="form.purpose"
+                                    rows="2"
+                                    required
+                                    placeholder="Briefly explain what this petty cash expense is for..."
+                                    class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 placeholder:text-slate-400 focus:border-[#0025cc] focus:outline-none"
+                                ></textarea>
+                            </div>
+
+                            {{-- Official Receipt Number (for Reimbursement) --}}
+                            <div x-show="form.request_type === 'reimbursement'" x-cloak>
+                                <label class="mb-1.5 block text-xs font-medium text-slate-700">Official Receipt (OR) No. <span class="text-rose-500">*</span></label>
+                                <input
+                                    type="text"
+                                    name="or_number"
+                                    data-no-max-limit
+                                    x-model="form.or_number"
+                                    :required="form.request_type === 'reimbursement' && formSubmitAction === 'submit'"
+                                    placeholder="e.g. OR-2026-00142"
+                                    class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 placeholder:text-slate-400 focus:border-[#0025cc] focus:outline-none"
+                                >
+                            </div>
+                        </div>
+
+                        {{-- Section 2: Line Items --}}
+                        <div class="space-y-2.5">
+                            <div class="flex items-center justify-between">
+                                <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Items &amp; Breakdown</span>
+                                <button
+                                    type="button"
+                                    @click="addItem()"
+                                    class="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50/50 px-2.5 py-1 text-[11px] font-semibold text-[#0025cc] transition hover:bg-blue-50"
+                                >
+                                    <i data-lucide="plus" class="h-3 w-3"></i> Add Item
+                                </button>
+                            </div>
+
+                            <div class="overflow-hidden rounded-xl border border-slate-200 bg-white">
+                                <div class="hidden border-b border-slate-100 bg-slate-50/80 px-3.5 py-2 text-[11px] font-medium text-slate-500 sm:grid sm:grid-cols-[minmax(0,1fr)_88px_72px_136px_32px] sm:gap-2.5">
+                                    <span>Item Description</span>
+                                    <span>Unit</span>
+                                    <span>Qty</span>
+                                    <span>Unit Cost</span>
+                                    <span></span>
+                                </div>
+
+                                <div class="divide-y divide-slate-100">
+                                    <template x-for="(item, idx) in form.items" :key="idx">
+                                        <div class="grid grid-cols-12 items-center gap-2.5 p-3 sm:grid-cols-[minmax(0,1fr)_88px_72px_136px_32px] sm:px-3.5 sm:py-2.5">
+                                            <div class="col-span-12 sm:col-span-1">
+                                                <label class="mb-1 block text-[11px] font-medium text-slate-500 sm:hidden">Description</label>
+                                                <input
+                                                    type="text"
+                                                    :name="'items[' + idx + '][item_description]'"
+                                                    x-model="item.item_description"
+                                                    required
+                                                    placeholder="e.g. Door knob, bond paper"
+                                                    class="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-[#0025cc] focus:outline-none"
+                                                >
+                                            </div>
+                                            <div class="col-span-4 sm:col-span-1">
+                                                <label class="mb-1 block text-[11px] font-medium text-slate-500 sm:hidden">Unit</label>
+                                                <input
+                                                    type="text"
+                                                    :name="'items[' + idx + '][unit]'"
+                                                    x-model="item.unit"
+                                                    required
+                                                    list="pcUomList"
+                                                    placeholder="pcs"
+                                                    class="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-slate-800 focus:border-[#0025cc] focus:outline-none"
+                                                >
+                                            </div>
+                                            <div class="col-span-3 sm:col-span-1">
+                                                <label class="mb-1 block text-[11px] font-medium text-slate-500 sm:hidden">Qty</label>
+                                                <input
+                                                    type="number"
+                                                    step="0.01"
+                                                    min="0.01"
+                                                    :name="'items[' + idx + '][quantity]'"
+                                                    x-model="item.quantity"
+                                                    required
+                                                    placeholder="1"
+                                                    class="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-slate-800 focus:border-[#0025cc] focus:outline-none"
+                                                >
+                                            </div>
+                                            <div class="col-span-4 sm:col-span-1">
+                                                <label class="mb-1 block text-[11px] font-medium text-slate-500 sm:hidden">Unit Cost</label>
+                                                <input
+                                                    type="number"
+                                                    step="0.01"
+                                                    min="0.01"
+                                                    :name="'items[' + idx + '][unit_cost]'"
+                                                    x-model="item.unit_cost"
+                                                    required
+                                                    placeholder="0.00"
+                                                    class="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-slate-800 focus:border-[#0025cc] focus:outline-none"
+                                                >
+                                            </div>
+                                            <div class="col-span-1 flex justify-end self-end sm:self-center">
+                                                <button
+                                                    type="button"
+                                                    @click="requestRemoveItem(idx)"
+                                                    :disabled="form.items.length <= 1"
+                                                    class="rounded-lg p-1.5 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 disabled:cursor-not-allowed disabled:opacity-30"
+                                                    title="Remove item"
+                                                >
+                                                    <i data-lucide="trash-2" class="h-3.5 w-3.5"></i>
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </template>
+                                </div>
+                            </div>
+
+                            <datalist id="pcUomList">
+                                @foreach($uoms as $u)
+                                    <option value="{{ $u }}"></option>
                                 @endforeach
-                            </select>
+                            </datalist>
+
+                            <div x-show="formTotal() > limit" x-cloak class="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] font-medium text-rose-700">
+                                Total exceeds the Petty Cash limit of ₱{{ number_format((float) $limit, 2) }}. Please use Purchase Canvass instead.
+                            </div>
                         </div>
-                        <div>
-                            <label class="mb-1 block text-xs font-semibold text-slate-700">Date <span class="text-rose-500">*</span></label>
-                            <input
-                                type="date"
-                                name="expense_date"
-                                x-model="form.expense_date"
-                                required
-                                class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 focus:border-[#0025cc] focus:outline-none"
-                            >
+
+                        {{-- Section 3: Attachments --}}
+                        <div class="space-y-2">
+                            <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Supporting Documents</div>
+                            @include('partials.multi-file-upload', [
+                                'name' => 'attachments[]',
+                                'title' => 'Official Receipt / Supporting Documents',
+                                'subtitle' => 'Required for Reimbursement · Optional for Advance · PDF or image, up to 10 files (5 MB max).',
+                                'maxFiles' => 10,
+                                'maxMb' => 5,
+                                'accept' => '.pdf,.jpg,.jpeg,.png,.webp',
+                                'class' => 'w-full overflow-hidden rounded-xl border border-slate-200 bg-white',
+                            ])
                         </div>
-                        <div>
-                            <label class="mb-1 block text-xs font-semibold text-slate-700">Payee / Purchaser <span class="text-rose-500">*</span></label>
-                            <input
-                                type="text"
-                                name="payee_name"
-                                x-model="form.payee_name"
-                                required
-                                class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 focus:border-[#0025cc] focus:outline-none"
-                            >
-                        </div>
+
+                        {{-- Existing Attachments when Editing --}}
+                        <template x-if="form.existingAttachments && form.existingAttachments.length > 0">
+                            <div class="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                                <p class="mb-2 text-[11px] font-semibold text-slate-700">Existing Uploaded Files</p>
+                                <div class="space-y-1.5">
+                                    <template x-for="att in form.existingAttachments" :key="att.id">
+                                        <div class="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs">
+                                            <a :href="att.url" target="_blank" class="truncate font-medium text-[#0025cc] hover:underline" x-text="att.name"></a>
+                                            <label class="inline-flex cursor-pointer items-center gap-1 text-[11px] text-rose-600">
+                                                <input type="checkbox" name="delete_attachments[]" :value="att.id" class="rounded border-slate-300 text-rose-600">
+                                                <span>Remove</span>
+                                            </label>
+                                        </div>
+                                    </template>
+                                </div>
+                            </div>
+                        </template>
                     </div>
 
-                    {{-- Purpose --}}
-                    <div>
-                        <label class="mb-1 block text-xs font-semibold text-slate-700">Expense Purpose / Justification <span class="text-rose-500">*</span></label>
-                        <textarea
-                            name="purpose"
-                            x-model="form.purpose"
-                            rows="2"
-                            required
-                            placeholder="Explain what the petty cash expense is for..."
-                            class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 focus:border-[#0025cc] focus:outline-none"
-                        ></textarea>
-                    </div>
+                    {{-- Pinned Footer --}}
+                    <div class="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50/70 px-6 py-3.5">
+                        <div class="flex items-baseline gap-2">
+                            <span class="text-xs text-slate-500">Total</span>
+                            <span class="text-base font-bold tabular-nums" :class="formTotal() > limit ? 'text-rose-600' : 'text-slate-900'">
+                                ₱<span x-text="formTotal().toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })"></span>
+                            </span>
+                            <span class="text-[11px] text-slate-400">/ ₱{{ number_format((float) $limit, 2) }}</span>
+                        </div>
 
-                    {{-- Line Items --}}
-                    <div class="rounded-xl border border-slate-200 bg-slate-50/50 p-3.5">
-                        <div class="mb-2.5 flex items-center justify-between">
-                            <span class="text-xs font-semibold text-slate-800">Items / Expense Breakdown</span>
+                        <div class="flex items-center gap-2">
                             <button
                                 type="button"
-                                @click="addItem()"
-                                class="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#0025cc] hover:bg-blue-50"
+                                @click="attemptCloseFormModal()"
+                                class="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
                             >
-                                <i data-lucide="plus" class="h-3 w-3"></i> Add Item
+                                Cancel
+                            </button>
+                            <button
+                                type="submit"
+                                @click="formSubmitAction = 'draft'"
+                                :disabled="formTotal() > limit || formTotal() <= 0"
+                                class="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+                            >
+                                Save Draft
+                            </button>
+                            <button
+                                type="submit"
+                                @click="formSubmitAction = 'submit'"
+                                :disabled="formTotal() > limit || formTotal() <= 0"
+                                class="rounded-xl bg-[#0025cc] px-5 py-2 text-xs font-semibold text-white transition hover:bg-[#001da8] disabled:cursor-not-allowed disabled:opacity-40"
+                            >
+                                Submit to School Admin
                             </button>
                         </div>
-
-                        <div class="space-y-2">
-                            <template x-for="(item, idx) in form.items" :key="idx">
-                                <div class="grid grid-cols-12 items-center gap-2 rounded-xl border border-slate-200 bg-white p-2">
-                                    <div class="col-span-5">
-                                        <input
-                                            type="text"
-                                            :name="'items[' + idx + '][item_description]'"
-                                            x-model="item.item_description"
-                                            required
-                                            placeholder="Item description (e.g. Door knob)"
-                                            class="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs focus:border-[#0025cc] focus:outline-none"
-                                        >
-                                    </div>
-                                    <div class="col-span-2">
-                                        <input
-                                            type="text"
-                                            :name="'items[' + idx + '][unit]'"
-                                            x-model="item.unit"
-                                            required
-                                            list="pcUomList"
-                                            placeholder="Unit"
-                                            class="w-full rounded-lg border border-slate-200 px-2 py-1.5 text-xs focus:border-[#0025cc] focus:outline-none"
-                                        >
-                                    </div>
-                                    <div class="col-span-2">
-                                        <input
-                                            type="number"
-                                            step="0.01"
-                                            min="0.01"
-                                            :name="'items[' + idx + '][quantity]'"
-                                            x-model="item.quantity"
-                                            required
-                                            placeholder="Qty"
-                                            class="w-full rounded-lg border border-slate-200 px-2 py-1.5 text-xs focus:border-[#0025cc] focus:outline-none"
-                                        >
-                                    </div>
-                                    <div class="col-span-2">
-                                        <input
-                                            type="number"
-                                            step="0.01"
-                                            min="0.01"
-                                            :name="'items[' + idx + '][unit_cost]'"
-                                            x-model="item.unit_cost"
-                                            required
-                                            placeholder="Unit Cost"
-                                            class="w-full rounded-lg border border-slate-200 px-2 py-1.5 text-xs focus:border-[#0025cc] focus:outline-none"
-                                        >
-                                    </div>
-                                    <div class="col-span-1 flex justify-end">
-                                        <button
-                                            type="button"
-                                            @click="removeItem(idx)"
-                                            :disabled="form.items.length <= 1"
-                                            class="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-30"
-                                            title="Remove row"
-                                        >
-                                            <i data-lucide="trash-2" class="h-3.5 w-3.5"></i>
-                                        </button>
-                                    </div>
-                                </div>
-                            </template>
-                        </div>
-
-                        <datalist id="pcUomList">
-                            @foreach($uoms as $u)
-                                <option value="{{ $u }}"></option>
-                            @endforeach
-                        </datalist>
-
-                        <div class="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-2.5 text-xs">
-                            <span class="text-slate-500">Petty Cash Limit: ₱{{ number_format((float) $limit, 2) }}</span>
-                            <div class="font-bold" :class="formTotal() > limit ? 'text-rose-600' : 'text-slate-900'">
-                                Total: ₱<span x-text="formTotal().toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })"></span>
-                            </div>
-                        </div>
-
-                        <div x-show="formTotal() > limit" x-cloak class="mt-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] font-medium text-rose-700">
-                            Total exceeds the Petty Cash limit of ₱{{ number_format((float) $limit, 2) }}. Please use Purchase Canvass instead.
-                        </div>
-                    </div>
-
-                    {{-- Official Receipt Number (shown prominently for Reimbursement, optional for Advance) --}}
-                    <div x-show="form.request_type === 'reimbursement'" x-cloak>
-                        <label class="mb-1 block text-xs font-semibold text-slate-700">Official Receipt (OR) No. <span class="text-rose-500">*</span></label>
-                        <input
-                            type="text"
-                            name="or_number"
-                            data-no-max-limit
-                            x-model="form.or_number"
-                            :required="form.request_type === 'reimbursement' && formSubmitAction === 'submit'"
-                            placeholder="e.g. OR-2026-00142"
-                            class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 focus:border-[#0025cc] focus:outline-none"
-                        >
-                    </div>
-
-                    {{-- Attachments (OR / Supporting Docs) --}}
-                    @include('partials.multi-file-upload', [
-                        'name' => 'attachments[]',
-                        'title' => 'Official Receipt / Supporting Documents',
-                        'subtitle' => 'Required for Reimbursement (optional for Advance). Images or PDF · Up to 10 files · Max 5 MB each.',
-                        'maxFiles' => 10,
-                        'maxMb' => 5,
-                        'accept' => '.pdf,.jpg,.jpeg,.png,.webp',
-                        'class' => 'w-full overflow-hidden rounded-xl border border-slate-200 bg-white',
-                    ])
-
-                    {{-- Existing Attachments when Editing --}}
-                    <template x-if="form.existingAttachments && form.existingAttachments.length > 0">
-                        <div class="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                            <p class="mb-2 text-[11px] font-semibold text-slate-700">Existing Uploaded Files</p>
-                            <div class="space-y-1.5">
-                                <template x-for="att in form.existingAttachments" :key="att.id">
-                                    <div class="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs">
-                                        <a :href="att.url" target="_blank" class="truncate font-medium text-[#0025cc] hover:underline" x-text="att.name"></a>
-                                        <label class="inline-flex cursor-pointer items-center gap-1 text-[11px] text-rose-600">
-                                            <input type="checkbox" name="delete_attachments[]" :value="att.id" class="rounded border-slate-300 text-rose-600">
-                                            <span>Remove</span>
-                                        </label>
-                                    </div>
-                                </template>
-                            </div>
-                        </div>
-                    </template>
-
-                    {{-- Modal Footer --}}
-                    <div class="flex items-center justify-end gap-2.5 border-t border-slate-100 pt-4">
-                        <button
-                            type="button"
-                            @click="attemptCloseFormModal()"
-                            class="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                        >
-                            Cancel
-                        </button>
-                        <button
-                            type="submit"
-                            @click="formSubmitAction = 'draft'"
-                            :disabled="formTotal() > limit || formTotal() <= 0"
-                            class="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
-                        >
-                            Save Draft
-                        </button>
-                        <button
-                            type="submit"
-                            @click="formSubmitAction = 'submit'"
-                            :disabled="formTotal() > limit || formTotal() <= 0"
-                            class="rounded-xl bg-[#0025cc] px-5 py-2 text-xs font-semibold text-white hover:bg-[#001da8] disabled:cursor-not-allowed disabled:opacity-40"
-                        >
-                            Submit to School Admin
-                        </button>
                     </div>
                 </form>
             </div>
@@ -914,20 +1025,52 @@
         </div>
     </template>
 
+    {{-- Remove Item Confirmation Modal --}}
+    <template x-teleport="body">
+        <div
+            x-cloak
+            x-show="removeItemModalOpen"
+            x-transition.opacity
+            data-no-backdrop-close
+            @keydown.escape.window="if (removeItemModalOpen) cancelRemoveItem()"
+            @click.self="cancelRemoveItem()"
+            class="fixed inset-0 z-[120] flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[1px]"
+        >
+            <div class="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
+                <h3 class="text-base font-semibold text-slate-900">Remove this item?</h3>
+                <p class="mt-1.5 text-xs text-slate-500">
+                    <template x-if="pendingRemoveItemLabel()">
+                        <span>Are you sure you want to remove "<span class="font-semibold text-slate-700" x-text="pendingRemoveItemLabel()"></span>" from the item breakdown?</span>
+                    </template>
+                    <template x-if="!pendingRemoveItemLabel()">
+                        <span>This item row already has entered details. Are you sure you want to remove it?</span>
+                    </template>
+                </p>
+                <div class="mt-5 flex justify-end gap-2">
+                    <button type="button" @click="cancelRemoveItem()" class="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50">Cancel</button>
+                    <button type="button" @click="confirmRemoveItem()" class="rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-rose-700">Remove Item</button>
+                </div>
+            </div>
+        </div>
+    </template>
+
     {{-- Discard Unsaved Changes Confirmation Modal --}}
     <template x-teleport="body">
         <div
             x-cloak
             x-show="discardModalOpen"
             x-transition.opacity
-            class="fixed inset-0 z-[120] flex items-center justify-center bg-slate-900/50 p-4"
+            data-no-backdrop-close
+            @keydown.escape.window="if (discardModalOpen) discardModalOpen = false"
+            @click.self="discardModalOpen = false"
+            class="fixed inset-0 z-[120] flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[1px]"
         >
             <div class="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
                 <h3 class="text-base font-semibold text-slate-900">Discard unsaved changes?</h3>
                 <p class="mt-1.5 text-xs text-slate-500">You have unsaved edits in this Petty Cash form. Closing now will discard them.</p>
                 <div class="mt-5 flex justify-end gap-2">
-                    <button type="button" @click="discardModalOpen = false" class="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">Keep Editing</button>
-                    <button type="button" @click="discardModalOpen = false; formModalOpen = false; formDirty = false;" class="rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-700">Discard</button>
+                    <button type="button" @click="discardModalOpen = false" class="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50">Keep Editing</button>
+                    <button type="button" @click="discardModalOpen = false; formModalOpen = false; formDirty = false;" class="rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-rose-700">Discard</button>
                 </div>
             </div>
         </div>
@@ -949,7 +1092,10 @@ function purchaserPettyCashPage(cfg) {
 
         formModalOpen: false,
         discardModalOpen: false,
+        removeItemModalOpen: false,
+        pendingRemoveItemIdx: null,
         formDirty: false,
+        formInitialSnapshot: '',
         formSubmitAction: 'submit',
         form: {
             pc_id: null,
@@ -1016,7 +1162,11 @@ function purchaserPettyCashPage(cfg) {
                 } catch (e) {}
             }
 
+            this.formInitialSnapshot = JSON.stringify(this.form);
             this.formDirty = false;
+            this.discardModalOpen = false;
+            this.removeItemModalOpen = false;
+            this.pendingRemoveItemIdx = null;
             this.formModalOpen = true;
             this.$nextTick(() => window.lucide && window.lucide.createIcons());
         },
@@ -1041,17 +1191,37 @@ function purchaserPettyCashPage(cfg) {
                     : [{ item_description: '', unit: 'pcs', quantity: 1, unit_cost: '' }],
                 existingAttachments: (rec.attachments || []).filter(a => a.kind === 'request'),
             };
+            this.formInitialSnapshot = JSON.stringify(this.form);
             this.formDirty = false;
+            this.discardModalOpen = false;
+            this.removeItemModalOpen = false;
+            this.pendingRemoveItemIdx = null;
             this.formModalOpen = true;
             this.$nextTick(() => window.lucide && window.lucide.createIcons());
         },
 
+        hasPendingChanges() {
+            return this.formDirty || (this.formInitialSnapshot !== '' && JSON.stringify(this.form) !== this.formInitialSnapshot);
+        },
+
         attemptCloseFormModal() {
-            if (this.formDirty) {
+            if (this.hasPendingChanges()) {
                 this.discardModalOpen = true;
             } else {
                 this.formModalOpen = false;
             }
+        },
+
+        itemHasActions(item) {
+            if (!item) return false;
+            const desc = String(item.item_description || '').trim();
+            const unit = String(item.unit || '').trim().toLowerCase();
+            const qty = Number(item.quantity);
+            const cost = String(item.unit_cost ?? '').trim();
+            return desc !== ''
+                || (unit !== '' && unit !== 'pcs')
+                || (!Number.isNaN(qty) && qty !== 1)
+                || (cost !== '' && Number(cost) > 0);
         },
 
         addItem() {
@@ -1060,10 +1230,38 @@ function purchaserPettyCashPage(cfg) {
             this.$nextTick(() => window.lucide && window.lucide.createIcons());
         },
 
-        removeItem(idx) {
+        requestRemoveItem(idx) {
             if (this.form.items.length <= 1) return;
-            this.form.items.splice(idx, 1);
+            const item = this.form.items[idx];
+            if (this.itemHasActions(item)) {
+                this.pendingRemoveItemIdx = idx;
+                this.removeItemModalOpen = true;
+                return;
+            }
+            this.confirmRemoveItem(idx);
+        },
+
+        confirmRemoveItem(idx = null) {
+            const targetIdx = idx !== null ? idx : this.pendingRemoveItemIdx;
+            if (targetIdx === null || targetIdx === undefined || this.form.items.length <= 1) {
+                this.cancelRemoveItem();
+                return;
+            }
+            this.form.items.splice(targetIdx, 1);
             this.formDirty = true;
+            this.pendingRemoveItemIdx = null;
+            this.removeItemModalOpen = false;
+        },
+
+        cancelRemoveItem() {
+            this.pendingRemoveItemIdx = null;
+            this.removeItemModalOpen = false;
+        },
+
+        pendingRemoveItemLabel() {
+            if (this.pendingRemoveItemIdx === null) return '';
+            const item = this.form.items[this.pendingRemoveItemIdx];
+            return item ? String(item.item_description || '').trim() : '';
         },
 
         formTotal() {

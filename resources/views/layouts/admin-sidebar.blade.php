@@ -423,7 +423,7 @@
                     <i data-lucide="{{ $group['icon'] }}"></i>
                     <span>{{ $group['label'] }}</span>
                     @if ($groupBadge > 0)
-                        <span class="ml-auto rounded-full bg-amber-500 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white" title="{{ $groupBadge }} waiting for approval">{{ $groupBadge }}</span>
+                        <span class="menu-count ml-auto flex h-[20px] min-w-[20px] items-center justify-center rounded-md bg-amber-400/15 px-1.5 text-[11px] font-semibold leading-none ring-1 ring-inset ring-amber-400/30 !text-amber-300" title="{{ $groupBadge }} waiting for approval">{{ $groupBadge }}</span>
                     @endif
                     <i data-lucide="chevron-down" class="menu-group-chevron" @if ($groupBadge > 0) style="margin-left: 8px" @endif></i>
                 </button>
@@ -433,7 +433,7 @@
                             <i data-lucide="{{ $link['icon'] }}"></i>
                             <span>{{ $link['label'] }}</span>
                             @if (($link['badge'] ?? 0) > 0)
-                                <span class="ml-auto rounded-full bg-amber-500 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">{{ $link['badge'] }}</span>
+                                <span class="menu-count ml-auto flex h-[20px] min-w-[20px] items-center justify-center rounded-md bg-amber-400/15 px-1.5 text-[11px] font-semibold leading-none ring-1 ring-inset ring-amber-400/30 !text-amber-300">{{ $link['badge'] }}</span>
                             @endif
                         </a>
                     @endforeach

@@ -571,25 +571,31 @@ class ReceivingController extends Controller
                 );
             } else {
                 \App\Support\ProcurementCompletion::syncFromRr($rr);
-                $rrPath = null;
-                if (! empty($rr->receiving_report_atp_id) && Schema::hasTable('authority_to_purchase_table')) {
-                    $rrPath = DB::table('authority_to_purchase_table')
-                        ->where('authority_purchase_id', $rr->receiving_report_atp_id)
-                        ->value('authority_purchase_payment_path');
+                if (! empty($rr->receiving_report_petty_cash_id)) {
+                    \App\Support\PettyCashWorkflowSync::syncFromRr((int) $rr->receiving_report_id, (int) $rr->receiving_report_petty_cash_id);
+                    $needsLiq = true;
+                } else {
+                    $rrPath = null;
+                    if (! empty($rr->receiving_report_atp_id) && Schema::hasTable('authority_to_purchase_table')) {
+                        $rrPath = DB::table('authority_to_purchase_table')
+                            ->where('authority_purchase_id', $rr->receiving_report_atp_id)
+                            ->value('authority_purchase_payment_path');
+                    }
+                    if (! $rrPath && ! empty($rr->receiving_report_request_check_id) && Schema::hasTable('request_check_table')) {
+                        $rrPath = DB::table('request_check_table')
+                            ->where('request_check_id', $rr->receiving_report_request_check_id)
+                            ->value('request_check_funding_type');
+                    }
+                    $needsLiq = \App\Support\ProcurementPaymentPath::requiresLiquidation(\App\Support\ProcurementPaymentPath::normalize($rrPath));
                 }
-                if (! $rrPath && ! empty($rr->receiving_report_request_check_id) && Schema::hasTable('request_check_table')) {
-                    $rrPath = DB::table('request_check_table')
-                        ->where('request_check_id', $rr->receiving_report_request_check_id)
-                        ->value('request_check_funding_type');
-                }
-                $needsLiq = \App\Support\ProcurementPaymentPath::requiresLiquidation(\App\Support\ProcurementPaymentPath::normalize($rrPath));
                 $this->notifyPurchaserRr(
                     $rr,
                     'Receiving completed',
                     $needsLiq
                         ? 'All items were delivered. You may create a Liquidation Report.'
                         : 'All items were delivered and verified.',
-                    'rr_completed'
+                    'rr_completed',
+                    $needsLiq ? '/purchaser/liquidation-reports?selected_rr='.(int) $rr->receiving_report_id : null
                 );
             }
 
@@ -2118,6 +2124,10 @@ class ReceivingController extends Controller
 
     private function resolveRrPaymentPath(object $rr): ?string
     {
+        if (! empty($rr->receiving_report_petty_cash_id)) {
+            return ProcurementPaymentPath::CASH_ADVANCE;
+        }
+
         $raw = $rr->authority_purchase_payment_path ?? ($rr->request_check_funding_type ?? null);
         if (! $raw && ! empty($rr->receiving_report_atp_id) && Schema::hasTable('authority_to_purchase_table')) {
             $raw = DB::table('authority_to_purchase_table')

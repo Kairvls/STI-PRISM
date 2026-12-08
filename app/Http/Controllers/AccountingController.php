@@ -1903,6 +1903,7 @@ class AccountingController extends Controller
 
             $this->log('LIQ', (int) $id, 'Approved', 'Liquidation approved. Transaction completed.');
             $this->completeLinkedProcurementRequest($liq);
+            \App\Support\PettyCashWorkflowSync::syncFromLiquidation($liq, 'approved', null, $name, Auth::id() ? (int) Auth::id() : null);
             $this->notifyPurchaser(
                 $liq->liquidation_report_submitted_by,
                 'Liquidation report approved',
@@ -1954,6 +1955,7 @@ class AccountingController extends Controller
 
                     $suffix = DocumentRevisionNotes::imagesSuffix($images);
                     $this->log('LIQ', (int) $id, 'Rejected', $validated['remarks']);
+                    \App\Support\PettyCashWorkflowSync::syncFromLiquidation($liq, 'revision', $validated['remarks']);
                     $this->notifyPurchaser(
                         $liq->liquidation_report_submitted_by,
                         'Liquidation revision required',

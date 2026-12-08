@@ -19,6 +19,7 @@ use App\Support\WorkflowNotifier;
 use App\Support\LiquidationDeadline;
 use App\Support\ProcurementDraftLabel;
 use App\Support\ProcurementPortal;
+use App\Support\PettyCashWorkflowSync;
 
 class LiquidationReportController extends Controller
 {
@@ -742,17 +743,32 @@ class LiquidationReportController extends Controller
 
     private function liqBaseQuery()
     {
-        return DB::table('liquidation_reports_table')
+        $query = DB::table('liquidation_reports_table')
             ->leftJoin(
                 'receiving_reports_table',
                 'liquidation_reports_table.liquidation_report_receiving_report_id',
                 '=',
                 'receiving_reports_table.receiving_report_id'
-            )
-            ->select(
-                'liquidation_reports_table.*',
-                'receiving_reports_table.receiving_report_form_number'
             );
+
+        $select = [
+            'liquidation_reports_table.*',
+            'receiving_reports_table.receiving_report_form_number',
+        ];
+
+        if (PettyCashWorkflowSync::rrSupportsPettyCash()) {
+            $query->leftJoin(
+                'petty_cash_requests_table',
+                'receiving_reports_table.receiving_report_petty_cash_id',
+                '=',
+                'petty_cash_requests_table.petty_cash_id'
+            );
+            $select[] = 'receiving_reports_table.receiving_report_petty_cash_id';
+            $select[] = 'petty_cash_requests_table.petty_cash_form_number';
+            $select[] = 'petty_cash_requests_table.petty_cash_type';
+        }
+
+        return $query->select($select);
     }
 
     /**
@@ -813,6 +829,21 @@ class LiquidationReportController extends Controller
         }
 
         $query = $this->joinRrAtp($query);
+        if (PettyCashWorkflowSync::rrSupportsPettyCash()) {
+            $query->leftJoin(
+                'petty_cash_requests_table',
+                'receiving_reports_table.receiving_report_petty_cash_id',
+                '=',
+                'petty_cash_requests_table.petty_cash_id'
+            );
+            $select[] = 'receiving_reports_table.receiving_report_petty_cash_id';
+            $select[] = 'petty_cash_requests_table.petty_cash_id';
+            $select[] = 'petty_cash_requests_table.petty_cash_form_number';
+            $select[] = 'petty_cash_requests_table.petty_cash_type';
+            $select[] = 'petty_cash_requests_table.petty_cash_purpose';
+            $select[] = 'petty_cash_requests_table.petty_cash_released_amount';
+            $select[] = 'petty_cash_requests_table.petty_cash_total_amount';
+        }
         PurchaserDocumentAccess::scopeOwned($query, 'rr', 'receiving_reports_table');
 
         $liqCodes = ProcurementPaymentPath::liquidationCodes();
@@ -822,6 +853,9 @@ class LiquidationReportController extends Controller
             ->where(function ($q) use ($liqCodes) {
                 $q->whereIn('authority_to_purchase_table.authority_purchase_payment_path', $liqCodes)
                     ->orWhereIn('request_check_table.request_check_funding_type', $liqCodes);
+                if (PettyCashWorkflowSync::rrSupportsPettyCash()) {
+                    $q->orWhereNotNull('receiving_reports_table.receiving_report_petty_cash_id');
+                }
             })
             ->where(function ($q) {
                 $q->whereNull('receiving_reports_table.receiving_report_is_archived')
@@ -937,12 +971,17 @@ class LiquidationReportController extends Controller
                 ? round((float) $rr->receiving_report_change_amount, 2)
                 : null;
 
-            // Amount Advanced is the Check / Funds amount (or ATP share if multi-ATP RFC).
+            // Amount Advanced is the Check / Funds amount (or ATP share if multi-ATP RFC, or Released Petty Cash).
+            $pcAmount = (! empty($rr->petty_cash_id))
+                ? round((float) ($rr->petty_cash_released_amount ?? $rr->petty_cash_total_amount ?? 0), 2)
+                : null;
             $amount = $checkFromOr !== null
                 ? $checkFromOr
-                : ($isShare
-                    ? round((float) $atp->sum(fn ($row) => (float) ($row->atp_amount ?? 0)), 2)
-                    : (isset($rr->request_check_amount_figures) ? round((float) $rr->request_check_amount_figures, 2) : ''));
+                : ($pcAmount !== null
+                    ? $pcAmount
+                    : ($isShare
+                        ? round((float) $atp->sum(fn ($row) => (float) ($row->atp_amount ?? 0)), 2)
+                        : (isset($rr->request_check_amount_figures) ? round((float) $rr->request_check_amount_figures, 2) : '')));
 
             if ($changeFromOr === null && $orAmount !== null && is_numeric($amount)) {
                 $changeFromOr = max(0.0, round((float) $amount - $orAmount, 2));
@@ -1006,11 +1045,15 @@ class LiquidationReportController extends Controller
                 ]
                 : null;
 
-            $purpose = (string) ($rr->request_check_particulars_purpose ?? '');
+            $purpose = (string) ($rr->request_check_particulars_purpose ?? ($rr->petty_cash_purpose ?? ''));
             if ($isShare && filled($rr->authority_purchase_form_number ?? null)) {
                 $purpose = $purpose !== ''
                     ? $rr->authority_purchase_form_number.' — '.$purpose
                     : (string) $rr->authority_purchase_form_number;
+            } elseif (! empty($rr->petty_cash_form_number)) {
+                $purpose = $purpose !== ''
+                    ? $rr->petty_cash_form_number.' — '.$purpose
+                    : (string) $rr->petty_cash_form_number;
             }
 
             $prefill[(string) $rr->receiving_report_id] = [
@@ -1096,12 +1139,15 @@ class LiquidationReportController extends Controller
             return 'Only a completed Receiving Report can be used for a Liquidation Report.';
         }
 
-        $path = ProcurementPaymentPath::normalize(
-            $rr->authority_purchase_payment_path
-                ?? ($rr->request_check_funding_type ?? null)
-        );
-        if (! ProcurementPaymentPath::requiresLiquidation($path)) {
-            return 'Liquidation Reports apply only to Cash Advance workflows. Direct Payment and Cash Installment end after the Receiving Report.';
+        $isPettyCashRr = ! empty($rr->receiving_report_petty_cash_id);
+        if (! $isPettyCashRr) {
+            $path = ProcurementPaymentPath::normalize(
+                $rr->authority_purchase_payment_path
+                    ?? ($rr->request_check_funding_type ?? null)
+            );
+            if (! ProcurementPaymentPath::requiresLiquidation($path)) {
+                return 'Liquidation Reports apply only to Cash Advance and Petty Cash workflows. Direct Payment and Cash Installment end after the Receiving Report.';
+            }
         }
 
         if ($required && ($open = BackOrders::unresolvedCounts([(int) $rrId])[(int) $rrId] ?? 0) > 0) {
@@ -1172,6 +1218,9 @@ class LiquidationReportController extends Controller
     private function notifyAccountingLiq($id, ?int $reviewerId = null): void
     {
         $liq = DB::table('liquidation_reports_table')->where('liquidation_report_id', $id)->first();
+        if ($liq) {
+            PettyCashWorkflowSync::syncFromLiquidation($liq, 'submitted');
+        }
         $ref = $liq->liquidation_report_form_number ?? ('LIQ #' . $id);
         DocumentWorkflowService::notifySubmitted(
             WorkflowNotifier::ROLE_ACCOUNTING,

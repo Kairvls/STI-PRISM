@@ -122,19 +122,35 @@ class AuthorityToPurchaseController extends Controller
             $archiveView
         );
 
-        if ($request->filled('search')) {
-            $query->where(function ($subQuery) use ($request) {
-                $search = '%' . $request->search . '%';
+        $searchTerm = trim((string) $request->input('search', ''));
+        if ($searchTerm !== '') {
+            $query->where(function ($subQuery) use ($searchTerm) {
+                $search = '%' . $searchTerm . '%';
 
                 $subQuery
                     ->where('authority_to_purchase_table.authority_purchase_form_number', 'LIKE', $search)
                     ->orWhere('requisition_issue_slip_table.ris_form_number', 'LIKE', $search)
+                    ->orWhere('requisition_issue_slip_table.ris_purpose_description', 'LIKE', $search)
                     ->orWhere('physical_suppliers_table.company_name', 'LIKE', $search)
                     ->orWhere('online_suppliers_table.shop_name', 'LIKE', $search)
                     ->orWhere('equipment_table.equipment_name', 'LIKE', $search)
                     ->orWhere('reports_table.report_unlisted_equipment_name', 'LIKE', $search);
                 if (Schema::hasColumn('authority_to_purchase_table', 'authority_purchase_request_no')) {
                     $subQuery->orWhere('authority_to_purchase_table.authority_purchase_request_no', 'LIKE', $search);
+                }
+                if (Schema::hasColumn('requisition_issue_slip_table', 'ris_request_no')) {
+                    $subQuery->orWhere('requisition_issue_slip_table.ris_request_no', 'LIKE', $search);
+                }
+                if (Schema::hasTable('authority_to_purchase_items_table')) {
+                    $subQuery->orWhereExists(function ($itemSub) use ($search) {
+                        $itemSub->select(DB::raw(1))
+                            ->from('authority_to_purchase_items_table as atp_item_search')
+                            ->whereColumn(
+                                'atp_item_search.authority_purchase_id',
+                                'authority_to_purchase_table.authority_purchase_id'
+                            )
+                            ->where('atp_item_search.atp_description', 'LIKE', $search);
+                    });
                 }
             });
         }
@@ -158,6 +174,20 @@ class AuthorityToPurchaseController extends Controller
             $query->where(
                 'requisition_issue_slip_table.ris_request_type',
                 $requestType
+            );
+        }
+
+        // Urgency filter (inherited from RIS, same as RIS index)
+        if ($request->filled('urgency')) {
+            DocumentUrgency::applyFilter($query, 'ATP', (string) $request->input('urgency'));
+        }
+
+        // Single-day date filter (ATP date, falling back to created date)
+        $filterDate = trim((string) $request->input('date', $request->input('date_from', '')));
+        if ($filterDate !== '') {
+            $query->whereRaw(
+                'DATE(COALESCE(authority_to_purchase_table.authority_purchase_date, authority_to_purchase_table.authority_purchase_created_at)) = ?',
+                [$filterDate]
             );
         }
 
@@ -194,6 +224,8 @@ class AuthorityToPurchaseController extends Controller
             WHEN authority_to_purchase_table.authority_purchase_status = 'Approved' THEN 4
             ELSE 5
         END ASC");
+
+        DocumentUrgency::orderUrgentFirst($query, 'ATP');
 
         $atps = $query
             ->orderByDesc('authority_to_purchase_table.authority_purchase_id')
@@ -469,6 +501,29 @@ class AuthorityToPurchaseController extends Controller
                 ];
             })->values()->all();
 
+            $priorityTier = $items->map(function ($atp) {
+                $status = (string) ($atp->authority_purchase_status ?? '');
+                $hasRfc = ! empty($atp->has_rfc);
+                $needsPayment = blank($atp->authority_purchase_payment_path ?? null);
+                $hasRevision = filled($atp->authority_purchase_rejection_reason ?? null);
+                if ($status === 'Approved' && $needsPayment && ! $hasRfc) {
+                    return 0;
+                }
+                if ($status === 'Approved' && ! $hasRfc) {
+                    return 1;
+                }
+                if ($status === 'Pending' && $hasRevision) {
+                    return 2;
+                }
+                if ($status === 'Pending') {
+                    return 3;
+                }
+                if ($status === 'Approved') {
+                    return 4;
+                }
+                return 5;
+            })->min() ?? 5;
+
             return [
                 'key' => (string) $key,
                 'ris_id' => $risId > 0 ? $risId : null,
@@ -489,14 +544,18 @@ class AuthorityToPurchaseController extends Controller
                 'unchosen_count' => $unchosen->count(),
                 'unchosen_total' => round(array_sum(array_column($unchosenPayload, 'total')), 2),
                 'unchosen_payload' => $unchosenPayload,
+                'priority_tier' => (int) $priorityTier,
                 'max_atp_id' => $maxAtpId,
             ];
         })->sort(function ($a, $b) {
-            // Stack order: groups needing payment method first, then newest (highest ATP ID) first
-            $aNeeds = ($a['unchosen_count'] ?? 0) > 0 ? 0 : 1;
-            $bNeeds = ($b['unchosen_count'] ?? 0) > 0 ? 0 : 1;
-            if ($aNeeds !== $bNeeds) {
-                return $aNeeds <=> $bNeeds;
+            // Importance tier first, then Urgent first within tier, then STACK (newest ATP ID first)
+            $tierCmp = ((int) ($a['priority_tier'] ?? 5)) <=> ((int) ($b['priority_tier'] ?? 5));
+            if ($tierCmp !== 0) {
+                return $tierCmp;
+            }
+            $urgCmp = ((int) ! empty($b['urgent'])) <=> ((int) ! empty($a['urgent']));
+            if ($urgCmp !== 0) {
+                return $urgCmp;
             }
 
             return (int) ($b['max_atp_id'] ?? 0) <=> (int) ($a['max_atp_id'] ?? 0);

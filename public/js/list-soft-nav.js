@@ -139,6 +139,27 @@
             } catch (e) {}
         }
 
+        // Sync any companion regions tied to this list panel (e.g. total count badges & row modals)
+        var syncKey = panel.id ? '#' + panel.id : panelSelector;
+        if (syncKey) {
+            document.querySelectorAll('[data-list-sync-for="' + syncKey + '"]').forEach(function (el) {
+                if (!el.id) return;
+                var nextEl = doc.getElementById(el.id);
+                if (!nextEl) return;
+                if (window.Alpine && typeof Alpine.destroyTree === 'function') {
+                    try {
+                        Alpine.destroyTree(el);
+                    } catch (e) {}
+                }
+                el.innerHTML = nextEl.innerHTML;
+                if (window.Alpine && typeof Alpine.initTree === 'function') {
+                    try {
+                        Alpine.initTree(el);
+                    } catch (e) {}
+                }
+            });
+        }
+
         if (window.lucide && typeof window.lucide.createIcons === 'function') {
             window.lucide.createIcons();
         }

@@ -64,7 +64,6 @@
         <div class="inline-flex flex-wrap items-center gap-1 rounded-2xl border border-slate-200 bg-white p-1">
             @foreach([
                 'release' => ['Fund Release Queue', $counts['release']],
-                'liquidation' => ['Liquidations', $counts['liquidation']],
                 'completed' => ['Completed', $counts['completed']],
                 'all' => ['All', $counts['all']],
             ] as $key => [$label, $cnt])
@@ -123,7 +122,7 @@
                         <th class="px-4 py-3">Type</th>
                         <th class="px-4 py-3">Payee &amp; Purpose</th>
                         <th class="px-4 py-3">Approved / Released</th>
-                        <th class="px-4 py-3">Liquidation</th>
+                        <th class="px-4 py-3">Post-Release</th>
                         <th class="px-4 py-3">Status</th>
                         <th class="px-5 py-3 text-center">Actions</th>
                     </tr>
@@ -150,6 +149,20 @@
                                 ₱{{ number_format((float) ($r->released_amount ?? $r->total_amount), 2) }}
                             </td>
                             <td class="whitespace-nowrap px-4 py-3.5">
+                                @if(!empty($r->rr_id))
+                                    <div class="mb-1">
+                                        <span class="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                                            {{ $r->rr_form_number }} · {{ $r->rr_status }}
+                                        </span>
+                                    </div>
+                                @endif
+                                @if(!empty($r->liq_id))
+                                    <div class="mb-1">
+                                        <span class="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700">
+                                            {{ $r->liq_form_number }} · {{ $r->liq_status }}
+                                        </span>
+                                    </div>
+                                @endif
                                 @if($r->actual_spent !== null)
                                     <div class="font-medium text-slate-800">Spent: ₱{{ number_format((float) $r->actual_spent, 2) }}</div>
                                     @if((float) ($r->change_returned ?? 0) > 0)
@@ -157,8 +170,8 @@
                                     @else
                                         <div class="mt-0.5 text-[10px] text-emerald-600">No change</div>
                                     @endif
-                                @else
-                                    <span class="text-[11px] text-slate-400">Pending liquidation</span>
+                                @elseif(empty($r->rr_id) && empty($r->liq_id))
+                                    <span class="text-[11px] text-slate-400">{{ $r->status === 'Released' ? 'Awaiting Receiving Report' : 'Pending' }}</span>
                                 @endif
                             </td>
                             <td class="whitespace-nowrap px-4 py-3.5">
@@ -207,14 +220,10 @@
                                     @endif
 
                                     @if($r->status === 'Liquidation Submitted')
-                                        <button
-                                            type="button"
-                                            @click="openVerifyModal({{ (int) $r->pc_id }})"
-                                            class="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-emerald-700"
-                                        >
-                                            <i data-lucide="check-circle-2" class="h-3.5 w-3.5"></i>
-                                            <span>Verify Liquidation</span>
-                                        </button>
+                                        <span class="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1.5 text-[11px] font-semibold text-sky-700" title="Reviewed by Accounting in Liquidation Reports">
+                                            <i data-lucide="clock" class="h-3.5 w-3.5"></i>
+                                            <span>Accounting Review</span>
+                                        </span>
                                     @endif
                                 </div>
                             </td>
@@ -253,7 +262,7 @@
 
                     <div class="rounded-xl border border-blue-100 bg-blue-50/70 p-3.5 text-xs text-blue-900">
                         <p class="font-semibold">Approved Amount: ₱<span x-text="active ? Number(active.total_amount).toLocaleString('en-PH', {minimumFractionDigits:2}) : '0.00'"></span></p>
-                        <p class="mt-1 text-[11px] text-blue-700">After releasing funds, the Purchaser must upload the Official Receipt and submit a Petty Cash Liquidation Report to close this voucher.</p>
+                        <p class="mt-1 text-[11px] text-blue-700">After releasing funds, the Purchaser must submit a Receiving Report (verified by Receiving Officer) and then a Liquidation Report to Accounting to close this voucher.</p>
                     </div>
 
                     <div>

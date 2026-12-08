@@ -3088,6 +3088,7 @@ Route::middleware(['auth', 'petty_cash_officer'])
     ->prefix('petty-cash')
     ->name('petty-cash.')
     ->group(function () {
+        Route::get('/dashboard', [\App\Http\Controllers\PettyCashController::class, 'officerDashboard'])->name('dashboard');
         Route::get('/', [\App\Http\Controllers\PettyCashController::class, 'officerIndex'])->name('index');
         Route::post('/{id}/ready', [\App\Http\Controllers\PettyCashController::class, 'markReady'])->whereNumber('id')->name('ready');
         Route::post('/{id}/release', [\App\Http\Controllers\PettyCashController::class, 'markReleased'])->whereNumber('id')->name('release');

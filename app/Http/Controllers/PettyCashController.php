@@ -334,72 +334,25 @@ class PettyCashController extends Controller
             return back()->with('error', 'Petty cash record not found.');
         }
 
-        if (! in_array($record->petty_cash_status, ['Released', 'Liquidation Revision'], true)) {
-            return back()->with('error', 'Liquidation can only be submitted after funds have been released.');
+        $rr = (\App\Support\PettyCashWorkflowSync::rrSupportsPettyCash())
+            ? DB::table('receiving_reports_table')
+                ->where('receiving_report_petty_cash_id', $id)
+                ->where(function ($q) {
+                    $q->whereNull('receiving_report_is_archived')->orWhere('receiving_report_is_archived', 0);
+                })
+                ->orderByDesc('receiving_report_id')
+                ->first()
+            : null;
+
+        if (! $rr || ! in_array($rr->receiving_report_status, ['Completed', 'Accepted'], true)) {
+            return redirect()
+                ->to('/purchaser/receiving-reports?selected_pc='.$id)
+                ->with('error', 'Please submit a Receiving Report and have it verified by the Receiving Officer before filing a Liquidation Report.');
         }
-
-        $releasedAmount = (float) ($record->petty_cash_released_amount ?? $record->petty_cash_total_amount);
-
-        $validated = $request->validate([
-            'actual_spent' => 'required|numeric|min:0.01|max:'.$releasedAmount,
-            'or_number' => 'required|string|max:40',
-            'change_or_number' => 'nullable|string|max:40',
-            'liquidation_notes' => 'nullable|string|max:'.InputLimits::NOTES,
-            'liquidation_attachments' => 'nullable|array|max:10',
-            'liquidation_attachments.*' => 'file|max:5120|mimes:jpg,jpeg,png,webp,pdf',
-            'delete_attachments' => 'nullable|array',
-            'delete_attachments.*' => 'integer',
-        ]);
-
-        $deleteIds = array_map('intval', (array) ($validated['delete_attachments'] ?? []));
-        $existingOrCount = (int) DB::table('petty_cash_attachments_table')
-            ->where('petty_cash_id', $id)
-            ->when(count($deleteIds) > 0, fn ($q) => $q->whereNotIn('petty_cash_attachment_id', $deleteIds))
-            ->count();
-        $newOrCount = $request->hasFile('liquidation_attachments') ? count((array) $request->file('liquidation_attachments')) : 0;
-
-        if (($existingOrCount + $newOrCount) < 1) {
-            return back()->withInput()->with('error', 'Official Receipt attachment is required to submit a Petty Cash Liquidation.');
-        }
-
-        $actualSpent = round((float) $validated['actual_spent'], 2);
-        $changeReturned = round(max(0, $releasedAmount - $actualSpent), 2);
-        $now = now();
-
-        DB::table('petty_cash_requests_table')
-            ->where('petty_cash_id', $id)
-            ->update([
-                'petty_cash_status' => 'Liquidation Submitted',
-                'petty_cash_actual_spent' => $actualSpent,
-                'petty_cash_change_amount' => $changeReturned,
-                'petty_cash_liquidation_or_number' => trim($validated['or_number']),
-                'petty_cash_change_or_number' => $changeReturned > 0 ? (trim((string) ($validated['change_or_number'] ?? '')) ?: null) : null,
-                'petty_cash_liquidation_remarks' => trim((string) ($validated['liquidation_notes'] ?? '')) ?: null,
-                'petty_cash_liquidated_at' => $now,
-                'updated_at' => $now,
-            ]);
-
-        $this->deleteAttachmentsByIds($id, $deleteIds);
-        $this->storeAttachments($request, $id, 'liquidation', 'liquidation_attachments');
-
-        $changeMsg = $changeReturned > 0
-            ? ' Change to return: ₱'.number_format($changeReturned, 2).'.'
-            : ' No change to return (exact amount spent).';
-
-        WorkflowNotifier::toRole(
-            WorkflowNotifier::ROLE_PETTY_CASH_OFFICER,
-            'Petty Cash Liquidation Submitted',
-            $record->petty_cash_form_number.' liquidation submitted (Actual spent: ₱'.number_format($actualSpent, 2).').'.$changeMsg,
-            'petty_cash_liquidation',
-            'petty_cash',
-            $id,
-            '/petty-cash?tab=liquidation&view_pc='.$id,
-            'Procurement'
-        );
 
         return redirect()
-            ->route('purchaser.pc.index')
-            ->with('success', $record->petty_cash_form_number.' liquidation submitted to Petty Cash Officer for verification.');
+            ->to('/purchaser/liquidation-reports?selected_rr='.(int) $rr->receiving_report_id)
+            ->with('info', 'Petty Cash Liquidations are now submitted through Liquidation Reports for Accounting approval.');
     }
 
     public function archive(int $id)
@@ -612,6 +565,66 @@ class PettyCashController extends Controller
      * PETTY CASH OFFICER PORTAL
      * ========================================================================= */
 
+    public function officerDashboard()
+    {
+        $base = DB::table('petty_cash_requests_table as pc')
+            ->where('pc.petty_cash_is_archived', 0)
+            ->whereNotIn('pc.petty_cash_status', ['Draft', 'Submitted', 'Minor Revision', 'Rejected']);
+
+        $allRows = (clone $base)->orderByDesc('pc.petty_cash_id')->get();
+        $hydrated = $this->hydrateRequests($allRows);
+
+        $awaitingRelease = $hydrated->filter(fn ($r) => in_array($r->status, ['Approved', 'Ready for Release'], true))->values();
+        $inProgress = $hydrated->filter(fn ($r) => in_array($r->status, ['Released', 'Liquidation Submitted', 'Liquidation Revision'], true))->values();
+        $completed = $hydrated->filter(fn ($r) => $r->status === 'Completed')->values();
+
+        $monthStart = now()->startOfMonth();
+        $completedThisMonth = $completed->filter(function ($r) use ($monthStart) {
+            $ts = $r->verified_at ?? $r->released_at ?? null;
+            return $ts && \Illuminate\Support\Carbon::parse($ts)->gte($monthStart);
+        })->values();
+
+        $advances = $hydrated->filter(fn ($r) => $r->request_type === 'advance');
+        $reimbursements = $hydrated->filter(fn ($r) => $r->request_type === 'reimbursement');
+
+        $releasedTotal = $hydrated
+            ->filter(fn ($r) => in_array($r->status, ['Released', 'Liquidation Submitted', 'Liquidation Revision', 'Completed'], true))
+            ->sum(fn ($r) => (float) ($r->released_amount ?? $r->total_amount));
+
+        $changeReturnedTotal = $hydrated->sum(fn ($r) => (float) ($r->change_returned ?? 0));
+
+        $awaitingRrCount = $inProgress->filter(fn ($r) => empty($r->rr_id) || ! in_array($r->rr_status, ['Completed', 'Accepted'], true))->count();
+        $awaitingLiqCount = $inProgress->filter(fn ($r) => ! empty($r->rr_id) && in_array($r->rr_status, ['Completed', 'Accepted'], true) && empty($r->liq_id))->count();
+        $accountingReviewCount = $inProgress->filter(fn ($r) => $r->status === 'Liquidation Submitted')->count();
+
+        return view('petty-cash-officer.dashboard', [
+            'stats' => [
+                'awaiting_release_count' => $awaitingRelease->count(),
+                'awaiting_release_amount' => round((float) $awaitingRelease->sum('total_amount'), 2),
+                'in_progress_count' => $inProgress->count(),
+                'in_progress_amount' => round((float) $inProgress->sum(fn ($r) => (float) ($r->released_amount ?? $r->total_amount)), 2),
+                'completed_month_count' => $completedThisMonth->count(),
+                'completed_month_amount' => round((float) $completedThisMonth->sum(fn ($r) => (float) ($r->actual_spent ?? $r->released_amount ?? $r->total_amount)), 2),
+                'completed_total_count' => $completed->count(),
+                'released_total_amount' => round((float) $releasedTotal, 2),
+                'change_returned_total' => round((float) $changeReturnedTotal, 2),
+                'advance_count' => $advances->count(),
+                'advance_amount' => round((float) $advances->sum('total_amount'), 2),
+                'reimbursement_count' => $reimbursements->count(),
+                'reimbursement_amount' => round((float) $reimbursements->sum('total_amount'), 2),
+                'total_count' => $hydrated->count(),
+                'awaiting_rr_count' => $awaitingRrCount,
+                'awaiting_liq_count' => $awaitingLiqCount,
+                'accounting_review_count' => $accountingReviewCount,
+            ],
+            'releaseQueue' => $awaitingRelease->take(6),
+            'recentRecords' => $hydrated->take(6),
+            'limit' => PettyCashSettings::limit(),
+            'fundName' => PettyCashSettings::fundName(),
+            'custodianName' => PettyCashSettings::custodianName(),
+        ]);
+    }
+
     public function officerIndex(Request $request)
     {
         $tab = (string) $request->get('tab', 'release');
@@ -630,11 +643,10 @@ class PettyCashController extends Controller
         ];
 
         $query = clone $base;
-        if ($tab === 'liquidation') {
-            $query->whereIn('pc.petty_cash_status', ['Released', 'Liquidation Submitted', 'Liquidation Revision']);
-        } elseif ($tab === 'completed') {
+        if ($tab === 'completed') {
             $query->where('pc.petty_cash_status', 'Completed');
-        } elseif ($tab === 'all') {
+        } elseif ($tab === 'all' || $tab === 'liquidation') {
+            $tab = 'all';
             // show all post-approval records
         } else {
             $tab = 'release';
@@ -735,16 +747,16 @@ class PettyCashController extends Controller
         WorkflowNotifier::toUser(
             $record->petty_cash_requested_by,
             WorkflowNotifier::ROLE_PURCHASER,
-            'Petty Cash Funds Released — Liquidation Required',
-            $record->petty_cash_form_number.' (₱'.number_format($releasedAmount, 2).') has been released. Please upload the Official Receipt and submit your Petty Cash Liquidation Report.',
+            'Petty Cash Funds Released — Receiving Report Required',
+            $record->petty_cash_form_number.' (₱'.number_format($releasedAmount, 2).') has been released. After purchasing, submit a Receiving Report for Receiving Officer verification, then file your Liquidation Report to Accounting.',
             'petty_cash_released',
             'petty_cash',
             $id,
-            '/purchaser/petty-cash?view_pc='.$id,
+            '/purchaser/receiving-reports?selected_pc='.$id,
             'Procurement'
         );
 
-        return back()->with('success', $record->petty_cash_form_number.' marked as Funds Released (₱'.number_format($releasedAmount, 2).'). Awaiting Purchaser liquidation.');
+        return back()->with('success', $record->petty_cash_form_number.' marked as Funds Released (₱'.number_format($releasedAmount, 2).'). Awaiting Purchaser Receiving Report & Accounting Liquidation.');
     }
 
     public function verifyLiquidation(Request $request, int $id)
@@ -1008,7 +1020,46 @@ class PettyCashController extends Controller
             ->get()
             ->groupBy('petty_cash_id');
 
-        return $rows->map(function ($r) use ($itemsByPc, $attsByPc) {
+        $rrByPc = collect();
+        $liqByRr = collect();
+        if (\App\Support\PettyCashWorkflowSync::rrSupportsPettyCash()) {
+            $rrRows = DB::table('receiving_reports_table')
+                ->whereIn('receiving_report_petty_cash_id', $ids)
+                ->where(function ($q) {
+                    $q->whereNull('receiving_report_is_archived')->orWhere('receiving_report_is_archived', 0);
+                })
+                ->orderByDesc('receiving_report_id')
+                ->get(['receiving_report_id', 'receiving_report_petty_cash_id', 'receiving_report_form_number', 'receiving_report_status']);
+
+            foreach ($rrRows as $rrRow) {
+                $pid = (int) $rrRow->receiving_report_petty_cash_id;
+                if (! $rrByPc->has($pid)) {
+                    $rrByPc->put($pid, $rrRow);
+                }
+            }
+
+            $rrIds = $rrByPc->pluck('receiving_report_id')->filter()->values();
+            if ($rrIds->isNotEmpty() && Schema::hasTable('liquidation_reports_table')) {
+                $liqRows = DB::table('liquidation_reports_table')
+                    ->whereIn('liquidation_report_receiving_report_id', $rrIds->all())
+                    ->where(function ($q) {
+                        $q->whereNull('liquidation_report_is_archived')->orWhere('liquidation_report_is_archived', 0);
+                    })
+                    ->orderByDesc('liquidation_report_id')
+                    ->get(['liquidation_report_id', 'liquidation_report_receiving_report_id', 'liquidation_report_form_number', 'liquidation_report_status']);
+
+                foreach ($liqRows as $liqRow) {
+                    $rid = (int) $liqRow->liquidation_report_receiving_report_id;
+                    if (! $liqByRr->has($rid)) {
+                        $liqByRr->put($rid, $liqRow);
+                    }
+                }
+            }
+        }
+
+        return $rows->map(function ($r) use ($itemsByPc, $attsByPc, $rrByPc, $liqByRr) {
+            $linkedRr = $rrByPc->get((int) $r->petty_cash_id);
+            $linkedLiq = $linkedRr ? $liqByRr->get((int) $linkedRr->receiving_report_id) : null;
             $rawItems = $itemsByPc->get($r->petty_cash_id, collect());
             $items = $rawItems->map(fn ($it) => (object) [
                 'item_id' => (int) $it->petty_cash_item_id,
@@ -1064,6 +1115,12 @@ class PettyCashController extends Controller
                 'liquidated_at' => $r->petty_cash_liquidated_at,
                 'verified_at' => $r->petty_cash_verified_at,
                 'items' => $items,
+                'rr_id' => $linkedRr ? (int) $linkedRr->receiving_report_id : null,
+                'rr_form_number' => $linkedRr ? (string) ($linkedRr->receiving_report_form_number ?: ('RR #'.$linkedRr->receiving_report_id)) : null,
+                'rr_status' => $linkedRr ? (string) ($linkedRr->receiving_report_status ?? '') : null,
+                'liq_id' => $linkedLiq ? (int) $linkedLiq->liquidation_report_id : null,
+                'liq_form_number' => $linkedLiq ? (string) ($linkedLiq->liquidation_report_form_number ?: ('LIQ #'.$linkedLiq->liquidation_report_id)) : null,
+                'liq_status' => $linkedLiq ? (string) ($linkedLiq->liquidation_report_status ?? '') : null,
                 'request_attachments' => $allAtts->where('attachment_kind', 'request')->values(),
                 'liquidation_attachments' => $allAtts->where('attachment_kind', 'liquidation')->values(),
                 'all_attachments' => $allAtts,

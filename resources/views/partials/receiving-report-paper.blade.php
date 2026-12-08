@@ -162,7 +162,7 @@
         <div class="absolute right-0 top-0 flex items-end gap-1 text-sm">
             <span>Date: @if($editable)<span class="text-red-500">*</span>@endif</span>
             @if($editable)
-                <input type="date" name="receiving_report_date" value="{{ $dateValue }}" class="h-7 w-36 border-0 border-b border-black bg-transparent px-1 outline-none">
+                <input type="date" name="receiving_report_date" value="{{ $dateValue }}" min="{{ now()->format('Y-m-d') }}" class="h-7 w-36 border-0 border-b border-black bg-transparent px-1 outline-none">
             @else
                 <span class="inline-block min-w-[8rem] border-b border-black px-1">{{ $dateValue ? \Carbon\Carbon::parse($dateValue)->format('m/d/Y') : '' }}</span>
             @endif
@@ -198,7 +198,7 @@
                         <textarea
                             name="receiving_report_supplier_address_override"
                             rows="2"
-                            maxlength="2000"
+                            maxlength="100"
                             @if($rrHeaderSupplierLocked && trim((string) $addressValue) !== '') readonly title="Locked to the approved ATP/RFC supplier address (editable for Cash Advance only)" @endif
                             class="rr-address-textarea w-full resize-none border-0 bg-transparent px-0 text-[13px] outline-none {{ ($rrHeaderSupplierLocked && trim((string) $addressValue) !== '') ? 'cursor-default text-slate-700' : '' }}"
                         >{{ $addressValue }}</textarea>
@@ -228,7 +228,7 @@
             <div class="flex items-end gap-2">
                 <span class="shrink-0">Date:</span>
                 @if($editable)
-                    <input type="date" name="receiving_report_delivery_date" value="{{ $deliveryValue }}" class="h-7 flex-1 border-0 border-b border-black bg-transparent outline-none">
+                    <input type="date" name="receiving_report_delivery_date" value="{{ $deliveryValue }}" min="{{ now()->format('Y-m-d') }}" class="h-7 flex-1 border-0 border-b border-black bg-transparent outline-none">
                 @else
                     <span class="flex-1 border-b border-black">{{ $deliveryValue ? \Carbon\Carbon::parse($deliveryValue)->format('m/d/Y') : '' }}</span>
                 @endif

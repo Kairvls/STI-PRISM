@@ -22,7 +22,7 @@
         <div class="menu-title" id="procurement-section">PROCUREMENT</div>
         @php
             $soCounts = \App\Support\SupplyOfficerSidebarCounts::counts();
-            $navCount = 'menu-count';
+            $navCount = 'menu-count ml-auto flex h-[20px] min-w-[20px] items-center justify-center rounded-md bg-amber-400/15 px-1.5 text-[11px] font-semibold leading-none ring-1 ring-inset ring-amber-400/30 !text-amber-300';
         @endphp
         <a
             href="{{ route('supply-officer.incoming-ris') }}"

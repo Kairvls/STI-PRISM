@@ -24,6 +24,7 @@ use App\Support\WorkflowNotifier;
 use App\Services\DocumentWorkflowService;
 use App\Services\ReceivingReportFormExporter;
 use App\Support\ProcurementPortal;
+use App\Support\PettyCashWorkflowSync;
 
 class ReceivingReportController extends Controller
 {
@@ -129,6 +130,7 @@ class ReceivingReportController extends Controller
         $eligibleRfcs = $this->eligibleFundingTargets();
         $rfcPrefill = $this->buildRfcPrefill($eligibleRfcs);
         $selectedRfcId = (int) $request->query('selected_rfc', 0);
+        $selectedPcId = (int) $request->query('selected_pc', 0);
         $selectedFundingKey = trim((string) $request->query('selected_key', ''));
         $batchRfcIds = collect(explode(',', (string) $request->query('batch_rfcs', '')))
             ->map(fn ($v) => (int) trim($v))
@@ -164,6 +166,9 @@ class ReceivingReportController extends Controller
         }
         if ($selectedFundingKey === '' && $selectedRfcId > 0) {
             $selectedFundingKey = (string) ($eligibleRfcs->firstWhere('request_check_id', $selectedRfcId)->funding_key ?? '');
+        }
+        if ($selectedFundingKey === '' && $selectedPcId > 0) {
+            $selectedFundingKey = (string) ($eligibleRfcs->firstWhere('funding_key', 'pc:'.$selectedPcId)->funding_key ?? '');
         }
         $suppliers = $this->activeSuppliersForRr();
         $rrIds = $reports->getCollection()->pluck('receiving_report_id');
@@ -204,13 +209,20 @@ class ReceivingReportController extends Controller
             $rid = (int) $rr->receiving_report_id;
             $rr->has_liq = array_key_exists($rid, $rrLiqStatus);
             $rr->liq_status = $rrLiqStatus[$rid] ?? null;
-            $path = ProcurementPaymentPath::normalize(
-                $rr->authority_purchase_payment_path
-                    ?? ($rr->request_check_funding_type ?? null)
-            );
-            $rr->payment_path = $path;
-            $rr->funding_type_label = $path ? ProcurementPaymentPath::label($path) : null;
-            $rr->requires_liquidation = ProcurementPaymentPath::requiresLiquidation($path);
+            $isPettyCash = ! empty($rr->receiving_report_petty_cash_id);
+            if ($isPettyCash) {
+                $rr->payment_path = ProcurementPaymentPath::CASH_ADVANCE;
+                $rr->funding_type_label = PettyCashWorkflowSync::labelForType($rr->petty_cash_type ?? null);
+                $rr->requires_liquidation = true;
+            } else {
+                $path = ProcurementPaymentPath::normalize(
+                    $rr->authority_purchase_payment_path
+                        ?? ($rr->request_check_funding_type ?? null)
+                );
+                $rr->payment_path = $path;
+                $rr->funding_type_label = $path ? ProcurementPaymentPath::label($path) : null;
+                $rr->requires_liquidation = ProcurementPaymentPath::requiresLiquidation($path);
+            }
             $rr->open_back_orders = (int) ($unresolvedBackOrders[(int) $rr->receiving_report_id] ?? 0);
             $rr->receiving_back_orders = (int) ($receivingBackOrders[(int) $rr->receiving_report_id] ?? 0);
             $rrRows = $items->get($rr->receiving_report_id, collect());
@@ -261,10 +273,10 @@ class ReceivingReportController extends Controller
             ]);
         }
 
-        [$rfcId, $atpId] = $this->resolveRrTarget($validated);
+        [$rfcId, $atpId, $pettyCashId] = $this->resolveRrTarget($validated);
 
-        // Real RR records always link a funds-released RFC — blank paper is Print Empty only.
-        if ($error = $this->rrEligibilityError($rfcId, $atpId, null, true)) {
+        // Real RR records always link a funds-released RFC or Released Petty Cash — blank paper is Print Empty only.
+        if ($error = $this->rrEligibilityError($rfcId, $atpId, null, true, $pettyCashId)) {
             return back()->withInput()->with('error', $error);
         }
 
@@ -276,16 +288,23 @@ class ReceivingReportController extends Controller
             return back()->withInput()->with('error', $itemError);
         }
 
-        $orMoney = $this->resolveOrMoneyFields($validated, $rfcId);
+        $orMoney = $this->resolveOrMoneyFields($validated, $rfcId, $pettyCashId);
         $orFile = $this->storeOrAttachment($request);
-        $this->assertOfficialReceiptForCashAdvance($isDraft, $rfcId, $atpId, $validated, $orFile);
+        $this->assertOfficialReceiptForCashAdvance($isDraft, $rfcId, $atpId, $validated, $orFile, null, $pettyCashId);
 
-        return DB::transaction(function () use ($request, $validated, $isDraft, $receivedName, $receivedSig, $rfcId, $atpId, $orMoney, $orFile) {
+        return DB::transaction(function () use ($request, $validated, $isDraft, $receivedName, $receivedSig, $rfcId, $atpId, $pettyCashId, $orMoney, $orFile) {
             if ($rfcId) {
                 DB::table('request_check_table')->where('request_check_id', $rfcId)->lockForUpdate()->first();
                 if ($this->hasBlockingRr($rfcId, $atpId)) {
                     throw \Illuminate\Validation\ValidationException::withMessages([
                         'receiving_report_request_check_id' => 'A Receiving Report already exists for this Request for Check and ATP.',
+                    ]);
+                }
+            } elseif ($pettyCashId) {
+                DB::table('petty_cash_requests_table')->where('petty_cash_id', $pettyCashId)->lockForUpdate()->first();
+                if ($this->hasBlockingPettyCashRr($pettyCashId)) {
+                    throw \Illuminate\Validation\ValidationException::withMessages([
+                        'receiving_report_funding_key' => 'A Receiving Report already exists for this Petty Cash request.',
                     ]);
                 }
             }
@@ -318,6 +337,9 @@ class ReceivingReportController extends Controller
                 'receiving_report_created_at' => $now,
                 'receiving_report_updated_at' => $now,
             ];
+            if (PettyCashWorkflowSync::rrSupportsPettyCash()) {
+                $payload['receiving_report_petty_cash_id'] = $pettyCashId;
+            }
             if (Schema::hasColumn('receiving_reports_table', 'receiving_report_or_number')) {
                 $payload['receiving_report_or_number'] = $validated['receiving_report_or_number'] ?? null;
             }
@@ -358,6 +380,9 @@ class ReceivingReportController extends Controller
                 ]);
             }
             $this->linkRfc($rfcId, $id);
+            if ($pettyCashId) {
+                PettyCashWorkflowSync::syncFromRr((int) $id, $pettyCashId);
+            }
             $this->attachRelatedDocuments($id, $rfcId, $atpId);
 
             $backOrders = 0;
@@ -588,7 +613,7 @@ class ReceivingReportController extends Controller
 
         $isDraft = $request->input('save_action', 'draft') === 'draft';
         $validated = $this->validateRr($request, $isDraft, $id);
-        [$rfcId, $atpId] = $this->resolveRrTarget($validated, $rr);
+        [$rfcId, $atpId, $pettyCashId] = $this->resolveRrTarget($validated, $rr);
         $receivedName = trim((string) ($validated['receiving_report_received_by_name'] ?? ($rr->receiving_report_received_by_name ?? '')));
         $receivedSig = RisWorkflow::normalizeDrawnSignature($validated['receiving_report_received_by_signature'] ?? null)
             ?? (RisWorkflow::isDrawnSignature((string) ($rr->receiving_report_received_by_signature ?? ''))
@@ -600,7 +625,7 @@ class ReceivingReportController extends Controller
             ]);
         }
 
-        if ($error = $this->rrEligibilityError($rfcId, $atpId, $id, true)) {
+        if ($error = $this->rrEligibilityError($rfcId, $atpId, $id, true, $pettyCashId)) {
             return back()->withInput()->with('error', $error);
         }
 
@@ -612,11 +637,11 @@ class ReceivingReportController extends Controller
             return back()->withInput()->with('error', $itemError);
         }
 
-        $orMoney = $this->resolveOrMoneyFields($validated, $rfcId);
+        $orMoney = $this->resolveOrMoneyFields($validated, $rfcId, $pettyCashId);
         $orFile = $this->storeOrAttachment($request, $rr);
-        $this->assertOfficialReceiptForCashAdvance($isDraft, $rfcId, $atpId, $validated, $orFile, $rr);
+        $this->assertOfficialReceiptForCashAdvance($isDraft, $rfcId, $atpId, $validated, $orFile, $rr, $pettyCashId);
 
-        return DB::transaction(function () use ($request, $validated, $rr, $isDraft, $id, $rfcId, $atpId, $receivedName, $receivedSig, $orMoney, $orFile) {
+        return DB::transaction(function () use ($request, $validated, $rr, $isDraft, $id, $rfcId, $atpId, $pettyCashId, $receivedName, $receivedSig, $orMoney, $orFile) {
             $now = now();
             $reviewerId = $isDraft
                 ? null
@@ -647,6 +672,9 @@ class ReceivingReportController extends Controller
                 'receiving_report_submitted_at' => $isDraft ? $rr->receiving_report_submitted_at : $now,
                 'receiving_report_updated_at' => $now,
             ];
+            if (PettyCashWorkflowSync::rrSupportsPettyCash()) {
+                $payload['receiving_report_petty_cash_id'] = $pettyCashId;
+            }
             if (Schema::hasColumn('receiving_reports_table', 'receiving_report_or_number')) {
                 $payload['receiving_report_or_number'] = $validated['receiving_report_or_number'] ?? null;
             }
@@ -681,6 +709,9 @@ class ReceivingReportController extends Controller
                 ]);
             }
             $this->linkRfc($rfcId, $id);
+            if ($pettyCashId) {
+                PettyCashWorkflowSync::syncFromRr((int) $id, $pettyCashId);
+            }
             $this->attachRelatedDocuments($id, $rfcId, $atpId);
 
             $backOrders = 0;
@@ -709,8 +740,8 @@ class ReceivingReportController extends Controller
             }
             PurchaserDocumentAccess::assertOwns($rr, 'rr');
 
-            [$rfcId, $atpId] = $this->resolveRrTarget([], $rr);
-            if ($error = $this->rrEligibilityError($rfcId, $atpId, $id, true)) {
+            [$rfcId, $atpId, $pettyCashId] = $this->resolveRrTarget([], $rr);
+            if ($error = $this->rrEligibilityError($rfcId, $atpId, $id, true, $pettyCashId)) {
                 return back()->with('error', $error);
             }
 
@@ -746,7 +777,8 @@ class ReceivingReportController extends Controller
 
             $rfcIdForOr = (int) ($rr->receiving_report_request_check_id ?? $rfcId ?? 0) ?: null;
             $atpIdForOr = (int) ($rr->receiving_report_atp_id ?? $atpId ?? 0) ?: null;
-            if ($this->requiresOfficialReceipt($rfcIdForOr, $atpIdForOr)) {
+            $pcIdForOr = (int) ($rr->receiving_report_petty_cash_id ?? $pettyCashId ?? 0) ?: null;
+            if ($this->requiresOfficialReceipt($rfcIdForOr, $atpIdForOr, $pcIdForOr)) {
                 if (
                     Schema::hasColumn('receiving_reports_table', 'receiving_report_or_number')
                     && blank($rr->receiving_report_or_number ?? null)
@@ -780,6 +812,9 @@ class ReceivingReportController extends Controller
             }
             DB::table('receiving_reports_table')->where('receiving_report_id', $id)->update($update);
             $this->linkRfc($rfcId, $id);
+            if ($pettyCashId) {
+                PettyCashWorkflowSync::syncFromRr((int) $id, $pettyCashId);
+            }
             $this->attachRelatedDocuments($id, $rfcId, $atpId);
             $backOrders = 0;
             $this->notifyReceiving($id, $reviewerId);
@@ -818,8 +853,8 @@ class ReceivingReportController extends Controller
                 PurchaserDocumentAccess::assertOwns($rr, 'rr');
                 $label = trim((string) ($rr->receiving_report_form_number ?? '')) ?: ('RR #'.$id);
 
-                [$rfcId, $atpId] = $this->resolveRrTarget([], $rr);
-                if ($error = $this->rrEligibilityError($rfcId, $atpId, $id, true)) {
+                [$rfcId, $atpId, $pettyCashId] = $this->resolveRrTarget([], $rr);
+                if ($error = $this->rrEligibilityError($rfcId, $atpId, $id, true, $pettyCashId)) {
                     $skipped[] = $label.': '.$error;
                     continue;
                 }
@@ -856,7 +891,8 @@ class ReceivingReportController extends Controller
 
                 $rfcIdForOr = (int) ($rr->receiving_report_request_check_id ?? $rfcId ?? 0) ?: null;
                 $atpIdForOr = (int) ($rr->receiving_report_atp_id ?? $atpId ?? 0) ?: null;
-                if ($this->requiresOfficialReceipt($rfcIdForOr, $atpIdForOr)) {
+                $pcIdForOr = (int) ($rr->receiving_report_petty_cash_id ?? $pettyCashId ?? 0) ?: null;
+                if ($this->requiresOfficialReceipt($rfcIdForOr, $atpIdForOr, $pcIdForOr)) {
                     if (
                         (Schema::hasColumn('receiving_reports_table', 'receiving_report_or_number') && blank($rr->receiving_report_or_number ?? null))
                         || (Schema::hasColumn('receiving_reports_table', 'receiving_report_or_amount') && ($rr->receiving_report_or_amount === null || $rr->receiving_report_or_amount === ''))
@@ -886,6 +922,9 @@ class ReceivingReportController extends Controller
                 }
                 DB::table('receiving_reports_table')->where('receiving_report_id', $id)->update($update);
                 $this->linkRfc($rfcId, $id);
+            if ($pettyCashId) {
+                PettyCashWorkflowSync::syncFromRr((int) $id, $pettyCashId);
+            }
                 $this->attachRelatedDocuments($id, $rfcId, $atpId);
                 $this->notifyReceiving($id, $reviewerId);
                 $this->syncOrAmountToDv(
@@ -1009,11 +1048,16 @@ class ReceivingReportController extends Controller
                 'integer',
                 'exists:request_check_table,request_check_id',
             ],
-            'receiving_report_funding_key' => ['nullable', 'string', 'regex:/^\d+:\d+$/'],
+            'receiving_report_petty_cash_id' => [
+                'nullable',
+                'integer',
+                'exists:petty_cash_requests_table,petty_cash_id',
+            ],
+            'receiving_report_funding_key' => ['nullable', 'string', 'regex:/^(?:\d+:\d+|pc:\d+)$/'],
             'receiving_report_form_number' => $this->rrFormNumberRules(false, $ignoreRrId),
-            'receiving_report_date' => [$isDraft ? 'nullable' : 'required', 'date'],
+            'receiving_report_date' => [$isDraft ? 'nullable' : 'required', 'date', 'after_or_equal:today'],
             'receiving_report_received_from' => [$isDraft ? 'nullable' : 'required', 'string', 'max:255'],
-            'receiving_report_supplier_address_override' => ['nullable', 'string', 'max:2000'],
+            'receiving_report_supplier_address_override' => ['nullable', 'string', 'max:100'],
             'receiving_report_invoice_no' => \App\Support\InputLimits::docRefRules(! $isDraft),
             'receiving_report_dr_no' => \App\Support\InputLimits::docRefRules(! $isDraft),
             // Official Receipt fields are required only for Cash Advance (enforced after funding resolve).
@@ -1053,7 +1097,7 @@ class ReceivingReportController extends Controller
                 'max:10240',
                 'mimes:pdf,jpg,jpeg,png,doc,docx,xls,xlsx',
             ],
-            'receiving_report_delivery_date' => ['nullable', 'date'],
+            'receiving_report_delivery_date' => ['nullable', 'date', 'after_or_equal:today'],
             'receiving_report_received_by_name' => [$isDraft ? 'nullable' : 'required', 'string', 'max:255'],
             'receiving_report_received_by_signature' => [$isDraft ? 'nullable' : 'required', 'string', 'max:2000000'],
             'receiving_report_remarks' => ['nullable', 'string', 'max:'.\App\Support\InputLimits::NOTES],
@@ -1207,8 +1251,12 @@ class ReceivingReportController extends Controller
         return ProcurementPaymentPath::normalize(is_string($path) ? $path : null);
     }
 
-    private function requiresOfficialReceipt(?int $rfcId, ?int $atpId = null): bool
+    private function requiresOfficialReceipt(?int $rfcId, ?int $atpId = null, ?int $pettyCashId = null): bool
     {
+        if ($pettyCashId) {
+            return true;
+        }
+
         return ProcurementPaymentPath::requiresLiquidation($this->fundingPathForTarget($rfcId, $atpId));
     }
 
@@ -1218,14 +1266,15 @@ class ReceivingReportController extends Controller
         ?int $atpId,
         array $validated,
         array $orFile,
-        ?object $existingRr = null
+        ?object $existingRr = null,
+        ?int $pettyCashId = null
     ): void {
         if ($isDraft) {
             return;
         }
 
         $messages = [];
-        $isCashAdvance = $this->requiresOfficialReceipt($rfcId, $atpId);
+        $isCashAdvance = $this->requiresOfficialReceipt($rfcId, $atpId, $pettyCashId);
 
         if ($isCashAdvance) {
             if (Schema::hasColumn('receiving_reports_table', 'receiving_report_or_number')
@@ -1253,7 +1302,7 @@ class ReceivingReportController extends Controller
         }
     }
 
-    private function resolveOrMoneyFields(array $validated, ?int $rfcId): array
+    private function resolveOrMoneyFields(array $validated, ?int $rfcId, ?int $pettyCashId = null): array
     {
         $orAmount = isset($validated['receiving_report_or_amount']) && $validated['receiving_report_or_amount'] !== ''
             ? round((float) $validated['receiving_report_or_amount'], 2)
@@ -1269,6 +1318,16 @@ class ReceivingReportController extends Controller
                 ->value('request_check_amount_figures');
             if ($fromRfc !== null) {
                 $checkAmount = round((float) $fromRfc, 2);
+            }
+        } elseif ($checkAmount === null && $pettyCashId && Schema::hasTable('petty_cash_requests_table')) {
+            $pcRow = DB::table('petty_cash_requests_table')
+                ->where('petty_cash_id', $pettyCashId)
+                ->first(['petty_cash_released_amount', 'petty_cash_total_amount']);
+            if ($pcRow) {
+                $rawAmt = $pcRow->petty_cash_released_amount ?? $pcRow->petty_cash_total_amount;
+                if ($rawAmt !== null) {
+                    $checkAmount = round((float) $rawAmt, 2);
+                }
             }
         }
 
@@ -2025,14 +2084,31 @@ class ReceivingReportController extends Controller
             );
         }
 
-        return $query->select(
+        $select = [
             'receiving_reports_table.*',
             'request_check_table.request_check_form_number',
             'request_check_table.request_check_payee',
             'request_check_table.request_check_funding_type',
             'authority_to_purchase_table.authority_purchase_form_number',
-            'authority_to_purchase_table.authority_purchase_payment_path'
-        );
+            'authority_to_purchase_table.authority_purchase_payment_path',
+        ];
+
+        if (PettyCashWorkflowSync::rrSupportsPettyCash()) {
+            $query->leftJoin(
+                'petty_cash_requests_table',
+                'receiving_reports_table.receiving_report_petty_cash_id',
+                '=',
+                'petty_cash_requests_table.petty_cash_id'
+            );
+            $select[] = 'petty_cash_requests_table.petty_cash_form_number';
+            $select[] = 'petty_cash_requests_table.petty_cash_type';
+            $select[] = 'petty_cash_requests_table.petty_cash_total_amount';
+            $select[] = 'petty_cash_requests_table.petty_cash_released_amount';
+            $select[] = 'petty_cash_requests_table.petty_cash_purpose';
+            $select[] = 'petty_cash_requests_table.petty_cash_or_number';
+        }
+
+        return $query->select($select);
     }
 
     private function rrHasAtpColumn(): bool
@@ -2120,78 +2196,137 @@ class ReceivingReportController extends Controller
             ->limit(300)
             ->get();
 
-        if ($rfcs->isEmpty()) {
-            return collect();
-        }
-
-        $primaryByRfc = $rfcs->mapWithKeys(fn ($rfc) => [
-            (int) $rfc->request_check_id => (int) ($rfc->request_check_authority_purchase_id ?? 0) ?: null,
-        ])->all();
-        $linkMap = RfcAtpLinks::atpIdsForMany($primaryByRfc);
-        $atpIds = collect($linkMap)->flatten()->unique()->values();
-        if ($atpIds->isEmpty()) {
-            return collect();
-        }
-
-        $atps = DB::table('authority_to_purchase_table')
-            ->leftJoin('suppliers_table', 'authority_to_purchase_table.authority_purchase_supplier_id', '=', 'suppliers_table.supplier_id')
-            ->leftJoin('physical_suppliers_table', 'suppliers_table.supplier_id', '=', 'physical_suppliers_table.supplier_id')
-            ->leftJoin('online_suppliers_table', 'suppliers_table.supplier_id', '=', 'online_suppliers_table.supplier_id')
-            ->whereIn('authority_to_purchase_table.authority_purchase_id', $atpIds)
-            ->select(
-                'authority_to_purchase_table.authority_purchase_id',
-                'authority_to_purchase_table.authority_purchase_form_number',
-                'authority_to_purchase_table.authority_purchase_payment_path',
-                'authority_to_purchase_table.authority_purchase_supplier_id',
-                'authority_to_purchase_table.authority_purchase_ris_id',
-                'physical_suppliers_table.company_name',
-                'physical_suppliers_table.company_address',
-                'online_suppliers_table.shop_name',
-                'suppliers_table.supplier_store_type'
-            )
-            ->get()
-            ->keyBy('authority_purchase_id');
-
-        $taken = [];
-        $activeRrs = DB::table('receiving_reports_table')
-            ->whereIn('receiving_report_request_check_id', $rfcs->pluck('request_check_id'))
-            ->where(function ($inner) {
-                $inner->whereIn('receiving_report_status', ['Completed', 'Accepted', 'Delivered'])
-                    ->orWhere(function ($q) {
-                        $q->whereIn('receiving_report_status', self::TAKEN_STATUSES)
-                            ->where(function ($arch) {
-                                $arch->whereNull('receiving_report_is_archived')
-                                    ->orWhere('receiving_report_is_archived', 0);
-                            });
-                    });
-            })
-            ->get($this->rrHasAtpColumn()
-                ? ['receiving_report_request_check_id', 'receiving_report_atp_id']
-                : ['receiving_report_request_check_id']);
-        foreach ($activeRrs as $row) {
-            $rfcId = (int) $row->receiving_report_request_check_id;
-            $atpId = (int) ($row->receiving_report_atp_id ?? 0) ?: (int) ($primaryByRfc[$rfcId] ?? 0);
-            $taken[$rfcId.':'.$atpId] = true;
-        }
-
         $targets = collect();
-        foreach ($rfcs as $rfc) {
-            $rfcAtpIds = $linkMap[(int) $rfc->request_check_id] ?? [];
-            foreach ($rfcAtpIds as $atpId) {
-                $key = $rfc->request_check_id.':'.$atpId;
-                $atp = $atps->get($atpId);
-                if (isset($taken[$key]) || !$atp) {
-                    continue;
+
+        if ($rfcs->isNotEmpty()) {
+            $primaryByRfc = $rfcs->mapWithKeys(fn ($rfc) => [
+                (int) $rfc->request_check_id => (int) ($rfc->request_check_authority_purchase_id ?? 0) ?: null,
+            ])->all();
+            $linkMap = RfcAtpLinks::atpIdsForMany($primaryByRfc);
+            $atpIds = collect($linkMap)->flatten()->unique()->values();
+
+            if ($atpIds->isNotEmpty()) {
+                $atps = DB::table('authority_to_purchase_table')
+                    ->leftJoin('suppliers_table', 'authority_to_purchase_table.authority_purchase_supplier_id', '=', 'suppliers_table.supplier_id')
+                    ->leftJoin('physical_suppliers_table', 'suppliers_table.supplier_id', '=', 'physical_suppliers_table.supplier_id')
+                    ->leftJoin('online_suppliers_table', 'suppliers_table.supplier_id', '=', 'online_suppliers_table.supplier_id')
+                    ->whereIn('authority_to_purchase_table.authority_purchase_id', $atpIds)
+                    ->select(
+                        'authority_to_purchase_table.authority_purchase_id',
+                        'authority_to_purchase_table.authority_purchase_form_number',
+                        'authority_to_purchase_table.authority_purchase_payment_path',
+                        'authority_to_purchase_table.authority_purchase_supplier_id',
+                        'authority_to_purchase_table.authority_purchase_ris_id',
+                        'physical_suppliers_table.company_name',
+                        'physical_suppliers_table.company_address',
+                        'online_suppliers_table.shop_name',
+                        'suppliers_table.supplier_store_type'
+                    )
+                    ->get()
+                    ->keyBy('authority_purchase_id');
+
+                $taken = [];
+                $activeRrs = DB::table('receiving_reports_table')
+                    ->whereIn('receiving_report_request_check_id', $rfcs->pluck('request_check_id'))
+                    ->where(function ($inner) {
+                        $inner->whereIn('receiving_report_status', ['Completed', 'Accepted', 'Delivered'])
+                            ->orWhere(function ($q) {
+                                $q->whereIn('receiving_report_status', self::TAKEN_STATUSES)
+                                    ->where(function ($arch) {
+                                        $arch->whereNull('receiving_report_is_archived')
+                                            ->orWhere('receiving_report_is_archived', 0);
+                                    });
+                            });
+                    })
+                    ->get($this->rrHasAtpColumn()
+                        ? ['receiving_report_request_check_id', 'receiving_report_atp_id']
+                        : ['receiving_report_request_check_id']);
+                foreach ($activeRrs as $row) {
+                    $rfcId = (int) $row->receiving_report_request_check_id;
+                    $atpId = (int) ($row->receiving_report_atp_id ?? 0) ?: (int) ($primaryByRfc[$rfcId] ?? 0);
+                    $taken[$rfcId.':'.$atpId] = true;
                 }
-                $targets->push((object) array_merge((array) $atp, [
-                    'funding_key' => $key,
-                    'request_check_id' => (int) $rfc->request_check_id,
-                    'request_check_form_number' => $rfc->request_check_form_number,
-                    'request_check_payee' => $rfc->request_check_payee,
-                    'request_check_funding_type' => $rfc->request_check_funding_type,
-                    'request_check_amount_figures' => $rfc->request_check_amount_figures ?? null,
-                    'is_multi_atp' => count($rfcAtpIds) > 1,
-                ]));
+
+                foreach ($rfcs as $rfc) {
+                    $rfcAtpIds = $linkMap[(int) $rfc->request_check_id] ?? [];
+                    foreach ($rfcAtpIds as $atpId) {
+                        $key = $rfc->request_check_id.':'.$atpId;
+                        $atp = $atps->get($atpId);
+                        if (isset($taken[$key]) || !$atp) {
+                            continue;
+                        }
+                        $targets->push((object) array_merge((array) $atp, [
+                            'funding_key' => $key,
+                            'petty_cash_id' => null,
+                            'request_check_id' => (int) $rfc->request_check_id,
+                            'request_check_form_number' => $rfc->request_check_form_number,
+                            'request_check_payee' => $rfc->request_check_payee,
+                            'request_check_funding_type' => $rfc->request_check_funding_type,
+                            'request_check_amount_figures' => $rfc->request_check_amount_figures ?? null,
+                            'is_multi_atp' => count($rfcAtpIds) > 1,
+                        ]));
+                    }
+                }
+            }
+        }
+
+        // Also include Released Petty Cash / Reimbursement requests awaiting a Receiving Report
+        if (PettyCashWorkflowSync::rrSupportsPettyCash()) {
+            $pcQuery = DB::table('petty_cash_requests_table')
+                ->where('petty_cash_status', 'Released')
+                ->where('petty_cash_is_archived', 0);
+
+            if (PurchaserDocumentAccess::isProcurementActor()) {
+                $pcQuery->where('petty_cash_requested_by', (int) auth()->id());
+            }
+
+            $releasedPcs = $pcQuery->orderByDesc('petty_cash_id')->limit(200)->get();
+            if ($releasedPcs->isNotEmpty()) {
+                $takenPcIds = DB::table('receiving_reports_table')
+                    ->whereIn('receiving_report_petty_cash_id', $releasedPcs->pluck('petty_cash_id'))
+                    ->where(function ($inner) {
+                        $inner->whereIn('receiving_report_status', ['Completed', 'Accepted', 'Delivered'])
+                            ->orWhere(function ($q) {
+                                $q->whereIn('receiving_report_status', self::TAKEN_STATUSES)
+                                    ->where(function ($arch) {
+                                        $arch->whereNull('receiving_report_is_archived')
+                                            ->orWhere('receiving_report_is_archived', 0);
+                                    });
+                            });
+                    })
+                    ->pluck('receiving_report_petty_cash_id')
+                    ->map(fn ($v) => (int) $v)
+                    ->flip()
+                    ->all();
+
+                foreach ($releasedPcs as $pc) {
+                    $pcId = (int) $pc->petty_cash_id;
+                    if (isset($takenPcIds[$pcId])) {
+                        continue;
+                    }
+                    $targets->push((object) [
+                        'funding_key' => 'pc:'.$pcId,
+                        'petty_cash_id' => $pcId,
+                        'petty_cash_type' => $pc->petty_cash_type,
+                        'petty_cash_purpose' => $pc->petty_cash_purpose,
+                        'petty_cash_or_number' => $pc->petty_cash_or_number,
+                        'request_check_id' => null,
+                        'request_check_form_number' => $pc->petty_cash_form_number,
+                        'request_check_payee' => $pc->petty_cash_supplier_name ?: $pc->petty_cash_requested_by_name,
+                        'request_check_funding_type' => ProcurementPaymentPath::CASH_ADVANCE,
+                        'request_check_amount_figures' => $pc->petty_cash_released_amount ?? $pc->petty_cash_total_amount,
+                        'authority_purchase_id' => null,
+                        'authority_purchase_form_number' => PettyCashWorkflowSync::labelForType($pc->petty_cash_type),
+                        'authority_purchase_payment_path' => ProcurementPaymentPath::CASH_ADVANCE,
+                        'authority_purchase_supplier_id' => null,
+                        'authority_purchase_ris_id' => null,
+                        'company_name' => null,
+                        'company_address' => '',
+                        'shop_name' => null,
+                        'supplier_store_type' => null,
+                        'is_multi_atp' => false,
+                    ]);
+                }
             }
         }
 
@@ -2199,28 +2334,36 @@ class ReceivingReportController extends Controller
     }
 
     /**
-     * @return array{0: ?int, 1: ?int} [rfcId, atpId]
+     * @return array{0: ?int, 1: ?int, 2: ?int} [rfcId, atpId, pettyCashId]
      */
     private function resolveRrTarget(array $validated, ?object $rr = null): array
     {
         $key = trim((string) ($validated['receiving_report_funding_key'] ?? ''));
+        if (preg_match('/^pc:(\d+)$/', $key, $m)) {
+            return [null, null, (int) $m[1]];
+        }
         if (preg_match('/^(\d+):(\d+)$/', $key, $m)) {
-            return [(int) $m[1], (int) $m[2]];
+            return [(int) $m[1], (int) $m[2], null];
+        }
+
+        $pcId = (int) ($validated['receiving_report_petty_cash_id'] ?? ($rr->receiving_report_petty_cash_id ?? 0));
+        if ($pcId > 0) {
+            return [null, null, $pcId];
         }
 
         $rfcId = (int) ($validated['receiving_report_request_check_id'] ?? ($rr->receiving_report_request_check_id ?? 0));
         if ($rfcId < 1) {
-            return [null, null];
+            return [null, null, null];
         }
 
         if ($rr && (int) $rr->receiving_report_request_check_id === $rfcId && !empty($rr->receiving_report_atp_id)) {
-            return [$rfcId, (int) $rr->receiving_report_atp_id];
+            return [$rfcId, (int) $rr->receiving_report_atp_id, null];
         }
 
         $primary = DB::table('request_check_table')->where('request_check_id', $rfcId)->value('request_check_authority_purchase_id');
         $atpIds = RfcAtpLinks::atpIdsFor($rfcId, $primary ? (int) $primary : null);
 
-        return [$rfcId, count($atpIds) === 1 ? $atpIds[0] : null];
+        return [$rfcId, count($atpIds) === 1 ? $atpIds[0] : null, null];
     }
 
     private function buildRfcPrefill($eligibleRfcs): array
@@ -2320,7 +2463,58 @@ class ReceivingReportController extends Controller
                 });
         }
 
+        $pcIds = collect($eligibleRfcs)->pluck('petty_cash_id')->filter()->values();
+        $pcItemsByPc = ($pcIds->isNotEmpty() && Schema::hasTable('petty_cash_request_items_table'))
+            ? DB::table('petty_cash_request_items_table')
+                ->whereIn('petty_cash_id', $pcIds->all())
+                ->orderBy('petty_cash_item_id')
+                ->get()
+                ->groupBy('petty_cash_id')
+            : collect();
+
         foreach ($eligibleRfcs as $rfc) {
+            if (! empty($rfc->petty_cash_id)) {
+                $pcId = (int) $rfc->petty_cash_id;
+                $from = trim((string) ($rfc->request_check_payee ?? 'Petty Cash Vendor'));
+                $rows = [];
+                foreach (($pcItemsByPc->get($pcId, collect()))->take(50) as $pcItem) {
+                    $rows[] = [
+                        'quantity' => (int) ($pcItem->quantity ?? 1),
+                        'ordered_qty' => (int) ($pcItem->quantity ?? 1),
+                        'condition' => 'ok',
+                        'condition_remarks' => '',
+                        'serial_number' => '',
+                        'brand' => '',
+                        'unit' => (string) ($pcItem->unit ?? 'pcs'),
+                        'article' => (string) ($pcItem->item_name ?? ''),
+                        'unit_price' => (float) ($pcItem->unit_cost ?? 0),
+                        'equipment_id' => null,
+                        'supplier_id' => null,
+                        'supplier_name' => $from,
+                    ];
+                }
+                $prefill[(string) $rfc->funding_key] = [
+                    'request_no' => null,
+                    'request_url' => null,
+                    'received_from' => $from,
+                    'address' => '',
+                    'payment_path' => ProcurementPaymentPath::CASH_ADVANCE,
+                    'payment_label' => PettyCashWorkflowSync::labelForType($rfc->petty_cash_type ?? null),
+                    'check_amount' => isset($rfc->request_check_amount_figures)
+                        ? (float) $rfc->request_check_amount_figures
+                        : null,
+                    'or_number' => (string) ($rfc->petty_cash_or_number ?? ''),
+                    'is_petty_cash' => true,
+                    'petty_cash_id' => $pcId,
+                    'items' => $rows,
+                    'references' => [[
+                        'label' => (string) ($rfc->request_check_form_number ?: ('PCV #'.$pcId)),
+                        'url' => '/purchaser/petty-cash?view_pc='.$pcId,
+                    ]],
+                ];
+                continue;
+            }
+
             $from = $rfc->supplier_store_type === 'Physical Store'
                 ? ($rfc->company_name ?? $rfc->request_check_payee)
                 : ($rfc->shop_name ?? $rfc->request_check_payee);
@@ -2451,11 +2645,32 @@ class ReceivingReportController extends Controller
         return $summary;
     }
 
-    private function rrEligibilityError($rfcId, $atpId, $ignoreId, bool $required): ?string
+    private function rrEligibilityError($rfcId, $atpId, $ignoreId, bool $required, $pettyCashId = null): ?string
     {
+        if ($pettyCashId) {
+            if (! PettyCashWorkflowSync::rrSupportsPettyCash()) {
+                return 'Petty Cash Receiving Reports are not enabled yet.';
+            }
+
+            $pc = DB::table('petty_cash_requests_table')->where('petty_cash_id', (int) $pettyCashId)->first();
+            if (! $pc || ! empty($pc->petty_cash_is_archived)) {
+                return 'Selected Petty Cash request was not found.';
+            }
+
+            if ($pc->petty_cash_status !== 'Released') {
+                return 'Petty Cash funds must be released by the Petty Cash Officer before creating a Receiving Report.';
+            }
+
+            if ($this->hasBlockingPettyCashRr((int) $pettyCashId, $ignoreId)) {
+                return 'A Receiving Report already exists for this Petty Cash request.';
+            }
+
+            return null;
+        }
+
         if (!$rfcId) {
             return $required
-                ? 'Select an approved Request for Check with released funds before creating a Receiving Report.'
+                ? 'Select an approved Request for Check or Released Petty Cash request before creating a Receiving Report.'
                 : null;
         }
 
@@ -2491,6 +2706,32 @@ class ReceivingReportController extends Controller
             ->where('receiving_report_id', $rrId)
             ->where('receiving_report_item_quantity', '>=', 1)
             ->exists();
+    }
+
+    private function hasBlockingPettyCashRr(int $pettyCashId, $ignoreId = null): bool
+    {
+        if ($pettyCashId < 1 || ! PettyCashWorkflowSync::rrSupportsPettyCash()) {
+            return false;
+        }
+
+        $query = DB::table('receiving_reports_table')
+            ->where('receiving_report_petty_cash_id', $pettyCashId)
+            ->where(function ($outer) {
+                $outer->whereIn('receiving_report_status', ['Completed', 'Accepted', 'Delivered'])
+                    ->orWhere(function ($q) {
+                        $q->whereIn('receiving_report_status', self::TAKEN_STATUSES)
+                            ->where(function ($arch) {
+                                $arch->whereNull('receiving_report_is_archived')
+                                    ->orWhere('receiving_report_is_archived', 0);
+                            });
+                    });
+            });
+
+        if ($ignoreId) {
+            $query->where('receiving_report_id', '!=', $ignoreId);
+        }
+
+        return $query->exists();
     }
 
     private function hasBlockingRr($rfcId, $atpId = null, $ignoreId = null): bool
