@@ -105,10 +105,16 @@
 
     <div class="min-w-0">
         <div class="flex min-w-0 max-w-[240px] items-center gap-1.5">
+            @php
+                $primaryEqId = (int) ($primary->borrowing_equipment_id ?? $primary->equipment_id ?? 0);
+                $primaryHref = $primaryEqId > 0
+                    ? \App\Support\AdminPortal::route('operations.equipment.show', ['id' => $primaryEqId])
+                    : route('admin.borrowing.index', ['record' => (int) ($primary->borrowing_record_id ?? 0)]);
+            @endphp
             <a
-                href="{{ route('admin.borrowing.index', ['record' => (int) ($primary->borrowing_record_id ?? 0)]) }}"
+                href="{{ $primaryHref }}"
                 class="truncate text-sm font-semibold text-slate-800 hover:text-[#0025cc] hover:underline"
-                title="{{ $primaryName }}"
+                title="View {{ $primaryName }} equipment details"
             >{{ $primaryName }}</a>
 
             @if ($moreCount > 0)
@@ -143,9 +149,13 @@
                                 $itemTag = trim((string) ($item->equipment_asset_tag ?? ''));
                                 $itemStatus = (string) ($item->borrowing_status ?? '');
                                 $itemId = (int) ($item->borrowing_record_id ?? 0);
+                                $itemEqId = (int) ($item->borrowing_equipment_id ?? $item->equipment_id ?? 0);
+                                $itemHref = $itemEqId > 0
+                                    ? \App\Support\AdminPortal::route('operations.equipment.show', ['id' => $itemEqId])
+                                    : route('admin.borrowing.index', ['record' => $itemId]);
                             @endphp
                             <a
-                                href="{{ route('admin.borrowing.index', ['record' => $itemId]) }}"
+                                href="{{ $itemHref }}"
                                 class="flex items-center justify-between gap-3 px-3 py-1.5 transition hover:bg-slate-50"
                             >
                                 <span class="min-w-0">
