@@ -772,7 +772,7 @@
             x-show="officerLiqModalOpen && active"
             x-transition.opacity
             data-no-backdrop-close
-            @keydown.escape.window="if (officerLiqSubmitConfirmOpen) { officerLiqSubmitConfirmOpen = false; } else if (officerLiqCloseConfirmOpen) { officerLiqCloseConfirmOpen = false; } else if (officerLiqModalOpen) { requestCloseOfficerLiq(); }"
+            @keydown.escape.window="if (officerLiqPreviewOpen) { officerLiqPreviewOpen = false; } else if (officerLiqSubmitConfirmOpen) { officerLiqSubmitConfirmOpen = false; } else if (officerLiqCloseConfirmOpen) { officerLiqCloseConfirmOpen = false; } else if (officerLiqModalOpen) { requestCloseOfficerLiq(); }"
             @click.self="requestCloseOfficerLiq()"
             class="fixed inset-0 z-[110] flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[1px]"
         >
@@ -806,27 +806,36 @@
                     class="flex min-h-0 flex-1 flex-col"
                 >
                     @csrf
+                    <input type="hidden" name="submitted_by_signature" :value="defaultSignature">
                     <div class="flex-1 space-y-4 overflow-y-auto px-6 py-4 text-xs" x-show="active">
-                        {{-- Compact 4-column Summary Strip --}}
-                        <div class="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                            <div class="rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2.5">
-                                <div class="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Receiving Report</div>
-                                <div class="mt-0.5 truncate text-xs font-semibold text-slate-900" x-text="active.rr_form_number || '—'"></div>
-                                <div class="text-[10px] font-medium text-blue-700" x-text="active.rr_status === 'Completed' || active.rr_status === 'Accepted' ? 'Verified' : (active.rr_status || '')"></div>
+                        {{-- Receipt-style Summary --}}
+                        <div class="rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-3 text-xs">
+                            <div class="flex items-center justify-between gap-3 pb-2 border-b border-dashed border-slate-300/80">
+                                <span class="text-slate-500">Receiving Report</span>
+                                <span class="flex items-center gap-1.5 font-semibold text-slate-900">
+                                    <span class="font-mono" x-text="active.rr_form_number || '—'"></span>
+                                    <span
+                                        x-show="active.rr_status"
+                                        class="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-700"
+                                        x-text="active.rr_status === 'Completed' || active.rr_status === 'Accepted' ? 'Verified' : (active.rr_status || '')"
+                                    ></span>
+                                </span>
                             </div>
-                            <div class="rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2.5">
-                                <div class="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Released</div>
-                                <div class="mt-0.5 text-sm font-bold tabular-nums text-slate-900">₱<span x-text="officerLiqReleased().toLocaleString('en-PH', {minimumFractionDigits:2, maximumFractionDigits:2})"></span></div>
-                            </div>
-                            <div class="rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2.5">
-                                <div class="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Actual Spent</div>
-                                <div class="mt-0.5 text-sm font-bold tabular-nums text-[#0025cc]">₱<span x-text="officerLiqSpent().toLocaleString('en-PH', {minimumFractionDigits:2, maximumFractionDigits:2})"></span></div>
-                            </div>
-                            <div class="rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2.5">
-                                <div class="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Change Returned</div>
-                                <div class="mt-0.5 text-sm font-bold tabular-nums" :class="officerLiqChange() > 0 ? 'text-amber-700' : 'text-emerald-700'">
-                                    ₱<span x-text="officerLiqChange().toLocaleString('en-PH', {minimumFractionDigits:2, maximumFractionDigits:2})"></span>
+                            <div class="space-y-1.5 py-2 border-b border-dashed border-slate-300/80">
+                                <div class="flex items-center justify-between gap-3">
+                                    <span class="text-slate-500">Released Amount</span>
+                                    <span class="font-semibold tabular-nums text-slate-900">₱<span x-text="officerLiqReleased().toLocaleString('en-PH', {minimumFractionDigits:2, maximumFractionDigits:2})"></span></span>
                                 </div>
+                                <div class="flex items-center justify-between gap-3">
+                                    <span class="text-slate-500">Actual Spent</span>
+                                    <span class="font-semibold tabular-nums text-[#0025cc]">₱<span x-text="officerLiqSpent().toLocaleString('en-PH', {minimumFractionDigits:2, maximumFractionDigits:2})"></span></span>
+                                </div>
+                            </div>
+                            <div class="flex items-center justify-between gap-3 pt-2">
+                                <span class="font-semibold text-slate-700">Change Returned</span>
+                                <span class="text-sm font-bold tabular-nums" :class="officerLiqChange() > 0 ? 'text-amber-700' : 'text-emerald-700'">
+                                    ₱<span x-text="officerLiqChange().toLocaleString('en-PH', {minimumFractionDigits:2, maximumFractionDigits:2})"></span>
+                                </span>
                             </div>
                         </div>
 
@@ -987,6 +996,35 @@
                             </template>
                         </div>
 
+                        <details class="rounded-xl border border-slate-200 bg-slate-50/50">
+                            <summary class="flex cursor-pointer list-none items-center justify-between px-3.5 py-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50">
+                                <span>Additional Report Details <span class="font-normal text-slate-400">(optional: Expense Account, Activity End Date)</span></span>
+                                <span class="text-[11px] font-semibold text-[#0025cc]">Edit</span>
+                            </summary>
+                            <div class="grid grid-cols-1 gap-3 border-t border-slate-200/70 p-3.5 sm:grid-cols-2">
+                                <div>
+                                    <label class="mb-1 block text-xs font-medium text-slate-700">Charge to Expense / Refundable Account</label>
+                                    <input
+                                        type="text"
+                                        name="charge_to_account"
+                                        x-model="officerLiqChargeTo"
+                                        maxlength="120"
+                                        placeholder="e.g. Office Supplies / AVE Maintenance"
+                                        class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 focus:border-[#0025cc] focus:outline-none"
+                                    >
+                                </div>
+                                <div>
+                                    <label class="mb-1 block text-xs font-medium text-slate-700">Date of Activity End</label>
+                                    <input
+                                        type="date"
+                                        name="activity_end_date"
+                                        x-model="officerLiqActivityEnd"
+                                        class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 focus:border-[#0025cc] focus:outline-none"
+                                    >
+                                </div>
+                            </div>
+                        </details>
+
                         <div>
                             <label class="mb-1 block text-xs font-medium text-slate-700">Liquidation Remarks <span class="text-slate-400">(optional)</span></label>
                             <textarea
@@ -1001,18 +1039,65 @@
                         <p x-show="officerLiqError" x-cloak x-text="officerLiqError" class="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700"></p>
                     </div>
 
-                    <div class="flex shrink-0 items-center justify-end gap-2 border-t border-slate-100 bg-slate-50/70 px-6 py-3.5">
-                        <button type="button" @click="requestCloseOfficerLiq()" class="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">Cancel</button>
+                    <div class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-slate-50/70 px-6 py-3.5">
                         <button
                             type="button"
-                            @click="openOfficerLiqSubmitConfirm()"
-                            :disabled="officerLiqSpent() <= 0 || officerLiqSpent() > officerLiqReleased()"
-                            class="rounded-xl bg-emerald-600 px-5 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-40"
+                            @click="officerLiqPreviewOpen = true; $nextTick(() => window.lucide && window.lucide.createIcons())"
+                            class="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50/80 px-3.5 py-2 text-xs font-semibold text-[#0025cc] transition hover:bg-blue-100"
                         >
-                            Submit Liquidation to Accounting
+                            <i data-lucide="file-search" class="h-3.5 w-3.5"></i>
+                            <span>Preview Liquidation Report</span>
                         </button>
+                        <div class="flex items-center gap-2">
+                            <button type="button" @click="requestCloseOfficerLiq()" class="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">Cancel</button>
+                            <button
+                                type="button"
+                                @click="openOfficerLiqSubmitConfirm()"
+                                :disabled="officerLiqSpent() <= 0 || officerLiqSpent() > officerLiqReleased()"
+                                class="rounded-xl bg-emerald-600 px-5 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-40"
+                            >
+                                Submit Liquidation to Accounting
+                            </button>
+                        </div>
                     </div>
                 </form>
+            </div>
+        </div>
+    </template>
+
+    {{-- LIVE OFFICIAL LIQUIDATION REPORT PAPER PREVIEW MODAL --}}
+    <template x-teleport="body">
+        <div
+            x-cloak
+            x-show="officerLiqPreviewOpen && active"
+            x-transition.opacity
+            @click.self="officerLiqPreviewOpen = false"
+            class="fixed inset-0 z-[125] flex items-start justify-center overflow-y-auto bg-slate-900/65 p-4 backdrop-blur-[1px]"
+        >
+            <div @click.stop class="my-auto flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+                <div class="flex shrink-0 items-center justify-between gap-3 border-b border-slate-200 px-6 py-4">
+                    <div>
+                        <h3 class="text-base font-semibold text-slate-900">Liquidation Report Preview</h3>
+                        <p class="mt-0.5 text-xs text-slate-500">Live preview generated from your form inputs · Official STI-College Ormoc format</p>
+                    </div>
+                    <button type="button" @click="officerLiqPreviewOpen = false" class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-50 hover:text-slate-900" aria-label="Close preview">
+                        <i data-lucide="x" class="h-4 w-4"></i>
+                    </button>
+                </div>
+                <div class="flex-1 overflow-y-auto bg-slate-100 p-4 md:p-6">
+                    @include('partials.liquidation-report-preview-paper', ['model' => 'officerLiqPreviewData()'])
+                </div>
+                <div class="flex shrink-0 items-center justify-end gap-2 border-t border-slate-200 bg-white px-6 py-3.5">
+                    <button type="button" @click="officerLiqPreviewOpen = false" class="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">Back to Form</button>
+                    <button
+                        type="button"
+                        @click="officerLiqPreviewOpen = false; openOfficerLiqSubmitConfirm()"
+                        :disabled="officerLiqSpent() <= 0 || officerLiqSpent() > officerLiqReleased()"
+                        class="rounded-xl bg-emerald-600 px-5 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                        Submit Liquidation to Accounting
+                    </button>
+                </div>
             </div>
         </div>
     </template>
@@ -1274,7 +1359,10 @@ function pettyCashOfficerPage(cfg) {
         officerLiqCosts: {},
         officerLiqOr: '',
         officerLiqChangeOr: '',
+        officerLiqChargeTo: '',
+        officerLiqActivityEnd: '',
         officerLiqNotes: '',
+        officerLiqPreviewOpen: false,
         officerLiqDirty: false,
         officerLiqCloseConfirmOpen: false,
         officerLiqSubmitConfirmOpen: false,
@@ -1311,7 +1399,10 @@ function pettyCashOfficerPage(cfg) {
             this.officerLiqCosts = costMap;
             this.officerLiqOr = rec.or_number || rec.rr_or_number || '';
             this.officerLiqChangeOr = rec.change_or_number || '';
+            this.officerLiqChargeTo = '';
+            this.officerLiqActivityEnd = '';
             this.officerLiqNotes = rec.liquidation_notes || '';
+            this.officerLiqPreviewOpen = false;
             this.officerLiqDirty = false;
             this.officerLiqCloseConfirmOpen = false;
             this.officerLiqSubmitConfirmOpen = false;
@@ -1319,6 +1410,57 @@ function pettyCashOfficerPage(cfg) {
             this.officerLiqError = '';
             this.officerLiqModalOpen = true;
             this.$nextTick(() => window.lucide && window.lucide.createIcons());
+        },
+
+        officerLiqPreviewData() {
+            const rec = this.active || {};
+            const released = this.officerLiqReleased();
+            const spent = this.officerLiqSpent();
+            const balance = this.officerLiqChange();
+            const today = new Date();
+            const fmtDate = (d) => {
+                if (!d) return '';
+                const dt = (d instanceof Date) ? d : new Date(String(d).includes('T') ? d : (d + 'T00:00:00'));
+                if (isNaN(dt.getTime())) return String(d);
+                const mm = String(dt.getMonth() + 1).padStart(2, '0');
+                const dd = String(dt.getDate()).padStart(2, '0');
+                return mm + '/' + dd + '/' + dt.getFullYear();
+            };
+            const relBase = rec.released_at ? new Date(rec.released_at) : today;
+            const dlBase = this.officerLiqActivityEnd ? new Date(this.officerLiqActivityEnd + 'T00:00:00') : relBase;
+            const dl = new Date(dlBase.getTime() + 15 * 86400000);
+            const items = (rec.items || []).map((it) => {
+                const qty = Number(it.quantity) || 1;
+                const cost = Number(this.officerLiqCosts[it.item_id]) || 0;
+                const sub = Math.round(qty * cost * 100) / 100;
+                return {
+                    particulars: qty + ' ' + (it.unit || 'pcs') + ' ' + (it.item_description || ''),
+                    amount: sub,
+                    actual_amount: sub,
+                    actual_total: sub,
+                    variance: 0,
+                    ref_no: this.officerLiqOr || '',
+                };
+            });
+            return {
+                employee_name: rec.requester_name || rec.payee_name || '',
+                cheque_number: rec.pc_form_number || '',
+                purpose: (rec.pc_form_number ? (rec.pc_form_number + ' — ') : '') + (rec.purpose || ''),
+                amount_advance: released,
+                date_released_fmt: fmtDate(relBase),
+                charge_to_account: this.officerLiqChargeTo || '',
+                activity_end_fmt: this.officerLiqActivityEnd ? fmtDate(this.officerLiqActivityEnd) : '',
+                deadline_fmt: fmtDate(dl),
+                date_submitted_fmt: fmtDate(today),
+                days_lapsed: Math.max(0, Math.floor((today - dl) / 86400000)),
+                other_income: 0,
+                items: items,
+                total_actual: spent,
+                balance: balance,
+                cash_returned_or_no: this.officerLiqChangeOr || '',
+                submitted_by_name: @js(auth()->user()->user_full_name ?? 'Petty Cash Officer'),
+                submitted_signature: this.defaultSignature || '',
+            };
         },
 
         requestCloseOfficerLiq() {

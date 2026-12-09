@@ -945,6 +945,9 @@ class PettyCashController extends Controller
             'item_unit_costs' => 'nullable|array',
             'item_unit_costs.*' => 'nullable|numeric|min:0|max:'.InputLimits::COST,
             'change_or_number' => 'nullable|string|max:60',
+            'charge_to_account' => 'nullable|string|max:120',
+            'activity_end_date' => 'nullable|date',
+            'submitted_by_signature' => 'nullable|string|max:2000000',
             'liquidation_notes' => 'nullable|string|max:'.InputLimits::NOTES,
             'receipt_files' => 'nullable|array|max:10',
             'receipt_files.*' => 'file|max:5120|mimes:jpg,jpeg,png,webp,pdf',
@@ -1010,13 +1013,16 @@ class PettyCashController extends Controller
 
         $changeReturned = round(max(0, $releasedAmount - $actualSpent), 2);
         $changeOrNo = trim((string) ($validated['change_or_number'] ?? '')) ?: null;
+        $chargeToAccount = trim((string) ($validated['charge_to_account'] ?? '')) ?: null;
+        $activityEndDate = trim((string) ($validated['activity_end_date'] ?? '')) ?: null;
+        $submittedSig = $this->cleanSignature($validated['submitted_by_signature'] ?? null);
         $notes = trim((string) ($validated['liquidation_notes'] ?? '')) ?: null;
         $now = now();
         $officerName = (string) (auth()->user()->user_full_name ?? 'Petty Cash Officer');
 
         $liqInfo = DB::transaction(function () use (
             $request, $record, $rr, $id, $updatedItemRows, $releasedAmount, $actualSpent, $changeReturned,
-            $orNumber, $changeOrNo, $notes, $now, $officerName
+            $orNumber, $changeOrNo, $chargeToAccount, $activityEndDate, $submittedSig, $notes, $now, $officerName
         ) {
             foreach ($updatedItemRows as $uRow) {
                 DB::table('petty_cash_request_items_table')
@@ -1045,6 +1051,11 @@ class PettyCashController extends Controller
                 ? \Carbon\Carbon::parse($record->petty_cash_released_at)->toDateString()
                 : $now->toDateString();
 
+            $deadlineDate = \Carbon\Carbon::parse($activityEndDate ?: $dateReleased)
+                ->addDays(\App\Support\LiquidationDeadline::DAYS)
+                ->toDateString();
+            $daysLapsed = \App\Support\LiquidationDeadline::daysLapsed($deadlineDate, $now->toDateString());
+
             $liqPayload = [
                 'liquidation_report_receiving_report_id' => (int) $rr->receiving_report_id,
                 'liquidation_report_employee_name' => (string) ($record->petty_cash_requested_by_name ?? 'Purchaser'),
@@ -1054,7 +1065,7 @@ class PettyCashController extends Controller
                 'liquidation_report_date_released' => $dateReleased,
                 'liquidation_report_date_submitted' => $now->toDateString(),
                 'liquidation_report_cash_returned_or_no' => $changeOrNo,
-                'liquidation_report_submitted_by_signature' => $officerName,
+                'liquidation_report_submitted_by_signature' => $submittedSig ?: $officerName,
                 'liquidation_report_submitted_by_date' => $now->toDateString(),
                 'liquidation_report_status' => 'Submitted',
                 'liquidation_report_review_stage' => 'accounting',
@@ -1066,6 +1077,18 @@ class PettyCashController extends Controller
                 'liquidation_report_is_archived' => 0,
                 'liquidation_report_updated_at' => $now,
             ];
+            if ($chargeToAccount !== null && Schema::hasColumn('liquidation_reports_table', 'liquidation_report_charge_to_account')) {
+                $liqPayload['liquidation_report_charge_to_account'] = $chargeToAccount;
+            }
+            if ($activityEndDate !== null && Schema::hasColumn('liquidation_reports_table', 'liquidation_report_activity_end_date')) {
+                $liqPayload['liquidation_report_activity_end_date'] = $activityEndDate;
+            }
+            if (Schema::hasColumn('liquidation_reports_table', 'liquidation_report_submission_deadline')) {
+                $liqPayload['liquidation_report_submission_deadline'] = $deadlineDate;
+            }
+            if (Schema::hasColumn('liquidation_reports_table', 'liquidation_report_days_lapse')) {
+                $liqPayload['liquidation_report_days_lapse'] = $daysLapsed;
+            }
             if (Schema::hasColumn('liquidation_reports_table', 'liquidation_report_form_number')) {
                 $liqPayload['liquidation_report_form_number'] = $formNo;
             }

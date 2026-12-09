@@ -27,6 +27,76 @@
         emptyOpen: false,
         modalFullscreen: false,
         selectedLiq: {{ !empty($viewLiqId) ? (int) $viewLiqId : 'null' }},
+        liqPreviewOpen: false,
+        liqPreview: {},
+        openLiqPreview(formEl) {
+            const form = formEl || this.$refs.createForm || document.getElementById('liqCreateForm');
+            if (!form) return;
+            const val = (name) => {
+                const el = form.querySelector('[name=' + name + ']');
+                return el ? String(el.value || '').trim() : '';
+            };
+            const num = (v) => {
+                const n = parseFloat(String(v || '').replace(/,/g, ''));
+                return Number.isFinite(n) ? n : 0;
+            };
+            const fmtD = (ymd) => {
+                if (!ymd) return '';
+                const p = String(ymd).split('-');
+                return p.length === 3 ? (p[1] + '/' + p[2] + '/' + p[0]) : ymd;
+            };
+            const items = [];
+            let totalActual = 0;
+            let rowSumAdv = 0;
+            form.querySelectorAll('[data-doc-row]').forEach((tr) => {
+                const p = (tr.querySelector('input[name$=\'[particulars]\']')?.value || '').trim();
+                const aRaw = tr.querySelector('input[name$=\'[amount]\']')?.value || '';
+                const aaRaw = tr.querySelector('input[name$=\'[actual_amount]\']')?.value || '';
+                const atRaw = tr.querySelector('input[name$=\'[actual_total]\']')?.value || '';
+                const ref = (tr.querySelector('input[name$=\'[ref_no]\']')?.value || '').trim();
+                const a = num(aRaw);
+                const aa = num(aaRaw);
+                const at = atRaw !== '' ? num(atRaw) : aa;
+                if (!p && !a && !aa && !at && !ref) return;
+                rowSumAdv += a;
+                totalActual += at;
+                items.push({
+                    particulars: p,
+                    amount: aRaw !== '' ? a : '',
+                    actual_amount: aaRaw !== '' ? aa : '',
+                    actual_total: (atRaw !== '' || aaRaw !== '') ? at : '',
+                    variance: Math.round((a - at) * 100) / 100,
+                    ref_no: ref,
+                });
+            });
+            const amtAdv = num(val('liquidation_report_amount_advance')) || rowSumAdv;
+            const otherInc = num(val('liquidation_report_other_income'));
+            const balance = Math.round((amtAdv + otherInc - totalActual) * 100) / 100;
+            const sigVal = val('liquidation_report_submitted_by_signature');
+            this.liqPreview = {
+                employee_name: val('liquidation_report_employee_name'),
+                cheque_number: val('liquidation_report_cheque_number'),
+                purpose: val('liquidation_report_purpose'),
+                amount_advance: amtAdv,
+                date_released_fmt: fmtD(val('liquidation_report_date_released')),
+                charge_to_account: val('liquidation_report_charge_to_account'),
+                activity_end_fmt: fmtD(val('liquidation_report_activity_end_date')),
+                deadline_fmt: fmtD(val('liquidation_report_submission_deadline')),
+                date_submitted_fmt: fmtD(val('liquidation_report_date_submitted')),
+                days_lapsed: val('liquidation_report_days_lapse'),
+                other_income: otherInc,
+                items: items,
+                total_actual: Math.round(totalActual * 100) / 100,
+                balance: balance,
+                cash_returned_or_no: val('liquidation_report_cash_returned_or_no'),
+                submitted_by_name: val('liquidation_report_submitted_by_name') || val('liquidation_report_employee_name'),
+                submitted_signature: sigVal.indexOf('data:image/') === 0 ? sigVal : '',
+            };
+            this.liqPreviewOpen = true;
+            this.$nextTick(() => {
+                if (window.lucide && window.lucide.createIcons) window.lucide.createIcons();
+            });
+        },
         rrPrefill: JSON.parse(document.getElementById('liq-rr-prefill').textContent || '{}'),
         selectedAccountingName() {
             const match = (this.accountingReviewers || []).find(r => String(r.id) === String(this.createSubmitReviewerId));
@@ -191,7 +261,7 @@
             });
         }
     "
-    @keydown.escape.window="if (document.getElementById('purConfirmOverlay')) return; if (createOpen) { guardClose('create'); } else if (editOpen) { guardClose('edit'); } else { closeAll(); }"
+    @keydown.escape.window="if (liqPreviewOpen) { liqPreviewOpen = false; return; } if (document.getElementById('purConfirmOverlay')) return; if (createOpen) { guardClose('create'); } else if (editOpen) { guardClose('edit'); } else { closeAll(); }"
     class="space-y-6"
 >
     <div class="flex flex-wrap items-center justify-between gap-3">
@@ -761,7 +831,7 @@
                                 </div>
                             </div>
                         @endif
-                        @include('partials.liquidation-report-paper', ['editable' => true, 'liq' => null, 'rows' => collect(), 'signKey' => 'liq-create'])
+                        @include('partials.liquidation-report-form', ['liq' => null, 'rows' => collect(), 'signKey' => 'liq-create'])
                         <div id="purSigSlot-liq-create" class="mx-auto mt-4 w-full max-w-[1095px]"></div>
                         @include('partials.multi-file-upload', [
                             'name' => 'attachments[]',
@@ -772,26 +842,36 @@
                             'subtitle' => 'Receipts, ORs, or proof of cash return (Images, PDF, Word, or Excel · Up to 10 files · Max 10 MB each).',
                         ])
                     </div>
-                    <div class="flex flex-wrap justify-end gap-2.5 border-t border-gray-100 bg-gray-50 px-5 py-4 md:px-6">
-                        <button type="button" @click="guardClose('create')" class="rounded-lg px-3 py-2 text-sm font-medium text-gray-600 transition hover:text-gray-950">
-                            Cancel
-                        </button>
-                        <button
-                            type="submit"
-                            onclick="this.form.save_action.value='draft'"
-                            class="inline-flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-[13px] font-semibold text-gray-700 transition hover:bg-gray-100"
-                        >
-                            <i data-lucide="bookmark" class="h-4 w-4"></i>
-                            {{ \App\Support\ProcurementDraftLabel::SAVE }}
-                        </button>
+                    <div class="flex flex-wrap items-center justify-between gap-2.5 border-t border-gray-100 bg-gray-50 px-5 py-4 md:px-6">
                         <button
                             type="button"
-                            @click="openCreateSubmitConfirm()"
-                            class="inline-flex items-center gap-2 rounded-lg bg-[#0025cc] px-4 py-2.5 text-[13px] font-semibold text-white shadow-sm transition hover:bg-blue-800"
+                            @click="openLiqPreview($refs.createForm)"
+                            class="inline-flex items-center gap-2 rounded-lg border border-blue-200 bg-blue-50/80 px-4 py-2.5 text-[13px] font-semibold text-[#0025cc] transition hover:bg-blue-100"
                         >
-                            <i data-lucide="send" class="h-4 w-4"></i>
-                            Submit for Verification
+                            <i data-lucide="file-search" class="h-4 w-4"></i>
+                            Preview Liquidation Report
                         </button>
+                        <div class="flex flex-wrap items-center gap-2.5">
+                            <button type="button" @click="guardClose('create')" class="rounded-lg px-3 py-2 text-sm font-medium text-gray-600 transition hover:text-gray-950">
+                                Cancel
+                            </button>
+                            <button
+                                type="submit"
+                                onclick="this.form.save_action.value='draft'"
+                                class="inline-flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-[13px] font-semibold text-gray-700 transition hover:bg-gray-100"
+                            >
+                                <i data-lucide="bookmark" class="h-4 w-4"></i>
+                                {{ \App\Support\ProcurementDraftLabel::SAVE }}
+                            </button>
+                            <button
+                                type="button"
+                                @click="openCreateSubmitConfirm()"
+                                class="inline-flex items-center gap-2 rounded-lg bg-[#0025cc] px-4 py-2.5 text-[13px] font-semibold text-white shadow-sm transition hover:bg-blue-800"
+                            >
+                                <i data-lucide="send" class="h-4 w-4"></i>
+                                Submit for Verification
+                            </button>
+                        </div>
                     </div>
                 </form>
             </div>
@@ -1082,7 +1162,7 @@
                                         ])
                                     </div>
                                 @endif
-                                @include('partials.liquidation-report-paper', ['editable' => true, 'liq' => $liq, 'rows' => $liqItems, 'signKey' => 'liq-'.$liq->liquidation_report_id])
+                                @include('partials.liquidation-report-form', ['liq' => $liq, 'rows' => $liqItems, 'signKey' => 'liq-'.$liq->liquidation_report_id])
                                 <div id="purSigSlot-liq-{{ $liq->liquidation_report_id }}" class="mx-auto mt-4 w-full max-w-[1095px]"></div>
                                 @include('partials.multi-file-upload', [
                                     'name' => 'attachments[]',
@@ -1106,6 +1186,14 @@
                                         Save your changes here (including signature), then use <strong>? ? Submit to Accounting</strong> in the list.
                                     @endif
                                 </p>
+                                <button
+                                    type="button"
+                                    @click="openLiqPreview($el.closest('form'))"
+                                    class="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/80 px-3.5 py-2 text-xs font-semibold text-[#0025cc] transition hover:bg-blue-100"
+                                >
+                                    <i data-lucide="file-search" class="h-3.5 w-3.5"></i>
+                                    Preview Liquidation Report
+                                </button>
                                 <button
                                     type="button"
                                     @click="guardClose('edit')"
@@ -1132,6 +1220,38 @@
     <div id="purDocSignatureDock" class="hidden" aria-hidden="true">
         @include('purchaser.partials.document-signature-panel', ['savedSignatures' => $savedSignatures ?? collect()])
     </div>
+
+    {{-- LIVE OFFICIAL LIQUIDATION REPORT PAPER PREVIEW MODAL --}}
+    <template x-teleport="body">
+        <div
+            x-cloak
+            x-show="liqPreviewOpen"
+            x-transition.opacity
+            @click.self="liqPreviewOpen = false"
+            class="fixed inset-0 z-[1200] flex items-start justify-center overflow-y-auto bg-slate-900/65 p-4 backdrop-blur-[1px]"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Liquidation Report Preview"
+        >
+            <div @click.stop class="my-auto flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+                <div class="flex shrink-0 items-center justify-between gap-3 border-b border-slate-200 px-6 py-4">
+                    <div>
+                        <h3 class="text-base font-semibold text-slate-900">Liquidation Report Preview</h3>
+                        <p class="mt-0.5 text-xs text-slate-500">Live preview generated from your form inputs · Official STI-College Ormoc format</p>
+                    </div>
+                    <button type="button" @click="liqPreviewOpen = false" class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-50 hover:text-slate-900" aria-label="Close preview">
+                        <i data-lucide="x" class="h-4 w-4"></i>
+                    </button>
+                </div>
+                <div class="flex-1 overflow-y-auto bg-slate-100 p-4 md:p-6">
+                    @include('partials.liquidation-report-preview-paper', ['model' => 'liqPreview'])
+                </div>
+                <div class="flex shrink-0 items-center justify-end gap-2 border-t border-slate-200 bg-white px-6 py-3.5">
+                    <button type="button" @click="liqPreviewOpen = false" class="rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">Back to Form</button>
+                </div>
+            </div>
+        </div>
+    </template>
 </div>
 <style>
 [x-cloak]{display:none!important}
