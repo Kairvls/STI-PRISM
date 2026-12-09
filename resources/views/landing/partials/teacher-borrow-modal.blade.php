@@ -50,14 +50,6 @@
                     </button>
                 </div>
                 <button type="button"
-                        id="tbSwitchToReportBtn"
-                        onclick="window.handoffBorrowToReport && window.handoffBorrowToReport()"
-                        class="hidden sm:inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 transition hover:border-[#0025cc]/30 hover:bg-blue-50/70 hover:text-[#0025cc]"
-                        title="Switch to Report Equipment without re-entering PIN">
-                    <i data-lucide="arrow-left-right" class="h-3.5 w-3.5"></i>
-                    <span>Report</span>
-                </button>
-                <button type="button"
                         onclick="requestCloseTeacherBorrowModal()"
                         class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-50 hover:text-slate-900"
                         aria-label="Close">
@@ -262,39 +254,8 @@
                     </div>
                 </div>
 
-                {{-- Notes & Event --}}
+                {{-- Purpose --}}
                 <div class="space-y-3 rounded-2xl bg-slate-50/80 p-4 ring-1 ring-slate-200/80">
-                    <div>
-                        <p class="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Notes &amp; event</p>
-                        <p class="mt-1 text-sm text-slate-600">Why the equipment is needed (optional event details).</p>
-                    </div>
-                    <div class="grid gap-3 sm:grid-cols-2">
-                        <div>
-                            <label for="teacherBorrowEventType" class="mb-1.5 block text-sm font-medium text-slate-700">
-                                Event type <span class="text-xs font-normal text-slate-400">(optional)</span>
-                            </label>
-                            <select
-                                id="teacherBorrowEventType"
-                                class="h-10 w-full rounded-xl border-0 bg-white px-3 text-sm text-slate-900 outline-none ring-1 ring-slate-200/90 transition focus-visible:ring-2 focus-visible:ring-[#0025cc]/40"
-                            >
-                                <option value="">None / General use</option>
-                            </select>
-                        </div>
-                        <div>
-                            <label for="teacherBorrowEventName" class="mb-1.5 block text-sm font-medium text-slate-700">
-                                Event name <span class="text-xs font-normal text-slate-400">(optional)</span>
-                            </label>
-                            <input
-                                type="text"
-                                id="teacherBorrowEventName"
-                                list="teacherBorrowEventNameList"
-                                maxlength="50"
-                                placeholder="e.g. IT Week, Department Seminar"
-                                class="h-10 w-full rounded-xl border-0 bg-white px-3 text-sm text-slate-900 outline-none ring-1 ring-slate-200/90 placeholder:text-slate-400 transition focus-visible:ring-2 focus-visible:ring-[#0025cc]/40"
-                            >
-                            <datalist id="teacherBorrowEventNameList"></datalist>
-                        </div>
-                    </div>
                     <div>
                         <label for="teacherBorrowPurpose" class="mb-1.5 block text-sm font-medium text-slate-700">
                             Purpose <span class="text-red-500" aria-hidden="true">*</span>
@@ -1006,7 +967,7 @@
             showText(pickerError, 'This item is not available right now.', true);
             return false;
         }
-        const existing = cart.find((line) => line.id === item.id);
+        const existing = cart.find((line) => Number(line.id) === Number(item.id));
         if (existing) {
             if (existing.quantity >= existing.available) {
                 showText(pickerError, 'All available units of ' + existing.name + ' (' + existing.available + ') are already added.', true);
@@ -1040,6 +1001,8 @@
         highlight = 0;
         closeResults();
         showText(cartError, '', false);
+        showText(pickerError, '', false);
+        showText(qrCardError, '', false);
         renderCart();
         return true;
     }
@@ -1072,7 +1035,7 @@
     }
 
     async function closeQrOverlay() {
-        qrBusy = false;
+        qrBusy = true;
         await stopQrScanner();
         if (qrOverlay) {
             qrOverlay.classList.add('hidden');
@@ -1086,6 +1049,34 @@
             qrStatus.textContent = 'Point your camera at the equipment QR label.';
         }
         refreshIcons();
+    }
+
+    function notifyQrAdded(eq) {
+        if (!window.Swal || !eq) return;
+        const name = String(eq.name || 'Equipment');
+        const sub = [eq.assetTag || eq.asset_tag, eq.room].filter(Boolean).join(' · ');
+        Swal.fire({
+            html: `
+                <div style="display:flex;align-items:center;gap:12px;text-align:left;padding:2px 0">
+                    <div style="flex-shrink:0;width:36px;height:36px;border-radius:10px;background:#ecfdf5;border:1px solid #a7f3d0;display:flex;align-items:center;justify-content:center;color:#059669">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                    </div>
+                    <div style="min-width:0;flex:1">
+                        <p style="margin:0;font-size:14px;font-weight:600;color:#0f172a;letter-spacing:-0.01em">Added via QR</p>
+                        <p style="margin:2px 0 0;font-size:12.5px;color:#475569;line-height:1.4;overflow:hidden;text-overflow:ellipsis">${escapeHtml(name)}${sub ? ' <span style="color:#94a3b8">·</span> ' + escapeHtml(sub) : ''}</p>
+                    </div>
+                </div>
+            `,
+            timer: 1800,
+            timerProgressBar: true,
+            showConfirmButton: false,
+            position: 'center',
+            width: 360,
+            padding: '16px 18px',
+            customClass: {
+                popup: '!rounded-2xl !shadow-2xl !border !border-slate-200/80',
+            },
+        });
     }
 
     async function openQrOverlay() {
@@ -1131,8 +1122,12 @@
                         }
                         const ok = addItem(data.equipment);
                         await closeQrOverlay();
-                        if (!ok) {
-                            showText(qrCardError, data.message || pickerError?.textContent || 'Could not add that item.', true);
+                        if (ok) {
+                            notifyQrAdded(data.equipment);
+                        } else {
+                            const msg = pickerError?.textContent || data.message || 'Could not add that item.';
+                            showText(pickerError, '', false);
+                            showText(qrCardError, msg, true);
                         }
                     } catch (err) {
                         qrBusy = false;
@@ -1208,8 +1203,12 @@
                 }
                 const ok = addItem(data.equipment);
                 await closeQrOverlay();
-                if (!ok) {
-                    showText(qrCardError, data.message || pickerError?.textContent || 'Could not add that item.', true);
+                if (ok) {
+                    notifyQrAdded(data.equipment);
+                } else {
+                    const msg = pickerError?.textContent || data.message || 'Could not add that item.';
+                    showText(pickerError, '', false);
+                    showText(qrCardError, msg, true);
                 }
             } catch (err) {
                 if (qrScanError) {
@@ -1274,9 +1273,9 @@
                         ${qtyControl}
                         <button type="button"
                             data-cart-remove="${index}"
-                            class="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-rose-700 transition hover:border-rose-200 hover:bg-rose-50 focus-visible:ring-2 focus-visible:ring-[#0025cc]/40"
+                            class="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border border-slate-200 bg-white text-rose-700 transition hover:border-rose-200 hover:bg-rose-50 focus-visible:ring-2 focus-visible:ring-[#0025cc]/40"
                             aria-label="Remove ${safeName}">
-                            <i data-lucide="trash-2" aria-hidden="true" class="h-4 w-4"></i>
+                            <i data-lucide="trash-2" aria-hidden="true" class="pointer-events-none h-4 w-4"></i>
                         </button>
                     </div>
                 </div>
@@ -1955,9 +1954,14 @@
         const removeBtn = e.target.closest('[data-cart-remove]');
         if (!removeBtn) return;
         const index = Number(removeBtn.getAttribute('data-cart-remove'));
+        if (Number.isNaN(index) || index < 0 || index >= cart.length) return;
         const removed = cart[index];
         cart.splice(index, 1);
+        showText(pickerError, '', false);
+        showText(qrCardError, '', false);
+        showText(cartError, '', false);
         renderCart();
+        renderResults();
         if (removed) {
             announce('Removed ' + removed.name + '.');
         }
@@ -2050,13 +2054,35 @@
         const overdueCount = Array.isArray(lastCaution?.overdue_items) ? lastCaution.overdue_items.length : 0;
         if (overdueCount > 0 && window.Swal) {
             const confirmRes = await Swal.fire({
-                icon: 'warning',
-                title: 'Unreturned Item',
-                text: 'You currently have ' + overdueCount + ' overdue item' + (overdueCount === 1 ? '' : 's') + ' on your account. Submit this new borrow request anyway?',
+                html: `
+                    <div style="text-align:left;padding:2px 0">
+                        <div style="display:flex;align-items:center;gap:11px;margin-bottom:10px">
+                            <div style="flex-shrink:0;width:36px;height:36px;border-radius:10px;background:#fffbeb;border:1px solid #fde68a;display:flex;align-items:center;justify-content:center;color:#d97706">
+                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+                            </div>
+                            <div>
+                                <p style="margin:0;font-size:15px;font-weight:700;color:#0f172a;letter-spacing:-0.01em">Unreturned equipment</p>
+                                <p style="margin:1px 0 0;font-size:12px;color:#b45309;font-weight:500">${overdueCount} overdue item${overdueCount === 1 ? '' : 's'} on your account</p>
+                            </div>
+                        </div>
+                        <p style="margin:0;font-size:13px;line-height:1.55;color:#475569">
+                            Please return overdue equipment promptly. Do you still want to submit this new borrow request?
+                        </p>
+                    </div>
+                `,
                 showCancelButton: true,
+                reverseButtons: true,
                 confirmButtonText: 'Submit anyway',
                 cancelButtonText: 'Cancel',
-                confirmButtonColor: '#0025cc',
+                buttonsStyling: false,
+                width: 400,
+                padding: '20px 22px',
+                customClass: {
+                    popup: '!rounded-2xl !shadow-2xl !border !border-slate-200/80',
+                    actions: '!w-full !justify-end !gap-2 !mt-4 !pt-3 !border-t !border-slate-100',
+                    confirmButton: 'rounded-xl bg-[#0025cc] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#001fa8] cursor-pointer',
+                    cancelButton: 'rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 hover:text-slate-900 cursor-pointer',
+                },
             });
             if (!confirmRes.isConfirmed) return;
         }

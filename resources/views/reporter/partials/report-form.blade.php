@@ -3641,16 +3641,6 @@
         </div>
         {{-- VERIFY --}}
         <form id="reporterGateForm" novalidate>
-            <div class="mb-4 inline-flex w-full rounded-xl bg-slate-100 p-1" role="tablist" aria-label="Choose flow">
-                <button type="button" id="gateFlowReportBtn" role="tab" aria-selected="true"
-                        class="flex-1 rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-slate-900 shadow-sm transition">
-                    Report equipment
-                </button>
-                <button type="button" id="gateFlowBorrowBtn" role="tab" aria-selected="false"
-                        class="flex-1 rounded-lg px-3 py-1.5 text-xs font-semibold text-slate-500 transition hover:text-slate-900">
-                    Borrow equipment
-                </button>
-            </div>
             <h2 class="rf-gate-title">Verify it's you</h2>
 
             <div class="mt-6">
@@ -3829,17 +3819,10 @@
                                     margin-top: 3px;
                                 "
                             >
-                                <div class="mt-1 flex flex-wrap items-center gap-3">
-                                    <button type="button" class="rf-tour-link" data-report-tour-start>
-                                        <i data-lucide="circle-help" class="h-3.5 w-3.5"></i>
-                                        How to report
-                                    </button>
-                                    <button type="button" onclick="window.handoffReportToBorrow && window.handoffReportToBorrow()"
-                                            class="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 transition hover:border-[#0025cc]/30 hover:bg-blue-50/70 hover:text-[#0025cc]">
-                                        <i data-lucide="arrow-left-right" class="h-3 w-3"></i>
-                                        Switch to Borrow
-                                    </button>
-                                </div>
+                                <button type="button" class="rf-tour-link" data-report-tour-start>
+                                    <i data-lucide="circle-help" class="h-3.5 w-3.5"></i>
+                                    How to report
+                                </button>
                             </p>
                         </div>
 
@@ -9734,38 +9717,6 @@ toggleRoomBtn.addEventListener('click', function () {
             setMessage(gateMessage, "Your session expired. Verify your PIN to continue with your saved items.", "warn");
             refreshIcons();
         };
-
-        // Sync in-gate Report <-> Borrow pill UI with window.__pinGateIntent
-        const gateFlowReportBtn = document.getElementById("gateFlowReportBtn");
-        const gateFlowBorrowBtn = document.getElementById("gateFlowBorrowBtn");
-        window.syncPinGateFlowUi = function () {
-            const isBorrow = (window.__pinGateIntent || "report") === "borrow";
-            if (gateFlowReportBtn) {
-                gateFlowReportBtn.setAttribute("aria-selected", isBorrow ? "false" : "true");
-                gateFlowReportBtn.className = isBorrow
-                    ? "flex-1 rounded-lg px-3 py-1.5 text-xs font-semibold text-slate-500 transition hover:text-slate-900"
-                    : "flex-1 rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-slate-900 shadow-sm transition";
-            }
-            if (gateFlowBorrowBtn) {
-                gateFlowBorrowBtn.setAttribute("aria-selected", isBorrow ? "true" : "false");
-                gateFlowBorrowBtn.className = isBorrow
-                    ? "flex-1 rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-slate-900 shadow-sm transition"
-                    : "flex-1 rounded-lg px-3 py-1.5 text-xs font-semibold text-slate-500 transition hover:text-slate-900";
-            }
-        };
-        if (gateFlowReportBtn) {
-            gateFlowReportBtn.addEventListener("click", function () {
-                window.__pinGateIntent = "report";
-                window.syncPinGateFlowUi();
-            });
-        }
-        if (gateFlowBorrowBtn) {
-            gateFlowBorrowBtn.addEventListener("click", function () {
-                window.__pinGateIntent = "borrow";
-                window.syncPinGateFlowUi();
-            });
-        }
-        window.syncPinGateFlowUi();
 
         // Cross-module handoff: verified Report -> Borrow without re-entering PIN
         window.handoffReportToBorrow = function () {
