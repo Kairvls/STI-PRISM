@@ -507,6 +507,16 @@ class AdminOperationsController extends Controller
                 ->sum('equipment_maintenance_repair_cost');
         }
 
+        $latestBorrowIncident = null;
+        if (Schema::hasTable('borrowing_records_table')) {
+            $latestBorrowIncident = DB::table('borrowing_records_table')
+                ->where('borrowing_equipment_id', $id)
+                ->whereIn('borrowing_return_condition', ['Damaged', 'Missing'])
+                ->orderByDesc('borrowing_actual_return_date')
+                ->orderByDesc('borrowing_record_id')
+                ->first();
+        }
+
         return view('admin.operations.equipment-show', [
             'equipment' => $equipment,
             'usefulLifeYears' => self::DEFAULT_USEFUL_LIFE_YEARS,
@@ -519,7 +529,166 @@ class AdminOperationsController extends Controller
             'propertyAssignment' => PropertyAssignments::current($id),
             'assignmentHistory' => PropertyAssignments::history($id),
             'equipmentBack' => EquipmentViewReturn::resolveForMonitor(request()),
+            'latestBorrowIncident' => $latestBorrowIncident,
         ]);
+    }
+
+    public function markEquipmentFound(int $id): RedirectResponse
+    {
+        $eq = DB::table('equipment_table')->where('equipment_id', $id)->first();
+        if (! $eq) {
+            return back()->with('error', 'Equipment not found.');
+        }
+        if (($eq->equipment_inventory_status ?? '') !== \App\Support\EquipmentInventoryStatuses::MISSING) {
+            return back()->with('error', 'Only Missing equipment can be marked as found.');
+        }
+
+        DB::table('equipment_table')
+            ->where('equipment_id', $id)
+            ->update([
+                'equipment_inventory_status' => \App\Support\EquipmentInventoryStatuses::ACTIVE,
+                'equipment_condition_status' => 'Good',
+            ]);
+
+        EquipmentConditionHistory::record(
+            $id,
+            $eq->equipment_condition_status ?? 'Missing',
+            'Good',
+            'manual_restore',
+            'Marked found and restored to Available by '.(auth()->user()?->user_full_name ?? 'Admin')
+        );
+
+        return back()->with('success', ($eq->equipment_name ?? 'Equipment').' marked as found and restored to Available.');
+    }
+
+    public function requestEquipmentReplacement(Request $request, int $id): RedirectResponse
+    {
+        $eq = DB::table('equipment_table')->where('equipment_id', $id)->first();
+        if (! $eq) {
+            return back()->with('error', 'Equipment not found.');
+        }
+
+        $status = (string) ($eq->equipment_inventory_status ?? '');
+        if (! in_array($status, [
+            \App\Support\EquipmentInventoryStatuses::MISSING,
+            \App\Support\EquipmentInventoryStatuses::UNDER_MAINTENANCE,
+        ], true)) {
+            return back()->with('error', 'Only Missing or Under Maintenance equipment can be sent for replacement here.');
+        }
+
+        $notes = trim((string) $request->input('notes', ''));
+        $incident = Schema::hasTable('borrowing_records_table')
+            ? DB::table('borrowing_records_table')
+                ->where('borrowing_equipment_id', $id)
+                ->whereIn('borrowing_return_condition', ['Damaged', 'Missing'])
+                ->orderByDesc('borrowing_actual_return_date')
+                ->orderByDesc('borrowing_record_id')
+                ->first()
+            : null;
+
+        $incidentContext = '';
+        if ($incident) {
+            $slip = trim((string) ($incident->borrowing_transaction_no ?? ('BRW-'.$incident->borrowing_record_id)));
+            $feeSt = (string) ($incident->borrowing_fee_status ?? 'Unpaid');
+            $feeOr = trim((string) ($incident->borrowing_fee_or_number ?? ''));
+            $incidentContext = 'Borrow slip '.$slip.' ('.($incident->borrowing_return_condition ?? $status).' · Borrower: '.($incident->borrowing_borrower_name ?? 'Unknown').' · Fine: '.$feeSt.($feeOr !== '' ? ' OR# '.$feeOr : '').').';
+        }
+
+        $fullNotes = trim(implode(' ', array_filter([
+            $status === \App\Support\EquipmentInventoryStatuses::MISSING ? 'Replacement requested for missing borrowed equipment.' : 'Replacement requested for damaged borrowed equipment.',
+            $incidentContext,
+            $notes,
+        ])));
+
+        DB::transaction(function () use ($eq, $id, $status, $fullNotes) {
+            $reportPayload = [
+                'report_equipment_id' => $id,
+                'report_room_id' => $eq->equipment_room_id ?? null,
+                'report_suggested_issue' => $status === \App\Support\EquipmentInventoryStatuses::MISSING ? 'Missing borrowed equipment' : 'Damaged borrowed equipment',
+                'report_problem_description' => $fullNotes,
+                'report_replacement_notes' => $fullNotes,
+                'report_urgency_level' => 'High',
+                'report_current_status' => 'For Replacement',
+                'report_submitted_at' => now(),
+            ];
+            if (Schema::hasColumn('reports_table', 'report_reporter_employee_id')) {
+                $reportPayload['report_reporter_employee_id'] = (string) (auth()->user()?->user_employee_id ?? 'ADMIN');
+            }
+            $reportPayload = collect($reportPayload)
+                ->filter(fn ($v, $k) => Schema::hasColumn('reports_table', (string) $k))
+                ->all();
+            $reportId = (int) DB::table('reports_table')->insertGetId($reportPayload);
+
+            $prPayload = [
+                'procurement_request_report_id' => $reportId,
+                'procurement_request_status' => 'Pending',
+                'procurement_request_created_by' => auth()->id(),
+                'procurement_request_created_at' => now(),
+                'procurement_request_is_archived' => 0,
+            ];
+            $prPayload = collect($prPayload)
+                ->filter(fn ($v, $k) => Schema::hasColumn('procurement_requests_table', (string) $k))
+                ->all();
+            $prId = (int) DB::table('procurement_requests_table')->insertGetId($prPayload);
+
+            DB::table('equipment_table')
+                ->where('equipment_id', $id)
+                ->update([
+                    'equipment_inventory_status' => \App\Support\EquipmentInventoryStatuses::FOR_REPLACEMENT,
+                ]);
+
+            \App\Support\WorkflowNotifier::toRole(
+                \App\Support\WorkflowNotifier::ROLE_PURCHASER,
+                'New Replacement Request',
+                ($eq->equipment_name ?? 'Equipment').' was sent to Replacement Requests. '.$fullNotes,
+                'replacement_request',
+                'PROCUREMENT_REQUEST',
+                $prId,
+                '/purchaser/replacement-requests'
+            );
+        });
+
+        return back()->with('success', ($eq->equipment_name ?? 'Equipment').' sent to Purchaser Replacement Requests.');
+    }
+
+    public function writeOffEquipment(Request $request, int $id): RedirectResponse
+    {
+        $eq = DB::table('equipment_table')->where('equipment_id', $id)->first();
+        if (! $eq) {
+            return back()->with('error', 'Equipment not found.');
+        }
+
+        $status = (string) ($eq->equipment_inventory_status ?? '');
+        if (! in_array($status, [
+            \App\Support\EquipmentInventoryStatuses::MISSING,
+            \App\Support\EquipmentInventoryStatuses::UNDER_MAINTENANCE,
+        ], true)) {
+            return back()->with('error', 'Only Missing or Under Maintenance equipment can be written off here.');
+        }
+
+        $reason = trim((string) $request->input('reason', ''));
+        $note = $reason !== ''
+            ? $reason
+            : ($status === \App\Support\EquipmentInventoryStatuses::MISSING
+                ? 'Written off (Missing — no replacement requested).'
+                : 'Written off (Damaged — no replacement requested).');
+
+        DB::table('equipment_table')
+            ->where('equipment_id', $id)
+            ->update([
+                'equipment_inventory_status' => \App\Support\EquipmentInventoryStatuses::DISPOSED,
+                'equipment_condition_status' => 'Disposed',
+            ]);
+
+        EquipmentConditionHistory::record(
+            $id,
+            $eq->equipment_condition_status ?? $status,
+            'Disposed',
+            'write_off',
+            $note
+        );
+
+        return back()->with('success', ($eq->equipment_name ?? 'Equipment').' written off as Disposed (no replacement request created).');
     }
 
     public function buildingLayout(): View

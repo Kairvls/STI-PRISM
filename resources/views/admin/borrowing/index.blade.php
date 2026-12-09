@@ -718,9 +718,29 @@
                                                     </span>
                                                 @endif
                                                 @if ($totalSlipFine > 0)
-                                                    <span class="inline-flex rounded-md bg-rose-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-rose-700 ring-1 ring-rose-200/70">
-                                                        Fine ₱{{ number_format($totalSlipFine, 2) }}
-                                                    </span>
+                                                    @php
+                                                        $feeRow = $slipItems->first(fn ($i) => !empty($i->borrowing_fee_status)) ?: $record;
+                                                        $feeStatus = (string) ($feeRow->borrowing_fee_status ?? 'Unpaid');
+                                                        $feeOrNo = trim((string) ($feeRow->borrowing_fee_or_number ?? ''));
+                                                    @endphp
+                                                    @if ($feeStatus === 'Paid')
+                                                        <span class="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-700 ring-1 ring-emerald-200/80" title="Settled under OR# {{ $feeOrNo }}">
+                                                            Paid · {{ $feeOrNo !== '' ? 'OR# '.$feeOrNo : '₱'.number_format($totalSlipFine, 2) }}
+                                                        </span>
+                                                    @elseif ($feeStatus === 'Waived')
+                                                        <span class="inline-flex rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 ring-1 ring-slate-200">
+                                                            Fee Waived
+                                                        </span>
+                                                    @else
+                                                        <button
+                                                            type="button"
+                                                            onclick="openSettleFeeModal({{ (int) $record->borrowing_record_id }}, @js($slipNo ?: ('#'.$record->borrowing_record_id)), @js($borrowerName), {{ json_encode(round((float) $totalSlipFine, 2)) }})"
+                                                            class="inline-flex items-center gap-1 rounded-md bg-rose-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-rose-700 ring-1 ring-rose-200/80 transition hover:bg-rose-100 cursor-pointer"
+                                                            title="Click to record Cashier OR# payment or waive fine"
+                                                        >
+                                                            Fine ₱{{ number_format($totalSlipFine, 2) }} · Unpaid
+                                                        </button>
+                                                    @endif
                                                 @endif
                                             </div>
                                             @if ($returnedDestRoom)
@@ -739,7 +759,22 @@
                                                     <span class="inline-flex rounded-md bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700 ring-1 ring-rose-200/70">Missing ×{{ $condCounts['Missing'] }}</span>
                                                 @endif
                                                 @if ($totalSlipFine > 0)
-                                                    <span class="inline-flex rounded-md bg-rose-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-rose-700 ring-1 ring-rose-200/70">Fine ₱{{ number_format($totalSlipFine, 2) }}</span>
+                                                    @php
+                                                        $feeRowP = $slipItems->first(fn ($i) => !empty($i->borrowing_fee_status)) ?: $record;
+                                                        $feeStatusP = (string) ($feeRowP->borrowing_fee_status ?? 'Unpaid');
+                                                        $feeOrNoP = trim((string) ($feeRowP->borrowing_fee_or_number ?? ''));
+                                                    @endphp
+                                                    @if ($feeStatusP === 'Paid')
+                                                        <span class="inline-flex rounded-md bg-emerald-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-700 ring-1 ring-emerald-200/80">Paid · {{ $feeOrNoP !== '' ? 'OR# '.$feeOrNoP : '₱'.number_format($totalSlipFine, 2) }}</span>
+                                                    @elseif ($feeStatusP === 'Waived')
+                                                        <span class="inline-flex rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 ring-1 ring-slate-200">Fee Waived</span>
+                                                    @else
+                                                        <button
+                                                            type="button"
+                                                            onclick="openSettleFeeModal({{ (int) $record->borrowing_record_id }}, @js($slipNo ?: ('#'.$record->borrowing_record_id)), @js($borrowerName), {{ json_encode(round((float) $totalSlipFine, 2)) }})"
+                                                            class="inline-flex rounded-md bg-rose-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-rose-700 ring-1 ring-rose-200/80 hover:bg-rose-100 cursor-pointer"
+                                                        >Fine ₱{{ number_format($totalSlipFine, 2) }} · Unpaid</button>
+                                                    @endif
                                                 @endif
                                             </div>
                                         @endif
@@ -3959,5 +3994,110 @@
             </div>
         </form>
     </div>
+
+    {{-- SETTLE / WAIVE BORROWING FINE MODAL --}}
+    <div id="settleFeeModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 p-4" onclick="if(event.target===this) closeSettleFeeModal()">
+        <form id="settleFeeForm" method="POST" action="" class="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl" onclick="event.stopPropagation()">
+            @csrf
+            <div class="flex items-start justify-between gap-3 border-b border-slate-100 px-5 py-4">
+                <div>
+                    <h3 class="text-sm font-bold text-slate-900">Record Fine Settlement</h3>
+                    <p id="settleFeeSubtitle" class="mt-0.5 text-xs text-slate-500"></p>
+                </div>
+                <button type="button" onclick="closeSettleFeeModal()" class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label="Close">
+                    <i data-lucide="x" class="h-4 w-4"></i>
+                </button>
+            </div>
+            <div class="space-y-4 px-5 py-4 text-xs">
+                <div class="flex items-center justify-between rounded-xl border border-rose-200 bg-rose-50/70 px-3.5 py-2.5">
+                    <span class="font-medium text-rose-900">Assessed Fine Amount</span>
+                    <span id="settleFeeAmount" class="font-mono text-sm font-bold text-rose-700">₱0.00</span>
+                </div>
+                <div>
+                    <label class="mb-1.5 block font-semibold text-slate-700">Settlement Action</label>
+                    <div class="grid grid-cols-2 gap-2">
+                        <label class="flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 has-[:checked]:border-emerald-500 has-[:checked]:bg-emerald-50/60">
+                            <input type="radio" name="action" value="paid" checked onchange="toggleSettleFeeOrField()" class="text-emerald-600">
+                            <span class="font-semibold text-slate-800">Paid / Refunded</span>
+                        </label>
+                        <label class="flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 has-[:checked]:border-slate-500 has-[:checked]:bg-slate-50">
+                            <input type="radio" name="action" value="waived" onchange="toggleSettleFeeOrField()" class="text-slate-600">
+                            <span class="font-semibold text-slate-800">Waive Fine</span>
+                        </label>
+                    </div>
+                </div>
+                <div id="settleFeeOrWrap">
+                    <label for="settleFeeOrInput" class="mb-1 block font-semibold text-slate-700">Cashier Official Receipt (OR#) <span class="text-rose-500">*</span></label>
+                    <input
+                        type="text"
+                        id="settleFeeOrInput"
+                        name="or_number"
+                        maxlength="60"
+                        required
+                        placeholder="e.g. OR-2026-00412"
+                        class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs text-slate-900 outline-none focus:border-[#0025cc]"
+                    >
+                </div>
+                <div>
+                    <label for="settleFeeNotes" class="mb-1 block font-semibold text-slate-700">Remarks <span class="font-normal text-slate-400">(optional)</span></label>
+                    <input
+                        type="text"
+                        id="settleFeeNotes"
+                        name="notes"
+                        maxlength="255"
+                        placeholder="e.g. Settled at Cashier / Waiver approved by Admin"
+                        class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 outline-none focus:border-[#0025cc]"
+                    >
+                </div>
+            </div>
+            <div class="flex items-center justify-end gap-2 border-t border-slate-100 bg-slate-50/60 px-5 py-3">
+                <button type="button" onclick="closeSettleFeeModal()" class="inline-flex h-9 items-center rounded-lg border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 hover:bg-slate-50">
+                    Cancel
+                </button>
+                <button type="submit" class="inline-flex h-9 items-center rounded-lg bg-[#0025cc] px-4 text-xs font-semibold text-white shadow-sm hover:bg-[#001da8]">
+                    Confirm settlement
+                </button>
+            </div>
+        </form>
+    </div>
+
+    <script>
+        function openSettleFeeModal(recordId, slipLabel, borrowerName, amount) {
+            const modal = document.getElementById('settleFeeModal');
+            const form = document.getElementById('settleFeeForm');
+            const sub = document.getElementById('settleFeeSubtitle');
+            const amt = document.getElementById('settleFeeAmount');
+            const orInp = document.getElementById('settleFeeOrInput');
+            const notesInp = document.getElementById('settleFeeNotes');
+            if (!modal || !form) return;
+            form.action = '/admin/borrowing/' + recordId + '/settle-fee';
+            if (sub) sub.textContent = (slipLabel || '') + (borrowerName ? (' · ' + borrowerName) : '');
+            if (amt) amt.textContent = '₱' + Number(amount || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+            if (orInp) orInp.value = '';
+            if (notesInp) notesInp.value = '';
+            const paidRadio = form.querySelector('input[name="action"][value="paid"]');
+            if (paidRadio) paidRadio.checked = true;
+            toggleSettleFeeOrField();
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            if (orInp) setTimeout(() => orInp.focus(), 50);
+        }
+        function closeSettleFeeModal() {
+            const modal = document.getElementById('settleFeeModal');
+            if (!modal) return;
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+        function toggleSettleFeeOrField() {
+            const form = document.getElementById('settleFeeForm');
+            const wrap = document.getElementById('settleFeeOrWrap');
+            const orInp = document.getElementById('settleFeeOrInput');
+            if (!form || !wrap || !orInp) return;
+            const action = form.querySelector('input[name="action"]:checked')?.value || 'paid';
+            const isPaid = action === 'paid';
+            wrap.classList.toggle('hidden', !isPaid);
+            orInp.required = isPaid;
+        }
+    </script>
 
 @endsection

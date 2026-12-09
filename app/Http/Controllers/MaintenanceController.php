@@ -14351,6 +14351,131 @@ class MaintenanceController extends Controller
         return back()->with('success', $returnMessage);
     }
 
+    /**
+     * Record Cashier OR# payment or waive assessed borrowing fines for a slip.
+     */
+    public function settleBorrowingFee(Request $request, int $record)
+    {
+        $row = DB::table('borrowing_records_table')
+            ->where('borrowing_record_id', $record)
+            ->first();
+
+        if (! $row) {
+            return back()->with('error', 'Borrowing record not found.');
+        }
+
+        $validated = $request->validate([
+            'action' => 'required|in:paid,waived',
+            'or_number' => 'nullable|string|max:60',
+            'notes' => 'nullable|string|max:255',
+        ]);
+
+        $action = $validated['action'];
+        $orNo = trim((string) ($validated['or_number'] ?? ''));
+        $notes = trim((string) ($validated['notes'] ?? ''));
+
+        if ($action === 'paid' && $orNo === '') {
+            return back()->with('error', 'Please enter the Cashier Official Receipt (OR#) number.');
+        }
+
+        $slipNo = trim((string) ($row->borrowing_transaction_no ?? ''));
+        $statusVal = $action === 'paid' ? 'Paid' : 'Waived';
+        $now = now();
+
+        DB::table('borrowing_records_table')
+            ->when(
+                $slipNo !== '' && Schema::hasColumn('borrowing_records_table', 'borrowing_transaction_no'),
+                fn ($q) => $q->where('borrowing_transaction_no', $slipNo),
+                fn ($q) => $q->where('borrowing_record_id', $record)
+            )
+            ->where(function ($q) {
+                $q->where('borrowing_late_fee', '>', 0)
+                    ->orWhere('borrowing_damage_fee', '>', 0);
+            })
+            ->update([
+                'borrowing_fee_status' => $statusVal,
+                'borrowing_fee_or_number' => $action === 'paid' ? $orNo : null,
+                'borrowing_fee_paid_at' => $now,
+                'borrowing_fee_recorded_by' => Auth::id(),
+                'borrowing_fee_settlement_notes' => $notes !== '' ? $notes : null,
+            ]);
+
+        $borrowerName = trim((string) ($row->borrowing_borrower_name ?? 'Borrower'));
+        $summaryDesc = $action === 'paid'
+            ? 'Borrowing fine settled for '.$borrowerName.' ('.($slipNo ?: '#'.$record).') under OR# '.$orNo.($notes !== '' ? ' · '.$notes : '').'.'
+            : 'Borrowing fine waived for '.$borrowerName.' ('.($slipNo ?: '#'.$record).')'.($notes !== '' ? ' · '.$notes : '').'.';
+
+        $this->logActivity(
+            $action === 'paid' ? 'Settled borrowing fine' : 'Waived borrowing fine',
+            'Borrowing',
+            'borrowing_records_table',
+            $record,
+            $summaryDesc
+        );
+
+        if ($slipNo !== '' && class_exists(\App\Support\BorrowingDecisionMail::class)) {
+            \App\Support\BorrowingDecisionMail::sendReturned($slipNo, $summaryDesc);
+        }
+
+        return back()->with('success', $summaryDesc);
+    }
+
+    /**
+     * Automatically log a Pending Maintenance Report when borrowed equipment is returned Damaged
+     * so Maintenance Personnel can inspect, repair, or send it to Replacement Requests.
+     */
+    private function autoCreateDamagedBorrowReport(
+        int $equipmentId,
+        int $roomId,
+        object $record,
+        string $equipmentName,
+        string $borrowerName
+    ): void {
+        if ($equipmentId < 1 || ! Schema::hasTable('reports_table')) {
+            return;
+        }
+
+        $hasOpen = DB::table('reports_table')
+            ->where('report_equipment_id', $equipmentId)
+            ->whereIn('report_current_status', ['Pending', 'Processing', 'In Progress', 'Under Maintenance', 'For Replacement'])
+            ->exists();
+        if ($hasOpen) {
+            return;
+        }
+
+        $slipNo = trim((string) ($record->borrowing_transaction_no ?? ('BRW-'.$record->borrowing_record_id)));
+        $desc = 'Returned damaged from borrow slip '.$slipNo.' (borrower: '.$borrowerName.'). Assess for repair or replacement.';
+
+        $payload = [
+            'report_equipment_id' => $equipmentId,
+            'report_room_id' => $roomId > 0 ? $roomId : null,
+            'report_suggested_issue' => 'Damaged on borrow return',
+            'report_problem_description' => $desc,
+            'report_urgency_level' => 'High',
+            'report_current_status' => 'Pending',
+            'report_submitted_at' => now(),
+        ];
+        if (Schema::hasColumn('reports_table', 'report_reporter_employee_id')) {
+            $payload['report_reporter_employee_id'] = (string) ($record->borrowing_borrower_employee_id ?? Auth::user()?->user_employee_id ?? 'ADMIN');
+        }
+        $payload = collect($payload)
+            ->filter(fn ($v, $k) => Schema::hasColumn('reports_table', (string) $k))
+            ->all();
+
+        $reportId = (int) DB::table('reports_table')->insertGetId($payload);
+        if ($reportId > 0) {
+            WorkflowNotifier::toRole(
+                WorkflowNotifier::ROLE_MAINTENANCE,
+                'Damaged Borrow Return',
+                $equipmentName.' ('.$slipNo.') was returned damaged by '.$borrowerName.' and queued for inspection.',
+                'damaged_borrow_return',
+                'REPORT',
+                $reportId,
+                '/maintenance/reports/all'
+            );
+        }
+    }
+
     private function resolveEquipmentUnitCost(?object $equipment): float
     {
         if (! $equipment) {
@@ -14598,6 +14723,9 @@ class MaintenanceController extends Controller
         if (Schema::hasColumn('borrowing_records_table', 'borrowing_damage_fee')) {
             $borrowReturn['borrowing_damage_fee'] = $fees['damage_fee'];
         }
+        if (Schema::hasColumn('borrowing_records_table', 'borrowing_fee_status')) {
+            $borrowReturn['borrowing_fee_status'] = (($fees['late_fee'] ?? 0) + ($fees['damage_fee'] ?? 0)) > 0 ? 'Unpaid' : null;
+        }
 
         DB::table('borrowing_records_table')
             ->where('borrowing_record_id', $recordId)
@@ -14639,6 +14767,9 @@ class MaintenanceController extends Controller
         }
         if (array_key_exists('borrowing_damage_fee', $copy)) {
             $copy['borrowing_damage_fee'] = $fees['damage_fee'];
+        }
+        if (array_key_exists('borrowing_fee_status', $copy)) {
+            $copy['borrowing_fee_status'] = (($fees['late_fee'] ?? 0) + ($fees['damage_fee'] ?? 0)) > 0 ? 'Unpaid' : null;
         }
 
         DB::table('borrowing_records_table')->insert($copy);
@@ -14786,6 +14917,7 @@ class MaintenanceController extends Controller
                     (int) $record->borrowing_equipment_id,
                     'Split '.$damageTake.' damaged unit(s) from '.$equipment->equipment_name.' on borrow return.'
                 );
+                $this->autoCreateDamagedBorrowReport($damagedEquipmentId, $destRoomId, $record, (string) $equipment->equipment_name, $borrowerName);
             }
 
             if ($missingTake > 0) {
@@ -14922,6 +15054,7 @@ class MaintenanceController extends Controller
                     (int) $record->borrowing_equipment_id,
                     $equipment->equipment_name.' was returned damaged by '.$borrowerName.' and set to Under Maintenance.'
                 );
+                $this->autoCreateDamagedBorrowReport((int) $record->borrowing_equipment_id, $destRoomId, $record, (string) $equipment->equipment_name, $borrowerName);
             } else {
                 $this->logActivity(
                     'Returned borrowed equipment',

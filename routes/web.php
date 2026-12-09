@@ -161,6 +161,21 @@ $schoolAdminModuleRoutes = function () {
         [\App\Http\Controllers\AdminOperationsController::class, 'showEquipment']
     )->whereNumber('id')->name('operations.equipment.show');
 
+    Route::post(
+        '/operations/equipment/{id}/mark-found',
+        [\App\Http\Controllers\AdminOperationsController::class, 'markEquipmentFound']
+    )->whereNumber('id')->name('operations.equipment.mark-found');
+
+    Route::post(
+        '/operations/equipment/{id}/request-replacement',
+        [\App\Http\Controllers\AdminOperationsController::class, 'requestEquipmentReplacement']
+    )->whereNumber('id')->name('operations.equipment.request-replacement');
+
+    Route::post(
+        '/operations/equipment/{id}/write-off',
+        [\App\Http\Controllers\AdminOperationsController::class, 'writeOffEquipment']
+    )->whereNumber('id')->name('operations.equipment.write-off');
+
     Route::get(
         '/operations/equipment/{id}/lifecycle',
         [MaintenanceController::class, 'equipmentLifecycle']
@@ -830,6 +845,7 @@ Route::middleware(['auth', 'admin'])
         Route::post('/borrowing/deny', [MaintenanceController::class, 'denyOnlineBorrowing'])->name('borrowing.deny');
         Route::post('/borrowing/external-borrowers', [MaintenanceController::class, 'storeExternalBorrower'])->name('borrowing.external-borrowers.store');
         Route::post('/borrowing/return', [MaintenanceController::class, 'returnEquipment'])->name('borrowing.return');
+        Route::post('/borrowing/{record}/settle-fee', [MaintenanceController::class, 'settleBorrowingFee'])->whereNumber('record')->name('borrowing.settle-fee');
         Route::post('/borrowing/block', [MaintenanceController::class, 'blockBorrower'])->name('borrowing.block');
         Route::post('/borrowing/unblock/{id}', [MaintenanceController::class, 'unblockBorrower'])->whereNumber('id')->name('borrowing.unblock');
         Route::post('/borrowing/overrides/{id}/approve', [MaintenanceController::class, 'approveBorrowerOverride'])->whereNumber('id')->name('borrowing.overrides.approve');

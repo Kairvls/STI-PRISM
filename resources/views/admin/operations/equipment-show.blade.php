@@ -27,6 +27,7 @@
         'Under Maintenance' => 'border-amber-200 bg-amber-50 text-amber-700',
         'Defective' => 'border-orange-200 bg-orange-50 text-orange-700',
         'Damaged' => 'border-rose-200 bg-rose-50 text-rose-700',
+        'Missing' => 'border-rose-200 bg-rose-50 text-rose-700',
         'Disposed' => 'border-slate-200 bg-slate-100 text-slate-700',
         default => 'border-slate-200 bg-slate-50 text-slate-600',
     };
@@ -36,6 +37,7 @@
         'Under Maintenance' => 'bg-amber-500',
         'Defective' => 'bg-orange-500',
         'Damaged' => 'bg-rose-500',
+        'Missing' => 'bg-rose-500',
         'Disposed' => 'bg-slate-500',
         default => 'bg-slate-400',
     };
@@ -44,6 +46,7 @@
         'Active' => 'border-emerald-200 bg-emerald-50 text-emerald-700',
         'Borrowed' => 'border-sky-200 bg-sky-50 text-sky-700',
         'Under Maintenance' => 'border-amber-200 bg-amber-50 text-amber-700',
+        'Missing' => 'border-rose-200 bg-rose-50 text-rose-700',
         'For Replacement' => 'border-orange-200 bg-orange-50 text-orange-700',
         'Replaced' => 'border-blue-200 bg-blue-50 text-blue-700',
         'Disposed' => 'border-rose-200 bg-rose-50 text-rose-700',
@@ -54,6 +57,7 @@
         'Active' => 'bg-emerald-500',
         'Borrowed' => 'bg-sky-500',
         'Under Maintenance' => 'bg-amber-500',
+        'Missing' => 'bg-rose-500',
         'For Replacement' => 'bg-orange-500',
         'Replaced' => 'bg-blue-500',
         'Disposed' => 'bg-rose-500',
@@ -119,6 +123,82 @@
             </a>
         </div>
     </header>
+
+    @php
+        $inc = $latestBorrowIncident ?? null;
+        $incFeeTotal = $inc ? round((float) ($inc->borrowing_late_fee ?? 0) + (float) ($inc->borrowing_damage_fee ?? 0), 2) : 0.0;
+        $incFeeStatus = $inc ? (string) ($inc->borrowing_fee_status ?? ($incFeeTotal > 0 ? 'Unpaid' : '')) : '';
+        $incFeeOr = $inc ? trim((string) ($inc->borrowing_fee_or_number ?? '')) : '';
+        $showAssetActionCard = in_array($inventory, ['Missing', 'Under Maintenance'], true) || $inc !== null;
+    @endphp
+    @if ($showAssetActionCard)
+        <section class="rounded-2xl border {{ $inventory === 'Missing' ? 'border-rose-200 bg-rose-50/50' : 'border-amber-200 bg-amber-50/50' }} p-4 sm:p-5">
+            <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div class="space-y-1">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <span class="text-xs font-bold uppercase tracking-wider {{ $inventory === 'Missing' ? 'text-rose-700' : 'text-amber-800' }}">
+                            {{ $inventory === 'Missing' ? 'Missing Equipment' : ($inventory === 'Under Maintenance' ? 'Damaged / Under Maintenance' : 'Borrowing Incident') }}
+                        </span>
+                        @if ($inc)
+                            <span class="rounded-md bg-white px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-700 ring-1 ring-slate-200">
+                                {{ $inc->borrowing_transaction_no ?: ('BRW-'.$inc->borrowing_record_id) }} · {{ $inc->borrowing_borrower_name ?? 'Borrower' }}
+                            </span>
+                            @if ($incFeeStatus === 'Paid')
+                                <span class="rounded-md bg-emerald-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-200">
+                                    Fine Paid{{ $incFeeOr !== '' ? ' · OR# '.$incFeeOr : '' }}
+                                </span>
+                            @elseif ($incFeeStatus === 'Waived')
+                                <span class="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 ring-1 ring-slate-200">
+                                    Fine Waived
+                                </span>
+                            @elseif ($incFeeTotal > 0)
+                                <span class="rounded-md bg-rose-100 px-2 py-0.5 font-mono text-[11px] font-semibold text-rose-800">
+                                    Fine Unpaid · ₱{{ number_format($incFeeTotal, 2) }}
+                                </span>
+                            @endif
+                        @endif
+                    </div>
+                    <p class="text-xs text-slate-600">
+                        @if ($inventory === 'Missing')
+                            Restore if found, send to Purchaser Replacement Requests if a new unit is needed, or write off as Disposed if settled without replacement.
+                        @elseif ($inventory === 'Under Maintenance')
+                            Maintenance Personnel can repair this item back to Available, or you can send it to Replacement Requests / write it off without replacement.
+                        @else
+                            Recorded from a previous borrowing incident ({{ $inc->borrowing_return_condition ?? '' }}).
+                        @endif
+                    </p>
+                </div>
+
+                @if (in_array($inventory, ['Missing', 'Under Maintenance'], true))
+                    <div class="flex flex-wrap items-center gap-2 shrink-0">
+                        @if ($inventory === 'Missing')
+                            <form method="POST" action="{{ \App\Support\AdminPortal::route('operations.equipment.mark-found', ['id' => $equipment->equipment_id]) }}" onsubmit="return confirm('Mark this equipment as found and restore to Available?');">
+                                @csrf
+                                <button type="submit" class="inline-flex h-9 items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-700">
+                                    <i data-lucide="check-circle-2" class="h-3.5 w-3.5"></i>
+                                    Mark Found
+                                </button>
+                            </form>
+                        @endif
+                        <form method="POST" action="{{ \App\Support\AdminPortal::route('operations.equipment.request-replacement', ['id' => $equipment->equipment_id]) }}" onsubmit="return confirm('Create a Replacement Request for Purchaser and mark this equipment For Replacement?');">
+                            @csrf
+                            <button type="submit" class="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#0025cc] px-3.5 text-xs font-semibold text-white shadow-sm transition hover:bg-[#001da8]">
+                                <i data-lucide="repeat" class="h-3.5 w-3.5"></i>
+                                Request Replacement
+                            </button>
+                        </form>
+                        <form method="POST" action="{{ \App\Support\AdminPortal::route('operations.equipment.write-off', ['id' => $equipment->equipment_id]) }}" onsubmit="return confirm('Write off this equipment as Disposed with NO replacement request?');">
+                            @csrf
+                            <button type="submit" class="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50">
+                                <i data-lucide="archive-x" class="h-3.5 w-3.5"></i>
+                                Write Off (No Replacement)
+                            </button>
+                        </form>
+                    </div>
+                @endif
+            </div>
+        </section>
+    @endif
 
     <div class="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
         <main class="min-w-0 space-y-6">
