@@ -19,6 +19,8 @@ class EquipmentInventoryStatuses
 
     public const UNDER_MAINTENANCE = 'Under Maintenance';
 
+    public const MISSING = 'Missing';
+
     public const FOR_REPLACEMENT = 'For Replacement';
 
     /** Swapped out by a newer unit; awaiting repair decision or disposal. */
@@ -34,6 +36,7 @@ class EquipmentInventoryStatuses
         self::ACTIVE,
         self::BORROWED,
         self::UNDER_MAINTENANCE,
+        self::MISSING,
         self::FOR_REPLACEMENT,
         self::REPLACED,
         self::PENDING_DISPOSAL,

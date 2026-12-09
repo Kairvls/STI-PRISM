@@ -186,8 +186,10 @@ class BorrowingDecisionMail
 
     /**
      * Email the borrower when equipment on a borrow slip is returned (partially or in full).
+     *
+     * @param  array<string, mixed>  $returnSummary
      */
-    public static function sendReturned(string $slipNo, ?string $summaryNote = null): bool
+    public static function sendReturned(string $slipNo, ?string $summaryNote = null, array $returnSummary = []): bool
     {
         $slipNo = trim($slipNo);
         if ($slipNo === '') {
@@ -199,8 +201,35 @@ class BorrowingDecisionMail
             return false;
         }
 
-        $subject = 'Re: PaAyo Borrow '.$slipNo;
+        $damagedCount = (int) ($returnSummary['damaged_count'] ?? 0);
+        $missingCount = (int) ($returnSummary['missing_count'] ?? 0);
+        $lateDays = (int) ($returnSummary['late_days'] ?? 0);
+        $lateFee = round((float) ($returnSummary['late_fee_total'] ?? 0), 2);
+        $damageFine = round((float) ($returnSummary['damage_fine_total'] ?? 0), 2);
+        $missingFine = round((float) ($returnSummary['missing_fine_total'] ?? 0), 2);
+        $feeTotal = round((float) ($returnSummary['fee_total'] ?? ($lateFee + $damageFine + $missingFine)), 2);
+
+        $hasIncident = $damagedCount > 0 || $missingCount > 0 || $feeTotal > 0;
+        if ($damagedCount > 0 && $missingCount > 0) {
+            $statusLabel = 'Returned with Damage & Missing Items';
+        } elseif ($missingCount > 0) {
+            $statusLabel = 'Equipment Marked Missing';
+        } elseif ($damagedCount > 0) {
+            $statusLabel = 'Returned with Damage';
+        } else {
+            $statusLabel = 'Returned';
+        }
+
+        $subject = $hasIncident
+            ? 'Action Required — PaAyo Borrow '.$slipNo.' ('.$statusLabel.')'
+            : 'Re: PaAyo Borrow '.$slipNo;
         $cleanNote = trim((string) ($summaryNote ?? ''));
+
+        $nextStep = $hasIncident
+            ? 'Please coordinate with the Property Custodian / Accounting Office regarding the assessed fee'
+                .($missingCount > 0 ? ' and missing equipment' : ($damagedCount > 0 ? ' and damaged equipment' : ''))
+                .'. Settle any balance due at Accounting to receive an Official Receipt.'
+            : 'Thank you for returning the equipment. You can view your borrowing history anytime in PaAyo using your employee ID.';
 
         try {
             Mail::send('emails.borrow-decision', [
@@ -208,12 +237,21 @@ class BorrowingDecisionMail
                 'employeeId' => $payload['reporter']->reporter_employee_id,
                 'slipNo' => $slipNo,
                 'decision' => 'returned',
-                'statusLabel' => 'Returned',
+                'statusLabel' => $statusLabel,
                 'reason' => $cleanNote !== '' ? $cleanNote : null,
+                'returnIncident' => $hasIncident ? [
+                    'damaged_count' => $damagedCount,
+                    'missing_count' => $missingCount,
+                    'late_days' => $lateDays,
+                    'late_fee' => $lateFee,
+                    'damage_fine' => $damageFine,
+                    'missing_fine' => $missingFine,
+                    'fee_total' => $feeTotal,
+                ] : null,
                 'borrowFrom' => $payload['borrow_from'],
                 'expectedReturn' => $payload['expected_return'],
                 'items' => $payload['items'],
-                'nextStep' => 'Thank you for returning the equipment. You can view your borrowing history anytime in PaAyo using your employee ID.',
+                'nextStep' => $nextStep,
                 'appUrl' => $payload['app_url'],
             ], function ($message) use ($payload, $subject, $slipNo) {
                 $message->to($payload['reporter']->reporter_email_address)->subject($subject);

@@ -57,7 +57,7 @@
         'Good' => 'bg-emerald-500',
         'Under Maintenance' => 'bg-amber-500',
         'Defective' => 'bg-orange-500',
-        'Damaged', 'Disposed' => 'bg-rose-500',
+        'Damaged', 'Missing', 'Disposed' => 'bg-rose-500',
         default => 'bg-slate-400',
     };
 
@@ -65,6 +65,7 @@
         'Active' => 'bg-emerald-50 text-emerald-700 ring-emerald-200/80',
         'Borrowed' => 'bg-sky-50 text-sky-700 ring-sky-200/80',
         'Under Maintenance' => 'bg-amber-50 text-amber-700 ring-amber-200/80',
+        'Missing' => 'bg-rose-50 text-rose-700 ring-rose-200/80',
         'For Replacement' => 'bg-violet-50 text-violet-700 ring-violet-200/80',
         'Replaced' => 'bg-blue-50 text-blue-700 ring-blue-200/80',
         'Pending Disposal' => 'bg-amber-50 text-amber-700 ring-amber-200/80',
@@ -77,7 +78,7 @@
         'Under Maintenance', 'Pending Disposal' => 'bg-amber-500',
         'For Replacement' => 'bg-violet-500',
         'Replaced' => 'bg-blue-500',
-        'Disposed' => 'bg-rose-500',
+        'Missing', 'Disposed' => 'bg-rose-500',
         default => 'bg-slate-400',
     };
 

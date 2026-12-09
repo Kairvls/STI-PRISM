@@ -14050,6 +14050,16 @@ class MaintenanceController extends Controller
             }
         }
 
+        $mailSummary = [
+            'damaged_count' => 0,
+            'missing_count' => 0,
+            'late_days' => 0,
+            'late_fee_total' => 0.0,
+            'damage_fine_total' => 0.0,
+            'missing_fine_total' => 0.0,
+            'fee_total' => 0.0,
+        ];
+
         DB::transaction(function () use (
             $request,
             $record,
@@ -14070,7 +14080,8 @@ class MaintenanceController extends Controller
             $missingFinesByRecord,
             &$returnMessage,
             &$alreadyReturned,
-            &$quantityError
+            &$quantityError,
+            &$mailSummary
         ) {
             $openLines = DB::table('borrowing_records_table')
                 ->whereIn('borrowing_status', ['Borrowed', 'Overdue'])
@@ -14314,6 +14325,15 @@ class MaintenanceController extends Controller
                 'audit_log_ip_address' => $request->ip(),
                 'audit_log_created_at' => now(),
             ]);
+            $mailSummary = [
+                'damaged_count' => $damagedTotalCount,
+                'missing_count' => $missingTotalCount,
+                'late_days' => $lateDays,
+                'late_fee_total' => round($latePerUnit * $returnedUnits, 2),
+                'damage_fine_total' => round($damageFineTotal, 2),
+                'missing_fine_total' => round($missingFineTotal, 2),
+                'fee_total' => round($feeTotal, 2),
+            ];
         });
 
         if ($alreadyReturned) {
@@ -14325,7 +14345,7 @@ class MaintenanceController extends Controller
         }
 
         if ($slipNo !== '' && class_exists(\App\Support\BorrowingDecisionMail::class)) {
-            \App\Support\BorrowingDecisionMail::sendReturned((string) $slipNo, (string) $returnMessage);
+            \App\Support\BorrowingDecisionMail::sendReturned((string) $slipNo, (string) $returnMessage, $mailSummary);
         }
 
         return back()->with('success', $returnMessage);
@@ -14772,10 +14792,17 @@ class MaintenanceController extends Controller
                 $fineStr = BorrowingFees::money(round($unitCost * $missingTake, 2));
                 $missingEquipmentId = $splitOffUnits(
                     $missingTake,
-                    'Damaged',
-                    EquipmentInventoryStatuses::FOR_REPLACEMENT,
+                    'Missing',
+                    EquipmentInventoryStatuses::MISSING,
                     (int) ($equipment->equipment_room_id ?? 0),
                     $missingTake.' unit(s) marked missing by '.$borrowerName.' (fine '.$fineStr.')'
+                );
+                EquipmentConditionHistory::record(
+                    $missingEquipmentId,
+                    $equipment->equipment_condition_status ?? 'Good',
+                    'Missing',
+                    'borrow_return',
+                    $missingTake.' unit(s) marked missing by '.$borrowerName
                 );
                 $this->logActivity(
                     'Marked borrowed equipment missing',
@@ -14807,10 +14834,17 @@ class MaintenanceController extends Controller
             $fineStr = BorrowingFees::money(round($unitCost * $missingTake, 2));
             $missingEquipmentId = $splitOffUnits(
                 $missingTake,
-                'Damaged',
-                EquipmentInventoryStatuses::FOR_REPLACEMENT,
+                'Missing',
+                EquipmentInventoryStatuses::MISSING,
                 (int) ($equipment->equipment_room_id ?? 0),
                 $missingTake.' unit(s) marked missing by '.$borrowerName.' (fine '.$fineStr.')'
+            );
+            EquipmentConditionHistory::record(
+                $missingEquipmentId,
+                $equipment->equipment_condition_status ?? 'Good',
+                'Missing',
+                'borrow_return',
+                $missingTake.' unit(s) marked missing by '.$borrowerName
             );
             $this->logActivity(
                 'Marked borrowed equipment missing',
@@ -14821,19 +14855,33 @@ class MaintenanceController extends Controller
             );
         } elseif ($missingTake > 0 && $damageTake === 0) {
             $fineStr = BorrowingFees::money(round($unitCost * $missingTake, 2));
+            $nextMissingStatus = $remainingOnLoan >= $stock
+                ? EquipmentInventoryStatuses::BORROWED
+                : EquipmentInventoryStatuses::MISSING;
+            $missingUpdate = [
+                'equipment_inventory_status' => $nextMissingStatus,
+            ];
+            if ($nextMissingStatus === EquipmentInventoryStatuses::MISSING) {
+                $missingUpdate['equipment_condition_status'] = 'Missing';
+            }
             DB::table('equipment_table')
                 ->where('equipment_id', $record->borrowing_equipment_id)
-                ->update([
-                    'equipment_inventory_status' => $remainingOnLoan >= $stock
-                        ? EquipmentInventoryStatuses::BORROWED
-                        : EquipmentInventoryStatuses::FOR_REPLACEMENT,
-                ]);
+                ->update($missingUpdate);
+            if ($nextMissingStatus === EquipmentInventoryStatuses::MISSING) {
+                EquipmentConditionHistory::record(
+                    (int) $record->borrowing_equipment_id,
+                    $equipment->equipment_condition_status ?? 'Good',
+                    'Missing',
+                    'borrow_return',
+                    $equipment->equipment_name.' marked missing on return from '.$borrowerName
+                );
+            }
             $this->logActivity(
                 'Marked borrowed equipment missing',
                 'Equipment',
                 'equipment_table',
                 (int) $record->borrowing_equipment_id,
-                $equipment->equipment_name.' marked missing on return from '.$borrowerName.' and set to For Replacement. Fine obligated: '.$fineStr.'.'
+                $equipment->equipment_name.' marked missing on return from '.$borrowerName.' and set to Missing. Fine obligated: '.$fineStr.'.'
             );
 
             // Missing items do not physically return to storage or any room.

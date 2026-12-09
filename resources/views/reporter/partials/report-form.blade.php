@@ -3632,7 +3632,7 @@
 {{-- Always open on phase 1; session resume to phase 2 is intentionally disabled --}}
 <div id="reporterGate" class="rf-gate">
     <div class="rf-gate-card">
-        <button type="button" class="rf-gate-close" onclick="closeReportModal()" aria-label="Close">
+        <button type="button" class="rf-gate-close" onclick="requestCloseReportModal()" aria-label="Close">
             <i data-lucide="x" class="h-4 w-4"></i>
         </button>
 
@@ -9186,6 +9186,30 @@ toggleRoomBtn.addEventListener('click', function () {
         const inPhase2 = !!(reportForm && !reportForm.hidden && gate && gate.hidden);
 
         if (!inPhase2) {
+            const gateIdEl = document.getElementById("gateEmployeeId");
+            const gatePinEl = document.getElementById("gatePin");
+            const forgotIdEl = document.getElementById("forgotEmployeeId");
+            const forgotFormEl = document.getElementById("reporterForgotForm");
+            const hasGateAction =
+                (gateIdEl && gateIdEl.value.trim() !== "") ||
+                (gatePinEl && gatePinEl.value.trim() !== "") ||
+                (forgotIdEl && forgotIdEl.value.trim() !== "") ||
+                (forgotFormEl && !forgotFormEl.hidden);
+
+            if (hasGateAction) {
+                const res = await paayoSwal({
+                    tone: "warning",
+                    title: "Close verification?",
+                    text: "Your entered details will be cleared if you close now.",
+                    confirmText: "Close",
+                    showCancelButton: true,
+                    cancelText: "Stay",
+                    reverseButtons: true,
+                    focusCancel: true,
+                    allowOutsideClick: false,
+                });
+                if (!res || !res.isConfirmed) return;
+            }
             if (typeof closeReportModal === "function") closeReportModal();
             return;
         }

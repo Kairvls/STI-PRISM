@@ -67,6 +67,24 @@
                                 @endif
                             </div>
 
+                            @if (!empty($returnIncident))
+                                <div style="margin:0 0 16px;padding:14px 16px;border-radius:12px;background:#fff7ed;border:1px solid #fed7aa;font-size:13px;color:#9a3412;">
+                                    <p style="margin:0 0 8px;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#c2410c;">Condition &amp; Assessed Fees</p>
+                                    @if (($returnIncident['damaged_count'] ?? 0) > 0)
+                                        <p style="margin:4px 0;"><strong>Damaged items:</strong> {{ $returnIncident['damaged_count'] }}@if (($returnIncident['damage_fine'] ?? 0) > 0) · Fine: ₱{{ number_format((float) $returnIncident['damage_fine'], 2) }}@endif</p>
+                                    @endif
+                                    @if (($returnIncident['missing_count'] ?? 0) > 0)
+                                        <p style="margin:4px 0;"><strong>Missing items:</strong> {{ $returnIncident['missing_count'] }}@if (($returnIncident['missing_fine'] ?? 0) > 0) · Fine: ₱{{ number_format((float) $returnIncident['missing_fine'], 2) }}@endif</p>
+                                    @endif
+                                    @if (($returnIncident['late_fee'] ?? 0) > 0)
+                                        <p style="margin:4px 0;"><strong>Late fee ({{ $returnIncident['late_days'] ?? 0 }} day(s) overdue):</strong> ₱{{ number_format((float) $returnIncident['late_fee'], 2) }}</p>
+                                    @endif
+                                    @if (($returnIncident['fee_total'] ?? 0) > 0)
+                                        <p style="margin:8px 0 0;padding-top:8px;border-top:1px dashed #fdba74;font-size:14px;font-weight:700;color:#7c2d12;">Total Amount Due: ₱{{ number_format((float) $returnIncident['fee_total'], 2) }}</p>
+                                    @endif
+                                </div>
+                            @endif
+
                             <p style="margin:0 0 8px;font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#6b7280;">Equipment</p>
                             <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:0 0 18px;">
                                 @foreach ($items as $item)

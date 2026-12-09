@@ -3064,7 +3064,7 @@
 
                     const txt = document.createElement('span');
                     txt.className = 'truncate text-xs font-medium text-rose-800';
-                    txt.textContent = 'For Replacement · No return location';
+                    txt.textContent = 'Missing · No return location';
                     left.appendChild(txt);
                     destRow.appendChild(left);
 
