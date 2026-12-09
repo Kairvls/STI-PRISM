@@ -1102,6 +1102,9 @@ class PettyCashController extends Controller
             if (Schema::hasColumn('liquidation_reports_table', 'liquidation_report_form_number')) {
                 $liqPayload['liquidation_report_form_number'] = $formNo;
             }
+            if (Schema::hasColumn('liquidation_reports_table', 'liquidation_report_request_no')) {
+                $liqPayload['liquidation_report_request_no'] = (string) $record->petty_cash_form_number;
+            }
             if (Schema::hasColumn('liquidation_reports_table', 'liquidation_report_revision_notes')) {
                 $liqPayload['liquidation_report_revision_notes'] = null;
             }

@@ -1106,15 +1106,15 @@
         <div x-show="detailOpen && current" x-cloak class="fixed inset-0 z-50 overflow-y-auto">
             <div class="fixed inset-0 bg-black/40" @click="detailOpen = false"></div>
             <div class="relative flex min-h-full items-center justify-center p-4" @click="detailOpen = false">
-                <div class="relative w-full max-w-2xl rounded-2xl bg-white shadow-xl" @click.stop>
+                <div class="relative w-full max-w-2xl overflow-hidden rounded-2xl bg-white shadow-xl" @click.stop>
                     <template x-if="current">
                         <div>
                             <div class="flex items-start justify-between gap-3 border-b px-6 py-5">
-                                <div>
-                                    <h3 class="text-lg font-semibold text-gray-900" x-text="current.article"></h3>
-                                    <p class="text-sm text-gray-500" x-text="current.number + ' · ' + current.type_label + ' · ' + current.rr"></p>
+                                <div class="min-w-0 flex-1">
+                                    <h3 class="break-words [overflow-wrap:anywhere] text-lg font-semibold text-gray-900" x-text="current.article"></h3>
+                                    <p class="break-words text-sm text-gray-500" x-text="current.number + ' · ' + current.type_label + ' · ' + current.rr"></p>
                                 </div>
-                                <button type="button" @click="detailOpen = false" class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-gray-200 bg-gray-50 text-gray-600" aria-label="Close"><i data-lucide="x" class="h-4 w-4"></i></button>
+                                <button type="button" @click="detailOpen = false" class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-gray-200 bg-gray-50 text-gray-600" aria-label="Close"><i data-lucide="x" class="h-4 w-4"></i></button>
                             </div>
                             <div class="grid grid-cols-2 gap-x-6 gap-y-4 px-6 py-5 text-sm">
                                 <div><p class="text-xs text-gray-500">Quantity</p><p class="font-medium text-gray-900" x-text="current.quantity + ' ' + (current.unit || 'pcs') + ' ' + current.type_label.toLowerCase()"></p></div>
@@ -1135,8 +1135,8 @@
                                     </div>
                                 </template>
                                 <div x-show="current.refund_amount !== null"><p class="text-xs text-gray-500">Refund</p><p class="font-medium text-gray-900" x-text="money(current.refund_amount) + (current.refund_reference ? ' · ' + current.refund_reference : '')"></p></div>
-                                <div class="col-span-2" x-show="current.cash_note"><p class="text-xs text-gray-500">Cash note</p><p class="text-gray-800" x-text="current.cash_note"></p></div>
-                                <div class="col-span-2" x-show="current.remarks"><p class="text-xs text-gray-500">Remarks</p><p class="whitespace-pre-line text-gray-800" x-text="current.remarks"></p></div>
+                                <div class="col-span-2 min-w-0" x-show="current.cash_note"><p class="text-xs text-gray-500">Cash note</p><p class="break-words [overflow-wrap:anywhere] text-gray-800" x-text="current.cash_note"></p></div>
+                                <div class="col-span-2 min-w-0" x-show="current.remarks"><p class="text-xs text-gray-500">Remarks</p><p class="whitespace-pre-line break-words [overflow-wrap:anywhere] text-gray-800" x-text="current.remarks"></p></div>
                                 @foreach(['files' => 'Attachments', 'refund_files' => 'Refund proof', 'replacement_files' => 'Replacement receipt'] as $key => $label)
                                     <div class="col-span-2" x-show="current.{{ $key }}.length">
                                         <p class="mb-1.5 text-xs text-gray-500">{{ $label }}</p>

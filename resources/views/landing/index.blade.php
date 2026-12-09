@@ -2379,6 +2379,9 @@
             if (!options.resume) {
                 window.__pinGateIntent = options.forBorrow ? 'borrow' : 'report';
             }
+            if (typeof window.syncPinGateFlowUi === 'function') {
+                window.syncPinGateFlowUi();
+            }
             if (reportModal) reportModal.classList.remove('is-expanded');
             // Make Report → always phase 1. Refresh resume passes { resume: true }.
             if (!options.resume && typeof window.reporterGateReset === 'function') {

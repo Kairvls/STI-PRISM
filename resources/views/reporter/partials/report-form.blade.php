@@ -3641,6 +3641,16 @@
         </div>
         {{-- VERIFY --}}
         <form id="reporterGateForm" novalidate>
+            <div class="mb-4 inline-flex w-full rounded-xl bg-slate-100 p-1" role="tablist" aria-label="Choose flow">
+                <button type="button" id="gateFlowReportBtn" role="tab" aria-selected="true"
+                        class="flex-1 rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-slate-900 shadow-sm transition">
+                    Report equipment
+                </button>
+                <button type="button" id="gateFlowBorrowBtn" role="tab" aria-selected="false"
+                        class="flex-1 rounded-lg px-3 py-1.5 text-xs font-semibold text-slate-500 transition hover:text-slate-900">
+                    Borrow equipment
+                </button>
+            </div>
             <h2 class="rf-gate-title">Verify it's you</h2>
 
             <div class="mt-6">
@@ -3819,10 +3829,17 @@
                                     margin-top: 3px;
                                 "
                             >
-                                <button type="button" class="rf-tour-link" data-report-tour-start>
-                                    <i data-lucide="circle-help" class="h-3.5 w-3.5"></i>
-                                    How to report
-                                </button>
+                                <div class="mt-1 flex flex-wrap items-center gap-3">
+                                    <button type="button" class="rf-tour-link" data-report-tour-start>
+                                        <i data-lucide="circle-help" class="h-3.5 w-3.5"></i>
+                                        How to report
+                                    </button>
+                                    <button type="button" onclick="window.handoffReportToBorrow && window.handoffReportToBorrow()"
+                                            class="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 transition hover:border-[#0025cc]/30 hover:bg-blue-50/70 hover:text-[#0025cc]">
+                                        <i data-lucide="arrow-left-right" class="h-3 w-3"></i>
+                                        Switch to Borrow
+                                    </button>
+                                </div>
                             </p>
                         </div>
 
@@ -4222,6 +4239,7 @@
                             <textarea
                                 id="problemDescription"
                                 rows="4"
+                                maxlength="2000"
                                 disabled
                                 placeholder="Select equipment first, then describe its problem"
                                 data-placeholder-ready="Describe this equipment's problem (mention sparks, smoke, or exposed wires if any)"
@@ -5052,16 +5070,22 @@ descriptionTextarea.addEventListener(
             (!type && allowedExt);
 
         if (!looksLikeImage) {
-            alert(
-                "Unsupported file format. Please upload a PNG, JPG, JPEG, or WEBP image.",
-            );
+            const msg = "Unsupported file format. Please upload a PNG, JPG, JPEG, or WEBP image.";
+            if (typeof paayoSwal === "function") {
+                paayoSwal({ tone: "error", title: "Unsupported image", text: msg, confirmText: "OK" });
+            } else {
+                alert(msg);
+            }
             return false;
         }
 
         if (file.size > maxSize) {
-            alert(
-                "File size exceeds the 10MB limit. Please upload a smaller image.",
-            );
+            const msg = "File size exceeds the 10MB limit. Please upload a smaller image.";
+            if (typeof paayoSwal === "function") {
+                paayoSwal({ tone: "error", title: "Image too large", text: msg, confirmText: "OK" });
+            } else {
+                alert(msg);
+            }
             return false;
         }
 
@@ -9197,7 +9221,7 @@ toggleRoomBtn.addEventListener('click', function () {
             for (const f of files) {
                 if (f.files && f.files.length > 0) return true;
             }
-            if (typeof reportItems !== "undefined" && Array.isArray(reportItems) && reportItems.length > 0) return true;
+            if (typeof selectedEquipmentItems !== "undefined" && Array.isArray(selectedEquipmentItems) && selectedEquipmentItems.length > 0) return true;
             return false;
         })();
 
@@ -9348,6 +9372,39 @@ toggleRoomBtn.addEventListener('click', function () {
                 return;
             }
 
+            // Pre-submit confirmation dialog (parity with PaAyo_mobile confirmSubmitReport)
+            const totalItemCount = selectedEquipmentItems.length;
+            const distinctRooms = new Set(
+                selectedEquipmentItems.map((it) => String(it.roomId || roomId || "")).filter(Boolean)
+            ).size;
+            const openReportCount = selectedEquipmentItems.filter((it) => Boolean(it.openReportTicket)).length;
+            let confirmMsg =
+                "Submit maintenance report for " +
+                totalItemCount +
+                " equipment item" +
+                (totalItemCount === 1 ? "" : "s") +
+                (distinctRooms > 1 ? " across " + distinctRooms + " rooms" : "") +
+                "?";
+            if (openReportCount > 0) {
+                confirmMsg +=
+                    " Note: " +
+                    openReportCount +
+                    " item" +
+                    (openReportCount === 1 ? " already has" : "s already have") +
+                    " an open report — your update will raise its priority.";
+            }
+            const submitConfirm = await paayoSwal({
+                tone: openReportCount > 0 ? "warning" : "info",
+                title: "Submit report?",
+                text: confirmMsg,
+                confirmText: "Submit report",
+                showCancelButton: true,
+                cancelText: "Review",
+            });
+            if (!submitConfirm || !submitConfirm.isConfirmed) {
+                return;
+            }
+
             Swal.fire({
                 title: "Submitting report",
                 html: `
@@ -9400,13 +9457,18 @@ toggleRoomBtn.addEventListener('click', function () {
                     : {};
 
                 if (data.pin_required) {
+                    if (typeof saveReportDraft === "function") {
+                        saveReportDraft();
+                    }
                     await paayoSwal({
                         tone: "error",
                         title: "Verify again",
-                        text: String(data.message || "Enter your employee ID and PIN again."),
+                        text: String(data.message || "Your session expired. Enter your employee ID and PIN again — your added equipment will be kept."),
                         confirmText: "OK",
                     });
-                    if (typeof window.reporterGateReset === "function") {
+                    if (typeof window.reporterGateReverifyKeepDraft === "function") {
+                        window.reporterGateReverifyKeepDraft();
+                    } else if (typeof window.reporterGateReset === "function") {
                         window.reporterGateReset();
                     }
                     return;
@@ -9446,14 +9508,16 @@ toggleRoomBtn.addEventListener('click', function () {
                 const prioritySuffix = data.severity
                     ? " Priority: " + data.severity + (data.severity_reason ? " (" + data.severity_reason + ")" : "") + "."
                     : "";
-                const successText = baseSuccessText + prioritySuffix;
+                const successText =
+                    baseSuccessText +
+                    prioritySuffix +
+                    " Updates will be sent to your email. If you didn't submit this report, contact the administrator to reset your PIN.";
 
                 await paayoSwal({
                     tone: "success",
                     title: data.merged ? "Update added" : "Report submitted",
                     text: successText,
-                    confirmText: "OK",
-                    timer: 4000,
+                    confirmText: "Done",
                 });
 
                 form.reset();
@@ -9659,6 +9723,76 @@ toggleRoomBtn.addEventListener('click', function () {
             showPhase1(true);
         };
 
+        // Return to PIN gate without wiping saved report draft (used on pin_required expiry)
+        window.reporterGateReverifyKeepDraft = function () {
+            reportForm.hidden = true;
+            gate.hidden = false;
+            showVerifyStep();
+            gatePin.value = "";
+            gatePin.classList.remove("is-error");
+            setPinVisible(false);
+            setMessage(gateMessage, "Your session expired. Verify your PIN to continue with your saved items.", "warn");
+            refreshIcons();
+        };
+
+        // Sync in-gate Report <-> Borrow pill UI with window.__pinGateIntent
+        const gateFlowReportBtn = document.getElementById("gateFlowReportBtn");
+        const gateFlowBorrowBtn = document.getElementById("gateFlowBorrowBtn");
+        window.syncPinGateFlowUi = function () {
+            const isBorrow = (window.__pinGateIntent || "report") === "borrow";
+            if (gateFlowReportBtn) {
+                gateFlowReportBtn.setAttribute("aria-selected", isBorrow ? "false" : "true");
+                gateFlowReportBtn.className = isBorrow
+                    ? "flex-1 rounded-lg px-3 py-1.5 text-xs font-semibold text-slate-500 transition hover:text-slate-900"
+                    : "flex-1 rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-slate-900 shadow-sm transition";
+            }
+            if (gateFlowBorrowBtn) {
+                gateFlowBorrowBtn.setAttribute("aria-selected", isBorrow ? "true" : "false");
+                gateFlowBorrowBtn.className = isBorrow
+                    ? "flex-1 rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-slate-900 shadow-sm transition"
+                    : "flex-1 rounded-lg px-3 py-1.5 text-xs font-semibold text-slate-500 transition hover:text-slate-900";
+            }
+        };
+        if (gateFlowReportBtn) {
+            gateFlowReportBtn.addEventListener("click", function () {
+                window.__pinGateIntent = "report";
+                window.syncPinGateFlowUi();
+            });
+        }
+        if (gateFlowBorrowBtn) {
+            gateFlowBorrowBtn.addEventListener("click", function () {
+                window.__pinGateIntent = "borrow";
+                window.syncPinGateFlowUi();
+            });
+        }
+        window.syncPinGateFlowUi();
+
+        // Cross-module handoff: verified Report -> Borrow without re-entering PIN
+        window.handoffReportToBorrow = function () {
+            const empId = employeeInput ? String(employeeInput.value || "").trim() : "";
+            if (typeof window.onTeacherBorrowVerified === "function") {
+                window.onTeacherBorrowVerified({ reporter_employee_id: empId });
+            }
+        };
+
+        // Cross-module handoff: verified Borrow -> Report without re-entering PIN
+        window.openReportFormVerified = function (employeeId) {
+            const reportModal = document.getElementById("reportModal");
+            if (reportModal) {
+                if (typeof window.showModal === "function") {
+                    window.showModal(reportModal);
+                } else {
+                    reportModal.classList.remove("hidden");
+                    reportModal.classList.add("flex");
+                }
+            }
+            window.__pinGateIntent = "report";
+            enterPhase2(String(employeeId || "").trim(), { reporter_employee_id: employeeId });
+            if (typeof window.startReportModalIdleWatch === "function") {
+                window.startReportModalIdleWatch();
+            }
+        };
+
         function keepEmployeeIdChars(input) {
             const start = input.selectionStart ?? input.value.length;
             const raw = input.value;
@@ -9679,6 +9813,13 @@ toggleRoomBtn.addEventListener('click', function () {
             this.value = this.value.replace(/\D/g, "").slice(0, 6);
             this.classList.remove("is-error");
             setMessage(gateMessage, "");
+            if (/^\d{6}$/.test(this.value) && gateId.value.trim() !== "" && !gateSubmitBtn.disabled) {
+                if (typeof verifyForm.requestSubmit === "function") {
+                    verifyForm.requestSubmit();
+                } else {
+                    verifyForm.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+                }
+            }
         });
 
         forgotId.addEventListener("input", function () {

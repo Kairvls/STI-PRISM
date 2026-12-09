@@ -1678,6 +1678,12 @@ class AccountingController extends Controller
         }
         if (Schema::hasColumn('liquidation_reports_table', 'liquidation_report_receiving_report_id')) {
             $liqSearch[] = 'receiving_reports_table.receiving_report_form_number';
+            if (Schema::hasTable('petty_cash_requests_table') && Schema::hasColumn('receiving_reports_table', 'receiving_report_petty_cash_id')) {
+                $liqSearch[] = 'petty_cash_requests_table.petty_cash_form_number';
+            }
+        }
+        if (Schema::hasColumn('liquidation_reports_table', 'liquidation_report_cheque_number')) {
+            $liqSearch[] = 'liquidation_reports_table.liquidation_report_cheque_number';
         }
         if (Schema::hasColumn('liquidation_reports_table', 'liquidation_report_amount_advance')) {
             $liqSearch[] = 'liquidation_reports_table.liquidation_report_amount_advance';
@@ -3348,6 +3354,17 @@ class AccountingController extends Controller
                 'receiving_reports_table.receiving_report_id'
             );
             $select[] = 'receiving_reports_table.receiving_report_form_number';
+            if (Schema::hasTable('petty_cash_requests_table') && Schema::hasColumn('receiving_reports_table', 'receiving_report_petty_cash_id')) {
+                $query->leftJoin(
+                    'petty_cash_requests_table',
+                    'receiving_reports_table.receiving_report_petty_cash_id',
+                    '=',
+                    'petty_cash_requests_table.petty_cash_id'
+                );
+                $select[] = 'receiving_reports_table.receiving_report_petty_cash_id';
+                $select[] = 'petty_cash_requests_table.petty_cash_form_number';
+                $select[] = 'petty_cash_requests_table.petty_cash_type';
+            }
         }
 
         $this->applyAssignedReviewerFilter(

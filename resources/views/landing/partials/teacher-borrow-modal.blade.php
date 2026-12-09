@@ -21,11 +21,12 @@
                 <div id="teacherBorrowCautionWrap" class="relative hidden">
                     <button type="button"
                             id="teacherBorrowCautionBtn"
-                            class="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-50 hover:text-slate-900"
+                            class="relative flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-50 hover:text-slate-900"
                             aria-expanded="false"
                             aria-controls="teacherBorrowCautionPanel"
                             aria-label="Equipment you still have">
                         <i data-lucide="clipboard-list" class="h-4 w-4"></i>
+                        <span id="teacherBorrowCautionBadge" class="hidden absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-bold text-white ring-2 ring-white"></span>
                     </button>
                     <div id="teacherBorrowCautionPanel"
                          class="absolute right-0 top-[calc(100%+0.45rem)] hidden max-h-[min(24rem,60vh)] w-80 overflow-y-auto rounded-xl border border-slate-200 bg-white p-3 shadow-xl"
@@ -49,6 +50,14 @@
                     </button>
                 </div>
                 <button type="button"
+                        id="tbSwitchToReportBtn"
+                        onclick="window.handoffBorrowToReport && window.handoffBorrowToReport()"
+                        class="hidden sm:inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 transition hover:border-[#0025cc]/30 hover:bg-blue-50/70 hover:text-[#0025cc]"
+                        title="Switch to Report Equipment without re-entering PIN">
+                    <i data-lucide="arrow-left-right" class="h-3.5 w-3.5"></i>
+                    <span>Report</span>
+                </button>
+                <button type="button"
                         onclick="requestCloseTeacherBorrowModal()"
                         class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-50 hover:text-slate-900"
                         aria-label="Close">
@@ -60,15 +69,18 @@
         <form id="teacherBorrowForm" class="flex min-h-0 flex-1 flex-col" novalidate>
             @csrf
             <div class="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4 sm:px-6 sm:py-5">
-                {{-- Active Temporary Urgent Pass Banner --}}
-                <div id="teacherBorrowPassBanner" class="hidden rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-950">
+                {{-- Active Temporary Urgent Pass Banner (live countdown) --}}
+                <div id="teacherBorrowPassBanner" class="hidden rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-950">
                     <div class="flex items-start gap-2.5">
-                        <span class="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-amber-100 text-amber-700">
+                        <span class="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-emerald-100 text-emerald-700">
                             <i data-lucide="clock" class="h-3.5 w-3.5"></i>
                         </span>
                         <div class="min-w-0 flex-1">
-                            <p class="font-semibold text-amber-950">Temporary urgent borrow pass active</p>
-                            <p id="teacherBorrowPassText" class="mt-0.5 leading-relaxed text-amber-800"></p>
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <p class="font-semibold text-emerald-950">Temporary urgent borrow pass active</p>
+                                <span id="teacherBorrowPassCountdown" class="rounded-full bg-emerald-600 px-2 py-0.5 font-mono text-[11px] font-bold tabular-nums text-white"></span>
+                            </div>
+                            <p id="teacherBorrowPassText" class="mt-0.5 leading-relaxed text-emerald-800"></p>
                         </div>
                     </div>
                 </div>
@@ -276,7 +288,7 @@
                                 type="text"
                                 id="teacherBorrowEventName"
                                 list="teacherBorrowEventNameList"
-                                maxlength="180"
+                                maxlength="50"
                                 placeholder="e.g. IT Week, Department Seminar"
                                 class="h-10 w-full rounded-xl border-0 bg-white px-3 text-sm text-slate-900 outline-none ring-1 ring-slate-200/90 placeholder:text-slate-400 transition focus-visible:ring-2 focus-visible:ring-[#0025cc]/40"
                             >
@@ -358,6 +370,14 @@
                                 <span class="font-semibold text-slate-900">Submitted purpose:</span>
                                 <span id="tbUrgentPendingPurpose"></span>
                             </p>
+                            <div class="mt-3">
+                                <button type="button"
+                                        id="tbUrgentCheckStatusBtn"
+                                        class="inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-amber-900 transition hover:bg-amber-100/70">
+                                    <i data-lucide="refresh-cw" class="h-3.5 w-3.5"></i>
+                                    <span>Check approval status</span>
+                                </button>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -419,6 +439,7 @@
 
         <div id="teacherBorrowStatusPanel" class="hidden min-h-0 flex-1 flex-col">
             <div class="min-h-0 flex-1 space-y-3 overflow-y-auto px-5 py-4 sm:px-6 sm:py-5">
+                <div id="tbStatusCautionBanner" class="hidden rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900"></div>
                 <p id="teacherBorrowStatusLoading" class="hidden text-sm text-slate-500">Loading your requests…</p>
                 <p id="teacherBorrowStatusError" class="hidden rounded-xl bg-red-50 px-3.5 py-3 text-sm text-red-700 ring-1 ring-red-100"></p>
                 <p id="teacherBorrowStatusEmpty" class="hidden rounded-xl bg-slate-50 px-3.5 py-4 text-sm text-slate-600 ring-1 ring-slate-200/80">
@@ -552,6 +573,75 @@
     const blockedPanel = document.getElementById('teacherBorrowBlockedPanel');
     const passBanner = document.getElementById('teacherBorrowPassBanner');
     const passText = document.getElementById('teacherBorrowPassText');
+    const passCountdown = document.getElementById('teacherBorrowPassCountdown');
+    const urgentCheckStatusBtn = document.getElementById('tbUrgentCheckStatusBtn');
+    const cautionBadge = document.getElementById('teacherBorrowCautionBadge');
+    const statusCautionBanner = document.getElementById('tbStatusCautionBanner');
+    let passTimerHandle = null;
+    let passEndsAtMs = 0;
+
+    function stopPassTimer() {
+        if (passTimerHandle) {
+            clearInterval(passTimerHandle);
+            passTimerHandle = null;
+        }
+        passEndsAtMs = 0;
+    }
+
+    function formatPassRemaining(totalSec) {
+        const s = Math.max(0, Math.floor(totalSec));
+        const hrs = Math.floor(s / 3600);
+        const mins = Math.floor((s % 3600) / 60);
+        const secs = s % 60;
+        const pad = (n) => String(n).padStart(2, '0');
+        return hrs > 0 ? (hrs + 'h ' + pad(mins) + 'm ' + pad(secs) + 's left') : (pad(mins) + ':' + pad(secs) + ' left');
+    }
+
+    function startPassTimer(blockStatus) {
+        stopPassTimer();
+        let endsMs = 0;
+        const remSec = Number(blockStatus.pass_remaining_seconds || 0);
+        if (remSec > 0) {
+            endsMs = Date.now() + remSec * 1000;
+        } else if (blockStatus.pass_expires_at) {
+            const parsed = Date.parse(String(blockStatus.pass_expires_at).replace(' ', 'T'));
+            if (!Number.isNaN(parsed)) endsMs = parsed;
+        } else if (Number(blockStatus.pass_remaining_minutes || 0) > 0) {
+            endsMs = Date.now() + Number(blockStatus.pass_remaining_minutes) * 60 * 1000;
+        }
+        if (!endsMs || endsMs <= Date.now()) {
+            if (passCountdown) passCountdown.textContent = '';
+            return;
+        }
+        passEndsAtMs = endsMs;
+        const tick = () => {
+            const leftSec = Math.ceil((passEndsAtMs - Date.now()) / 1000);
+            if (leftSec <= 0) {
+                stopPassTimer();
+                if (lastBlockStatus) {
+                    lastBlockStatus = { ...lastBlockStatus, has_active_pass: false, pass_remaining_seconds: 0, pass_remaining_minutes: 0 };
+                    applyBlockStatus(lastBlockStatus, lastCaution);
+                    showText(formError, 'Your temporary urgent borrow pass has expired.', true);
+                }
+                return;
+            }
+            if (passCountdown) passCountdown.textContent = formatPassRemaining(leftSec);
+        };
+        tick();
+        passTimerHandle = setInterval(tick, 1000);
+    }
+
+    if (urgentCheckStatusBtn) {
+        urgentCheckStatusBtn.addEventListener('click', async () => {
+            urgentCheckStatusBtn.disabled = true;
+            try {
+                await loadBootstrap();
+            } finally {
+                urgentCheckStatusBtn.disabled = false;
+            }
+        });
+    }
+
     const urgentForm = document.getElementById('tbUrgentForm');
     const urgentPurposeInput = document.getElementById('tbUrgentPurpose');
     const urgentError = document.getElementById('tbUrgentError');
@@ -570,12 +660,12 @@
             if (isBlocked && hasPass) {
                 passBanner.classList.remove('hidden');
                 if (passText) {
-                    const mins = Number(blockStatus.pass_remaining_minutes || 0);
                     passText.textContent = 'Valid until ' + (blockStatus.pass_expires_time || blockStatus.pass_expires_at || '')
-                        + (mins > 0 ? ' (' + mins + ' min left)' : '')
                         + '. Equipment borrowed under this pass is flagged as Watched for on-time return.';
                 }
+                startPassTimer(blockStatus);
             } else {
+                stopPassTimer();
                 passBanner.classList.add('hidden');
             }
         }
@@ -690,6 +780,11 @@
                     body: JSON.stringify({ urgent_purpose: purpose }),
                 });
                 const json = await res.json().catch(() => ({}));
+                if (res.status === 401 || json.pin_required) {
+                    window.closeTeacherBorrowModal({ keepSession: true });
+                    if (typeof window.openBorrowModal === 'function') window.openBorrowModal();
+                    return;
+                }
                 if (!res.ok || !json.success) {
                     throw new Error(json.message || 'Could not submit your urgent request.');
                 }
@@ -786,10 +881,17 @@
     function populateRoomFilter() {
         if (!roomFilterSelect) return;
         const current = roomFilterSelect.value;
-        const rooms = Array.from(new Set(catalog.map((i) => String(i.room || '').trim()).filter(Boolean)))
-            .sort((a, b) => a.localeCompare(b));
-        roomFilterSelect.innerHTML = '<option value="">All rooms</option>'
-            + rooms.map((r) => `<option value="${escapeHtml(r)}">${escapeHtml(r)}</option>`).join('');
+        const counts = {};
+        catalog.forEach((i) => {
+            if (Number(i.available) <= 0) return;
+            const r = String(i.room || '').trim();
+            if (!r) return;
+            counts[r] = (counts[r] || 0) + 1;
+        });
+        const rooms = Object.keys(counts).sort((a, b) => a.localeCompare(b));
+        const totalAvail = catalog.filter((i) => Number(i.available) > 0).length;
+        roomFilterSelect.innerHTML = `<option value="">All rooms (${totalAvail} available)</option>`
+            + rooms.map((r) => `<option value="${escapeHtml(r)}">${escapeHtml(r)} (${counts[r]} available)</option>`).join('');
         if (rooms.includes(current)) {
             roomFilterSelect.value = current;
         }
@@ -834,6 +936,9 @@
 
     function updateCartBadge() {
         const totalQty = cart.reduce((sum, line) => sum + (Number(line.quantity) || 0), 0);
+        if (submitBtn && !submitBtn.disabled) {
+            submitBtn.textContent = cart.length ? ('Submit borrow request (' + cart.length + ')') : 'Submit borrow request';
+        }
         if (!cart.length) {
             cartBadge.textContent = 'No items selected';
             return;
@@ -1222,10 +1327,25 @@
         if (!overdueItems.length && !borrowedItems.length) {
             cautionWrap.classList.add('hidden');
             cautionPanel.innerHTML = '';
+            if (cautionBadge) cautionBadge.classList.add('hidden');
+            if (statusCautionBanner) statusCautionBanner.classList.add('hidden');
             return;
         }
 
+        const totalOpen = overdueItems.length + borrowedItems.length;
         cautionWrap.classList.remove('hidden');
+        if (cautionBadge) {
+            cautionBadge.textContent = String(totalOpen);
+            cautionBadge.classList.remove('hidden', 'bg-amber-500', 'bg-rose-600');
+            cautionBadge.classList.add(overdueItems.length > 0 ? 'bg-rose-600' : 'bg-amber-500');
+        }
+        if (statusCautionBanner) {
+            const parts = [];
+            if (overdueItems.length > 0) parts.push('<strong>' + overdueItems.length + ' overdue</strong>');
+            if (borrowedItems.length > 0) parts.push('<strong>' + borrowedItems.length + ' currently borrowed</strong>');
+            statusCautionBanner.innerHTML = 'You have ' + parts.join(' and ') + ' item(s) still on your account. Return overdue equipment promptly.';
+            statusCautionBanner.classList.remove('hidden');
+        }
         cautionPanel.innerHTML =
             '<p class="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Equipment you still have</p>' +
             '<p class="mt-1 text-xs leading-5 text-slate-500">You can still submit a new request.</p>' +
@@ -1333,7 +1453,9 @@
             });
             const data = await response.json().catch(() => ({}));
             if (response.status === 401 || data.pin_required) {
-                throw new Error(data.message || 'Your verification expired. Enter your employee ID and PIN again.');
+                window.closeTeacherBorrowModal({ keepSession: true });
+                if (typeof window.openBorrowModal === 'function') window.openBorrowModal();
+                return;
             }
             if (!response.ok || !data.success) {
                 throw new Error(data.message || 'Could not load borrow status.');
@@ -1535,6 +1657,11 @@
                 credentials: 'same-origin',
             });
             const data = await response.json().catch(() => ({}));
+            if (response.status === 401 || data.pin_required) {
+                window.closeTeacherBorrowModal({ keepSession: true });
+                if (typeof window.openBorrowModal === 'function') window.openBorrowModal();
+                return;
+            }
             if (!response.ok || !data.success) {
                 throw new Error(data.message || 'Could not load borrow form.');
             }
@@ -1644,6 +1771,7 @@
 
     window.closeTeacherBorrowModal = function (options) {
         options = options || {};
+        stopPassTimer();
         if (typeof window.stopTeacherBorrowIdleWatch === 'function') {
             window.stopTeacherBorrowIdleWatch();
         }
@@ -1691,6 +1819,14 @@
             window.reporterGateResetSilent();
         }
         window.openTeacherBorrowForm();
+    };
+
+    window.handoffBorrowToReport = function () {
+        const empId = borrower && borrower.employee_id ? String(borrower.employee_id) : '';
+        window.closeTeacherBorrowModal({ keepSession: true });
+        if (typeof window.openReportFormVerified === 'function') {
+            window.openReportFormVerified(empId);
+        }
     };
 
     searchInput.addEventListener('focus', () => {
@@ -1911,11 +2047,59 @@
             return;
         }
 
+        const overdueCount = Array.isArray(lastCaution?.overdue_items) ? lastCaution.overdue_items.length : 0;
+        if (overdueCount > 0 && window.Swal) {
+            const confirmRes = await Swal.fire({
+                icon: 'warning',
+                title: 'Unreturned Item',
+                text: 'You currently have ' + overdueCount + ' overdue item' + (overdueCount === 1 ? '' : 's') + ' on your account. Submit this new borrow request anyway?',
+                showCancelButton: true,
+                confirmButtonText: 'Submit anyway',
+                cancelButtonText: 'Cancel',
+                confirmButtonColor: '#0025cc',
+            });
+            if (!confirmRes.isConfirmed) return;
+        }
+
         submitBtn.disabled = true;
         const originalLabel = submitBtn.textContent;
-        submitBtn.textContent = 'Submitting…';
+        submitBtn.textContent = 'Checking stock…';
 
         try {
+            // Pre-submit live stock refresh (parity with mobile _refreshCatalogForSubmit)
+            const stockRes = await fetch('/reporter/borrow/bootstrap', {
+                headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                credentials: 'same-origin',
+            });
+            const stockData = await stockRes.json().catch(() => ({}));
+            if (stockRes.status === 401 || stockData.pin_required) {
+                window.closeTeacherBorrowModal({ keepSession: true });
+                if (typeof window.openBorrowModal === 'function') window.openBorrowModal();
+                return;
+            }
+            if (stockRes.ok && stockData.success && Array.isArray(stockData.equipment)) {
+                catalog = stockData.equipment;
+                populateRoomFilter();
+                const byId = new Map(catalog.map((it) => [Number(it.id), it]));
+                const removed = [];
+                cart = cart.filter((line) => {
+                    const fresh = byId.get(Number(line.id));
+                    if (!fresh || Number(fresh.available) <= 0) {
+                        removed.push(line.name);
+                        return false;
+                    }
+                    line.available = Number(fresh.available);
+                    if (line.quantity > line.available) line.quantity = line.available;
+                    return true;
+                });
+                if (removed.length > 0) {
+                    renderCart();
+                    renderResults();
+                    throw new Error('Removed unavailable item(s): ' + removed.join(', ') + '. Please review your cart and submit again.');
+                }
+            }
+
+            submitBtn.textContent = 'Submitting…';
             const response = await fetch('/reporter/borrow', {
                 method: 'POST',
                 headers: {
@@ -1997,14 +2181,21 @@
             `;
 
             if (window.Swal) {
-                await Swal.fire({
+                const swRes = await Swal.fire({
                     icon: 'success',
                     title: isPending ? 'Request submitted' : 'Borrow recorded',
                     html,
                     confirmButtonText: 'Done',
                     confirmButtonColor: '#0025cc',
+                    showDenyButton: true,
+                    denyButtonText: 'Check status / new request',
+                    denyButtonColor: '#f1f5f9',
+                    customClass: { denyButton: '!text-slate-700 !border !border-slate-200' },
                     width: 460,
                 });
+                if (swRes.isDenied && typeof window.openBorrowModal === 'function') {
+                    window.openBorrowModal();
+                }
             } else {
                 alert((data.message || 'Request submitted.') + (slip ? (' Reference #' + slip + '.') : '') + ' ' + nextStep);
             }

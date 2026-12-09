@@ -26,8 +26,27 @@
             </div>
         </td>
         <td class="px-5 py-4">
-            @include('partials.procurement-request-no', ['requestNo' => $row->liquidation_report_request_no ?? null, 'inline' => true, 'showLabel' => false])
-            @if(blank($row->liquidation_report_request_no ?? null))
+            @php
+                $liqReqNo = trim((string) ($row->liquidation_report_request_no ?? ''));
+                $liqChequeNo = trim((string) ($row->liquidation_report_cheque_number ?? ''));
+                $liqPcvNo = trim((string) ($row->petty_cash_form_number ?? ''));
+                if ($liqPcvNo === '' && str_starts_with(strtoupper($liqChequeNo), 'PCV-')) {
+                    $liqPcvNo = $liqChequeNo;
+                }
+                $liqPcType = strtolower((string) ($row->petty_cash_type ?? ''));
+            @endphp
+            @if($liqReqNo !== '' && !str_starts_with(strtoupper($liqReqNo), 'PCV-'))
+                @include('partials.procurement-request-no', ['requestNo' => $liqReqNo, 'inline' => true, 'showLabel' => false])
+            @elseif($liqPcvNo !== '')
+                <div class="inline-flex flex-col items-start gap-1">
+                    <span class="font-mono text-xs font-semibold text-slate-800 whitespace-nowrap">{{ $liqPcvNo }}</span>
+                    @if($liqPcType === 'reimbursement')
+                        <span class="inline-flex items-center rounded-full bg-purple-50 px-2 py-0.5 text-[10px] font-semibold text-purple-700">Reimbursement</span>
+                    @else
+                        <span class="inline-flex items-center rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-700">Petty Cash</span>
+                    @endif
+                </div>
+            @else
                 <span class="text-xs text-gray-400">—</span>
             @endif
         </td>
