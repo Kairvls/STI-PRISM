@@ -19,6 +19,36 @@ class EquipmentQrCodes
         'Network Equipment' => 'NEQ',
     ];
 
+    public static function requiresSerialNumber(?string $categoryName): bool
+    {
+        $name = trim((string) $categoryName);
+        if ($name === '') {
+            return false;
+        }
+
+        $normalized = strtoupper($name);
+        if (in_array($normalized, ['AVE', 'CE', 'CEQ'], true)) {
+            return true;
+        }
+
+        $code = self::codeForCategoryName($name);
+
+        return in_array($code, ['AVE', 'CEQ'], true);
+    }
+
+    public static function requiresSerialNumberForCategoryId(int $categoryId): bool
+    {
+        if ($categoryId < 1) {
+            return false;
+        }
+
+        $name = DB::table('equipment_categories_table')
+            ->where('equipment_category_id', $categoryId)
+            ->value('equipment_category_name');
+
+        return self::requiresSerialNumber(is_string($name) ? $name : null);
+    }
+
     public static function codeForCategoryName(?string $categoryName): ?string
     {
         $name = trim((string) $categoryName);

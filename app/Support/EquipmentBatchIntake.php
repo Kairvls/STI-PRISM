@@ -160,8 +160,12 @@ class EquipmentBatchIntake
                 if (count($rawUnits) !== $quantity) {
                     throw ValidationException::withMessages(["lines.$i.quantity" => 'Unit rows must match the quantity.']);
                 }
+                $serialRequired = EquipmentQrCodes::requiresSerialNumberForCategoryId((int) $line['category_id']);
                 $units = [];
                 foreach ($rawUnits as $u => $unit) {
+                    if ($serialRequired && self::clean($unit['serial'] ?? null) === null) {
+                        throw ValidationException::withMessages(["lines.$i.units.$u.serial" => 'Serial number is required for AVE and CE items.']);
+                    }
                     $unitRoomId = array_key_exists('room_id', $unit) && $unit['room_id'] !== null
                         ? (int) $unit['room_id']
                         : (int) ($lineRoom->room_id ?? 0);

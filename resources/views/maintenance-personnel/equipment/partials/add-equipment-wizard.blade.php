@@ -67,8 +67,8 @@
             class="flex w-full flex-col overflow-hidden border border-slate-200 bg-white shadow-2xl shadow-slate-950/10"
             :class="fullscreen
                 ? 'h-[100dvh] max-h-[100dvh] max-w-none rounded-none border-0 shadow-none'
-                : (step === 2
-                    ? 'max-h-[85vh] w-[calc(93vw-1.5rem)] max-w-[calc(93vw-1.5rem)] rounded-2xl'
+                : (step === 2 && showUnitOverrides
+                    ? 'max-h-[85vh] max-w-6xl rounded-2xl'
                     : 'max-h-[85vh] max-w-4xl rounded-2xl')"
         >
             @csrf
@@ -796,7 +796,7 @@
                                     <p x-show="errors.asset_tag" x-cloak class="mt-1 text-xs font-medium text-rose-600" x-text="errors.asset_tag"></p>
                                 </div>
                                 <div>
-                                    <label for="add_equipment_serial" class="{{ $eqLabel }}">Serial number <span class="text-red-500">*</span></label>
+                                    <label for="add_equipment_serial" class="{{ $eqLabel }}">Serial number <span x-show="serialRequiredForCategory(category)" x-cloak class="text-red-500">*</span></label>
                                     <input
                                         id="add_equipment_serial"
                                         type="text"
@@ -885,6 +885,7 @@
                                     <input
                                         id="add_warranty_expiration"
                                         type="date"
+                                        min="{{ now()->addDay()->toDateString() }}"
                                         name="equipment_warranty_expiration"
                                         x-model="warranty"
                                         @input="clearError('warranty')"
@@ -1345,7 +1346,7 @@
                                             </div>
                                         </div>
                                         <div>
-                                            <label class="{{ $eqLabel }}" :for="'carousel_unit_serial_' + index">Serial number <span class="text-rose-500">*</span></label>
+                                            <label class="{{ $eqLabel }}" :for="'carousel_unit_serial_' + index">Serial number <span x-show="serialRequiredForCategory(category)" x-cloak class="text-rose-500">*</span></label>
                                             <input
                                                 :id="'carousel_unit_serial_' + index"
                                                 type="text"
@@ -1365,6 +1366,7 @@
                                             <input
                                                 :id="'carousel_unit_warranty_' + index"
                                                 type="date"
+                                                min="{{ now()->addDay()->toDateString() }}"
                                                 :name="'items[' + index + '][equipment_warranty_expiration]'"
                                                 x-model="item.equipment_warranty_expiration"
                                                 @input="item._warrantyManual = true"
@@ -2025,7 +2027,7 @@
                                 <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
                                     <p class="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
                                         Warranty, lifespan &amp; cost
-                                        <span x-show="!isMultiManual() && row.unit_cost != null" class="ml-1.5 font-normal normal-case text-slate-500" x-text="'· ' + (row.purchase_date || 'No date') + ' · ' + formatPeso(row.unit_cost) + ' each'"></span>
+                                        <span x-show="!isMultiManual() && row.unit_cost != null" class="ml-1.5 font-normal normal-case text-slate-500" x-text="'· ' + (row.purchase_date ? formatDate(row.purchase_date) : 'No date') + ' · ' + formatPeso(row.unit_cost) + ' each'"></span>
                                     </p>
                                     <button
                                         type="button"
@@ -2059,6 +2061,7 @@
                                         <input
                                             :id="'multi_warranty_' + row.id"
                                             type="date"
+                                            min="{{ now()->addDay()->toDateString() }}"
                                             x-model="row.warranty"
                                             @input="clearError('warranty')"
                                             class="{{ $eqField }}"
@@ -2171,7 +2174,7 @@
                         <span class="text-slate-300">·</span>
                         <span class="rounded-full bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600 ring-1 ring-slate-200" x-text="deploying() ? (roomCount(items.map((item) => item.deploy_room_id)) + ' room(s)') : (optionText('add_equipment_room') || 'Storage')"></span>
                         <span x-show="purchaseCost !== '' && purchaseCost != null" class="rounded-full bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600 ring-1 ring-slate-200" x-text="formatPeso(purchaseCost) + ' each'"></span>
-                        <span x-show="warranty" class="rounded-full bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600 ring-1 ring-slate-200" x-text="'Warranty ' + warranty"></span>
+                        <span x-show="warranty" class="rounded-full bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600 ring-1 ring-slate-200" x-text="'Warranty ' + formatDate(warranty)"></span>
                     </div>
                     <div class="flex flex-wrap items-center gap-1.5">
                         <button type="button" @click="regenerateAssetTags()" class="h-7 rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] font-semibold text-slate-700 transition hover:bg-slate-50">Regenerate tags</button>
@@ -2194,7 +2197,7 @@
                                 <th class="w-10 px-3 py-2">#</th>
                                 <th class="w-32 px-2.5 py-2">Photo</th>
                                 <th class="min-w-[14rem] px-2.5 py-2">Asset tag <span class="text-rose-500">*</span></th>
-                                <th class="min-w-[12rem] px-2.5 py-2">Serial number <span class="text-rose-500">*</span></th>
+                                <th class="min-w-[12rem] px-2.5 py-2">Serial number <span x-show="serialRequiredForCategory(category)" x-cloak class="text-rose-500">*</span></th>
                                 <th x-show="deploying()" class="min-w-[10rem] px-2.5 py-2">Deploy room</th>
                                 <th x-show="showUnitOverrides" x-cloak class="px-2 py-2">Brand</th>
                                 <th x-show="showUnitOverrides" x-cloak class="px-2 py-2">Model</th>
@@ -2415,6 +2418,7 @@
                                     <td x-show="showUnitOverrides" x-cloak class="px-2 py-2">
                                         <input
                                             type="date"
+                                            min="{{ now()->addDay()->toDateString() }}"
                                             :name="'items[' + index + '][equipment_warranty_expiration]'"
                                             x-model="item.equipment_warranty_expiration"
                                             @input="item._warrantyManual = true"
@@ -2509,7 +2513,7 @@
                                 <div class="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-600">
                                     <span x-show="row.cost !== '' && row.cost != null" class="rounded-md bg-white px-2 py-0.5 font-medium ring-1 ring-slate-200/80" x-text="formatPeso(row.cost)"></span>
                                     <span class="rounded-md bg-white px-2 py-0.5 font-medium ring-1 ring-slate-200/80" x-text="(row.useful_life_years || usefulLifeYears || 5) + ' yrs'"></span>
-                                    <span x-show="row.warranty || warranty" class="rounded-md bg-white px-2 py-0.5 font-medium ring-1 ring-slate-200/80" x-text="'Warranty ' + (row.warranty || warranty)"></span>
+                                    <span x-show="row.warranty || warranty" class="rounded-md bg-white px-2 py-0.5 font-medium ring-1 ring-slate-200/80" x-text="'Warranty ' + formatDate(row.warranty || warranty)"></span>
                                 </div>
                             </div>
                             <div class="overflow-x-auto">
@@ -2519,7 +2523,7 @@
                                         <th class="w-10 px-3 py-2">#</th>
                                         <th class="w-32 px-2.5 py-2">Photo</th>
                                         <th class="min-w-[14rem] px-2.5 py-2">Asset tag <span class="text-rose-500">*</span></th>
-                                        <th class="min-w-[12rem] px-2.5 py-2">Serial number <span class="text-rose-500">*</span></th>
+                                        <th class="min-w-[12rem] px-2.5 py-2">Serial number <span x-show="serialRequiredForCategory(row.category)" x-cloak class="text-rose-500">*</span></th>
                                         <th x-show="deploying()" class="min-w-[10rem] px-2.5 py-2">Deploy room</th>
                                         <th x-show="canAssignPerson()" class="min-w-[10rem] px-2.5 py-2">Assign to</th>
                                         <th x-show="showUnitOverrides" x-cloak class="px-2 py-2">Purchase</th>
@@ -2653,6 +2657,7 @@
                                             <td x-show="showUnitOverrides" x-cloak class="px-2 py-2">
                                                 <input
                                                     type="date"
+                                                    min="{{ now()->addDay()->toDateString() }}"
                                                     x-model="unit.warranty"
                                                     @input="unit._warrantyManual = true"
                                                     class="h-8 w-full min-w-0 rounded-lg border border-slate-200 px-1.5 text-xs"
@@ -3971,7 +3976,7 @@
                 isUnitComplete(item) {
                     if (!item) return false;
                     if (!String(item.equipment_asset_tag || '').trim()) return false;
-                    if (!String(item.equipment_serial_number || '').trim()) return false;
+                    if (this.serialRequiredForCategory(this.category) && !String(item.equipment_serial_number || '').trim()) return false;
                     if (!String(item.equipment_brand_name || this.brand || '').trim()) return false;
                     if (!String(item.equipment_warranty_expiration || '').trim()) return false;
                     const life = Number(item.equipment_useful_life_years);
@@ -4129,7 +4134,8 @@
                         units.forEach((unit) => values.add(unit.warranty || row.warranty || this.warranty || ''));
                     });
                     if (values.size > 1) return 'Varies per item';
-                    return [...values][0] || '—';
+                    const first = [...values][0];
+                    return first ? this.formatDate(first) : '—';
                 },
                 multiLifespanSummary() {
                     const values = new Set((this.multiLines || []).map((row) => String(row.useful_life_years || this.usefulLifeYears || '')));
@@ -4176,7 +4182,7 @@
                                 this.formError = 'Asset tag is required for ' + label + '.';
                                 return false;
                             }
-                            if (!serial) {
+                            if (this.serialRequiredForCategory(row.category) && !serial) {
                                 this.formError = 'Serial number is required for ' + label + '.';
                                 return false;
                             }
@@ -4203,11 +4209,13 @@
                                 return false;
                             }
                             tags[tagKey] = label;
-                            if (serials[serialKey]) {
-                                this.formError = 'Serial number "' + serial + '" is used by both ' + serials[serialKey] + ' and ' + label + '.';
-                                return false;
+                            if (serial) {
+                                if (serials[serialKey]) {
+                                    this.formError = 'Serial number "' + serial + '" is used by both ' + serials[serialKey] + ' and ' + label + '.';
+                                    return false;
+                                }
+                                serials[serialKey] = label;
                             }
-                            serials[serialKey] = label;
                             if (this.isFutureDate(unit.purchase_date)) {
                                 this.formError = 'Purchase date for ' + label + ' cannot be in the future.';
                                 return false;
@@ -4491,7 +4499,7 @@
                                 if (!String(this.assetTag || '').trim()) {
                                     next.asset_tag = 'Asset tag is required.';
                                 }
-                                if (!String(this.serial || '').trim()) {
+                                if (this.serialRequiredForCategory(this.category) && !String(this.serial || '').trim()) {
                                     next.serial = 'Serial number is required.';
                                 }
                             }
@@ -4626,7 +4634,7 @@
                             this.$nextTick(() => { if (window.lucide) window.lucide.createIcons(); });
                             return false;
                         }
-                        if (!serial) {
+                        if (this.serialRequiredForCategory(this.category) && !serial) {
                             this.activeUnitIndex = i;
                             this.formError = `Serial number is required on Unit ${row}.`;
                             this.$nextTick(() => { if (window.lucide) window.lucide.createIcons(); });
@@ -4668,12 +4676,14 @@
                             return false;
                         }
                         tags[tagKey] = i;
-                        if (serials[serialKey] !== undefined) {
-                            this.formError = `Duplicate serial number on rows ${serials[serialKey] + 1} and ${row}.`;
-                            this.$nextTick(() => { if (window.lucide) window.lucide.createIcons(); });
-                            return false;
+                        if (serial) {
+                            if (serials[serialKey] !== undefined) {
+                                this.formError = `Duplicate serial number on rows ${serials[serialKey] + 1} and ${row}.`;
+                                this.$nextTick(() => { if (window.lucide) window.lucide.createIcons(); });
+                                return false;
+                            }
+                            serials[serialKey] = i;
                         }
-                        serials[serialKey] = i;
                         if (this.isFutureDate(item.equipment_purchase_date)) {
                             this.formError = `Purchase date on row ${row} cannot be in the future.`;
                             this.$nextTick(() => { if (window.lucide) window.lucide.createIcons(); });
@@ -4929,9 +4939,26 @@
                     if (value === '' || value === null || value === undefined || Number.isNaN(Number(value))) return '—';
                     return '₱' + Number(value).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
                 },
+                formatDate(value) {
+                    const raw = String(value || '').trim();
+                    if (!raw || raw === '—') return '—';
+                    const match = raw.match(/^(\d{4})-(\d{2})-(\d{2})/);
+                    const d = match
+                        ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
+                        : new Date(raw);
+                    if (Number.isNaN(d.getTime())) return raw;
+                    return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+                },
                 categoryName(id) {
                     const option = document.querySelector('#add_equipment_category option[value="' + String(id || '') + '"]');
                     return option && option.value !== '' ? (option.text || '').trim() : '';
+                },
+                serialRequiredForCategory(categoryId) {
+                    const name = String(this.categoryName(categoryId) || '').trim();
+                    if (!name) return false;
+                    return /^(ave|ce|ceq)$/i.test(name)
+                        || /audio[\s-]*visual|audiovisual|\bav\b/i.test(name)
+                        || /computer|\bict\b|\bit\s+equip/i.test(name);
                 },
                 reviewIdentity() {
                     if (this.isMulti()) {
@@ -4996,9 +5023,9 @@
                 reviewPurchase() {
                     if (this.isMultiManual()) {
                         return [
-                            [this.acqSource === 'donation' ? 'Donation date' : 'Purchase date', this.purchaseDate || '—'],
+                            [this.acqSource === 'donation' ? 'Donation date' : 'Purchase date', this.formatDate(this.purchaseDate)],
                             [this.acqSource === 'donation' ? 'Estimated value / unit' : 'Cost / unit', 'Set per item'],
-                            ['Received on', this.receivedDate || '—'],
+                            ['Received on', this.formatDate(this.receivedDate)],
                             ['Warranty expiration', this.multiWarrantySummary()],
                             ['Useful lifespan', this.multiLifespanSummary()],
                         ];
@@ -5012,10 +5039,10 @@
                         ];
                     }
                     return [
-                        [this.acqSource === 'donation' ? 'Donation date' : 'Purchase date', this.purchaseDate || '—'],
+                        [this.acqSource === 'donation' ? 'Donation date' : 'Purchase date', this.formatDate(this.purchaseDate)],
                         [this.acqSource === 'donation' ? 'Estimated value / unit' : 'Cost / unit', this.formatPeso(this.purchaseCost)],
-                        ['Received on', this.manualIntake() ? (this.receivedDate || '—') : 'Today (date added)'],
-                        ['Warranty expiration', this.warranty || '—'],
+                        ['Received on', this.manualIntake() ? this.formatDate(this.receivedDate) : 'Today (date added)'],
+                        ['Warranty expiration', this.formatDate(this.warranty)],
                         ['Useful lifespan', this.usefulLifeYears ? this.usefulLifeYears + ' years' : 'Default 5 years'],
                     ];
                 },
@@ -5229,8 +5256,8 @@
                                     asset_tag: unit.asset_tag || '—',
                                     serial: unit.serial || '—',
                                     cost: this.formatPeso(rawCost),
-                                    purchase_date: unit.purchase_date || row.purchase_date || this.purchaseDate || '—',
-                                    warranty: unit.warranty || row.warranty || this.warranty || '—',
+                                    purchase_date: this.formatDate(unit.purchase_date || row.purchase_date || this.purchaseDate),
+                                    warranty: this.formatDate(unit.warranty || row.warranty || this.warranty),
                                     lifespan: rawLife ? (rawLife + ' years') : '5 years',
                                     deploying,
                                     room: deploying
@@ -5240,7 +5267,7 @@
                                         ? (this.custodianName(custodianId) || 'No one yet')
                                         : 'No one yet',
                                     replaces: this.replacementCandidateLabel(row.replacesId),
-                                    received_on: this.isMultiManual() ? (this.receivedDate || '—') : 'Today (date added)',
+                                    received_on: this.isMultiManual() ? this.formatDate(this.receivedDate) : 'Today (date added)',
                                     image: unit._imagePreview || null,
                                     source: row.source || '',
                                     editStep: 'p2',
@@ -5273,8 +5300,8 @@
                                 asset_tag: item.equipment_asset_tag || '—',
                                 serial: item.equipment_serial_number || '—',
                                 cost: this.formatPeso(rawCost),
-                                purchase_date: item.equipment_purchase_date || this.purchaseDate || '—',
-                                warranty: item.equipment_warranty_expiration || this.warranty || '—',
+                                purchase_date: this.formatDate(item.equipment_purchase_date || this.purchaseDate),
+                                warranty: this.formatDate(item.equipment_warranty_expiration || this.warranty),
                                 lifespan: rawLife ? (rawLife + ' years') : '5 years',
                                 deploying,
                                 room: deploying
@@ -5284,7 +5311,7 @@
                                     ? (this.custodianName(item.custodian_id) || 'No one yet')
                                     : 'No one yet',
                                 replaces: this.replacementCandidateLabel(item.replaces_equipment_id),
-                                received_on: this.manualIntake() ? (this.receivedDate || '—') : 'Today (date added)',
+                                received_on: this.manualIntake() ? this.formatDate(this.receivedDate) : 'Today (date added)',
                                 image: item._imagePreview || null,
                                 source: '',
                                 editStep: 'p2',
@@ -5308,8 +5335,8 @@
                         asset_tag: this.assetTag || '—',
                         serial: this.serial || '—',
                         cost: this.formatPeso(this.purchaseCost),
-                        purchase_date: this.purchaseDate || '—',
-                        warranty: this.warranty || '—',
+                        purchase_date: this.formatDate(this.purchaseDate),
+                        warranty: this.formatDate(this.warranty),
                         lifespan: this.usefulLifeYears ? (this.usefulLifeYears + ' years') : '5 years',
                         deploying,
                         room: deploying
@@ -5319,7 +5346,7 @@
                             ? (this.custodianName(this.custodianId) || this.optionText('add_custodian') || 'No one yet')
                             : 'No one yet',
                         replaces: this.replacementCandidateLabel(this.replacesId),
-                        received_on: this.manualIntake() ? (this.receivedDate || '—') : 'Today (date added)',
+                        received_on: this.manualIntake() ? this.formatDate(this.receivedDate) : 'Today (date added)',
                         image: this.imagePreview || null,
                         source: '',
                         editStep: 'p2',
@@ -5540,7 +5567,7 @@
                             this.$nextTick(() => { if (window.lucide) window.lucide.createIcons(); });
                             return;
                         }
-                        window.location.href = data.redirect || '/admin/inventory';
+                        window.location.href = data.redirect || '/admin/equipment/all';
                     } catch (e) {
                         this.formError = 'Network error. Check your connection and try again.';
                         this.submitting = false;
@@ -5670,7 +5697,7 @@
                             this.$nextTick(() => { if (window.lucide) window.lucide.createIcons(); });
                             return;
                         }
-                        window.location.href = data.redirect || '/admin/inventory';
+                        window.location.href = data.redirect || '/admin/equipment/all';
                     } catch (e) {
                         this.formError = 'Network error. Check your connection and try again.';
                         this.submitting = false;

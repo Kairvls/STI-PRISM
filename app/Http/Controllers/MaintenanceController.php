@@ -9053,7 +9053,7 @@ class MaintenanceController extends Controller
             ],
 
             'equipment_serial_number' => [
-                \Illuminate\Validation\Rule::requiredIf(fn () => blank($request->input('items'))),
+                \Illuminate\Validation\Rule::requiredIf(fn () => \App\Support\EquipmentQrCodes::requiresSerialNumberForCategoryId((int) $request->input('equipment_category_id')) && blank($request->input('items'))),
                 'nullable',
                 'string',
                 'max:'.\App\Support\InputLimits::SERIAL,
@@ -9100,7 +9100,12 @@ class MaintenanceController extends Controller
 
             'items.*.equipment_asset_tag' => 'required|string|max:'.\App\Support\InputLimits::ASSET_TAG,
 
-            'items.*.equipment_serial_number' => 'required|string|max:'.\App\Support\InputLimits::SERIAL,
+            'items.*.equipment_serial_number' => [
+                \Illuminate\Validation\Rule::requiredIf(fn () => \App\Support\EquipmentQrCodes::requiresSerialNumberForCategoryId((int) $request->input('equipment_category_id'))),
+                'nullable',
+                'string',
+                'max:'.\App\Support\InputLimits::SERIAL,
+            ],
 
             'items.*.equipment_brand_name' => 'required|string|'.\App\Support\InputLimits::name(),
 
@@ -9687,8 +9692,18 @@ class MaintenanceController extends Controller
         }
 
         return redirect(
-            '/admin/inventory'
+            $this->equipmentIntakeRedirectUrl($request)
         )->with('success', $message);
+    }
+
+    private function equipmentIntakeRedirectUrl(Request $request): string
+    {
+        $refererPath = (string) parse_url((string) $request->headers->get('referer', ''), PHP_URL_PATH);
+        if (rtrim($refererPath, '/') === '/admin/inventory') {
+            return url('/admin/inventory');
+        }
+
+        return url('/admin/equipment/all');
     }
 
     public function storeEquipmentBatch(Request $request)
@@ -9720,7 +9735,7 @@ class MaintenanceController extends Controller
         return response()->json([
             'success' => true,
             'message' => $message,
-            'redirect' => url('/admin/inventory'),
+            'redirect' => $this->equipmentIntakeRedirectUrl($request),
             'result' => $result,
         ]);
     }
@@ -9820,7 +9835,7 @@ class MaintenanceController extends Controller
         return response()->json([
             'success' => true,
             'message' => $message,
-            'redirect' => url('/admin/inventory'),
+            'redirect' => $this->equipmentIntakeRedirectUrl($request),
         ]);
     }
 

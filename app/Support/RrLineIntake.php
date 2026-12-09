@@ -21,7 +21,7 @@ class RrLineIntake
         return Validator::make($input, [
             'storage_room_id' => 'required|integer|min:1',
             'deploy_room_id' => 'nullable|integer|min:0',
-            'warranty' => 'required|date',
+            'warranty' => 'required|date|after:today',
             'useful_life_years' => 'required|integer|min:1|max:'.EquipmentLifecycle::MAX_USEFUL_LIFE_YEARS,
             'lines' => 'required|array|min:1|max:'.self::MAX_LINES,
             'lines.*.receiving_report_item_id' => 'required|integer|min:1|distinct',
@@ -32,11 +32,11 @@ class RrLineIntake
             'lines.*.quantity' => 'required|integer|min:1|max:'.min(200, InputLimits::QTY),
             'lines.*.brand' => 'required|string|max:'.InputLimits::BRAND,
             'lines.*.model' => 'nullable|string|max:'.InputLimits::MODEL,
-            'lines.*.warranty' => 'nullable|date',
+            'lines.*.warranty' => 'nullable|date|after:today',
             'lines.*.useful_life_years' => 'nullable|integer|min:1|max:'.EquipmentLifecycle::MAX_USEFUL_LIFE_YEARS,
             'lines.*.storage_room_id' => 'nullable|integer|min:1',
             'lines.*.replaces_equipment_id' => 'nullable|integer|min:1',
-            'lines.*.units.*.warranty' => 'required|date',
+            'lines.*.units.*.warranty' => 'required|date|after:today',
             'lines.*.units.*.purchase_date' => 'nullable|date|before_or_equal:today',
             'lines.*.units.*.cost' => 'required|numeric|min:0|max:'.InputLimits::COST,
             'lines.*.units.*.useful_life_years' => 'required|integer|min:1|max:'.EquipmentLifecycle::MAX_USEFUL_LIFE_YEARS,
@@ -45,7 +45,7 @@ class RrLineIntake
             'lines.*.asset_tag' => 'nullable|string|max:255',
             'lines.*.units' => 'nullable|array|max:200',
             'lines.*.units.*.asset_tag' => 'required|string|max:255',
-            'lines.*.units.*.serial' => 'required|string|max:'.\App\Support\InputLimits::SERIAL,
+            'lines.*.units.*.serial' => 'nullable|string|max:'.\App\Support\InputLimits::SERIAL,
             'lines.*.units.*.deploy_room_id' => 'nullable|integer|min:0',
             'lines.*.units.*.custodian_id' => 'nullable|integer|min:0',
             'lines.*.units.*.image' => 'nullable|image|mimes:jpeg,jpg,png,webp,gif|max:5120',
@@ -56,9 +56,11 @@ class RrLineIntake
             'lines.*.units.*.asset_tag.required' => 'Asset tag is required for each unit.',
             'lines.*.units.*.serial.required' => 'Serial number is required for each unit.',
             'lines.*.units.*.warranty.required' => 'Warranty expiration is required for each unit.',
+            'lines.*.units.*.warranty.after' => 'Warranty expiration must be a future date.',
             'lines.*.units.*.useful_life_years.required' => 'Useful lifespan is required for each unit.',
             'lines.*.units.*.cost.required' => 'Cost is required for each unit.',
             'warranty.required' => 'Warranty expiration is required.',
+            'warranty.after' => 'Warranty expiration must be a future date.',
             'useful_life_years.required' => 'Useful lifespan is required.',
         ], [
             'storage_room_id' => 'storage room',
@@ -168,9 +170,13 @@ class RrLineIntake
             $count = $quantity;
             $units = array_slice(array_values($line['units'] ?? []), 0, $count);
             $units = array_pad($units, $count, []);
+            $serialRequired = EquipmentQrCodes::requiresSerialNumberForCategoryId((int) $line['category_id']);
             foreach ($units as $u => $unit) {
                 $roomId = (int) ($unit['deploy_room_id'] ?? 0) ?: $defaultDeployId;
                 $custodianId = (int) ($unit['custodian_id'] ?? 0);
+                if ($serialRequired && self::clean($unit['serial'] ?? null) === null) {
+                    throw ValidationException::withMessages(["lines.$i.units.$u.serial" => 'Serial number is required for AVE and CE items.']);
+                }
                 if ($custodianId > 0 && ($line['tracking'] === 'Bulk' || $roomId < 1)) {
                     throw ValidationException::withMessages(["lines.$i.units.$u.custodian_id" => $line['tracking'] === 'Bulk'
                         ? 'Bulk items stay with the room. Only individually tracked units can be assigned to a person.'
