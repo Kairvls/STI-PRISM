@@ -119,18 +119,35 @@
 <div id="accLiqVerifyModal" class="fixed inset-0 hidden overflow-y-auto bg-black/50 p-3 sm:p-6" style="z-index: 1100;" role="dialog" aria-modal="true" aria-labelledby="accLiqVerifyTitle">
     <div class="flex min-h-full items-start justify-center" onclick="if (event.target === this) window.requestCloseLiqVerifyModal()">
         <div class="my-auto w-full max-w-5xl overflow-hidden rounded-2xl bg-white shadow-2xl" onclick="event.stopPropagation()">
-            <div class="flex items-center justify-between gap-3 border-b border-slate-200 px-6 py-4">
+            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-6 py-4">
                 <div>
                     <h3 id="accLiqVerifyTitle" class="text-base font-bold text-slate-900">Verify Liquidation Report</h3>
                     <p id="accLiqVerifySub" class="text-xs text-slate-500">Review the liquidation report and sign below to complete the transaction.</p>
                 </div>
-                <button type="button" onclick="window.requestCloseLiqVerifyModal()" class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100" aria-label="Close">
-                    <i data-lucide="x" class="h-4 w-4"></i>
-                </button>
+                <div class="flex items-center gap-2.5">
+                    <div class="inline-flex items-center rounded-xl border border-slate-200 bg-slate-100/80 p-0.5 text-xs font-semibold">
+                        <button
+                            type="button"
+                            id="accLiqTabSummary"
+                            onclick="window.setLiqVerifyTab('summary')"
+                            class="rounded-lg bg-white px-3 py-1.5 text-[#0025cc] shadow-sm transition"
+                        >Summary View</button>
+                        <button
+                            type="button"
+                            id="accLiqTabPaper"
+                            onclick="window.setLiqVerifyTab('paper')"
+                            class="rounded-lg px-3 py-1.5 text-slate-600 transition hover:text-slate-900"
+                        >Official LR Paper</button>
+                    </div>
+                    <button type="button" onclick="window.requestCloseLiqVerifyModal()" class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100" aria-label="Close">
+                        <i data-lucide="x" class="h-4 w-4"></i>
+                    </button>
+                </div>
             </div>
 
             <div class="max-h-[75vh] overflow-y-auto bg-slate-100 p-4 sm:p-6">
-                <div id="accLiqVerifyPaper" class="mx-auto w-full max-w-[1095px]">
+                <div id="accLiqVerifySummary" class="mx-auto w-full max-w-[1095px] space-y-4"></div>
+                <div id="accLiqVerifyPaper" class="mx-auto hidden w-full max-w-[1095px]">
                     <div class="rounded-xl bg-white p-10 text-center text-sm text-slate-500">Loading liquidation report...</div>
                 </div>
 
@@ -625,26 +642,127 @@
             }, 80);
         }
 
+        function escHtml(v) {
+            return String(v == null ? '' : v)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
+        }
+
+        function fmtMoney(v) {
+            const n = Number(v || 0);
+            return '₱' + (Number.isFinite(n) ? n : 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        }
+
+        window.setLiqVerifyTab = function (tab) {
+            const sumEl = document.getElementById('accLiqVerifySummary');
+            const papEl = document.getElementById('accLiqVerifyPaper');
+            const btnSum = document.getElementById('accLiqTabSummary');
+            const btnPap = document.getElementById('accLiqTabPaper');
+            const isPaper = tab === 'paper';
+            if (sumEl) sumEl.classList.toggle('hidden', isPaper);
+            if (papEl) papEl.classList.toggle('hidden', !isPaper);
+            if (btnSum) {
+                btnSum.className = isPaper
+                    ? 'rounded-lg px-3 py-1.5 text-slate-600 transition hover:text-slate-900'
+                    : 'rounded-lg bg-white px-3 py-1.5 text-[#0025cc] shadow-sm transition';
+            }
+            if (btnPap) {
+                btnPap.className = isPaper
+                    ? 'rounded-lg bg-white px-3 py-1.5 text-[#0025cc] shadow-sm transition'
+                    : 'rounded-lg px-3 py-1.5 text-slate-600 transition hover:text-slate-900';
+            }
+        };
+
+        function renderVerifySummary(container, d) {
+            if (!container || !d) return;
+            const adv = Number(d.amount_advanced || 0);
+            const act = Number(d.actual_expense || 0);
+            const bal = Number(d.balance != null ? d.balance : (adv - act));
+            const cashOr = String(d.cash_returned_or_no || '').trim();
+            const needsCashOrWarn = bal > 0.009 && cashOr === '';
+            const items = Array.isArray(d.items) ? d.items : [];
+            const rowsHtml = items.length
+                ? items.map(function (it) {
+                    return '<tr>' +
+                        '<td class="px-3.5 py-2.5 font-medium text-slate-800">' + escHtml(it.particulars || '—') + '</td>' +
+                        '<td class="px-3 py-2.5 text-right tabular-nums text-slate-600">' + fmtMoney(it.amount) + '</td>' +
+                        '<td class="px-3 py-2.5 text-right font-semibold tabular-nums text-slate-900">' + fmtMoney(it.actual_total != null ? it.actual_total : it.actual_amount) + '</td>' +
+                        '<td class="px-3 py-2.5 text-right tabular-nums text-slate-600">' + fmtMoney(it.variance) + '</td>' +
+                        '<td class="px-3 py-2.5 font-mono text-xs text-slate-700">' + escHtml(it.ref_no || '—') + '</td>' +
+                    '</tr>';
+                }).join('')
+                : '<tr><td colspan="5" class="px-3.5 py-4 text-center text-slate-400">No item breakdown recorded.</td></tr>';
+
+            container.innerHTML =
+                '<div class="rounded-xl border border-slate-200 bg-white px-5 py-4 text-xs shadow-sm">' +
+                    '<div class="flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-slate-300/80 pb-2.5">' +
+                        '<span class="text-slate-500">Receiving Report</span>' +
+                        '<span class="font-mono font-semibold text-slate-900">' + escHtml(d.rr_number || '—') + '</span>' +
+                    '</div>' +
+                    '<div class="space-y-1.5 border-b border-dashed border-slate-300/80 py-2.5">' +
+                        '<div class="flex items-center justify-between gap-3"><span class="text-slate-500">Amount Advanced</span><span class="font-semibold tabular-nums text-slate-900">' + fmtMoney(adv) + '</span></div>' +
+                        '<div class="flex items-center justify-between gap-3"><span class="text-slate-500">Total Actual Expense</span><span class="font-semibold tabular-nums text-[#0025cc]">' + fmtMoney(act) + '</span></div>' +
+                    '</div>' +
+                    '<div class="flex flex-wrap items-center justify-between gap-3 pt-2.5">' +
+                        '<span class="font-semibold text-slate-700">Balance / Unused Cash</span>' +
+                        '<span class="text-sm font-bold tabular-nums ' + (bal > 0.009 ? 'text-amber-700' : 'text-emerald-700') + '">' + fmtMoney(bal) + '</span>' +
+                    '</div>' +
+                    (bal > 0.009
+                        ? '<div class="mt-2.5 flex items-center justify-between gap-3 rounded-lg border px-3 py-2 ' + (needsCashOrWarn ? 'border-rose-200 bg-rose-50 text-rose-800' : 'border-emerald-200 bg-emerald-50/70 text-emerald-900') + '">' +
+                            '<span class="font-semibold">Cash Returned Under OR#</span>' +
+                            '<span class="font-mono font-bold">' + (cashOr !== '' ? escHtml(cashOr) : 'Missing — cannot approve yet') + '</span>' +
+                          '</div>'
+                        : '') +
+                '</div>' +
+                '<div class="rounded-xl border border-slate-200 bg-white p-4 text-xs shadow-sm">' +
+                    '<div class="grid grid-cols-2 gap-3 sm:grid-cols-4">' +
+                        '<div><p class="text-[10px] font-semibold uppercase text-slate-400">Employee</p><p class="mt-0.5 font-semibold text-slate-900">' + escHtml(d.employee || '—') + '</p></div>' +
+                        '<div><p class="text-[10px] font-semibold uppercase text-slate-400">Cheque / Reference No.</p><p class="mt-0.5 font-mono font-semibold text-slate-900">' + escHtml(d.cheque_number || '—') + '</p></div>' +
+                        '<div><p class="text-[10px] font-semibold uppercase text-slate-400">Date Released</p><p class="mt-0.5 font-medium text-slate-800">' + escHtml(d.date_released || '—') + '</p></div>' +
+                        '<div><p class="text-[10px] font-semibold uppercase text-slate-400">Date Submitted</p><p class="mt-0.5 font-medium text-slate-800">' + escHtml(d.date_submitted || '—') + '</p></div>' +
+                    '</div>' +
+                    (d.purpose ? '<p class="mt-3 border-t border-slate-100 pt-2.5 text-slate-700"><span class="font-semibold text-slate-500">Purpose:</span> ' + escHtml(d.purpose) + '</p>' : '') +
+                '</div>' +
+                '<div class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">' +
+                    '<div class="border-b border-slate-100 bg-slate-50/70 px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Particulars &amp; Actual Expenses</div>' +
+                    '<div class="overflow-x-auto">' +
+                        '<table class="w-full text-left text-xs">' +
+                            '<thead class="border-b border-slate-100 bg-slate-50 text-[11px] font-semibold text-slate-500">' +
+                                '<tr><th class="px-3.5 py-2">Particular</th><th class="px-3 py-2 text-right">Advance Amt</th><th class="px-3 py-2 text-right">Actual Expense</th><th class="px-3 py-2 text-right">Variance</th><th class="px-3 py-2">Ref / OR No.</th></tr>' +
+                            '</thead>' +
+                            '<tbody class="divide-y divide-slate-100">' + rowsHtml + '</tbody>' +
+                        '</table>' +
+                    '</div>' +
+                '</div>';
+        }
+
         window.openLiqVerifyModal = function (id) {
             if (!verifyModal) return;
+            const summaryEl = document.getElementById('accLiqVerifySummary');
             const paper = document.getElementById('accLiqVerifyPaper');
             const attWrap = document.getElementById('accLiqVerifyAttachments');
             const attList = document.getElementById('accLiqVerifyAttachmentsList');
             const tpl = document.getElementById('acc-liq-paper-' + id);
 
             setSigExpanded(false);
+            window.setLiqVerifyTab('summary');
 
             if (tpl) {
                 const formNo = tpl.getAttribute('data-form-number') || ('LIQ-' + id);
                 const rrNo = tpl.getAttribute('data-rr-number') || '—';
                 const emp = tpl.getAttribute('data-employee') || '—';
                 let atts = [];
+                let sumData = null;
                 try { atts = JSON.parse(tpl.getAttribute('data-attachments') || '[]'); } catch (_) {}
+                try { sumData = JSON.parse(tpl.getAttribute('data-summary') || 'null'); } catch (_) {}
 
                 activeVerifyLiq = { id: id, form_number: formNo, rr_number: rrNo, employee: emp };
                 document.getElementById('accLiqVerifyTitle').textContent = 'Verify ' + formNo;
                 document.getElementById('accLiqVerifySub').textContent = 'RR: ' + rrNo + ' · Employee: ' + emp;
                 if (paper) paper.innerHTML = tpl.innerHTML;
+                if (summaryEl && sumData) renderVerifySummary(summaryEl, sumData);
                 renderVerifyAttachments(attWrap, attList, atts);
 
                 verifyModal.classList.remove('hidden');
@@ -656,6 +774,7 @@
 
             activeVerifyLiq = { id: id, form_number: 'LIQ-' + id, employee: '—', rr_number: '—' };
             if (paper) paper.innerHTML = '';
+            if (summaryEl) summaryEl.innerHTML = '<div class="rounded-xl bg-white p-10 text-center text-sm text-slate-500">Loading liquidation report...</div>';
             renderVerifyAttachments(attWrap, attList, []);
             document.getElementById('accLiqVerifyTitle').textContent = 'Verify Liquidation Report';
             document.getElementById('accLiqVerifySub').textContent = 'Review the liquidation report and sign below to complete the transaction.';
@@ -675,6 +794,7 @@
                 document.getElementById('accLiqVerifyTitle').textContent = 'Verify ' + (data.form_number || ('LIQ-' + id));
                 document.getElementById('accLiqVerifySub').textContent = 'RR: ' + (data.rr_number || '—') + ' · Employee: ' + (data.employee || '—');
                 if (paper) paper.innerHTML = data.paper_html || '';
+                if (summaryEl) renderVerifySummary(summaryEl, data);
                 renderVerifyAttachments(attWrap, attList, data.attachments);
                 initVerifySignature();
                 if (window.lucide) lucide.createIcons();

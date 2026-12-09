@@ -226,30 +226,30 @@
             <table class="w-full text-left text-xs">
                 <thead>
                     <tr class="border-b border-slate-100 bg-slate-50/70 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                        <th class="px-5 py-3">PCV No.</th>
-                        <th class="px-4 py-3">Type</th>
-                        <th class="px-4 py-3">Item</th>
-                        <th class="px-4 py-3">Post-Release</th>
-                        <th class="px-4 py-3">Date</th>
-                        <th class="px-4 py-3">Status</th>
-                        <th class="px-5 py-3 text-center">Actions</th>
+                        <th class="py-3 pl-4 pr-2.5">PCV No.</th>
+                        <th class="px-2.5 py-3">Type</th>
+                        <th class="px-2.5 py-3">Item</th>
+                        <th class="px-2.5 py-3">Post-Release</th>
+                        <th class="px-2.5 py-3">Date</th>
+                        <th class="px-2.5 py-3">Status</th>
+                        <th class="py-3 pl-2.5 pr-4 text-center">Actions</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-100">
                     @forelse($requests as $r)
                         <tr class="transition hover:bg-slate-50/70">
-                            <td class="whitespace-nowrap px-5 py-3.5">
+                            <td class="whitespace-nowrap py-3 pl-4 pr-2.5">
                                 <div class="font-semibold text-slate-900">{{ $r->pc_form_number }}</div>
-                                <div class="mt-0.5 text-[11px] text-slate-400">{{ $r->submitted_at ? ('Submitted ' . \Carbon\Carbon::parse($r->submitted_at)->format('M d, Y')) : ($r->approved_at ? ('Approved ' . \Carbon\Carbon::parse($r->approved_at)->format('M d, Y')) : '—') }}</div>
+                                <div class="mt-0.5 text-[10px] text-slate-400">{{ $r->submitted_at ? ('Submitted ' . \Carbon\Carbon::parse($r->submitted_at)->format('M d, Y')) : ($r->approved_at ? ('Approved ' . \Carbon\Carbon::parse($r->approved_at)->format('M d, Y')) : '—') }}</div>
                             </td>
-                            <td class="whitespace-nowrap px-4 py-3.5">
+                            <td class="whitespace-nowrap px-2.5 py-3">
                                 @if($r->request_type === 'reimbursement')
-                                    <span class="rounded-full bg-purple-50 px-2.5 py-1 text-[11px] font-semibold text-purple-700">Reimbursement</span>
+                                    <span class="rounded-full bg-purple-50 px-2 py-0.5 text-[10px] font-semibold text-purple-700">Reimbursement</span>
                                 @else
-                                    <span class="rounded-full bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-blue-700">Petty Cash</span>
+                                    <span class="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-700">Petty Cash</span>
                                 @endif
                             </td>
-                            <td class="max-w-[190px] px-4 py-3.5">
+                            <td class="max-w-[155px] px-2.5 py-3">
                                 @php
                                     $pcItems = $r->items->values();
                                     $firstItem = $pcItems->first();
@@ -283,49 +283,61 @@
                                     @endif
                                 </div>
                             </td>
-                            <td class="whitespace-nowrap px-4 py-3.5">
+                            <td class="whitespace-nowrap px-2.5 py-3">
                                 @php
+                                    $isReimb = strtolower((string) ($r->request_type ?? '')) === 'reimbursement';
                                     $rrAccepted = !empty($r->rr_id) && in_array($r->rr_status, ['Completed', 'Accepted'], true);
+                                    $rrIncomplete = !empty($r->rr_id) && $r->rr_status === 'Incomplete';
                                     $rrInReview = !empty($r->rr_id) && in_array($r->rr_status, ['Pending', 'Submitted', 'Resubmitted', 'Under Review', 'In Review'], true);
                                     $rrDisplayStatus = ($rrAccepted && $r->status !== 'Completed') ? 'Verified' : $r->rr_status;
                                 @endphp
                                 @if(!empty($r->rr_id))
                                     <div class="mb-1">
-                                        <span class="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                                        <span class="inline-flex items-center rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
                                             {{ $r->rr_form_number }} · {{ $rrDisplayStatus }}
                                         </span>
                                     </div>
                                 @endif
                                 @if(!empty($r->liq_id))
-                                    <div class="mb-1">
-                                        <span class="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700">
+                                    <div>
+                                        <span class="inline-flex items-center rounded-md bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700">
                                             {{ $r->liq_form_number }} · {{ $r->liq_status }}
                                         </span>
                                     </div>
                                 @endif
                                 @if(empty($r->rr_id) && empty($r->liq_id))
-                                    <span class="text-[11px] text-slate-400">{{ $r->status === 'Released' ? 'Awaiting Receiving Report' : 'Pending' }}</span>
+                                    <span class="text-[11px] text-slate-400">{{ $r->status === 'Released' ? 'Awaiting RR' : 'Pending' }}</span>
                                 @endif
                             </td>
-                            <td class="whitespace-nowrap px-4 py-3.5 text-slate-700">
+                            <td class="whitespace-nowrap px-2.5 py-3 text-[11px] text-slate-700">
                                 {{ $r->expense_date ? \Carbon\Carbon::parse($r->expense_date)->format('M d, Y') : ($r->submitted_at ? \Carbon\Carbon::parse($r->submitted_at)->format('M d, Y') : '—') }}
                             </td>
-                            <td class="whitespace-nowrap px-4 py-3.5">
+                            <td class="whitespace-nowrap px-2.5 py-3">
                                 @php
                                     [$stCls, $stDot, $stLabel, $stSub, $stSubCls] = match ($r->status) {
-                                        'Submitted' => ['bg-amber-50 text-amber-700', 'bg-amber-500', 'Pending', 'Review & release funds', 'text-slate-500'],
-                                        'Approved' => ['bg-indigo-50 text-indigo-700', 'bg-indigo-500', 'Approved', 'Prepare & release funds', 'text-slate-500'],
-                                        'Ready for Release' => ['bg-violet-50 text-violet-700', 'bg-violet-500', 'Ready for Release', 'Awaiting pickup · Mark Released', 'text-violet-700'],
+                                        'Submitted' => $isReimb
+                                            ? ['bg-amber-50 text-amber-700', 'bg-amber-500', 'For Reimbursement', 'Verify OR & reimburse', 'text-slate-500']
+                                            : ['bg-amber-50 text-amber-700', 'bg-amber-500', 'For Release', 'Review & release cash', 'text-slate-500'],
+                                        'Approved' => $isReimb
+                                            ? ['bg-indigo-50 text-indigo-700', 'bg-indigo-500', 'Approved', 'Prepare reimbursement payout', 'text-slate-500']
+                                            : ['bg-indigo-50 text-indigo-700', 'bg-indigo-500', 'Approved', 'Prepare & release cash', 'text-slate-500'],
+                                        'Ready for Release' => ['bg-violet-50 text-violet-700', 'bg-violet-500', 'Ready for Pickup', $isReimb ? 'Awaiting claimant pickup' : 'Awaiting employee pickup', 'text-violet-700'],
                                         'Released' => $rrAccepted
-                                            ? ['bg-blue-50 text-[#0025cc]', 'bg-[#0025cc]', 'For Liquidation', 'RR verified · Ready to liquidate', 'text-emerald-700']
-                                            : ($rrInReview
-                                                ? ['bg-sky-50 text-sky-700', 'bg-sky-500', 'For Second Count', 'With Receiving Officer', 'text-slate-500']
-                                                : ['bg-amber-50 text-amber-800', 'bg-amber-500', 'Released', 'Awaiting Purchaser RR', 'text-slate-500']),
+                                            ? ($isReimb
+                                                ? ['bg-blue-50 text-[#0025cc]', 'bg-[#0025cc]', 'For Accounting', 'RR verified · Submit to Accounting', 'text-emerald-700']
+                                                : ['bg-blue-50 text-[#0025cc]', 'bg-[#0025cc]', 'For Liquidation', 'RR verified · Ready to liquidate', 'text-emerald-700'])
+                                            : ($rrIncomplete
+                                                ? ['bg-amber-50 text-amber-800', 'bg-amber-500', 'Partial Receive', 'With Back Order', 'text-amber-700']
+                                                : ($rrInReview
+                                                    ? ['bg-sky-50 text-sky-700', 'bg-sky-500', 'For Second Count', 'With Receiving Officer', 'text-slate-500']
+                                                    : ($isReimb
+                                                        ? ['bg-amber-50 text-amber-800', 'bg-amber-500', 'Reimbursed', 'Awaiting Receiving Report', 'text-slate-500']
+                                                        : ['bg-amber-50 text-amber-800', 'bg-amber-500', 'Cash Released', 'Awaiting Receiving Report', 'text-slate-500']))),
                                         'Liquidation Submitted' => ['bg-sky-50 text-sky-700', 'bg-sky-500', 'Accounting Review', 'Submitted to Accounting', 'text-slate-500'],
                                         'Liquidation Revision' => ['bg-rose-50 text-rose-700', 'bg-rose-500', 'Liquidation Revision', 'Returned by Accounting · Revise', 'text-rose-600'],
                                         'Minor Revision' => ['bg-amber-50 text-amber-800', 'bg-amber-500', 'For Revision', 'Returned to Purchaser', 'text-slate-500'],
                                         'Rejected' => ['bg-rose-50 text-rose-700', 'bg-rose-500', 'Rejected', 'Request declined', 'text-slate-500'],
-                                        'Completed' => ['bg-emerald-50 text-emerald-700', 'bg-emerald-500', 'Liquidated', 'Verified by Accounting', 'text-emerald-700'],
+                                        'Completed' => ['bg-emerald-50 text-emerald-700', 'bg-emerald-500', $isReimb ? 'Completed' : 'Liquidated', 'Verified by Accounting', 'text-emerald-700'],
                                         default => ['bg-slate-100 text-slate-700', 'bg-slate-400', $r->status, '', 'text-slate-500'],
                                     };
                                 @endphp
@@ -337,12 +349,12 @@
                                     <div class="mt-1 text-[10px] font-medium {{ $stSubCls }}">{{ $stSub }}</div>
                                 @endif
                             </td>
-                            <td class="whitespace-nowrap px-5 py-3.5">
+                            <td class="whitespace-nowrap py-3 pl-2.5 pr-4">
                                 <div class="flex items-center justify-center gap-1.5">
                                     <button
                                         type="button"
                                         @click="openViewModal({{ (int) $r->pc_id }})"
-                                        class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                                        class="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
                                         title="View details"
                                     >
                                         <i data-lucide="eye" class="h-3.5 w-3.5"></i>
@@ -352,9 +364,9 @@
                                         <button
                                             type="button"
                                             @click="openReadyModal({{ (int) $r->pc_id }})"
-                                            class="rounded-lg border border-violet-200 bg-violet-50 px-2.5 py-1.5 text-[11px] font-semibold text-violet-700 hover:bg-violet-100"
+                                            class="rounded-lg border border-violet-200 bg-violet-50 px-2 py-1 text-[11px] font-semibold text-violet-700 hover:bg-violet-100"
                                         >
-                                            Mark Ready
+                                            Ready
                                         </button>
                                     @endif
 
@@ -362,10 +374,10 @@
                                         <button
                                             type="button"
                                             @click="openReleaseModal({{ (int) $r->pc_id }})"
-                                            class="inline-flex items-center gap-1 rounded-lg bg-[#0025cc] px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-[#001da8]"
+                                            class="inline-flex items-center gap-1 rounded-lg bg-[#0025cc] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#001da8]"
                                         >
                                             <i data-lucide="banknote" class="h-3.5 w-3.5"></i>
-                                            <span>{{ $r->status === 'Ready for Release' ? 'Mark Released' : 'Release Funds' }}</span>
+                                            <span>{{ $r->status === 'Ready for Release' ? ($isReimb ? 'Confirm Payout' : 'Confirm Pickup') : ($isReimb ? 'Reimburse' : 'Release') }}</span>
                                         </button>
                                     @endif
 
@@ -373,18 +385,11 @@
                                         <button
                                             type="button"
                                             @click="openOfficerLiqModal({{ (int) $r->pc_id }})"
-                                            class="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-emerald-700"
+                                            class="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700"
                                         >
                                             <i data-lucide="file-check-2" class="h-3.5 w-3.5"></i>
-                                            <span>{{ $r->status === 'Liquidation Revision' ? 'Revise Liquidation' : 'Liquidate' }}</span>
+                                            <span>{{ $r->status === 'Liquidation Revision' ? 'Revise' : ($isReimb ? 'Submit' : 'Liquidate') }}</span>
                                         </button>
-                                    @endif
-
-                                    @if($r->status === 'Liquidation Submitted')
-                                        <span class="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1.5 text-[11px] font-semibold text-sky-700" title="Reviewed by Accounting in Liquidation Reports">
-                                            <i data-lucide="clock" class="h-3.5 w-3.5"></i>
-                                            <span>Accounting Review</span>
-                                        </span>
                                     @endif
                                 </div>
                             </td>
@@ -413,7 +418,7 @@
         >
             <div class="w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-2xl" x-show="active">
                 <div class="border-b border-slate-100 px-6 py-4">
-                    <h3 class="text-base font-semibold text-slate-900">Mark Ready for Release?</h3>
+                    <h3 class="text-base font-semibold text-slate-900">Mark Ready for Pickup?</h3>
                     <p class="mt-0.5 text-xs text-slate-500" x-text="active ? (active.pc_form_number + ' · ' + active.payee_name) : ''"></p>
                 </div>
 
@@ -772,7 +777,7 @@
             x-show="officerLiqModalOpen && active"
             x-transition.opacity
             data-no-backdrop-close
-            @keydown.escape.window="if (officerLiqPreviewOpen) { officerLiqPreviewOpen = false; } else if (officerLiqSubmitConfirmOpen) { officerLiqSubmitConfirmOpen = false; } else if (officerLiqCloseConfirmOpen) { officerLiqCloseConfirmOpen = false; } else if (officerLiqModalOpen) { requestCloseOfficerLiq(); }"
+            @keydown.escape.window="if (officerLiqSigPadOpen) { officerLiqSigPadOpen = false; } else if (officerLiqPreviewOpen) { officerLiqPreviewOpen = false; } else if (officerLiqSubmitConfirmOpen) { officerLiqSubmitConfirmOpen = false; } else if (officerLiqCloseConfirmOpen) { officerLiqCloseConfirmOpen = false; } else if (officerLiqModalOpen) { requestCloseOfficerLiq(); }"
             @click.self="requestCloseOfficerLiq()"
             class="fixed inset-0 z-[110] flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[1px]"
         >
@@ -806,7 +811,7 @@
                     class="flex min-h-0 flex-1 flex-col"
                 >
                     @csrf
-                    <input type="hidden" name="submitted_by_signature" :value="defaultSignature">
+                    <input type="hidden" name="submitted_by_signature" :value="officerLiqSig">
                     <div class="flex-1 space-y-4 overflow-y-auto px-6 py-4 text-xs" x-show="active">
                         {{-- Receipt-style Summary --}}
                         <div class="rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-3 text-xs">
@@ -836,6 +841,44 @@
                                 <span class="text-sm font-bold tabular-nums" :class="officerLiqChange() > 0 ? 'text-amber-700' : 'text-emerald-700'">
                                     ₱<span x-text="officerLiqChange().toLocaleString('en-PH', {minimumFractionDigits:2, maximumFractionDigits:2})"></span>
                                 </span>
+                            </div>
+                        </div>
+
+                        {{-- Auto-fetched Liquidation Info + Editable Purpose --}}
+                        <div class="rounded-xl border border-slate-200 bg-white p-3.5 space-y-3" x-data>
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Liquidation Info (Auto-fetched)</span>
+                                <span class="font-mono text-[11px] font-semibold text-slate-500" x-text="active ? active.pc_form_number : ''"></span>
+                            </div>
+                            <div class="grid grid-cols-2 gap-x-4 gap-y-2.5 sm:grid-cols-5">
+                                <div class="col-span-2 sm:col-span-2">
+                                    <div class="text-[10px] font-semibold uppercase text-slate-400">Employee Name</div>
+                                    <div class="mt-0.5 text-xs font-semibold text-slate-800 truncate" x-text="officerLiqPreviewData().employee_name || '—'"></div>
+                                </div>
+                                <div>
+                                    <div class="text-[10px] font-semibold uppercase text-slate-400">Date Released</div>
+                                    <div class="mt-0.5 text-xs font-medium tabular-nums text-slate-700" x-text="officerLiqPreviewData().date_released_fmt || '—'"></div>
+                                </div>
+                                <div>
+                                    <div class="text-[10px] font-semibold uppercase text-slate-400">Deadline</div>
+                                    <div class="mt-0.5 text-xs font-medium tabular-nums text-slate-700" x-text="officerLiqPreviewData().deadline_fmt || '—'"></div>
+                                </div>
+                                <div>
+                                    <div class="text-[10px] font-semibold uppercase text-slate-400">Days Lapsed</div>
+                                    <div class="mt-0.5 text-xs font-semibold tabular-nums" :class="officerLiqPreviewData().days_lapsed > 0 ? 'text-rose-600' : 'text-emerald-700'" x-text="officerLiqPreviewData().days_lapsed"></div>
+                                </div>
+                            </div>
+                            <div class="border-t border-slate-100 pt-2.5">
+                                <label class="mb-1 block text-xs font-medium text-slate-700">Purpose <span class="font-normal text-slate-400">(editable — appears on LR)</span></label>
+                                <input
+                                    type="text"
+                                    name="liquidation_purpose"
+                                    x-model="officerLiqPurpose"
+                                    @input="officerLiqDirty = true"
+                                    maxlength="500"
+                                    placeholder="Purpose of petty cash liquidation"
+                                    class="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-800 focus:border-[#0025cc] focus:outline-none"
+                                >
                             </div>
                         </div>
 
@@ -921,15 +964,17 @@
                                     >
                                 </div>
                                 <div x-show="officerLiqChange() > 0" x-cloak>
-                                    <label class="mb-1 block text-xs font-medium text-slate-700">Change Return OR / Ref No. <span class="text-slate-400">(optional)</span></label>
+                                    <label class="mb-1 block text-xs font-medium text-slate-700">Cash Returned Under OR# <span class="text-rose-500">*</span></label>
                                     <input
                                         type="text"
                                         name="change_or_number"
                                         data-no-max-limit
                                         x-model="officerLiqChangeOr"
-                                        placeholder="e.g. CASH-RET-001"
-                                        class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 focus:border-[#0025cc] focus:outline-none"
+                                        :required="officerLiqChange() > 0"
+                                        placeholder="e.g. CASH-RET-001 / OR-2026-0091"
+                                        class="w-full rounded-lg border border-amber-300 bg-white px-3 py-2 font-mono text-xs font-medium text-slate-800 focus:border-[#0025cc] focus:outline-none"
                                     >
+                                    <p class="mt-1 text-[10px] font-medium text-amber-700">Cashier return receipt / reference no. for the unused cash (not the supplier OR#).</p>
                                 </div>
                             </div>
 
@@ -996,34 +1041,29 @@
                             </template>
                         </div>
 
-                        <details class="rounded-xl border border-slate-200 bg-slate-50/50">
-                            <summary class="flex cursor-pointer list-none items-center justify-between px-3.5 py-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50">
-                                <span>Additional Report Details <span class="font-normal text-slate-400">(optional: Expense Account, Activity End Date)</span></span>
-                                <span class="text-[11px] font-semibold text-[#0025cc]">Edit</span>
-                            </summary>
-                            <div class="grid grid-cols-1 gap-3 border-t border-slate-200/70 p-3.5 sm:grid-cols-2">
-                                <div>
-                                    <label class="mb-1 block text-xs font-medium text-slate-700">Charge to Expense / Refundable Account</label>
-                                    <input
-                                        type="text"
-                                        name="charge_to_account"
-                                        x-model="officerLiqChargeTo"
-                                        maxlength="120"
-                                        placeholder="e.g. Office Supplies / AVE Maintenance"
-                                        class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 focus:border-[#0025cc] focus:outline-none"
-                                    >
-                                </div>
-                                <div>
-                                    <label class="mb-1 block text-xs font-medium text-slate-700">Date of Activity End</label>
-                                    <input
-                                        type="date"
-                                        name="activity_end_date"
-                                        x-model="officerLiqActivityEnd"
-                                        class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 focus:border-[#0025cc] focus:outline-none"
-                                    >
-                                </div>
+                        {{-- Submitter Signature Strip --}}
+                        <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5">
+                            <div class="flex items-center gap-2.5">
+                                <span class="text-xs font-semibold text-slate-700">Submitted By signature <span class="text-rose-500">*</span></span>
+                                <template x-if="officerLiqSig">
+                                    <span class="inline-flex items-center gap-2 rounded-lg border border-emerald-200 bg-white px-2.5 py-1">
+                                        <img :src="officerLiqSig" alt="Signature" class="h-5 w-auto max-w-[80px] object-contain">
+                                        <span class="text-[11px] font-semibold text-emerald-700">✓ Ready</span>
+                                    </span>
+                                </template>
+                                <template x-if="!officerLiqSig">
+                                    <span class="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[10px] font-semibold text-amber-700">
+                                        Signature required
+                                    </span>
+                                </template>
                             </div>
-                        </details>
+                            <button
+                                type="button"
+                                @click="openOfficerLiqSigPad()"
+                                class="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100"
+                                x-text="officerLiqSig ? 'Change / Draw signature' : 'Draw / Upload signature'"
+                            ></button>
+                        </div>
 
                         <div>
                             <label class="mb-1 block text-xs font-medium text-slate-700">Liquidation Remarks <span class="text-slate-400">(optional)</span></label>
@@ -1097,6 +1137,74 @@
                     >
                         Submit Liquidation to Accounting
                     </button>
+                </div>
+            </div>
+        </div>
+    </template>
+
+    {{-- PETTY CASH OFFICER SIGNATURE PAD MODAL --}}
+    <template x-teleport="body">
+        <div
+            x-cloak
+            x-show="officerLiqSigPadOpen"
+            x-transition.opacity
+            @click.self="officerLiqSigPadOpen = false"
+            class="fixed inset-0 z-[135] flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-[1px]"
+        >
+            <div @click.stop class="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+                <div class="flex items-center justify-between border-b border-slate-100 px-5 py-3.5">
+                    <div>
+                        <h4 class="text-sm font-semibold text-slate-900">Sign Liquidation Report</h4>
+                        <p class="text-[11px] text-slate-500">Draw, upload, or select a saved signature for Submitted By.</p>
+                    </div>
+                    <button type="button" @click="officerLiqSigPadOpen = false" class="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700">
+                        <i data-lucide="x" class="h-4 w-4"></i>
+                    </button>
+                </div>
+                <div class="space-y-3 p-5 text-xs">
+                    @if(($savedSignatures ?? collect())->isNotEmpty())
+                        <div>
+                            <p class="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">Saved Signatures</p>
+                            <div class="flex flex-wrap gap-2">
+                                @foreach($savedSignatures as $sig)
+                                    <button
+                                        type="button"
+                                        @click="applyOfficerLiqSig(@js($sig->preview_url))"
+                                        class="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 transition hover:border-[#0025cc] hover:bg-blue-50"
+                                    >
+                                        <img src="{{ $sig->preview_url }}" alt="" class="h-6 w-auto max-w-[72px] object-contain">
+                                    </button>
+                                @endforeach
+                            </div>
+                        </div>
+                    @endif
+                    <div>
+                        <div class="mb-1 flex items-center justify-between">
+                            <span class="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Draw Signature</span>
+                            <button type="button" @click="clearOfficerLiqSigCanvas()" class="text-[11px] font-medium text-slate-500 hover:text-rose-600">Clear</button>
+                        </div>
+                        <canvas
+                            x-ref="officerLiqSigCanvas"
+                            width="380"
+                            height="130"
+                            class="w-full cursor-crosshair touch-none rounded-xl border border-slate-300 bg-white"
+                            @pointerdown="startSigStroke($event)"
+                            @pointermove="moveSigStroke($event)"
+                            @pointerup="endSigStroke()"
+                            @pointerleave="endSigStroke()"
+                        ></canvas>
+                    </div>
+                    <div class="flex items-center justify-between gap-2 pt-1">
+                        <label class="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">
+                            <i data-lucide="upload" class="h-3.5 w-3.5"></i>
+                            <span>Upload Image</span>
+                            <input type="file" accept="image/png,image/jpeg,image/webp" class="hidden" @change="uploadOfficerLiqSig($event)">
+                        </label>
+                        <div class="flex items-center gap-2">
+                            <button type="button" @click="officerLiqSigPadOpen = false" class="rounded-lg border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50">Cancel</button>
+                            <button type="button" @click="saveOfficerLiqSigCanvas()" class="rounded-lg bg-[#0025cc] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#001da8]">Apply Signature</button>
+                        </div>
+                    </div>
                 </div>
             </div>
         </div>
@@ -1359,9 +1467,14 @@ function pettyCashOfficerPage(cfg) {
         officerLiqCosts: {},
         officerLiqOr: '',
         officerLiqChangeOr: '',
+        officerLiqPurpose: '',
         officerLiqChargeTo: '',
         officerLiqActivityEnd: '',
         officerLiqNotes: '',
+        officerLiqSig: '',
+        officerLiqSigPadOpen: false,
+        officerLiqSigDrawing: false,
+        officerLiqSigHasInk: false,
         officerLiqPreviewOpen: false,
         officerLiqDirty: false,
         officerLiqCloseConfirmOpen: false,
@@ -1399,9 +1512,12 @@ function pettyCashOfficerPage(cfg) {
             this.officerLiqCosts = costMap;
             this.officerLiqOr = rec.or_number || rec.rr_or_number || '';
             this.officerLiqChangeOr = rec.change_or_number || '';
+            this.officerLiqPurpose = (rec.pc_form_number ? (rec.pc_form_number + ' — ') : '') + (rec.purpose || '');
             this.officerLiqChargeTo = '';
             this.officerLiqActivityEnd = '';
             this.officerLiqNotes = rec.liquidation_notes || '';
+            this.officerLiqSig = this.defaultSignature || '';
+            this.officerLiqSigPadOpen = false;
             this.officerLiqPreviewOpen = false;
             this.officerLiqDirty = false;
             this.officerLiqCloseConfirmOpen = false;
@@ -1410,6 +1526,84 @@ function pettyCashOfficerPage(cfg) {
             this.officerLiqError = '';
             this.officerLiqModalOpen = true;
             this.$nextTick(() => window.lucide && window.lucide.createIcons());
+        },
+
+        openOfficerLiqSigPad() {
+            this.officerLiqSigPadOpen = true;
+            this.officerLiqSigHasInk = false;
+            this.$nextTick(() => {
+                this.clearOfficerLiqSigCanvas();
+                window.lucide && window.lucide.createIcons();
+            });
+        },
+
+        clearOfficerLiqSigCanvas() {
+            const c = this.$refs.officerLiqSigCanvas;
+            if (!c) return;
+            const ctx = c.getContext('2d');
+            ctx.clearRect(0, 0, c.width, c.height);
+            this.officerLiqSigHasInk = false;
+        },
+
+        startSigStroke(ev) {
+            const c = this.$refs.officerLiqSigCanvas;
+            if (!c) return;
+            const rect = c.getBoundingClientRect();
+            const sx = c.width / rect.width;
+            const sy = c.height / rect.height;
+            const ctx = c.getContext('2d');
+            ctx.strokeStyle = '#0f172a';
+            ctx.lineWidth = 2.2;
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            ctx.beginPath();
+            ctx.moveTo((ev.clientX - rect.left) * sx, (ev.clientY - rect.top) * sy);
+            this.officerLiqSigDrawing = true;
+            this.officerLiqSigHasInk = true;
+        },
+
+        moveSigStroke(ev) {
+            if (!this.officerLiqSigDrawing) return;
+            const c = this.$refs.officerLiqSigCanvas;
+            if (!c) return;
+            const rect = c.getBoundingClientRect();
+            const sx = c.width / rect.width;
+            const sy = c.height / rect.height;
+            const ctx = c.getContext('2d');
+            ctx.lineTo((ev.clientX - rect.left) * sx, (ev.clientY - rect.top) * sy);
+            ctx.stroke();
+        },
+
+        endSigStroke() {
+            this.officerLiqSigDrawing = false;
+        },
+
+        saveOfficerLiqSigCanvas() {
+            const c = this.$refs.officerLiqSigCanvas;
+            if (!c || !this.officerLiqSigHasInk) {
+                this.officerLiqSigPadOpen = false;
+                return;
+            }
+            this.applyOfficerLiqSig(c.toDataURL('image/png'));
+        },
+
+        uploadOfficerLiqSig(ev) {
+            const file = ev.target && ev.target.files && ev.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                if (e.target && typeof e.target.result === 'string') {
+                    this.applyOfficerLiqSig(e.target.result);
+                }
+            };
+            reader.readAsDataURL(file);
+        },
+
+        applyOfficerLiqSig(dataUrl) {
+            this.officerLiqSig = String(dataUrl || '');
+            this.officerLiqDirty = true;
+            this.officerLiqError = '';
+            this.officerLiqSigPadOpen = false;
         },
 
         officerLiqPreviewData() {
@@ -1429,23 +1623,42 @@ function pettyCashOfficerPage(cfg) {
             const relBase = rec.released_at ? new Date(rec.released_at) : today;
             const dlBase = this.officerLiqActivityEnd ? new Date(this.officerLiqActivityEnd + 'T00:00:00') : relBase;
             const dl = new Date(dlBase.getTime() + 15 * 86400000);
-            const items = (rec.items || []).map((it) => {
+            const rawItems = rec.items || [];
+            const subs = rawItems.map((it) => {
                 const qty = Number(it.quantity) || 1;
                 const cost = Number(this.officerLiqCosts[it.item_id]) || 0;
-                const sub = Math.round(qty * cost * 100) / 100;
+                return Math.round(qty * cost * 100) / 100;
+            });
+            const sumSubs = subs.reduce((a, b) => a + b, 0);
+            let allocatedSoFar = 0;
+            const items = rawItems.map((it, idx) => {
+                const qty = Number(it.quantity) || 1;
+                const sub = subs[idx];
+                let advShare = 0;
+                if (rawItems.length === 1) {
+                    advShare = released;
+                } else if (idx === rawItems.length - 1) {
+                    advShare = Math.round((released - allocatedSoFar) * 100) / 100;
+                } else if (sumSubs > 0) {
+                    advShare = Math.round((released * (sub / sumSubs)) * 100) / 100;
+                } else {
+                    advShare = Math.round((released / rawItems.length) * 100) / 100;
+                }
+                allocatedSoFar = Math.round((allocatedSoFar + advShare) * 100) / 100;
+                const variance = Math.round((sub - advShare) * 100) / 100;
                 return {
                     particulars: qty + ' ' + (it.unit || 'pcs') + ' ' + (it.item_description || ''),
-                    amount: sub,
+                    amount: advShare,
                     actual_amount: sub,
                     actual_total: sub,
-                    variance: 0,
+                    variance: variance,
                     ref_no: this.officerLiqOr || '',
                 };
             });
             return {
                 employee_name: rec.requester_name || rec.payee_name || '',
                 cheque_number: rec.pc_form_number || '',
-                purpose: (rec.pc_form_number ? (rec.pc_form_number + ' — ') : '') + (rec.purpose || ''),
+                purpose: String(this.officerLiqPurpose || '').trim() || ((rec.pc_form_number ? (rec.pc_form_number + ' — ') : '') + (rec.purpose || '')),
                 amount_advance: released,
                 date_released_fmt: fmtDate(relBase),
                 charge_to_account: this.officerLiqChargeTo || '',
@@ -1459,7 +1672,7 @@ function pettyCashOfficerPage(cfg) {
                 balance: balance,
                 cash_returned_or_no: this.officerLiqChangeOr || '',
                 submitted_by_name: @js(auth()->user()->user_full_name ?? 'Petty Cash Officer'),
-                submitted_signature: this.defaultSignature || '',
+                submitted_signature: this.officerLiqSig || '',
             };
         },
 
@@ -1492,6 +1705,14 @@ function pettyCashOfficerPage(cfg) {
             }
             if (!String(this.officerLiqOr || '').trim()) {
                 this.officerLiqError = 'Official Receipt (OR) No. is required before submitting.';
+                return;
+            }
+            if (this.officerLiqChange() > 0 && !String(this.officerLiqChangeOr || '').trim()) {
+                this.officerLiqError = 'Unused cash is ₱' + this.officerLiqChange().toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '. Enter Change Return OR / Ref No. before submitting.';
+                return;
+            }
+            if (!String(this.officerLiqSig || '').startsWith('data:image/')) {
+                this.officerLiqError = 'Please draw, upload, or select your signature before submitting to Accounting.';
                 return;
             }
             const hasAutoAtts = Array.isArray(this.active?.attachments) && this.active.attachments.length > 0;

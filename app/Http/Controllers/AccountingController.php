@@ -1790,14 +1790,36 @@ class AccountingController extends Controller
             'url' => '/accounting/liquidation-reports/'.$liq->liquidation_report_id.'/attachments/'.$file->liquidation_attachment_id,
         ])->values()->all();
 
+        $itemList = $rows->map(fn ($r) => [
+            'particulars' => (string) ($r->liquidation_item_particulars ?? ''),
+            'amount' => $r->liquidation_item_particulars_amount !== null ? (float) $r->liquidation_item_particulars_amount : null,
+            'actual_amount' => $r->liquidation_item_actual_breakdown_amount !== null ? (float) $r->liquidation_item_actual_breakdown_amount : null,
+            'actual_total' => $r->liquidation_item_actual_total_amount !== null ? (float) $r->liquidation_item_actual_total_amount : null,
+            'variance' => $r->liquidation_item_variance !== null ? (float) $r->liquidation_item_variance : 0.0,
+            'ref_no' => (string) ($r->liquidation_item_ref_no ?? ''),
+        ])->values()->all();
+
+        $fmtDate = fn ($d) => filled($d) ? \Carbon\Carbon::parse($d)->format('M d, Y') : '—';
+
         return response()->json([
             'id' => (int) $liq->liquidation_report_id,
             'form_number' => $liq->liquidation_report_form_number ?? ('LIQ-'.$liq->liquidation_report_id),
             'employee' => $liq->liquidation_report_employee_name ?? '—',
             'rr_number' => $liq->receiving_report_form_number ?? '—',
+            'cheque_number' => (string) ($liq->liquidation_report_cheque_number ?? ''),
+            'purpose' => (string) ($liq->liquidation_report_purpose ?? ''),
+            'charge_to_account' => (string) ($liq->liquidation_report_charge_to_account ?? ''),
+            'date_released' => $fmtDate($liq->liquidation_report_date_released ?? null),
+            'date_submitted' => $fmtDate($liq->liquidation_report_date_submitted ?? $liq->liquidation_report_submitted_at ?? null),
+            'activity_end_date' => $fmtDate($liq->liquidation_report_activity_end_date ?? null),
+            'deadline' => $fmtDate($liq->liquidation_report_submission_deadline ?? null),
+            'days_lapsed' => $liq->liquidation_report_days_lapse !== null ? (int) $liq->liquidation_report_days_lapse : null,
+            'other_income' => $liq->liquidation_report_other_income !== null ? (float) $liq->liquidation_report_other_income : 0.0,
+            'cash_returned_or_no' => (string) ($liq->liquidation_report_cash_returned_or_no ?? ''),
             'amount_advanced' => $liq->liquidation_report_summary_amt_advanced !== null ? (float) $liq->liquidation_report_summary_amt_advanced : null,
             'actual_expense' => $liq->liquidation_report_summary_actual_expense !== null ? (float) $liq->liquidation_report_summary_actual_expense : null,
             'balance' => $liq->liquidation_report_summary_balance !== null ? (float) $liq->liquidation_report_summary_balance : null,
+            'items' => $itemList,
             'reviewable' => $reviewable,
             'paper_html' => $paperHtml,
             'attachments' => $attachmentList,
@@ -1877,7 +1899,7 @@ class AccountingController extends Controller
 
             $balance = (float) ($liq->liquidation_report_summary_balance ?? 0);
             if ($balance > 0.009 && blank($liq->liquidation_report_cash_returned_or_no ?? null)) {
-                $err = 'Unused cash is ₱'.number_format($balance, 2).'. Purchaser must record Cash Returned Under OR# before Accounting can approve.';
+                $err = 'Unused cash is ₱'.number_format($balance, 2).'. Submitter must record Cash Returned Under OR# before Accounting can approve.';
                 return $request->ajax() ? response()->json(['ok' => false, 'message' => $err], 422) : back()->with('error', $err);
             }
 

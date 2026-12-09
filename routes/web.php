@@ -1261,6 +1261,7 @@ Route::middleware(['auth', 'supply_officer'])
         Route::post('/authority-to-purchase/ris/{risId}/restore', [AuthorityToPurchaseController::class, 'restoreGroup'])->name('atp.group-restore');
         Route::post('/authority-to-purchase/{id}/received-by', [AuthorityToPurchaseController::class, 'updateReceivedByName'])->name('atp.received-by');
         Route::post('/authority-to-purchase/{id}/archive', [AuthorityToPurchaseController::class, 'archive'])->name('atp.archive');
+        Route::post('/authority-to-purchase/{id}/cancel-draft', [AuthorityToPurchaseController::class, 'cancelDraft'])->name('atp.cancel-draft');
         Route::post('/authority-to-purchase/{id}/restore', [AuthorityToPurchaseController::class, 'restore'])->name('atp.restore');
         Route::get('/authority-to-purchase/{id}/export-xlsx', [AuthorityToPurchaseController::class, 'exportExcel'])->name('atp.export-xlsx');
         Route::get('/authority-to-purchase/{id}/export-docx', [AuthorityToPurchaseController::class, 'exportWord'])->name('atp.export-docx');

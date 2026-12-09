@@ -12,7 +12,7 @@
                 <span class="min-h-[1.75rem] flex-1 border-b border-black pb-0.5 leading-7" x-text="{{ $m }}.employee_name || ''"></span>
             </div>
             <div class="flex items-end gap-3 py-1.5">
-                <span class="w-[10rem] shrink-0">Cheque Number:</span>
+                <span class="w-[10rem] shrink-0">Cheque / Reference No.:</span>
                 <span class="min-h-[1.75rem] flex-1 border-b border-black pb-0.5 leading-7" x-text="{{ $m }}.cheque_number || ''"></span>
             </div>
             <div class="flex items-end gap-3 py-1.5">
@@ -27,16 +27,8 @@
                 <span class="w-[10rem] shrink-0">Date Released:</span>
                 <span class="min-h-[1.75rem] flex-1 border-b border-black pb-0.5 leading-7" x-text="{{ $m }}.date_released_fmt || ''"></span>
             </div>
-            <div class="flex items-end gap-3 py-1.5">
-                <span class="w-[13.5rem] shrink-0 leading-snug">Charge to Expense/Refundable Account:</span>
-                <span class="min-h-[1.75rem] flex-1 border-b border-black pb-0.5 leading-7" x-text="{{ $m }}.charge_to_account || ''"></span>
-            </div>
         </div>
         <div class="space-y-1">
-            <div class="flex items-end gap-3 py-1.5">
-                <span class="w-[13.5rem] shrink-0 leading-snug">Date Of Activity End:</span>
-                <span class="min-h-[1.75rem] flex-1 border-b border-black pb-0.5 leading-7" x-text="{{ $m }}.activity_end_fmt || ''"></span>
-            </div>
             <div class="flex items-end gap-3 py-1.5">
                 <span class="w-[13.5rem] shrink-0 leading-snug">Deadline For The Liquidation Submission:</span>
                 <span class="min-h-[1.75rem] flex-1 border-b border-black pb-0.5 leading-7" x-text="{{ $m }}.deadline_fmt || ''"></span>
@@ -48,10 +40,6 @@
             <div class="flex items-end gap-3 py-1.5">
                 <span class="w-[13.5rem] shrink-0 leading-snug">No. Of Days Lapsed:</span>
                 <span class="min-h-[1.75rem] flex-1 border-b border-black pb-0.5 leading-7" x-text="{{ $m }}.days_lapsed !== '' && {{ $m }}.days_lapsed !== null && typeof {{ $m }}.days_lapsed !== 'undefined' ? {{ $m }}.days_lapsed : ''"></span>
-            </div>
-            <div class="flex items-end gap-3 py-1.5">
-                <span class="w-[13.5rem] shrink-0 leading-snug">Other Income:</span>
-                <span class="min-h-[1.75rem] flex-1 border-b border-black pb-0.5 leading-7 tabular-nums" x-text="Number({{ $m }}.other_income || 0) > 0 ? ('₱' + Number({{ $m }}.other_income).toLocaleString('en-PH', {minimumFractionDigits:2, maximumFractionDigits:2})) : ''"></span>
             </div>
         </div>
     </div>
@@ -158,24 +146,6 @@
             </div>
             <div class="mt-6 border-b border-black pb-0.5"></div>
             <div class="mt-1 text-[11px] italic">(Accountant)</div>
-        </div>
-
-        <div class="max-w-xl">
-            <div class="flex items-start justify-between gap-8">
-                <div class="font-semibold">Indorsed By:</div>
-                <div class="min-w-[8.5rem] text-right text-xs">
-                    <div class="font-semibold">Date</div>
-                    <div class="mt-1 min-h-[1.5rem] border-b border-black pb-0.5"></div>
-                </div>
-            </div>
-            <div class="mt-6 border-b border-black pb-0.5"></div>
-            <div class="mt-1 text-[11px] italic">(Supervisor)</div>
-        </div>
-
-        <div class="max-w-xl">
-            <div class="font-semibold">Recommending Approval:</div>
-            <div class="mt-6 border-b border-black pb-0.5"></div>
-            <div class="mt-1 text-[11px] italic">(Recommending Approval)</div>
         </div>
     </div>
 </div>

@@ -18,6 +18,7 @@
         accountingReviewers: JSON.parse(document.getElementById('liq-accounting-reviewers').textContent || '[]'),
         createSubmitSummary: { employee: '', purpose: '', amount: '', dateSubmitted: '', rrLabel: '' },
         selectedRrOrSummary: null,
+        selectedRrMultiAtpShare: null,
         fmtPeso(v) {
             if (v === null || v === undefined || v === '' || Number.isNaN(Number(v))) return '—';
             return '₱' + Number(v).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -209,6 +210,7 @@
                 if (ref) ref.value = item.ref_no ?? '';
             }
             this.selectedRrOrSummary = data.or_summary || null;
+            this.selectedRrMultiAtpShare = data.multi_atp_share || null;
             if (window.PrismInputLimits && typeof window.PrismInputLimits.scan === 'function') {
                 window.PrismInputLimits.scan(form);
             }
@@ -224,12 +226,13 @@
                 hintEl.classList.toggle('hidden', !hint);
             }
             if (cashInput) {
-                cashInput.value = unusedCash > 0 ? fmtVal(unusedCash) : '';
-                if (hint) {
-                    cashInput.placeholder = hint;
-                    cashInput.classList.add('ring-1', 'ring-amber-400');
+                if (unusedCash > 0.009) {
+                    cashInput.placeholder = 'e.g. CASH-RET-001 / OR-2026-0091';
+                    if (!String(cashInput.value || '').trim()) {
+                        cashInput.classList.add('ring-1', 'ring-amber-400');
+                    }
                 } else {
-                    cashInput.placeholder = '0.00';
+                    cashInput.placeholder = 'e.g. CASH-RET-001 / OR-2026-0091';
                     cashInput.classList.remove('ring-1', 'ring-amber-400');
                 }
             }
@@ -784,7 +787,8 @@
                     <div class="bg-slate-100 p-3 md:p-5">
                         @if($eligibleRrs->isEmpty())
                             <div class="mx-auto mb-4 w-full max-w-[1095px] rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-                                No completed Receiving Report is available. You can still fill out and save this Liquidation for later (in preparation), then link a completed RR later before submitting.
+                                <p class="font-medium">No completed Cash Advance Receiving Report is currently available for liquidation.</p>
+                                <p class="mt-1 text-xs text-amber-800/90">Only <strong>Cash Advance</strong> Receiving Reports appear here once verified. <strong>Direct Payment</strong> and <strong>Cash Installment</strong> requests finish automatically at the Receiving Report stage (no liquidation required). You can still fill out and save this Liquidation in preparation.</p>
                             </div>
                         @else
                             <div class="mx-auto mb-4 w-full max-w-[1095px]">
@@ -797,6 +801,19 @@
                                         </option>
                                     @endforeach
                                 </select>
+                                <p class="mt-1 text-[11px] text-slate-500">Only verified <strong>Cash Advance</strong> Receiving Reports appear here. Direct Payment &amp; Cash Installment requests finish automatically at Receiving Report.</p>
+                                <div
+                                    x-show="selectedRrMultiAtpShare"
+                                    x-cloak
+                                    class="mt-2 flex flex-wrap items-center gap-2 rounded-xl border border-blue-200 bg-blue-50/70 px-3.5 py-2 text-xs text-blue-900"
+                                >
+                                    <span class="font-semibold">Independent ATP Liquidation:</span>
+                                    <span>
+                                        Covers <strong class="font-mono" x-text="selectedRrMultiAtpShare ? selectedRrMultiAtpShare.atp_form_number : ''"></strong>
+                                        share (<strong class="tabular-nums" x-text="selectedRrMultiAtpShare ? fmtPeso(selectedRrMultiAtpShare.share_amount) : ''"></strong>)
+                                        of <strong class="font-mono" x-text="selectedRrMultiAtpShare ? selectedRrMultiAtpShare.rfc_form_number : ''"></strong> — no need to wait for other ATPs.
+                                    </span>
+                                </div>
                                 <div
                                     x-show="selectedRrOrSummary"
                                     x-cloak
@@ -1367,29 +1384,33 @@
 
         var cashInput = root.querySelector('[data-cash-returned-input]');
         var cashErr = root.querySelector('[data-cash-returned-error]');
+        var cashHint = root.querySelector('[data-cash-returned-hint]');
         if (cashInput) {
-            var entered = parseMoney(cashInput.value);
-            var maxUnused = balance !== null ? Math.max(0, balance) : 0;
-            var isOver = entered !== null && entered > (maxUnused + 0.001);
-            if (isOver) {
-                cashInput.style.borderColor = '#dc2626';
-                cashInput.style.backgroundColor = '#fef2f2';
-                cashInput.style.color = '#b91c1c';
-                cashInput.style.boxShadow = '0 0 0 1px #dc2626';
-                if (cashErr) {
-                    var excess = Math.round((entered - maxUnused) * 100) / 100;
-                    cashErr.textContent = 'Exceeds unused cash balance by ' + fmtPeso(excess);
-                    cashErr.classList.remove('hidden');
+            var hasUnused = balance !== null && balance > 0.009;
+            var orVal = String(cashInput.value || '').trim();
+            if (hasUnused && orVal === '') {
+                cashInput.style.borderColor = '#f59e0b';
+                cashInput.style.backgroundColor = '#fffbeb';
+                cashInput.style.color = '';
+                cashInput.style.boxShadow = '';
+                if (cashHint) {
+                    cashHint.textContent = 'Unused cash is ' + fmtPeso(balance) + '. Enter the Cashier Return OR / Reference No. before submitting.';
+                    cashHint.classList.remove('hidden');
                 }
             } else {
                 cashInput.style.borderColor = '';
                 cashInput.style.backgroundColor = '';
                 cashInput.style.color = '';
                 cashInput.style.boxShadow = '';
-                if (cashErr) {
-                    cashErr.textContent = '';
-                    cashErr.classList.add('hidden');
+                cashInput.classList.remove('ring-1', 'ring-amber-400');
+                if (cashHint && !hasUnused) {
+                    cashHint.textContent = '';
+                    cashHint.classList.add('hidden');
                 }
+            }
+            if (cashErr) {
+                cashErr.textContent = '';
+                cashErr.classList.add('hidden');
             }
         }
     };

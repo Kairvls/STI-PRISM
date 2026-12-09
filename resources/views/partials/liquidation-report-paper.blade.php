@@ -20,20 +20,12 @@
     <div class="mt-8 grid grid-cols-2 gap-x-16 gap-y-1">
         <div class="space-y-1">
             @include('partials.liquidation-line', ['label' => 'Employee Name', 'name' => 'liquidation_report_employee_name', 'value' => old('liquidation_report_employee_name', $liq?->liquidation_report_employee_name ?? (auth()->user()->user_full_name ?? '')), 'editable' => $editable, 'required' => true])
-            @include('partials.liquidation-line', ['label' => 'Cheque Number', 'name' => 'liquidation_report_cheque_number', 'value' => old('liquidation_report_cheque_number', $liq?->liquidation_report_cheque_number ?? ''), 'editable' => $editable])
+            @include('partials.liquidation-line', ['label' => 'Cheque / Reference No.', 'name' => 'liquidation_report_cheque_number', 'value' => old('liquidation_report_cheque_number', $liq?->liquidation_report_cheque_number ?? ''), 'editable' => $editable])
             @include('partials.liquidation-line', ['label' => 'Purpose', 'name' => 'liquidation_report_purpose', 'value' => old('liquidation_report_purpose', $liq?->liquidation_report_purpose ?? ''), 'editable' => $editable, 'required' => true])
             @include('partials.liquidation-line', ['label' => 'Amount', 'name' => 'liquidation_report_amount_advance', 'value' => old('liquidation_report_amount_advance', $liq?->liquidation_report_amount_advance ?? ''), 'editable' => $editable, 'type' => 'number', 'required' => true])
             @include('partials.liquidation-line', ['label' => 'Date Released', 'name' => 'liquidation_report_date_released', 'value' => old('liquidation_report_date_released', filled($liq?->liquidation_report_date_released) ? $liq->liquidation_report_date_released : ($editable ? $todayDate : '')), 'editable' => $editable, 'type' => 'date', 'attrs' => 'data-liq-date-released'])
-            @include('partials.liquidation-line', [
-                'label' => 'Charge to Expense/Refundable Account',
-                'name' => 'liquidation_report_charge_to_account',
-                'value' => old('liquidation_report_charge_to_account', $liq?->liquidation_report_charge_to_account ?? ''),
-                'editable' => $editable,
-                'labelClass' => 'w-[13.5rem] shrink-0 leading-snug',
-            ])
         </div>
         <div class="space-y-1">
-            @include('partials.liquidation-line', ['label' => 'Date Of Activity End', 'name' => 'liquidation_report_activity_end_date', 'value' => old('liquidation_report_activity_end_date', filled($liq?->liquidation_report_activity_end_date) ? $liq->liquidation_report_activity_end_date : ($editable ? $todayDate : '')), 'editable' => $editable, 'type' => 'date', 'attrs' => 'data-liq-activity-end'])
             @include('partials.liquidation-line', [
                 'label' => 'Deadline For The Liquidation Submission',
                 'name' => 'liquidation_report_submission_deadline',
@@ -42,7 +34,7 @@
                 'type' => 'date',
                 'attrs' => 'data-liq-deadline',
                 'labelClass' => 'w-[13.5rem] shrink-0 leading-snug',
-                'hint' => $editable ? 'Auto: activity end (or date released) + 15 days' : null,
+                'hint' => $editable ? 'Auto: date released + 15 days' : null,
             ])
             @include('partials.liquidation-line', ['label' => 'Date Submitted', 'name' => 'liquidation_report_date_submitted', 'value' => old('liquidation_report_date_submitted', filled($liq?->liquidation_report_date_submitted) ? $liq->liquidation_report_date_submitted : ($editable ? $todayDate : '')), 'editable' => $editable, 'type' => 'date'])
             <div class="flex items-end gap-3 py-1.5">
@@ -63,7 +55,6 @@
                     <span class="min-h-[2rem] flex-1 border-b border-black pb-0.5 leading-8" data-liq-days-lapsed>{{ $liq?->liquidation_report_days_lapse ?? '' }}</span>
                 @endif
             </div>
-            @include('partials.liquidation-line', ['label' => 'Other Income', 'name' => 'liquidation_report_other_income', 'value' => old('liquidation_report_other_income', $liq?->liquidation_report_other_income ?? ''), 'editable' => $editable, 'type' => 'number'])
         </div>
     </div>
 
@@ -172,19 +163,17 @@
                     @if($editable)
                         <input
                             type="text"
-                            inputmode="decimal"
-                            data-money
-                            max="{{ \App\Support\InputLimits::COST }}"
+                            maxlength="60"
                             name="liquidation_report_cash_returned_or_no"
-                            value="{{ old('liquidation_report_cash_returned_or_no', is_numeric($liq?->liquidation_report_cash_returned_or_no) ? number_format((float) $liq->liquidation_report_cash_returned_or_no, 2) : ($liq?->liquidation_report_cash_returned_or_no ?? '')) }}"
-                            class="h-8 min-h-[2rem] max-w-xs flex-1 border-0 border-b border-black bg-transparent outline-none tabular-nums"
-                            placeholder="0.00"
+                            value="{{ old('liquidation_report_cash_returned_or_no', $liq?->liquidation_report_cash_returned_or_no ?? '') }}"
+                            class="h-8 min-h-[2rem] max-w-xs flex-1 border-0 border-b border-black bg-transparent font-mono outline-none"
+                            placeholder="e.g. CASH-RET-001 / OR-2026-0091"
                             data-cash-returned-input
                         >
                     @else
-                        @php $cashRetVal = $liq?->liquidation_report_cash_returned_or_no ?? ''; @endphp
-                        <span class="min-h-[2rem] min-w-[8rem] max-w-xs flex-1 border-b border-black pb-0.5 leading-8 tabular-nums">
-                            {{ is_numeric($cashRetVal) ? $fmt($cashRetVal) : $cashRetVal }}
+                        @php $cashRetVal = trim((string) ($liq?->liquidation_report_cash_returned_or_no ?? '')); @endphp
+                        <span class="min-h-[2rem] min-w-[8rem] max-w-xs flex-1 border-b border-black pb-0.5 font-mono leading-8">
+                            {{ $cashRetVal }}
                         </span>
                     @endif
                 </div>
@@ -317,26 +306,6 @@
                 @endif
             </div>
             <div class="mt-1 text-[11px] italic">({{ \App\Support\AccountingSigner::SIGNATURE_TITLE }})</div>
-        </div>
-
-        <div class="max-w-xl">
-            <div class="flex items-start justify-between gap-8">
-                <div class="font-semibold">Indorsed By:</div>
-                <div class="min-w-[7.5rem] text-right text-xs">
-                    <div class="font-semibold">Date</div>
-                    <div class="mt-1 min-h-[1.5rem] border-b border-black pb-0.5">
-                        {{ $liq?->liquidation_report_indorsed_by_date ? \Carbon\Carbon::parse($liq->liquidation_report_indorsed_by_date)->format('m/d/Y') : '' }}
-                    </div>
-                </div>
-            </div>
-            <div class="mt-5 flex min-h-[1.75rem] items-center justify-center border-b border-black pb-1 text-center">{{ $liq?->liquidation_report_indorsed_by_supervisor ?? '' }}</div>
-            <div class="mt-1 text-[11px] italic">(Supervisor)</div>
-        </div>
-
-        <div class="max-w-xl">
-            <div class="font-semibold">Recommending Approval:</div>
-            <div class="mt-5 flex min-h-[1.75rem] items-center justify-center border-b border-black pb-1 text-center">{{ $liq?->liquidation_report_recommending_approval ?? '' }}</div>
-            <div class="mt-1 text-[11px] italic">(Recommending Approval)</div>
         </div>
     </div>
 </div>

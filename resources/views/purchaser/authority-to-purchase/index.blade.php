@@ -2772,6 +2772,43 @@
                         'statusHint' => $atpHint,
                     ])
 
+                    @php
+                        $siblingSummary = $atpSiblingSummaries[(int) ($atp->authority_purchase_ris_id ?? 0)] ?? null;
+                    @endphp
+                    @if($siblingSummary && ($siblingSummary['total'] ?? 0) > 1)
+                        <div class="border-b border-slate-200 bg-slate-50/80 px-6 py-2.5 text-xs">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <div class="flex items-center gap-2">
+                                    <span class="font-semibold text-slate-700">
+                                        Multi-ATP Progress: {{ $siblingSummary['finished'] }} of {{ $siblingSummary['total'] }} finished
+                                    </span>
+                                    <span class="text-[11px] text-slate-400">Each ATP runs independently through RFC, RR, and Liquidation.</span>
+                                </div>
+                            </div>
+                            <div class="mt-2 flex flex-wrap items-center gap-1.5">
+                                @foreach($siblingSummary['siblings'] as $sib)
+                                    @php
+                                        $isCurrentSib = (int) $sib['id'] === (int) $atp->authority_purchase_id;
+                                        $sibDot = $sib['is_finished'] ? 'bg-emerald-500' : (in_array($sib['status'], ['Draft', 'Pending'], true) ? 'bg-slate-400' : 'bg-blue-500');
+                                    @endphp
+                                    <div class="inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] {{ $isCurrentSib ? 'border-[#0025cc]/40 bg-blue-50/80 font-semibold text-[#0025cc]' : 'border-slate-200 bg-white text-slate-700' }}">
+                                        <span class="h-1.5 w-1.5 rounded-full {{ $sibDot }}"></span>
+                                        <span>{{ $sib['form_number'] }}</span>
+                                        <span class="text-[10px] text-slate-400">({{ $sib['is_finished'] ? 'Finished' : $sib['status'] }})</span>
+                                        @if(!$archiveView && $sib['can_cancel_draft'])
+                                            <form method="POST" action="{{ route(($pp ?? 'purchaser').'.atp.cancel-draft', $sib['id']) }}" class="inline" onsubmit="return confirm('Cancel and remove unneeded draft {{ $sib['form_number'] }}?');">
+                                                @csrf
+                                                <button type="submit" class="ml-1 rounded px-1.5 py-0.5 text-[10px] font-semibold text-rose-600 transition hover:bg-rose-50 hover:text-rose-700" title="Cancel unneeded draft ATP">
+                                                    Cancel Draft
+                                                </button>
+                                            </form>
+                                        @endif
+                                    </div>
+                                @endforeach
+                            </div>
+                        </div>
+                    @endif
+
                     {{-- ATP PAPER PREVIEW --}}
                     <div class="bg-slate-100 p-3 md:p-5">
                         @include('partials.authority-to-purchase-paper', [

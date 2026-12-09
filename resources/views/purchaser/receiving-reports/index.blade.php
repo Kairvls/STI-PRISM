@@ -57,7 +57,7 @@
                     supplier_name: rVal('supplier_name'),
                 });
             });
-            const orInput = form.querySelector('input[type=file][name=or_attachment]');
+            const orInput = Array.from(form.querySelectorAll('input[type=file]')).find((el) => el.name === 'or_attachments[]' || el.name === 'or_attachment');
             if (orInput) {
                 this.batchOrFiles[key] = (orInput.files && orInput.files[0]) ? orInput.files[0] : null;
             }
@@ -652,6 +652,7 @@
 
             if (!data) {
                 window.dispatchEvent(new CustomEvent('rr-check-amount', { detail: { amount: null } }));
+                window.dispatchEvent(new CustomEvent('rr-or-prefill', { detail: { attachments: [], orNumber: '', orAmount: null, locked: false } }));
                 const from = form.querySelector('[name=receiving_report_received_from]');
                 const address = form.querySelector('[name=receiving_report_supplier_address_override]');
                 const checkAmt = form.querySelector('[name=receiving_report_check_amount]');
@@ -711,7 +712,19 @@
             const orNo = form.querySelector('[name=receiving_report_or_number]');
             if (from) from.value = data.received_from || '';
             if (address) address.value = data.address || '';
-            if (orNo && data.or_number) orNo.value = data.or_number;
+            if (orNo) {
+                orNo.value = data.or_number || '';
+            }
+            window.dispatchEvent(new CustomEvent('rr-or-prefill', {
+                detail: {
+                    attachments: Array.isArray(data.or_attachments)
+                        ? data.or_attachments
+                        : (data.or_attachment ? [data.or_attachment] : []),
+                    orNumber: data.or_number || '',
+                    orAmount: data.or_amount != null ? Number(data.or_amount) : null,
+                    locked: data.petty_cash_type === 'reimbursement',
+                }
+            }));
             if (checkAmt && data.check_amount != null) {
                 checkAmt.value = data.check_amount;
                 checkAmt.dispatchEvent(new Event('input', { bubbles: true }));
@@ -1304,7 +1317,7 @@
                                         ],
                                         in_array($rrRawStatus, ['Completed', 'Accepted', 'Delivered'], true) => [
                                             'pill' => 'Completed',
-                                            'sub' => 'Verified by Receiving',
+                                            'sub' => 'Verified · No liquidation required',
                                             'bg' => '#ecfdf5', 'fg' => '#047857', 'border' => '#a7f3d0', 'dot' => '#059669',
                                         ],
                                         in_array($rrRawStatus, ['Minor Revision', 'Returned', 'For revision'], true) => [

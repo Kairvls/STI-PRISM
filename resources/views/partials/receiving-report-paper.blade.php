@@ -21,6 +21,7 @@
     $hideInlineRemarks = $hideInlineRemarks ?? false;
     $rr = $rr ?? null;
     $isPettyCashRr = ! empty($rr?->receiving_report_petty_cash_id);
+    $isReimbursementRr = $isPettyCashRr && strtolower((string) ($rr->petty_cash_type ?? '')) === 'reimbursement';
     $paymentPath = $paymentPath
         ?? ($rr->authority_purchase_payment_path ?? null)
         ?? ($rr->request_check_funding_type ?? null);
@@ -36,6 +37,42 @@
     $showOrCardExplicit = $showOrCard ?? null;
     $orAttachmentName = $rr?->receiving_report_or_attachment_name ?? null;
     $orAttachmentPath = $rr?->receiving_report_or_attachment_path ?? null;
+    $orAttachmentList = [];
+    $rawOrAttsJson = $rr?->receiving_report_or_attachments ?? null;
+    if (is_string($rawOrAttsJson) && trim($rawOrAttsJson) !== '') {
+        $decodedOrAtts = json_decode($rawOrAttsJson, true);
+        if (is_array($decodedOrAtts)) {
+            foreach ($decodedOrAtts as $idx => $item) {
+                if (is_array($item) && filled($item['path'] ?? null)) {
+                    $p = (string) $item['path'];
+                    $n = (string) ($item['name'] ?? basename($p));
+                    $m = (string) ($item['mime'] ?? '');
+                    $orAttachmentList[] = [
+                        'key' => 'saved-'.$idx.'-'.md5($p),
+                        'path' => $p,
+                        'name' => $n,
+                        'url' => asset('storage/'.$p),
+                        'isImage' => str_starts_with($m, 'image/') || (bool) preg_match('/\.(jpe?g|png|webp|gif|bmp)$/i', $n ?: $p),
+                        'locked' => (bool) ($item['locked'] ?? $isReimbursementRr),
+                        'pcId' => '',
+                    ];
+                }
+            }
+        }
+    }
+    if ($orAttachmentList === [] && filled($orAttachmentPath)) {
+        $p = (string) $orAttachmentPath;
+        $n = (string) ($orAttachmentName ?: basename($p));
+        $orAttachmentList[] = [
+            'key' => 'saved-0-'.md5($p),
+            'path' => $p,
+            'name' => $n,
+            'url' => asset('storage/'.$p),
+            'isImage' => (bool) preg_match('/\.(jpe?g|png|webp|gif|bmp)$/i', $n ?: $p),
+            'locked' => (bool) $isReimbursementRr,
+            'pcId' => '',
+        ];
+    }
     $showOrCard = $showOrCardExplicit !== null
         ? (bool) $showOrCardExplicit
         : true;
@@ -56,6 +93,42 @@
     $changeAmountValue = old('receiving_report_change_amount', $rr?->receiving_report_change_amount ?? '');
     $orAttachmentName = $rr?->receiving_report_or_attachment_name ?? null;
     $orAttachmentPath = $rr?->receiving_report_or_attachment_path ?? null;
+    $orAttachmentList = [];
+    $rawOrAttsJson = $rr?->receiving_report_or_attachments ?? null;
+    if (is_string($rawOrAttsJson) && trim($rawOrAttsJson) !== '') {
+        $decodedOrAtts = json_decode($rawOrAttsJson, true);
+        if (is_array($decodedOrAtts)) {
+            foreach ($decodedOrAtts as $idx => $item) {
+                if (is_array($item) && filled($item['path'] ?? null)) {
+                    $p = (string) $item['path'];
+                    $n = (string) ($item['name'] ?? basename($p));
+                    $m = (string) ($item['mime'] ?? '');
+                    $orAttachmentList[] = [
+                        'key' => 'saved-'.$idx.'-'.md5($p),
+                        'path' => $p,
+                        'name' => $n,
+                        'url' => asset('storage/'.$p),
+                        'isImage' => str_starts_with($m, 'image/') || (bool) preg_match('/\.(jpe?g|png|webp|gif|bmp)$/i', $n ?: $p),
+                        'locked' => (bool) ($item['locked'] ?? $isReimbursementRr),
+                        'pcId' => '',
+                    ];
+                }
+            }
+        }
+    }
+    if ($orAttachmentList === [] && filled($orAttachmentPath)) {
+        $p = (string) $orAttachmentPath;
+        $n = (string) ($orAttachmentName ?: basename($p));
+        $orAttachmentList[] = [
+            'key' => 'saved-0-'.md5($p),
+            'path' => $p,
+            'name' => $n,
+            'url' => asset('storage/'.$p),
+            'isImage' => (bool) preg_match('/\.(jpe?g|png|webp|gif|bmp)$/i', $n ?: $p),
+            'locked' => (bool) $isReimbursementRr,
+            'pcId' => '',
+        ];
+    }
     $drValue = old('receiving_report_dr_no', $rr?->receiving_report_dr_no ?? '');
     $rrRemarksValue = old('receiving_report_remarks', $rr?->receiving_report_remarks ?? '');
     $deliveryValue = old(
@@ -295,72 +368,127 @@
             class="rr-or-card print-hidden mt-5 text-[12px] rounded-lg border border-slate-200 bg-slate-50/80 transition"
         @endif
         @if($editable)
-            :data-rr-or-attached="orFileName ? '1' : '0'"
+            :data-rr-or-attached="orFiles.length > 0 ? '1' : '0'"
             x-data="{
                 orOpen: true,
                 orNo: @js((string) $orNumberValue),
                 checkAmt: {{ $checkAmountValue !== '' && $checkAmountValue !== null ? (float) $checkAmountValue : 'null' }},
                 orAmt: {{ $orAmountValue !== '' && $orAmountValue !== null ? (float) $orAmountValue : 'null' }},
-                orFileName: @js($orAttachmentName ?: ''),
-                orPreviewUrl: @js($orAttachmentPath ? asset('storage/'.$orAttachmentPath) : ''),
-                orIsImage: @js($orAttachmentPath ? (bool) preg_match('/\.(jpe?g|png|webp|gif)$/i', (string) ($orAttachmentName ?: $orAttachmentPath)) : false),
-                orObjectUrl: '',
+                orFiles: @js($orAttachmentList),
+                orMaxFiles: 10,
+                orPreviewName: '',
+                orPreviewUrl: '',
                 orLightboxOpen: false,
-                orCleared: false,
-                detectIsImage(file, name) {
+                pcOrLocked: @js($isReimbursementRr),
+                pcOrNoLocked: @js($isReimbursementRr && filled($orNumberValue)),
+                pcOrAmtLocked: @js($isReimbursementRr && $orAmountValue !== '' && $orAmountValue !== null),
+                detectIsImage(file, name, mime) {
                     if (file && file.type && file.type.startsWith('image/')) return true;
+                    if (mime && String(mime).startsWith('image/')) return true;
                     return /\.(jpe?g|png|webp|gif|bmp)$/i.test(String(name || ''));
                 },
-                revokeOrObjectUrl() {
-                    if (this.orObjectUrl) {
-                        try { URL.revokeObjectURL(this.orObjectUrl); } catch (e) {}
-                        this.orObjectUrl = '';
+                syncFileInput() {
+                    if (!this.$refs.orAttachment) return;
+                    if (typeof DataTransfer !== 'undefined') {
+                        try {
+                            const dt = new DataTransfer();
+                            this.orFiles.forEach((item) => {
+                                if (item && item.file) dt.items.add(item.file);
+                            });
+                            this.$refs.orAttachment.files = dt.files;
+                            return;
+                        } catch (e) {}
+                    }
+                    if (!this.orFiles.some((item) => item && item.file)) {
+                        this.$refs.orAttachment.value = '';
                     }
                 },
-                applyOrFile(f) {
-                    this.revokeOrObjectUrl();
-                    if (f) {
-                        this.orFileName = f.name || 'Official Receipt';
-                        this.orIsImage = this.detectIsImage(f, this.orFileName);
-                        this.orObjectUrl = URL.createObjectURL(f);
-                        this.orPreviewUrl = this.orObjectUrl;
-                        this.orCleared = false;
-                        if (this.$refs.orAttachment && typeof DataTransfer !== 'undefined') {
-                            try {
-                                const dt = new DataTransfer();
-                                dt.items.add(f);
-                                this.$refs.orAttachment.files = dt.files;
-                            } catch (e) {}
-                        }
-                    } else {
-                        this.orFileName = '';
-                        this.orPreviewUrl = '';
-                        this.orIsImage = false;
-                        this.orLightboxOpen = false;
-                        if (this.$refs.orAttachment) this.$refs.orAttachment.value = '';
+                addOrFiles(fileList) {
+                    if (!fileList || !fileList.length) return;
+                    const incoming = Array.from(fileList);
+                    for (const f of incoming) {
+                        if (!f) continue;
+                        if (this.orFiles.length >= this.orMaxFiles) break;
+                        const objUrl = URL.createObjectURL(f);
+                        this.orFiles.push({
+                            key: 'new-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8),
+                            path: '',
+                            name: f.name || 'Official Receipt',
+                            url: objUrl,
+                            isImage: this.detectIsImage(f, f.name, f.type),
+                            locked: false,
+                            pcId: '',
+                            file: f,
+                            objectUrl: objUrl,
+                        });
                     }
+                    this.syncFileInput();
                     this.$nextTick(() => window.lucide && window.lucide.createIcons());
                 },
-                clearOrFile() {
-                    this.revokeOrObjectUrl();
-                    this.orFileName = '';
-                    this.orPreviewUrl = '';
-                    this.orIsImage = false;
-                    this.orLightboxOpen = false;
-                    this.orCleared = true;
-                    if (this.$refs.orAttachment) this.$refs.orAttachment.value = '';
+                removeOrFile(idx) {
+                    const item = this.orFiles[idx];
+                    if (!item || (this.pcOrLocked && item.locked)) return;
+                    if (item.objectUrl) {
+                        try { URL.revokeObjectURL(item.objectUrl); } catch (e) {}
+                    }
+                    this.orFiles.splice(idx, 1);
+                    this.syncFileInput();
+                    this.$nextTick(() => window.lucide && window.lucide.createIcons());
+                },
+                applyOrFile(f) {
+                    this.orFiles.forEach((item) => {
+                        if (item && item.objectUrl) {
+                            try { URL.revokeObjectURL(item.objectUrl); } catch (e) {}
+                        }
+                    });
+                    this.orFiles = [];
+                    if (f) {
+                        this.addOrFiles([f]);
+                    } else {
+                        this.syncFileInput();
+                    }
+                },
+                applyPrefilledOrList(list) {
+                    // Remove any previously prefilled reimbursement files
+                    this.orFiles = this.orFiles.filter((item) => !item.pcId);
+                    if (Array.isArray(list) && list.length) {
+                        const existingKeys = new Set(this.orFiles.map((item) => item.key));
+                        const toPrepend = [];
+                        for (const att of list) {
+                            if (!att || !att.url || !att.name) continue;
+                            const key = 'pc-' + String(att.id || att.url);
+                            if (existingKeys.has(key)) continue;
+                            toPrepend.push({
+                                key,
+                                path: '',
+                                name: String(att.name),
+                                url: String(att.url),
+                                isImage: this.detectIsImage(null, att.name, att.mime),
+                                locked: Boolean(att.locked !== false),
+                                pcId: att.id ? String(att.id) : 'pc',
+                                file: null,
+                                objectUrl: '',
+                            });
+                        }
+                        this.orFiles = [...toPrepend, ...this.orFiles].slice(0, this.orMaxFiles);
+                    }
+                    this.syncFileInput();
                     this.$nextTick(() => window.lucide && window.lucide.createIcons());
                 },
                 onOrPick(e) {
-                    const f = e.target.files && e.target.files[0];
-                    this.applyOrFile(f || null);
+                    const files = e.target.files;
+                    if (files && files.length) {
+                        this.addOrFiles(files);
+                    }
                 },
-                openOrPreview() {
-                    if (!this.orPreviewUrl) return;
-                    if (this.orIsImage) {
+                openOrPreview(item) {
+                    if (!item || !item.url) return;
+                    if (item.isImage) {
+                        this.orPreviewName = item.name || 'Official Receipt';
+                        this.orPreviewUrl = item.url;
                         this.orLightboxOpen = true;
                     } else {
-                        window.open(this.orPreviewUrl, '_blank', 'noopener,noreferrer');
+                        window.open(item.url, '_blank', 'noopener,noreferrer');
                     }
                 },
                 limitMoney(raw) {
@@ -413,6 +541,33 @@
                     applyOrFile(e.detail?.file || null);
                     orNo = String(e.detail?.orNo ?? '');
                     orAmt = limitMoney(e.detail?.orAmt ?? null);
+                });
+                window.addEventListener('rr-or-prefill', (e) => {
+                    if (!$el.closest('[x-ref=createForm]')) return;
+                    pcOrLocked = Boolean(e.detail?.locked);
+                    if (e.detail && Object.prototype.hasOwnProperty.call(e.detail, 'orNumber')) {
+                        orNo = String(e.detail.orNumber || '');
+                        pcOrNoLocked = pcOrLocked && Boolean(orNo.trim());
+                    } else {
+                        pcOrNoLocked = false;
+                    }
+                    if (e.detail && Object.prototype.hasOwnProperty.call(e.detail, 'orAmount')) {
+                        const nextAmt = limitMoney(e.detail.orAmount);
+                        orAmt = nextAmt;
+                        pcOrAmtLocked = pcOrLocked && nextAmt !== null;
+                        const amtInput = $el.querySelector('input[name=receiving_report_or_amount]');
+                        if (amtInput) {
+                            amtInput.value = nextAmt !== null
+                                ? Number(nextAmt).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+                                : '';
+                        }
+                    } else {
+                        pcOrAmtLocked = false;
+                    }
+                    const incomingList = Array.isArray(e.detail?.attachments)
+                        ? e.detail.attachments
+                        : (e.detail?.attachment ? [e.detail.attachment] : []);
+                    applyPrefilledOrList(incomingList);
                 });
             "
         @else
@@ -489,16 +644,19 @@
                             type="text"
                             name="receiving_report_or_number"
                             value="{{ $orNumberValue }}"
-                            x-on:input="orNo = $event.target.value"
+                            x-on:input="if (!pcOrNoLocked) orNo = $event.target.value"
+                            :readonly="pcOrNoLocked"
+                            :class="pcOrNoLocked ? 'border-slate-200 bg-slate-100 text-slate-700 cursor-not-allowed' : 'border-slate-300 bg-white'"
                             maxlength="{{ \App\Support\InputLimits::DOC_REF_NO }}"
                             pattern="[A-Za-z0-9\/\-]*"
                             title="Letters, numbers, - and / only · max {{ \App\Support\InputLimits::DOC_REF_NO }}"
-                            oninput="this.value = this.value.replace(/[^A-Za-z0-9\/\-]/g, '').slice(0, {{ \App\Support\InputLimits::DOC_REF_NO }});"
-                            class="mt-1 h-8 w-full rounded border border-slate-300 bg-white px-2 text-sm"
+                            oninput="if (!this.readOnly) this.value = this.value.replace(/[^A-Za-z0-9\/\-]/g, '').slice(0, {{ \App\Support\InputLimits::DOC_REF_NO }});"
+                            class="mt-1 h-8 w-full rounded border px-2 text-sm"
                             placeholder="Official Receipt number"
                             autocomplete="off"
                             @if($orCardAlpine) :disabled="!({{ $orCardAlpine }})" @endif
                         >
+                        <p x-show="pcOrNoLocked" x-cloak class="mt-0.5 text-[10px] text-slate-400">Verified from Reimbursement — not editable</p>
                         <p data-rr-err="or_number" class="mt-1 hidden text-[11px] font-medium text-rose-600"></p>
                     @else
                         <p class="mt-1 text-sm font-semibold text-slate-900">{{ $orNumberValue !== '' ? $orNumberValue : '—' }}</p>
@@ -527,13 +685,16 @@
                             data-money
                             name="receiving_report_or_amount"
                             value="{{ $orAmountValue !== '' && $orAmountValue !== null ? number_format((float) $orAmountValue, 2) : '' }}"
-                            x-on:input="setOr($event)"
+                            x-on:input="if (!pcOrAmtLocked) setOr($event)"
+                            :readonly="pcOrAmtLocked"
+                            :class="pcOrAmtLocked ? 'border-slate-200 bg-slate-100 text-slate-700 cursor-not-allowed' : 'border-slate-300 bg-white'"
                             :style="isOverFunds() ? 'border-color:#dc2626;background:#fef2f2;color:#b91c1c;box-shadow:0 0 0 1px #dc2626;' : ''"
-                            class="mt-1 h-8 w-full shrink-0 rounded border border-slate-300 bg-white px-2 text-sm tabular-nums transition"
+                            class="mt-1 h-8 w-full shrink-0 rounded border px-2 text-sm tabular-nums transition"
                             placeholder="0.00"
                             autocomplete="off"
                             @if($orCardAlpine) :disabled="!({{ $orCardAlpine }})" @endif
                         >
+                        <p x-show="pcOrAmtLocked" x-cloak class="mt-0.5 text-[10px] text-slate-400">Verified from Reimbursement — not editable</p>
                         <p
                             x-show="isOverFunds()"
                             x-cloak
@@ -582,7 +743,7 @@
                             OR photo / attachment
                             @if($editable)<span class="text-red-500">*</span>@endif
                         </p>
-                        <p class="truncate text-[11px] text-slate-500">Required to submit · 1 file · PDF, JPG, PNG, DOC, XLSX · max 10MB</p>
+                        <p class="truncate text-[11px] text-slate-500">Required to submit · PDF, JPG, PNG, DOC, XLSX · max 10MB</p>
                         <p data-rr-err="or_file" class="mt-1 hidden text-[11px] font-medium text-rose-600"></p>
                     </div>
                 </div>
@@ -590,29 +751,30 @@
                     <div class="flex min-w-0 items-center gap-2">
                         <i data-lucide="receipt" class="h-4 w-4 shrink-0 text-slate-500"></i>
                         <span class="text-[11px] font-semibold uppercase tracking-wide text-slate-700">Official Receipt @if($editable)<span class="text-red-500">*</span>@endif</span>
-                        <span class="text-[11px] text-slate-500">Required to submit · 1 file · PDF, JPG, PNG, DOC, XLSX · max 10MB</span>
+                        <span class="text-[11px] text-slate-500">Required to submit · PDF, JPG, PNG, DOC, XLSX · max 10MB</span>
                     </div>
                     @if($editable)
-                        <div class="flex items-center gap-2">
-                            <template x-if="orFileName">
+                        <div class="flex flex-wrap items-center gap-1.5">
+                            <template x-for="(item, idx) in orFiles" :key="item.key">
                                 <div class="flex items-center gap-2 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs">
                                     <button
                                         type="button"
-                                        x-on:click="openOrPreview()"
-                                        class="inline-flex max-w-[220px] items-center gap-1.5 truncate font-semibold text-[#0025cc] hover:underline"
-                                        :title="orIsImage ? 'Click to preview image' : 'Click to open file in new tab'"
+                                        x-on:click="openOrPreview(item)"
+                                        class="inline-flex max-w-[200px] items-center gap-1.5 truncate font-semibold text-[#0025cc] hover:underline"
+                                        :title="item.isImage ? 'Click to preview image' : 'Click to open file in new tab'"
                                     >
-                                        <span class="truncate" x-text="orFileName"></span>
+                                        <span class="truncate" x-text="item.name"></span>
                                     </button>
-                                    <button type="button" class="text-[11px] font-medium text-slate-400 transition hover:text-rose-600" x-on:click="clearOrFile()">Remove</button>
+                                    <button type="button" x-show="!(pcOrLocked && item.locked)" class="text-[11px] font-medium text-slate-400 transition hover:text-rose-600" x-on:click="removeOrFile(idx)">Remove</button>
                                 </div>
                             </template>
                             <button
                                 type="button"
-                                x-show="!orFileName"
+                                x-show="orFiles.length < orMaxFiles"
                                 x-on:click="$refs.orAttachment && $refs.orAttachment.click()"
                                 class="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition hover:bg-slate-100"
-                            >Attach OR</button>
+                                x-text="orFiles.length ? '+ Add file' : 'Attach OR'"
+                            ></button>
                         </div>
                     @endif
                 </div>
@@ -623,7 +785,7 @@
                             OR photo / attachment
                             @if($editable)<span class="text-red-500">*</span>@endif
                         </p>
-                        <p class="truncate text-[11px] text-slate-500">Required to submit · 1 file · PDF, JPG, PNG · max 10MB</p>
+                        <p class="truncate text-[11px] text-slate-500">Required to submit · PDF, JPG, PNG, DOC, XLSX · max 10MB</p>
                     </div>
                 </div>
             @else
@@ -632,42 +794,47 @@
                         <i data-lucide="receipt" class="h-4 w-4 shrink-0 text-slate-500"></i>
                         <span class="text-[11px] font-semibold uppercase tracking-wide text-slate-700">Official Receipt @if($editable)<span class="text-red-500">*</span>@endif</span>
                         @if($editable)
-                            <span class="text-[11px] text-slate-500">Required to submit · 1 file · PDF, JPG, PNG, DOC, XLSX · max 10MB</span>
+                            <span class="text-[11px] text-slate-500">Required to submit · PDF, JPG, PNG, DOC, XLSX · max 10MB</span>
                         @endif
                     </div>
                     @if($editable)
-                        <div class="flex items-center gap-2">
-                            <template x-if="orFileName">
+                        <div class="flex flex-wrap items-center gap-1.5">
+                            <template x-for="(item, idx) in orFiles" :key="item.key">
                                 <div class="flex items-center gap-2 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs">
                                     <button
                                         type="button"
-                                        x-on:click="openOrPreview()"
-                                        class="inline-flex max-w-[220px] items-center gap-1.5 truncate font-semibold text-[#0025cc] hover:underline"
-                                        :title="orIsImage ? 'Click to preview image' : 'Click to open file in new tab'"
+                                        x-on:click="openOrPreview(item)"
+                                        class="inline-flex max-w-[200px] items-center gap-1.5 truncate font-semibold text-[#0025cc] hover:underline"
+                                        :title="item.isImage ? 'Click to preview image' : 'Click to open file in new tab'"
                                     >
-                                        <span class="truncate" x-text="orFileName"></span>
+                                        <span class="truncate" x-text="item.name"></span>
                                     </button>
-                                    <button type="button" class="text-[11px] font-medium text-slate-400 transition hover:text-rose-600" x-on:click="clearOrFile()">Remove</button>
+                                    <button type="button" x-show="!(pcOrLocked && item.locked)" class="text-[11px] font-medium text-slate-400 transition hover:text-rose-600" x-on:click="removeOrFile(idx)">Remove</button>
                                 </div>
                             </template>
                             <button
                                 type="button"
-                                x-show="!orFileName"
+                                x-show="orFiles.length < orMaxFiles"
                                 x-on:click="$refs.orAttachment && $refs.orAttachment.click()"
                                 class="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition hover:bg-slate-100"
-                            >Attach OR</button>
+                                x-text="orFiles.length ? '+ Add file' : 'Attach OR'"
+                            ></button>
                         </div>
-                    @elseif($orAttachmentPath)
-                        <a
-                            href="{{ asset('storage/'.$orAttachmentPath) }}"
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            class="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-[#0025cc] transition hover:bg-slate-100"
-                        >
-                            <i data-lucide="file-image" class="h-3.5 w-3.5"></i>
-                            <span class="max-w-[240px] truncate">{{ $orAttachmentName ?: basename((string) $orAttachmentPath) }}</span>
-                            <span class="text-[11px] text-slate-400">· View OR</span>
-                        </a>
+                    @elseif(count($orAttachmentList) > 0)
+                        <div class="flex flex-wrap items-center gap-1.5">
+                            @foreach($orAttachmentList as $roAtt)
+                                <a
+                                    href="{{ $roAtt['url'] }}"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    class="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-[#0025cc] transition hover:bg-slate-100"
+                                >
+                                    <i data-lucide="file-image" class="h-3.5 w-3.5"></i>
+                                    <span class="max-w-[220px] truncate">{{ $roAtt['name'] }}</span>
+                                    <span class="text-[11px] text-slate-400">· View OR</span>
+                                </a>
+                            @endforeach
+                        </div>
                     @else
                         <span class="text-[11px] text-slate-400">No OR attached</span>
                     @endif
@@ -706,14 +873,19 @@
                 @endif
             @endif
 
-            {{-- Single shared file input + Cash Advance dropzone body --}}
+            {{-- Multi-file input + Cash Advance dropzone body --}}
             @if($editable)
-                <template x-if="orCleared && !orFileName">
-                    <input type="hidden" name="clear_or_attachment" value="1">
+                <input type="hidden" name="kept_or_attachments_present" value="1">
+                <template x-for="item in orFiles.filter(f => f && f.path)" :key="'kept-' + item.key">
+                    <input type="hidden" name="kept_or_attachments[]" :value="item.path">
+                </template>
+                <template x-for="item in orFiles.filter(f => f && f.pcId && f.pcId !== 'pc')" :key="'pc-' + item.key">
+                    <input type="hidden" name="pc_or_attachment_ids[]" :value="item.pcId">
                 </template>
                 <input
                     type="file"
-                    name="or_attachment"
+                    name="or_attachments[]"
+                    multiple
                     accept=".pdf,.jpg,.jpeg,.png,.doc,.docx,.xls,.xlsx,image/*"
                     class="sr-only"
                     x-ref="orAttachment"
@@ -733,7 +905,7 @@
                     >
                         <div @click.stop class="relative flex max-h-[90vh] max-w-4xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
                             <div class="flex items-center justify-between gap-4 border-b border-slate-200 px-4 py-3">
-                                <p class="truncate text-sm font-semibold text-slate-900" x-text="orFileName || 'Official Receipt'"></p>
+                                <p class="truncate text-sm font-semibold text-slate-900" x-text="orPreviewName || 'Official Receipt'"></p>
                                 <div class="flex shrink-0 items-center gap-2">
                                     <a
                                         :href="orPreviewUrl"
@@ -750,7 +922,7 @@
                                 </div>
                             </div>
                             <div class="flex items-center justify-center overflow-auto bg-slate-950/90 p-4">
-                                <img :src="orPreviewUrl" :alt="orFileName || 'Official Receipt'" class="max-h-[75vh] max-w-full rounded-lg object-contain">
+                                <img :src="orPreviewUrl" :alt="orPreviewName || 'Official Receipt'" class="max-h-[75vh] max-w-full rounded-lg object-contain">
                             </div>
                         </div>
                     </div>
@@ -760,30 +932,34 @@
                     class="space-y-1.5 border-t border-slate-100 px-3.5 py-2.5"
                     @if($orCardAlpine) x-show="{{ $orCardAlpine }}" x-cloak @endif
                 >
-                    <div
-                        class="flex items-center gap-2 rounded-lg bg-slate-50 px-1.5 py-1.5"
-                        x-show="orFileName"
-                        x-cloak
-                    >
-                        <div class="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-white text-slate-500 ring-1 ring-slate-200/80">
-                            <i data-lucide="file-image" class="h-3.5 w-3.5"></i>
+                    <template x-for="(item, idx) in orFiles" :key="item.key">
+                        <div class="flex items-center gap-2 rounded-lg bg-slate-50 px-1.5 py-1.5">
+                            <div class="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-white text-slate-500 ring-1 ring-slate-200/80">
+                                <i data-lucide="file-image" class="h-3.5 w-3.5"></i>
+                            </div>
+                            <button
+                                type="button"
+                                x-on:click="openOrPreview(item)"
+                                class="min-w-0 flex-1 truncate text-left text-xs font-semibold text-[#0025cc] hover:underline"
+                                :title="item.isImage ? 'Click to preview image' : 'Click to open file in new tab'"
+                                x-text="item.name"
+                            ></button>
+                            <span
+                                x-show="item.locked"
+                                x-cloak
+                                class="shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-emerald-200/80"
+                            >Verified from Reimbursement</span>
+                            <button
+                                type="button"
+                                x-show="!(pcOrLocked && item.locked)"
+                                class="shrink-0 text-[11px] font-medium text-slate-400 transition hover:text-slate-800"
+                                x-on:click="removeOrFile(idx)"
+                            >Remove</button>
                         </div>
-                        <button
-                            type="button"
-                            x-on:click="openOrPreview()"
-                            class="min-w-0 flex-1 truncate text-left text-xs font-semibold text-[#0025cc] hover:underline"
-                            :title="orIsImage ? 'Click to preview image' : 'Click to open file in new tab'"
-                            x-text="orFileName"
-                        ></button>
-                        <button
-                            type="button"
-                            class="shrink-0 text-[11px] font-medium text-slate-400 transition hover:text-slate-800"
-                            x-on:click="clearOrFile()"
-                        >Remove</button>
-                    </div>
+                    </template>
                     <button
                         type="button"
-                        x-show="!orFileName"
+                        x-show="orFiles.length < orMaxFiles"
                         x-cloak
                         x-on:click="$refs.orAttachment && $refs.orAttachment.click()"
                         class="group flex w-full cursor-pointer items-center gap-2.5 rounded-lg border border-dashed border-slate-300 bg-slate-50/70 px-2.5 py-2.5 text-left transition hover:border-slate-400 hover:bg-slate-50"
@@ -792,25 +968,27 @@
                             <i data-lucide="upload" class="h-3.5 w-3.5"></i>
                         </div>
                         <div class="min-w-0 flex-1">
-                            <p class="text-xs font-medium text-slate-800">Upload Official Receipt</p>
-                            <p class="truncate text-[10px] text-slate-500">One file only</p>
+                            <p class="text-xs font-medium text-slate-800" x-text="orFiles.length ? 'Add another Official Receipt / supporting file' : 'Upload Official Receipt'"></p>
+                            <p class="truncate text-[10px] text-slate-500">PDF, JPG, PNG, DOC, XLSX</p>
                         </div>
                     </button>
                 </div>
                 @endif
-            @elseif($isCashAdvanceRr && $orAttachmentPath && $orAttachmentName)
-                <div class="border-t border-slate-100 px-3.5 py-2.5">
-                    <a
-                        href="{{ asset('storage/'.$orAttachmentPath) }}"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        class="flex items-center gap-2 rounded-lg bg-slate-50 px-1.5 py-1.5 text-xs font-medium text-[#0025cc] transition hover:bg-slate-100"
-                    >
-                        <div class="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-white text-slate-500 ring-1 ring-slate-200/80">
-                            <i data-lucide="file-image" class="h-3.5 w-3.5"></i>
-                        </div>
-                        <span class="min-w-0 truncate">{{ $orAttachmentName }}</span>
-                    </a>
+            @elseif($isCashAdvanceRr && count($orAttachmentList) > 0)
+                <div class="space-y-1.5 border-t border-slate-100 px-3.5 py-2.5">
+                    @foreach($orAttachmentList as $roAtt)
+                        <a
+                            href="{{ $roAtt['url'] }}"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            class="flex items-center gap-2 rounded-lg bg-slate-50 px-1.5 py-1.5 text-xs font-medium text-[#0025cc] transition hover:bg-slate-100"
+                        >
+                            <div class="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-white text-slate-500 ring-1 ring-slate-200/80">
+                                <i data-lucide="file-image" class="h-3.5 w-3.5"></i>
+                            </div>
+                            <span class="min-w-0 truncate">{{ $roAtt['name'] }}</span>
+                        </a>
+                    @endforeach
                 </div>
             @elseif($isCashAdvanceRr)
                 <p class="border-t border-slate-100 px-3.5 py-2.5 text-sm text-slate-400">No OR attachment</p>

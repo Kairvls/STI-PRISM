@@ -945,6 +945,7 @@ class PettyCashController extends Controller
             'item_unit_costs' => 'nullable|array',
             'item_unit_costs.*' => 'nullable|numeric|min:0|max:'.InputLimits::COST,
             'change_or_number' => 'nullable|string|max:60',
+            'liquidation_purpose' => 'nullable|string|max:500',
             'charge_to_account' => 'nullable|string|max:120',
             'activity_end_date' => 'nullable|date',
             'submitted_by_signature' => 'nullable|string|max:2000000',
@@ -1013,9 +1014,15 @@ class PettyCashController extends Controller
 
         $changeReturned = round(max(0, $releasedAmount - $actualSpent), 2);
         $changeOrNo = trim((string) ($validated['change_or_number'] ?? '')) ?: null;
+        if ($changeReturned > 0.009 && $changeOrNo === null) {
+            return back()->withInput()->with('error', 'Unused cash is ₱'.number_format($changeReturned, 2).'. Enter Change Return OR / Ref No. before submitting to Accounting.');
+        }
         $chargeToAccount = trim((string) ($validated['charge_to_account'] ?? '')) ?: null;
         $activityEndDate = trim((string) ($validated['activity_end_date'] ?? '')) ?: null;
         $submittedSig = $this->cleanSignature($validated['submitted_by_signature'] ?? null);
+        if (! \App\Support\RisWorkflow::isDrawnSignature((string) $submittedSig)) {
+            return back()->withInput()->with('error', 'Please add your signature (draw, upload, or select a saved signature) before submitting Liquidation to Accounting.');
+        }
         $notes = trim((string) ($validated['liquidation_notes'] ?? '')) ?: null;
         $now = now();
         $officerName = (string) (auth()->user()->user_full_name ?? 'Petty Cash Officer');
@@ -1046,7 +1053,10 @@ class PettyCashController extends Controller
                     ->first();
 
             $formNo = \App\Support\LrFormNumber::allocateOnSubmit($existingLiq?->liquidation_report_form_number ?? null);
-            $purposeLine = $record->petty_cash_form_number.' — '.trim((string) ($record->petty_cash_purpose ?? ''));
+            $customPurpose = trim((string) ($validated['liquidation_purpose'] ?? ''));
+            $purposeLine = $customPurpose !== ''
+                ? $customPurpose
+                : ($record->petty_cash_form_number.' — '.trim((string) ($record->petty_cash_purpose ?? '')));
             $dateReleased = $record->petty_cash_released_at
                 ? \Carbon\Carbon::parse($record->petty_cash_released_at)->toDateString()
                 : $now->toDateString();
@@ -1107,18 +1117,36 @@ class PettyCashController extends Controller
                 $liqId = (int) DB::table('liquidation_reports_table')->insertGetId($liqPayload);
             }
 
-            // Populate liquidation_report_items_table
+            // Populate liquidation_report_items_table (reconcile Advance Allocation & Variance to Released Amount)
             DB::table('liquidation_report_items_table')->where('liquidation_report_id', $liqId)->delete();
             $liqItemRows = [];
-            foreach ($updatedItemRows as $uRow) {
-                $lineActual = $uRow['line_total'] > 0 ? $uRow['line_total'] : (count($updatedItemRows) === 1 ? $actualSpent : 0);
+            $itemCount = count($updatedItemRows);
+            $totalActualLines = array_reduce($updatedItemRows, function ($carry, $r) use ($itemCount, $actualSpent) {
+                $la = $r['line_total'] > 0 ? $r['line_total'] : ($itemCount === 1 ? $actualSpent : 0);
+
+                return $carry + $la;
+            }, 0.0);
+            $allocatedAdv = 0.0;
+            foreach ($updatedItemRows as $idx => $uRow) {
+                $lineActual = $uRow['line_total'] > 0 ? $uRow['line_total'] : ($itemCount === 1 ? $actualSpent : 0);
+                if ($itemCount === 1) {
+                    $lineAdvance = $releasedAmount;
+                } elseif ($idx === $itemCount - 1) {
+                    $lineAdvance = round($releasedAmount - $allocatedAdv, 2);
+                } elseif ($totalActualLines > 0) {
+                    $lineAdvance = round($releasedAmount * ($lineActual / $totalActualLines), 2);
+                } else {
+                    $lineAdvance = round($releasedAmount / $itemCount, 2);
+                }
+                $allocatedAdv = round($allocatedAdv + $lineAdvance, 2);
+                $lineVariance = round($lineActual - $lineAdvance, 2);
                 $liqItemRows[] = [
                     'liquidation_report_id' => $liqId,
                     'liquidation_item_particulars' => $uRow['quantity'].' '.$uRow['unit'].' '.$uRow['item_name'],
-                    'liquidation_item_particulars_amount' => $uRow['line_total'] > 0 ? $uRow['line_total'] : null,
+                    'liquidation_item_particulars_amount' => $lineAdvance,
                     'liquidation_item_actual_breakdown_amount' => $lineActual,
                     'liquidation_item_actual_total_amount' => $lineActual,
-                    'liquidation_item_variance' => 0,
+                    'liquidation_item_variance' => $lineVariance,
                     'liquidation_item_ref_no' => $orNumber,
                 ];
             }

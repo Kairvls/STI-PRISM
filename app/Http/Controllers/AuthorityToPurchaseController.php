@@ -408,6 +408,7 @@ class AuthorityToPurchaseController extends Controller
         $installmentDayIntervals = CashInstallmentPlanner::activeDayIntervals();
 
         $atpGroups = $this->buildAtpListGroups($atps->getCollection(), $atpItems);
+        $atpSiblingSummaries = $this->buildSiblingAtpSummaries($atps->getCollection());
 
         return view(
             'purchaser.authority-to-purchase.index',
@@ -415,6 +416,7 @@ class AuthorityToPurchaseController extends Controller
                 'attentionFocus',
                 'atps',
                 'atpGroups',
+                'atpSiblingSummaries',
                 'archiveView',
                 'atpSummary',
                 'risOptions',
@@ -1618,7 +1620,162 @@ class AuthorityToPurchaseController extends Controller
             true
         );
 
+        $this->syncParentProcurementCompletionForRis((int) ($atp->authority_purchase_ris_id ?? 0));
+
         return back()->with('success', 'ATP archived.');
+    }
+
+    public function cancelDraft($id)
+    {
+        $this->assertSupplyOfficerMutatesAtp();
+
+        $atp = DB::table('authority_to_purchase_table')
+            ->where('authority_purchase_id', $id)
+            ->first();
+
+        if (! $atp) {
+            return back()->with('error', 'Authority to Purchase not found.');
+        }
+
+        PurchaserDocumentAccess::assertOwns($atp, 'atp');
+
+        $status = (string) ($atp->authority_purchase_status ?? '');
+        if (! in_array($status, ['Draft', 'Pending'], true) || ! empty($atp->authority_purchase_submitted_at)) {
+            return back()->with('error', 'Only unsubmitted Draft ATPs can be cancelled here.');
+        }
+
+        if (RfcAtpLinks::fundedAtpIds([(int) $id]) !== []) {
+            return back()->with('error', 'This ATP already has a funding request (RFC) and cannot be cancelled as a draft.');
+        }
+
+        DB::table('authority_to_purchase_table')
+            ->where('authority_purchase_id', $id)
+            ->update([
+                'authority_purchase_status' => 'Cancelled',
+                'authority_purchase_is_archived' => 1,
+                'authority_purchase_updated_at' => now(),
+            ]);
+
+        $this->syncParentProcurementCompletionForRis((int) ($atp->authority_purchase_ris_id ?? 0));
+
+        return back()->with('success', ($atp->authority_purchase_form_number ?: 'Draft ATP').' cancelled and removed from active workflow.');
+    }
+
+    private function syncParentProcurementCompletionForRis(int $risId): void
+    {
+        if (
+            $risId < 1
+            || ! Schema::hasTable('requisition_issue_slip_table')
+            || ! Schema::hasColumn('requisition_issue_slip_table', 'ris_procurement_request_id')
+        ) {
+            return;
+        }
+        $prId = (int) DB::table('requisition_issue_slip_table')
+            ->where('ris_id', $risId)
+            ->value('ris_procurement_request_id');
+        if ($prId > 0) {
+            \App\Support\ProcurementCompletion::syncForProcurementRequest($prId);
+        }
+    }
+
+    /**
+     * Compact sibling ATP progress summaries keyed by ris_id (only for RIS with > 1 active ATP).
+     *
+     * @param  \Illuminate\Support\Collection<int, object>  $rows
+     * @return array<int, array<string, mixed>>
+     */
+    private function buildSiblingAtpSummaries($rows): array
+    {
+        $risIds = $rows->pluck('authority_purchase_ris_id')->filter()->map(fn ($v) => (int) $v)->unique()->values()->all();
+        if ($risIds === []) {
+            return [];
+        }
+
+        $allSiblings = DB::table('authority_to_purchase_table')
+            ->whereIn('authority_purchase_ris_id', $risIds)
+            ->where(function ($q) {
+                $q->whereNull('authority_purchase_is_archived')->orWhere('authority_purchase_is_archived', 0);
+            })
+            ->whereNotIn('authority_purchase_status', ['Rejected', 'Cancelled'])
+            ->orderBy('authority_purchase_id')
+            ->get([
+                'authority_purchase_id',
+                'authority_purchase_ris_id',
+                'authority_purchase_form_number',
+                'authority_purchase_status',
+                'authority_purchase_payment_path',
+                'authority_purchase_submitted_at',
+            ]);
+
+        $byRis = $allSiblings->groupBy('authority_purchase_ris_id');
+        $allIds = $allSiblings->pluck('authority_purchase_id')->map(fn ($v) => (int) $v)->all();
+        $fundedMap = array_flip(RfcAtpLinks::fundedAtpIds($allIds));
+
+        $completedRrAtpIds = [];
+        if ($allIds !== [] && Schema::hasTable('receiving_reports_table') && Schema::hasColumn('receiving_reports_table', 'receiving_report_atp_id')) {
+            $rrRows = DB::table('receiving_reports_table')
+                ->whereIn('receiving_report_atp_id', $allIds)
+                ->whereIn('receiving_report_status', ['Completed', 'Accepted'])
+                ->where(function ($q) {
+                    $q->whereNull('receiving_report_is_archived')->orWhere('receiving_report_is_archived', 0);
+                })
+                ->get(['receiving_report_id', 'receiving_report_atp_id']);
+
+            $approvedLiqRrIds = Schema::hasTable('liquidation_reports_table') && $rrRows->isNotEmpty()
+                ? array_flip(DB::table('liquidation_reports_table')
+                    ->whereIn('liquidation_report_receiving_report_id', $rrRows->pluck('receiving_report_id')->all())
+                    ->where('liquidation_report_status', 'Approved')
+                    ->pluck('liquidation_report_receiving_report_id')
+                    ->map(fn ($v) => (int) $v)
+                    ->all())
+                : [];
+
+            foreach ($rrRows as $rrRow) {
+                $atpId = (int) $rrRow->receiving_report_atp_id;
+                $completedRrAtpIds[$atpId] = [
+                    'has_rr' => true,
+                    'has_approved_liq' => isset($approvedLiqRrIds[(int) $rrRow->receiving_report_id]),
+                ];
+            }
+        }
+
+        $summaries = [];
+        foreach ($byRis as $risId => $group) {
+            if ($group->count() <= 1) {
+                continue;
+            }
+            $finishedCount = 0;
+            $sibList = [];
+            foreach ($group as $s) {
+                $sid = (int) $s->authority_purchase_id;
+                $needsLiq = \App\Support\ProcurementPaymentPath::requiresLiquidation(
+                    \App\Support\ProcurementPaymentPath::normalize($s->authority_purchase_payment_path ?? null)
+                );
+                $rrState = $completedRrAtpIds[$sid] ?? null;
+                $isFinished = $rrState && $rrState['has_rr'] && (! $needsLiq || $rrState['has_approved_liq']);
+                if ($isFinished) {
+                    $finishedCount++;
+                }
+                $isDraftCancelable = in_array((string) $s->authority_purchase_status, ['Draft', 'Pending'], true)
+                    && empty($s->authority_purchase_submitted_at)
+                    && ! isset($fundedMap[$sid]);
+
+                $sibList[] = [
+                    'id' => $sid,
+                    'form_number' => (string) ($s->authority_purchase_form_number ?: ('ATP #' . $sid)),
+                    'status' => (string) $s->authority_purchase_status,
+                    'is_finished' => $isFinished,
+                    'can_cancel_draft' => $isDraftCancelable,
+                ];
+            }
+            $summaries[(int) $risId] = [
+                'total' => $group->count(),
+                'finished' => $finishedCount,
+                'siblings' => $sibList,
+            ];
+        }
+
+        return $summaries;
     }
 
     public function restore($id)
@@ -1691,6 +1848,8 @@ class AuthorityToPurchaseController extends Controller
                 );
             }
         });
+
+        $this->syncParentProcurementCompletionForRis($risId);
 
         return back()->with('success', count($ids).' ATP(s) archived.');
     }

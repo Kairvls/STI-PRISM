@@ -317,7 +317,7 @@ class ReceivingReportController extends Controller
         }
 
         $orMoney = $this->resolveOrMoneyFields($validated, $rfcId, $pettyCashId);
-        $orFile = $this->storeOrAttachment($request);
+        $orFile = $this->storeOrAttachment($request, null, $pettyCashId);
         $this->assertOfficialReceiptForCashAdvance($isDraft, $rfcId, $atpId, $validated, $orFile, null, $pettyCashId);
 
         return DB::transaction(function () use ($request, $validated, $isDraft, $receivedName, $receivedSig, $rfcId, $atpId, $pettyCashId, $orMoney, $orFile) {
@@ -385,6 +385,11 @@ class ReceivingReportController extends Controller
                 $payload['receiving_report_or_attachment_path'] = $orFile['path'];
                 $payload['receiving_report_or_attachment_name'] = $orFile['name'];
                 $payload['receiving_report_or_attachment_mime'] = $orFile['mime'];
+            }
+            if (Schema::hasColumn('receiving_reports_table', 'receiving_report_or_attachments')) {
+                $payload['receiving_report_or_attachments'] = ! empty($orFile['files'])
+                    ? json_encode($orFile['files'])
+                    : null;
             }
             if (Schema::hasColumn('receiving_reports_table', 'receiving_report_received_by_name')) {
                 $payload['receiving_report_received_by_name'] = $receivedName !== '' ? $receivedName : null;
@@ -666,7 +671,7 @@ class ReceivingReportController extends Controller
         }
 
         $orMoney = $this->resolveOrMoneyFields($validated, $rfcId, $pettyCashId);
-        $orFile = $this->storeOrAttachment($request, $rr);
+        $orFile = $this->storeOrAttachment($request, $rr, $pettyCashId);
         $this->assertOfficialReceiptForCashAdvance($isDraft, $rfcId, $atpId, $validated, $orFile, $rr, $pettyCashId);
 
         return DB::transaction(function () use ($request, $validated, $rr, $isDraft, $id, $rfcId, $atpId, $pettyCashId, $receivedName, $receivedSig, $orMoney, $orFile) {
@@ -720,6 +725,11 @@ class ReceivingReportController extends Controller
                 $payload['receiving_report_or_attachment_path'] = $orFile['path'];
                 $payload['receiving_report_or_attachment_name'] = $orFile['name'];
                 $payload['receiving_report_or_attachment_mime'] = $orFile['mime'];
+            }
+            if (Schema::hasColumn('receiving_reports_table', 'receiving_report_or_attachments')) {
+                $payload['receiving_report_or_attachments'] = ! empty($orFile['files'])
+                    ? json_encode($orFile['files'])
+                    : null;
             }
             if (Schema::hasColumn('receiving_reports_table', 'receiving_report_received_by_name')) {
                 $payload['receiving_report_received_by_name'] = $receivedName !== '' ? $receivedName : null;
@@ -1118,6 +1128,18 @@ class ReceivingReportController extends Controller
                 'max:10240',
                 'mimes:pdf,jpg,jpeg,png,doc,docx,xls,xlsx',
             ],
+            'or_attachments' => ['nullable', 'array', 'max:10'],
+            'or_attachments.*' => [
+                'nullable',
+                'file',
+                'max:10240',
+                'mimes:pdf,jpg,jpeg,png,doc,docx,xls,xlsx',
+            ],
+            'kept_or_attachments' => ['nullable', 'array', 'max:10'],
+            'kept_or_attachments.*' => ['nullable', 'string', 'max:500'],
+            'pc_or_attachment_id' => ['nullable', 'integer'],
+            'pc_or_attachment_ids' => ['nullable', 'array', 'max:10'],
+            'pc_or_attachment_ids.*' => ['nullable', 'integer'],
             'batch_or_attachments' => ['nullable', 'array'],
             'batch_or_attachments.*' => [
                 'nullable',
@@ -1208,60 +1230,146 @@ class ReceivingReportController extends Controller
     }
 
     /**
-     * Persist OR photo/PDF and return path fields for the RR row.
+     * Persist one or more OR photos/PDFs (up to 10 files) and return primary + full file list.
      *
-     * @return array{path: ?string, name: ?string, mime: ?string}
+     * @return array{path: ?string, name: ?string, mime: ?string, files: array<int, array{path: string, name: string, mime: string, locked: bool}>}
      */
-    private function storeOrAttachment(Request $request, ?object $existing = null): array
+    private function storeOrAttachment(Request $request, ?object $existing = null, ?int $pettyCashId = null): array
     {
-        $kept = [
-            'path' => $existing->receiving_report_or_attachment_path ?? null,
-            'name' => $existing->receiving_report_or_attachment_name ?? null,
-            'mime' => $existing->receiving_report_or_attachment_mime ?? null,
-        ];
-
-        $clear = $request->boolean('clear_or_attachment');
-
-        if ($request->hasFile('or_attachment')) {
-            $file = $request->file('or_attachment');
-            if ($file && $file->isValid()) {
-                $dir = 'receiving-reports/or';
-                $stored = $file->store($dir, 'public');
-                if ($stored) {
-                    if (! empty($kept['path'])) {
-                        try {
-                            Storage::disk('public')->delete($kept['path']);
-                        } catch (\Throwable $e) {
-                            // ignore missing old file
+        $maxFiles = 10;
+        $existingFiles = [];
+        if ($existing) {
+            $rawJson = $existing->receiving_report_or_attachments ?? null;
+            if (is_string($rawJson) && trim($rawJson) !== '') {
+                $decoded = json_decode($rawJson, true);
+                if (is_array($decoded)) {
+                    foreach ($decoded as $item) {
+                        if (is_array($item) && filled($item['path'] ?? null)) {
+                            $existingFiles[] = [
+                                'path' => (string) $item['path'],
+                                'name' => (string) ($item['name'] ?? basename((string) $item['path'])),
+                                'mime' => (string) ($item['mime'] ?? 'application/octet-stream'),
+                                'locked' => (bool) ($item['locked'] ?? false),
+                            ];
                         }
                     }
-
-                    return [
-                        'path' => $stored,
-                        'name' => $file->getClientOriginalName(),
-                        'mime' => $file->getClientMimeType(),
-                    ];
                 }
+            }
+            if ($existingFiles === [] && filled($existing->receiving_report_or_attachment_path ?? null)) {
+                $existingFiles[] = [
+                    'path' => (string) $existing->receiving_report_or_attachment_path,
+                    'name' => (string) ($existing->receiving_report_or_attachment_name ?: basename((string) $existing->receiving_report_or_attachment_path)),
+                    'mime' => (string) ($existing->receiving_report_or_attachment_mime ?: 'application/octet-stream'),
+                    'locked' => false,
+                ];
             }
         }
 
-        if ($clear) {
-            if (! empty($kept['path'])) {
+        $isReimbursementPc = $pettyCashId
+            && Schema::hasTable('petty_cash_requests_table')
+            && DB::table('petty_cash_requests_table')
+                ->where('petty_cash_id', $pettyCashId)
+                ->where('petty_cash_type', 'reimbursement')
+                ->exists();
+
+        $clear = $request->boolean('clear_or_attachment') && ! $isReimbursementPc;
+        $hasKeptField = $request->has('kept_or_attachments_present');
+        $keptPaths = array_flip(array_map('strval', (array) $request->input('kept_or_attachments', [])));
+
+        $files = [];
+        foreach ($existingFiles as $ef) {
+            $isLocked = $ef['locked'] || $isReimbursementPc;
+            $shouldKeep = $isLocked
+                || (! $clear && (! $hasKeptField || isset($keptPaths[$ef['path']])));
+            if ($shouldKeep) {
+                $ef['locked'] = $isLocked;
+                $files[] = $ef;
+            } else {
                 try {
-                    Storage::disk('public')->delete($kept['path']);
+                    Storage::disk('public')->delete($ef['path']);
                 } catch (\Throwable $e) {
                     // ignore missing old file
                 }
             }
-
-            return [
-                'path' => null,
-                'name' => null,
-                'mime' => null,
-            ];
         }
 
-        return $kept;
+        // Auto-inherit Official Receipt attachment(s) from Petty Cash Reimbursement on initial creation
+        if ($files === [] && $pettyCashId && $isReimbursementPc && Schema::hasTable('petty_cash_attachments_table')) {
+            $pcAttIds = array_values(array_filter(array_map('intval', (array) $request->input('pc_or_attachment_ids', []))));
+            $singlePcAttId = (int) $request->input('pc_or_attachment_id', 0);
+            if ($pcAttIds === [] && $singlePcAttId > 0) {
+                $pcAttIds = [$singlePcAttId];
+            }
+
+            $attQuery = DB::table('petty_cash_attachments_table')
+                ->where('petty_cash_id', $pettyCashId);
+            if ($pcAttIds !== []) {
+                $attQuery->whereIn('petty_cash_attachment_id', $pcAttIds);
+            }
+            $pcAtts = $attQuery
+                ->orderByRaw("CASE WHEN attachment_kind = 'request' THEN 0 ELSE 1 END")
+                ->orderBy('petty_cash_attachment_id')
+                ->limit($maxFiles)
+                ->get();
+
+            foreach ($pcAtts as $pcAtt) {
+                if (count($files) >= $maxFiles) {
+                    break;
+                }
+                if ($pcAtt && filled($pcAtt->file_path) && Storage::disk('public')->exists($pcAtt->file_path)) {
+                    $ext = pathinfo((string) $pcAtt->file_path, PATHINFO_EXTENSION)
+                        ?: pathinfo((string) ($pcAtt->original_name ?? ''), PATHINFO_EXTENSION);
+                    $destPath = 'receiving-reports/or/pc-reimb-'.$pettyCashId.'-'.uniqid('', true).($ext ? '.'.$ext : '');
+                    if (Storage::disk('public')->copy($pcAtt->file_path, $destPath)) {
+                        $files[] = [
+                            'path' => $destPath,
+                            'name' => (string) ($pcAtt->original_name ?: basename($destPath)),
+                            'mime' => (string) ($pcAtt->mime_type ?: 'application/octet-stream'),
+                            'locked' => true,
+                        ];
+                    }
+                }
+            }
+        }
+
+        // Collect newly uploaded files from or_attachments[] and legacy single or_attachment
+        $incomingUploads = [];
+        $multiUploads = $request->file('or_attachments');
+        if (is_array($multiUploads)) {
+            foreach ($multiUploads as $u) {
+                if ($u && $u->isValid()) {
+                    $incomingUploads[] = $u;
+                }
+            }
+        }
+        $singleUpload = $request->file('or_attachment');
+        if ($singleUpload && $singleUpload->isValid()) {
+            $incomingUploads[] = $singleUpload;
+        }
+
+        foreach ($incomingUploads as $file) {
+            if (count($files) >= $maxFiles) {
+                break;
+            }
+            $stored = $file->store('receiving-reports/or', 'public');
+            if ($stored) {
+                $files[] = [
+                    'path' => $stored,
+                    'name' => (string) $file->getClientOriginalName(),
+                    'mime' => (string) ($file->getClientMimeType() ?: 'application/octet-stream'),
+                    'locked' => false,
+                ];
+            }
+        }
+
+        $primary = $files[0] ?? null;
+
+        return [
+            'path' => $primary['path'] ?? null,
+            'name' => $primary['name'] ?? null,
+            'mime' => $primary['mime'] ?? null,
+            'files' => $files,
+        ];
     }
 
     private function fundingPathForTarget(?int $rfcId, ?int $atpId = null): ?string
@@ -2564,10 +2672,34 @@ class ReceivingReportController extends Controller
                 ->get()
                 ->groupBy('petty_cash_id')
             : collect();
+        $pcAttachmentsByPc = ($pcIds->isNotEmpty() && Schema::hasTable('petty_cash_attachments_table'))
+            ? DB::table('petty_cash_attachments_table')
+                ->whereIn('petty_cash_id', $pcIds->all())
+                ->orderByRaw("CASE WHEN attachment_kind = 'request' THEN 0 ELSE 1 END")
+                ->orderBy('petty_cash_attachment_id')
+                ->get()
+                ->groupBy('petty_cash_id')
+            : collect();
 
         foreach ($eligibleRfcs as $rfc) {
             if (! empty($rfc->petty_cash_id)) {
                 $pcId = (int) $rfc->petty_cash_id;
+                $isReimb = strtolower((string) ($rfc->petty_cash_type ?? '')) === 'reimbursement';
+                $pcOrAttachments = [];
+                if ($isReimb) {
+                    foreach ($pcAttachmentsByPc->get($pcId, collect())->take(10) as $att) {
+                        if ($att && filled($att->file_path)) {
+                            $pcOrAttachments[] = [
+                                'id' => (int) $att->petty_cash_attachment_id,
+                                'name' => (string) ($att->original_name ?: basename((string) $att->file_path)),
+                                'url' => asset('storage/'.$att->file_path),
+                                'mime' => (string) ($att->mime_type ?? ''),
+                                'locked' => true,
+                            ];
+                        }
+                    }
+                }
+                $pcOrAttachment = $pcOrAttachments[0] ?? null;
                 $rows = [];
                 foreach (($pcItemsByPc->get($pcId, collect()))->take(50) as $pcItem) {
                     $rows[] = [
@@ -2585,6 +2717,9 @@ class ReceivingReportController extends Controller
                         'supplier_name' => '',
                     ];
                 }
+                $checkAmtVal = isset($rfc->request_check_amount_figures)
+                    ? (float) $rfc->request_check_amount_figures
+                    : null;
                 $prefill[(string) $rfc->funding_key] = [
                     'request_no' => null,
                     'request_url' => null,
@@ -2592,11 +2727,13 @@ class ReceivingReportController extends Controller
                     'address' => '',
                     'payment_path' => ProcurementPaymentPath::CASH_ADVANCE,
                     'payment_label' => PettyCashWorkflowSync::labelForType($rfc->petty_cash_type ?? null),
-                    'check_amount' => isset($rfc->request_check_amount_figures)
-                        ? (float) $rfc->request_check_amount_figures
-                        : null,
+                    'check_amount' => $checkAmtVal,
+                    'or_amount' => ($isReimb && $checkAmtVal !== null && $checkAmtVal > 0) ? $checkAmtVal : null,
                     'or_number' => (string) ($rfc->petty_cash_or_number ?? ''),
+                    'or_attachment' => $pcOrAttachment,
+                    'or_attachments' => $pcOrAttachments,
                     'is_petty_cash' => true,
+                    'petty_cash_type' => (string) ($rfc->petty_cash_type ?? ''),
                     'petty_cash_id' => $pcId,
                     'items' => $rows,
                     'references' => [[

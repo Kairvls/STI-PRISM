@@ -56,15 +56,15 @@
 
     $statusBadge = function (string $status): array {
         return match ($status) {
-            'Draft' => ['bg-slate-100 text-slate-700', 'Draft', null],
-            'Submitted' => ['bg-amber-50 text-amber-700', 'Pending', 'Awaiting for approval & release funds'],
+            'Draft' => ['bg-slate-100 text-slate-700', 'Draft', 'Not submitted'],
+            'Submitted' => ['bg-amber-50 text-amber-700', 'Pending', 'Awaiting cash release'],
             'Minor Revision' => ['bg-amber-50 text-amber-800', 'Needs Revision', 'Returned by Petty Cash Officer'],
-            'Approved' => ['bg-indigo-50 text-indigo-700', 'Approved', 'For fund release'],
-            'Ready for Release' => ['bg-violet-50 text-violet-700', 'Ready for Release', 'Funds ready for pickup'],
-            'Released' => ['bg-amber-100 text-amber-900', 'Released', 'Awaiting Receiving Report'],
-            'Liquidation Submitted' => ['bg-sky-50 text-sky-700', 'For Verification', 'Liquidation under Accounting review'],
-            'Liquidation Revision' => ['bg-rose-50 text-rose-700', 'Liquidation Revision', 'Returned by Accounting'],
-            'Completed' => ['bg-emerald-50 text-emerald-700', 'Liquidated', null],
+            'Approved' => ['bg-indigo-50 text-indigo-700', 'Approved', 'For cash release'],
+            'Ready for Release' => ['bg-violet-50 text-violet-700', 'Ready for Pickup', 'Claim cash from Petty Cash Officer'],
+            'Released' => ['bg-amber-100 text-amber-900', 'Cash Released', 'Buy item & create Receiving Report'],
+            'Liquidation Submitted' => ['bg-sky-50 text-sky-700', 'For Verification', 'Under Accounting review'],
+            'Liquidation Revision' => ['bg-rose-50 text-rose-700', 'For Revision', 'Returned by Accounting'],
+            'Completed' => ['bg-emerald-50 text-emerald-700', 'Liquidated', 'Verified by Accounting'],
             'Rejected' => ['bg-rose-50 text-rose-700', 'Rejected', null],
             default => ['bg-slate-100 text-slate-700', $status, null],
         };
@@ -75,11 +75,11 @@
         'Submitted' => 'Pending',
         'Minor Revision' => 'Needs Revision',
         'Approved' => 'Approved',
-        'Ready for Release' => 'Ready for Release',
-        'Released' => 'Released',
+        'Ready for Release' => 'Ready for Pickup',
+        'Released' => 'Cash Released / Reimbursed',
         'Liquidation Submitted' => 'For Verification',
-        'Liquidation Revision' => 'Liquidation Revision',
-        'Completed' => 'Liquidated',
+        'Liquidation Revision' => 'For Revision',
+        'Completed' => 'Liquidated / Completed',
         'Rejected' => 'Rejected',
     ];
     $pcDateFilter = trim((string) ($dateFilter ?? request('date', '')));
@@ -329,18 +329,34 @@
                                 </div>
                             </td>
                             @php
+                                $isReimb = strtolower((string) ($r->request_type ?? '')) === 'reimbursement';
                                 $rrDone = !empty($r->rr_id) && in_array($r->rr_status, ['Completed', 'Accepted'], true);
+                                $rrIncomplete = !empty($r->rr_id) && $r->rr_status === 'Incomplete';
                                 $rrActive = !empty($r->rr_id) && !in_array($r->rr_status, ['Returned', 'Rejected', 'Draft'], true);
                                 $rrDisplayStatus = ($rrDone && $r->status !== 'Completed') ? 'Verified' : $r->rr_status;
-                                if ($r->status === 'Released') {
+                                if ($r->status === 'Submitted' && $isReimb) {
+                                    $badgeSub = 'Awaiting reimbursement';
+                                } elseif ($r->status === 'Ready for Release' && $isReimb) {
+                                    $badgeSub = 'Claim reimbursement from Petty Cash Officer';
+                                } elseif ($r->status === 'Completed' && $isReimb) {
+                                    $badgeLabel = 'Completed';
+                                    $badgeSub = 'Verified by Accounting';
+                                } elseif ($r->status === 'Released') {
                                     if ($rrDone) {
                                         $badgeCls = 'bg-emerald-50 text-emerald-700';
                                         $badgeLabel = 'Completed';
-                                        $badgeSub = 'With Petty Cash Officer for Liquidation';
+                                        $badgeSub = $isReimb ? 'For Accounting submission' : 'With Petty Cash Officer for Liquidation';
+                                    } elseif ($rrIncomplete) {
+                                        $badgeCls = 'bg-amber-50 text-amber-800';
+                                        $badgeLabel = 'Partial Receive';
+                                        $badgeSub = 'Open Back Order';
                                     } elseif ($rrActive) {
                                         $badgeCls = 'bg-sky-50 text-sky-700';
                                         $badgeLabel = 'For Second Count';
                                         $badgeSub = 'With Receiving Officer';
+                                    } elseif ($isReimb) {
+                                        $badgeLabel = 'Reimbursed';
+                                        $badgeSub = 'Record Receiving Report';
                                     }
                                 }
                             @endphp
@@ -411,10 +427,10 @@
                                             <a
                                                 href="/purchaser/receiving-reports?view_rr={{ (int) $r->rr_id }}"
                                                 class="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] font-semibold text-amber-800 transition hover:bg-amber-100"
-                                                title="Awaiting Receiving Officer verification before Liquidation"
+                                                title="{{ $rrIncomplete ? 'Open Back Order — view Receiving Report' : 'Awaiting Receiving Officer verification' }}"
                                             >
                                                 <i data-lucide="clock" class="h-3.5 w-3.5"></i>
-                                                <span>RR {{ $r->rr_status }}</span>
+                                                <span>{{ $rrIncomplete ? 'Partial Receive' : 'View RR' }}</span>
                                             </a>
                                         @elseif(!empty($r->liq_id))
                                             <a

@@ -119,12 +119,37 @@
                     >
                         <i data-lucide="undo-2" class="h-4 w-4"></i>
                     </button>
+                    @php
+                        $preSummary = [
+                            'rr_number' => (string) ($row->receiving_report_form_number ?? '—'),
+                            'employee' => (string) ($row->liquidation_report_employee_name ?? '—'),
+                            'cheque_number' => (string) ($row->liquidation_report_cheque_number ?? ''),
+                            'purpose' => (string) ($row->liquidation_report_purpose ?? ''),
+                            'charge_to_account' => (string) ($row->liquidation_report_charge_to_account ?? ''),
+                            'date_released' => filled($row->liquidation_report_date_released ?? null) ? \Carbon\Carbon::parse($row->liquidation_report_date_released)->format('M d, Y') : '—',
+                            'date_submitted' => filled($row->liquidation_report_date_submitted ?? $row->liquidation_report_submitted_at ?? null) ? \Carbon\Carbon::parse($row->liquidation_report_date_submitted ?? $row->liquidation_report_submitted_at)->format('M d, Y') : '—',
+                            'deadline' => filled($row->liquidation_report_submission_deadline ?? null) ? \Carbon\Carbon::parse($row->liquidation_report_submission_deadline)->format('M d, Y') : '—',
+                            'cash_returned_or_no' => (string) ($row->liquidation_report_cash_returned_or_no ?? ''),
+                            'amount_advanced' => $row->liquidation_report_summary_amt_advanced !== null ? (float) $row->liquidation_report_summary_amt_advanced : 0.0,
+                            'actual_expense' => $row->liquidation_report_summary_actual_expense !== null ? (float) $row->liquidation_report_summary_actual_expense : 0.0,
+                            'balance' => $row->liquidation_report_summary_balance !== null ? (float) $row->liquidation_report_summary_balance : 0.0,
+                            'items' => collect($row->preloaded_rows ?? [])->map(fn ($it) => [
+                                'particulars' => (string) ($it->liquidation_item_particulars ?? ''),
+                                'amount' => $it->liquidation_item_particulars_amount !== null ? (float) $it->liquidation_item_particulars_amount : 0.0,
+                                'actual_amount' => $it->liquidation_item_actual_breakdown_amount !== null ? (float) $it->liquidation_item_actual_breakdown_amount : 0.0,
+                                'actual_total' => $it->liquidation_item_actual_total_amount !== null ? (float) $it->liquidation_item_actual_total_amount : 0.0,
+                                'variance' => $it->liquidation_item_variance !== null ? (float) $it->liquidation_item_variance : 0.0,
+                                'ref_no' => (string) ($it->liquidation_item_ref_no ?? ''),
+                            ])->values()->all(),
+                        ];
+                    @endphp
                     <template
                         id="acc-liq-paper-{{ (int) $row->liquidation_report_id }}"
                         data-form-number="{{ $row->liquidation_report_form_number ?? ('LIQ-'.$row->liquidation_report_id) }}"
                         data-rr-number="{{ $row->receiving_report_form_number ?? '—' }}"
                         data-employee="{{ $row->liquidation_report_employee_name ?? '—' }}"
                         data-attachments='@json($row->preloaded_attachments ?? [])'
+                        data-summary='@json($preSummary)'
                     >@include('partials.liquidation-report-paper', [
                         'editable' => false,
                         'liq' => $row,

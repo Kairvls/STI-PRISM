@@ -1064,6 +1064,13 @@ class LiquidationReportController extends Controller
                 'shortfall_notes' => $notes,
                 'cash_returned_hint' => $cashHint,
                 'or_summary' => $orSummary,
+                'multi_atp_share' => $isShare
+                    ? [
+                        'atp_form_number' => (string) ($rr->authority_purchase_form_number ?? ''),
+                        'rfc_form_number' => (string) ($rr->request_check_form_number ?? ''),
+                        'share_amount' => is_numeric($amount) ? round((float) $amount, 2) : null,
+                    ]
+                    : null,
             ];
         }
 

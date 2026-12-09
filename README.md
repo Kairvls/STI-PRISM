@@ -545,3 +545,10 @@ School Admin decides: approve the ₱25,000 supplier, approve the ₱250 supplie
 should we apply the merging cell on all rr right? even its not standalone rr [/plan](slashCommand;plan) for corresponding columns/rows
 
 should we make the real LR form will be use upon liquidation in petty cash officer or what?
+
+Yes — allowing both (optional Prepare Cash / Payout or direct Release Cash / Reimburse) is actually the standard real-world workflow:
+
+Use Prepare Cash / Prepare Payout when the Purchaser is not at the counter yet — it sets the status to Ready for Pickup and notifies them to come claim the cash, then you click Confirm Pickup / Confirm Payout once handed over.
+Use Release Cash / Reimburse directly for walk-ins when the Purchaser is already right in front of you — you hand over the cash immediately without an unnecessary extra step.
+
+If you prefer a strict 2-step flow (where Prepare Cash / Prepare Payout must always be clicked first before Confirm Pickup / Confirm Payout appears, so every request has a pickup notification), I can switch it to that — otherwise keeping both buttons as-is is the most practical real-world setup.

@@ -632,9 +632,10 @@ class ReceivingController extends Controller
                 );
             } else {
                 \App\Support\ProcurementCompletion::syncFromRr($rr);
-                if (! empty($rr->receiving_report_petty_cash_id)) {
+                $isPettyCashRr = ! empty($rr->receiving_report_petty_cash_id);
+                if ($isPettyCashRr) {
                     \App\Support\PettyCashWorkflowSync::syncFromRr((int) $rr->receiving_report_id, (int) $rr->receiving_report_petty_cash_id);
-                    $needsLiq = true;
+                    $needsLiq = false;
                 } else {
                     $rrPath = null;
                     if (! empty($rr->receiving_report_atp_id) && Schema::hasTable('authority_to_purchase_table')) {
@@ -652,11 +653,13 @@ class ReceivingController extends Controller
                 $this->notifyPurchaserRr(
                     $rr,
                     'Receiving completed',
-                    $needsLiq
-                        ? 'All items were delivered. You may create a Liquidation Report.'
-                        : 'All items were delivered and verified.',
+                    $isPettyCashRr
+                        ? 'All items were delivered and verified. Petty Cash Officer will handle liquidation.'
+                        : ($needsLiq
+                            ? 'All items were delivered. You may create a Liquidation Report.'
+                            : 'All items were delivered and verified.'),
                     'rr_completed',
-                    $needsLiq ? '/purchaser/liquidation-reports?selected_rr='.(int) $rr->receiving_report_id : null
+                    $needsLiq ? '/purchaser/liquidation-reports?selected_rr='.(int) $rr->receiving_report_id : '/purchaser/receiving-reports'
                 );
             }
 
@@ -1482,6 +1485,7 @@ class ReceivingController extends Controller
             'receiving_report_or_attachment_path',
             'receiving_report_or_attachment_name',
             'receiving_report_or_attachment_mime',
+            'receiving_report_or_attachments',
             'receiving_report_remarks',
         ] as $orCol) {
             if (Schema::hasColumn('receiving_reports_table', $orCol)) {
@@ -2068,7 +2072,7 @@ class ReceivingController extends Controller
         return $rr;
     }
 
-    private function notifyPurchaserRr($rr, string $title, string $message, string $type, string $link = '/purchaser/receiving-reports'): void
+    private function notifyPurchaserRr($rr, string $title, string $message, string $type, ?string $link = '/purchaser/receiving-reports'): void
     {
         $ref = $rr->receiving_report_form_number ?? ('RR #' . $rr->receiving_report_id);
         WorkflowNotifier::toUser(
@@ -2079,7 +2083,7 @@ class ReceivingController extends Controller
             $type,
             'RR',
             (int) $rr->receiving_report_id,
-            $link
+            $link ?: '/purchaser/receiving-reports'
         );
     }
 

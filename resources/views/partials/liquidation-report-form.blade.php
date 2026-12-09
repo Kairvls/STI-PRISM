@@ -53,13 +53,13 @@
                 >
             </div>
             <div>
-                <label class="mb-1 block text-xs font-medium text-slate-700">Cheque Number</label>
+                <label class="mb-1 block text-xs font-medium text-slate-700">Cheque / Reference No.</label>
                 <input
                     type="text"
                     name="liquidation_report_cheque_number"
                     value="{{ old('liquidation_report_cheque_number', $liq?->liquidation_report_cheque_number ?? '') }}"
                     maxlength="{{ \App\Support\InputLimits::SHORT }}"
-                    placeholder="e.g. CHK-000123"
+                    placeholder="e.g. CHK-000123 / PCV-..."
                     class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 focus:border-[#0025cc] focus:outline-none"
                 >
             </div>
@@ -79,7 +79,7 @@
                     >
                 </div>
             </div>
-            <div class="sm:col-span-2 lg:col-span-2">
+            <div class="sm:col-span-2 lg:col-span-3">
                 <label class="mb-1 block text-xs font-medium text-slate-700">Purpose <span class="text-rose-500">*</span></label>
                 <input
                     type="text"
@@ -88,17 +88,6 @@
                     required
                     maxlength="{{ \App\Support\InputLimits::NOTES }}"
                     placeholder="Purpose of cash advance"
-                    class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 focus:border-[#0025cc] focus:outline-none"
-                >
-            </div>
-            <div>
-                <label class="mb-1 block text-xs font-medium text-slate-700">Charge to Expense / Refundable Account</label>
-                <input
-                    type="text"
-                    name="liquidation_report_charge_to_account"
-                    value="{{ old('liquidation_report_charge_to_account', $liq?->liquidation_report_charge_to_account ?? '') }}"
-                    maxlength="{{ \App\Support\InputLimits::NAME }}"
-                    placeholder="e.g. Office Supplies"
                     class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 focus:border-[#0025cc] focus:outline-none"
                 >
             </div>
@@ -113,16 +102,6 @@
                 >
             </div>
             <div>
-                <label class="mb-1 block text-xs font-medium text-slate-700">Date of Activity End</label>
-                <input
-                    type="date"
-                    name="liquidation_report_activity_end_date"
-                    value="{{ old('liquidation_report_activity_end_date', filled($liq?->liquidation_report_activity_end_date) ? $liq->liquidation_report_activity_end_date : $todayDate) }}"
-                    data-liq-activity-end
-                    class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 focus:border-[#0025cc] focus:outline-none"
-                >
-            </div>
-            <div>
                 <label class="mb-1 block text-xs font-medium text-slate-700">Submission Deadline</label>
                 <input
                     type="date"
@@ -131,7 +110,7 @@
                     data-liq-deadline
                     class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 focus:border-[#0025cc] focus:outline-none"
                 >
-                <p class="mt-0.5 text-[10px] text-slate-400">Auto: activity end (or released) + {{ \App\Support\LiquidationDeadline::DAYS }} days</p>
+                <p class="mt-0.5 text-[10px] text-slate-400">Auto: date released + {{ \App\Support\LiquidationDeadline::DAYS }} days</p>
             </div>
             <div>
                 <label class="mb-1 block text-xs font-medium text-slate-700">Date Submitted</label>
@@ -156,21 +135,6 @@
                     placeholder="0"
                     class="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs tabular-nums text-slate-800 focus:border-[#0025cc] focus:bg-white focus:outline-none"
                 >
-            </div>
-            <div>
-                <label class="mb-1 block text-xs font-medium text-slate-700">Other Income <span class="text-slate-400">(optional)</span></label>
-                <div class="relative">
-                    <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-slate-400">₱</span>
-                    <input
-                        type="text"
-                        inputmode="decimal"
-                        data-money
-                        name="liquidation_report_other_income"
-                        value="{{ old('liquidation_report_other_income', $liq?->liquidation_report_other_income ?? '') }}"
-                        placeholder="0.00"
-                        class="w-full rounded-lg border border-slate-200 bg-white py-2 pl-7 pr-3 text-right text-xs tabular-nums text-slate-800 focus:border-[#0025cc] focus:outline-none"
-                    >
-                </div>
             </div>
         </div>
     </div>
@@ -255,17 +219,15 @@
     <div class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm shadow-slate-900/5">
         <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <div>
-                <label class="mb-1 block text-xs font-medium text-slate-700">Cash Returned Under OR#</label>
+                <label class="mb-1 block text-xs font-medium text-slate-700">Cash Returned Under OR# <span class="text-[10px] font-normal text-amber-700">(required if Balance &gt; ₱0.00)</span></label>
                 <input
                     type="text"
-                    inputmode="decimal"
-                    data-money
-                    max="{{ \App\Support\InputLimits::COST }}"
+                    maxlength="60"
                     name="liquidation_report_cash_returned_or_no"
-                    value="{{ old('liquidation_report_cash_returned_or_no', is_numeric($liq?->liquidation_report_cash_returned_or_no) ? number_format((float) $liq->liquidation_report_cash_returned_or_no, 2) : ($liq?->liquidation_report_cash_returned_or_no ?? '')) }}"
-                    placeholder="0.00"
+                    value="{{ old('liquidation_report_cash_returned_or_no', $liq?->liquidation_report_cash_returned_or_no ?? '') }}"
+                    placeholder="e.g. CASH-RET-001 / OR-2026-0091"
                     data-cash-returned-input
-                    class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs tabular-nums text-slate-800 focus:border-[#0025cc] focus:outline-none"
+                    class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-xs text-slate-800 focus:border-[#0025cc] focus:outline-none"
                 >
                 <p class="mt-1 hidden text-[10px] text-amber-800" data-cash-returned-hint></p>
                 <p class="mt-1 hidden text-[11px] font-medium text-rose-600" data-cash-returned-error></p>
