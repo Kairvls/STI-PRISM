@@ -1651,6 +1651,12 @@ class ReceivingReportController extends Controller
                 'receiving_report_item_unit' => $unit,
                 'receiving_report_item_article' => $article,
             ];
+            if (Schema::hasColumn('receiving_report_items_table', 'receiving_report_item_units_per_pack')) {
+                $itemRow['receiving_report_item_units_per_pack'] = \App\Support\UomPack::extractPackSize(
+                    is_string($unit) ? $unit : null,
+                    isset($row['units_per_pack']) && $row['units_per_pack'] !== '' ? (float) $row['units_per_pack'] : null
+                );
+            }
             if ($hasSerialColumn) {
                 $itemRow['receiving_report_item_serial_number'] = filled($row['serial_number'] ?? null)
                     ? mb_substr(trim((string) $row['serial_number']), 0, 1000)

@@ -68,6 +68,7 @@ class EquipmentOpenBalance
                 'receiving_report_item_ordered_qty' => 'ri.receiving_report_item_ordered_qty',
                 'receiving_report_item_damaged_qty' => 'ri.receiving_report_item_damaged_qty',
                 'receiving_report_item_unit' => 'ri.receiving_report_item_unit',
+                'receiving_report_item_units_per_pack' => 'ri.receiving_report_item_units_per_pack',
                 'receiving_report_item_unit_price' => 'ri.receiving_report_item_unit_price',
                 'receiving_report_item_amount' => 'ri.receiving_report_item_amount',
                 'receiving_report_item_supplier_id' => 'ri.receiving_report_item_supplier_id',
@@ -122,10 +123,14 @@ class EquipmentOpenBalance
             $reportId = (int) $row->receiving_report_id;
             $bucket = $equipmentByItem->get($itemId, self::emptyBucket());
 
-            $ordered = (int) ($row->receiving_report_item_ordered_qty ?? $row->receiving_report_item_quantity ?? 0);
+            $packSize = UomPack::extractPackSize(
+                $row->receiving_report_item_unit ?? null,
+                isset($row->receiving_report_item_units_per_pack) ? (float) $row->receiving_report_item_units_per_pack : null
+            );
+            $ordered = (int) ($row->receiving_report_item_ordered_qty ?? $row->receiving_report_item_quantity ?? 0) * $packSize;
             $rawReceived = (int) ($row->receiving_report_item_quantity ?? 0);
             $damaged = (int) ($row->receiving_report_item_damaged_qty ?? 0);
-            $received = max(0, $rawReceived - $damaged);
+            $received = max(0, $rawReceived - $damaged) * $packSize;
             // Prefer dual-link stocked qty so RR→equipment and equipment→RR stay aligned.
             $stocked = max((int) $bucket['stocked'], (int) ($stockedByItem[$itemId] ?? 0));
             $inStorage = (int) $bucket['in_storage'];
@@ -148,9 +153,12 @@ class EquipmentOpenBalance
                 $supplierName = $supplierId > 0 ? (string) ($supplierNames[$supplierId] ?? '') : '';
             }
 
-            $unitCost = isset($row->receiving_report_item_unit_price) && $row->receiving_report_item_unit_price !== null
+            $rawUnitCost = isset($row->receiving_report_item_unit_price) && $row->receiving_report_item_unit_price !== null
                 ? (float) $row->receiving_report_item_unit_price
                 : null;
+            $unitCost = $rawUnitCost !== null && $packSize > 1
+                ? round($rawUnitCost / $packSize, 2)
+                : $rawUnitCost;
             $amount = isset($row->receiving_report_item_amount) && $row->receiving_report_item_amount !== null
                 ? (float) $row->receiving_report_item_amount
                 : ($unitCost !== null ? round($unitCost * $received, 2) : null);

@@ -121,7 +121,7 @@
                         <td @if ($itemSpan > 1) rowspan="{{ $itemSpan }}" @endif>{{ $name !== '' ? $name : ' ' }}</td>
                     @endif
                     <td class="text-center">{{ $item ? (\App\Support\RisWorkflow::brandPaperLabel($item) ?: ' ') : ' ' }}</td>
-                    <td class="text-center">{{ $item?->uom_name ?: ' ' }}</td>
+                    <td class="text-center">{{ \App\Support\UomPack::formatUnit($item?->uom_name, $item?->ris_item_units_per_pack ?? null, $item?->ris_item_pack_base_unit ?? 'pcs') ?: ' ' }}</td>
                     @if (! $sameSupplier)
                         <td @if ($supplierSpan > 1) rowspan="{{ $supplierSpan }}" @endif>{{ $supplierDisplay !== '' ? $supplierDisplay : ' ' }}</td>
                     @endif

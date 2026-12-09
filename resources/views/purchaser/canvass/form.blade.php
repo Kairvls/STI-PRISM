@@ -1264,19 +1264,19 @@
                                                     </div>
                                                 </div>
 
-                                                {{-- Conditional units-per-pack conversion when Offer Unit differs from Item Unit --}}
+                                                {{-- Pack / Box conversion input (shown for pcs->box, box->box, and box->pcs) --}}
                                                 <div
-                                                    x-show="item.uom_id && offer.offer_uom_id && offer.offer_uom_id !== item.uom_id"
+                                                    x-show="offerNeedsPackInput(item, offer)"
                                                     class="mt-3 rounded-lg border border-blue-100 bg-blue-50/60 px-3 py-2.5"
                                                 >
                                                     <div class="flex flex-wrap items-center gap-3">
                                                         <label class="text-xs font-medium text-blue-900">
-                                                            How many <span class="font-bold" x-text="uomName(item.uom_id)"></span> per 1 <span class="font-bold" x-text="uomName(offer.offer_uom_id)"></span>? <span style="color: #dc2626;">*</span>
+                                                            <span x-html="offerPackPrompt(item, offer)"></span> <span style="color: #dc2626;">*</span>
                                                         </label>
                                                         <input
                                                             type="number"
-                                                            min="0.01"
-                                                            step="0.01"
+                                                            min="1"
+                                                            step="1"
                                                             :name="`items[${iIdx}][suppliers][${sIdx}][offers][${oIdx}][units_per_pack]`"
                                                             x-model="offer.units_per_pack"
                                                             :readonly="isItemLocked(item)"
@@ -1284,6 +1284,9 @@
                                                             :class="isItemLocked(item) ? 'cursor-not-allowed bg-slate-50 text-slate-600' : 'bg-white text-slate-900'"
                                                             :style="offerFieldError(iIdx, sIdx, oIdx, 'units_per_pack') ? 'border-color:#dc2626;' : ''"
                                                         >
+                                                        <span class="text-[11px] text-blue-700/80" x-show="offerPackDirection(item, offer) === 'pack_same' || offerPackDirection(item, offer) === 'req_to_pack'">
+                                                            Shown on all procurement forms &amp; unpacked into individual inventory items.
+                                                        </span>
                                                     </div>
                                                     <p
                                                         x-show="offerFieldError(iIdx, sIdx, oIdx, 'units_per_pack')"
@@ -1293,7 +1296,7 @@
                                                         style="color: #dc2626;"
                                                     ></p>
                                                 </div>
-                                                <template x-if="!item.uom_id || !offer.offer_uom_id || offer.offer_uom_id === item.uom_id">
+                                                <template x-if="!offerNeedsPackInput(item, offer)">
                                                     <input type="hidden" :name="`items[${iIdx}][suppliers][${sIdx}][offers][${oIdx}][units_per_pack]`" value="1">
                                                 </template>
 
@@ -3226,35 +3229,92 @@ function canvassBuilder(boot) {
             return '';
         },
 
+        isContainerUomName(name) {
+            const bare = String(name || '').trim().replace(/\s*\([^)]*\)\s*$/, '').toLowerCase();
+            return @js(\App\Support\UomPack::CONTAINER_UNITS).includes(bare);
+        },
+
+        offerPackDirection(item, offer) {
+            const reqName = item.uom_id ? this.uomName(item.uom_id) : '';
+            const offName = (offer.offer_uom_id ? this.uomName(offer.offer_uom_id) : '') || reqName;
+            const r = reqName.trim().toLowerCase();
+            const o = offName.trim().toLowerCase();
+            if (!r && !o) return 'none';
+            const rCont = this.isContainerUomName(r);
+            const oCont = this.isContainerUomName(o);
+            if (r === o) return oCont ? 'pack_same' : 'none';
+            if (rCont && !oCont) return 'pack_to_base';
+            return 'req_to_pack';
+        },
+
+        offerNeedsPackInput(item, offer) {
+            return this.offerPackDirection(item, offer) !== 'none';
+        },
+
+        offerPackPrompt(item, offer) {
+            const dir = this.offerPackDirection(item, offer);
+            const reqUnit = item.uom_id ? this.uomName(item.uom_id) : 'pcs';
+            const offUnit = offer.offer_uom_id ? this.uomName(offer.offer_uom_id) : reqUnit;
+            const esc = (s) => String(s || '').replace(/[<>&"]/g, '');
+            if (dir === 'pack_to_base') {
+                return 'How many <span class="font-bold">' + esc(offUnit) + '</span> per 1 <span class="font-bold">' + esc(reqUnit) + '</span>?';
+            }
+            if (dir === 'pack_same') {
+                return 'How many <span class="font-bold">pcs</span> per 1 <span class="font-bold">' + esc(offUnit) + '</span>?';
+            }
+            return 'How many <span class="font-bold">' + esc(reqUnit) + '</span> per 1 <span class="font-bold">' + esc(offUnit) + '</span>?';
+        },
+
         computeOfferStats(item, offer) {
             const qty = Math.max(0, parseInt(item.quantity, 10) || 0);
-            const sameUom = !item.uom_id || !offer.offer_uom_id || String(item.uom_id) === String(offer.offer_uom_id);
-            const pack = sameUom ? 1 : Math.max(0.01, this.parseMoney(offer.units_per_pack) || 1);
+            const dir = this.offerPackDirection(item, offer);
+            const pack = dir === 'none' ? 1 : Math.max(0.01, this.parseMoney(offer.units_per_pack) || 1);
             const price = Math.max(0, this.parseMoney(offer.unit_price));
-            const offerUnits = qty > 0 ? Math.ceil(qty / pack) : 0;
+            let offerUnits = 0;
+            if (qty > 0) {
+                if (dir === 'pack_to_base') {
+                    offerUnits = Math.max(1, Math.ceil(qty * pack));
+                } else if (dir === 'pack_same' || dir === 'none') {
+                    offerUnits = qty;
+                } else {
+                    offerUnits = Math.max(1, Math.ceil(qty / pack));
+                }
+            }
             const total = offerUnits * price;
-            return { offerUnits, total, effectiveUnitCost: price / pack };
+            const effectiveUnitCost = (dir === 'pack_to_base' || dir === 'none') ? price : (price / pack);
+            return { offerUnits, total, effectiveUnitCost, dir, pack };
         },
 
         offerEstimateNote(item, offer) {
-            const { offerUnits } = this.computeOfferStats(item, offer);
-            const uomId = offer.offer_uom_id || item.uom_id;
-            const unitLabel = uomId ? this.uomName(uomId) : 'unit(s)';
+            const { offerUnits, dir, pack } = this.computeOfferStats(item, offer);
+            if (dir === 'none') return '';
             const reqQty = Math.max(0, parseInt(item.quantity, 10) || 0);
-            const pack = this.parseMoney(offer.units_per_pack);
-            const diffUom = Boolean(item.uom_id && offer.offer_uom_id && String(offer.offer_uom_id) !== String(item.uom_id));
-            if (!diffUom || reqQty <= 0 || pack <= 0) return '';
-            const reqUnit = this.uomName(item.uom_id);
+            if (reqQty <= 0 || pack <= 0) return '';
+            const reqUnit = item.uom_id ? this.uomName(item.uom_id) : 'pcs';
+            const offUnit = (offer.offer_uom_id ? this.uomName(offer.offer_uom_id) : '') || reqUnit;
+            if (dir === 'pack_to_base') {
+                return '(' + reqQty + ' ' + reqUnit + ' × ' + pack + ' ' + offUnit + '/' + reqUnit + ' → ' + offerUnits + ' ' + offUnit + ')';
+            }
+            if (dir === 'pack_same') {
+                const totalPcs = Math.round(offerUnits * pack * 100) / 100;
+                return '(' + offerUnits + ' ' + offUnit + ' × ' + pack + ' pcs/' + offUnit + ' = ' + totalPcs + ' pcs total)';
+            }
             const covered = Math.round(offerUnits * pack * 100) / 100;
-            return covered > reqQty
-                ? ('(' + reqQty + ' ' + reqUnit + ' ÷ ' + pack + '/' + unitLabel + ' → ' + covered + ' ' + reqUnit + ')')
-                : ('(' + reqQty + ' ' + reqUnit + ' ÷ ' + pack + '/' + unitLabel + ')');
+            const extra = Math.round((covered - reqQty) * 100) / 100;
+            return extra > 0
+                ? ('(' + reqQty + ' ' + reqUnit + ' ÷ ' + pack + '/' + offUnit + ' → ' + covered + ' ' + reqUnit + ', +' + extra + ' extra for stock)')
+                : ('(' + reqQty + ' ' + reqUnit + ' ÷ ' + pack + '/' + offUnit + ')');
         },
 
         offerEstimateText(item, offer) {
-            const { offerUnits, total } = this.computeOfferStats(item, offer);
+            const { offerUnits, total, dir, pack } = this.computeOfferStats(item, offer);
             const uomId = offer.offer_uom_id || item.uom_id;
-            const unitLabel = uomId ? this.uomName(uomId) : 'unit(s)';
+            const baseLabel = uomId ? this.uomName(uomId) : 'unit(s)';
+            const reqUnit = item.uom_id ? this.uomName(item.uom_id) : 'pcs';
+            const innerUnit = dir === 'pack_same' ? 'pcs' : reqUnit;
+            const unitLabel = ((dir === 'req_to_pack' || dir === 'pack_same') && pack > 1)
+                ? (baseLabel + ' (' + pack + ' ' + innerUnit + '/' + baseLabel + ')')
+                : baseLabel;
             const price = this.parseMoney(offer.unit_price);
             const fmt = (n) => '₱' + Number(n || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
             if (offerUnits > 0 && price > 0) {

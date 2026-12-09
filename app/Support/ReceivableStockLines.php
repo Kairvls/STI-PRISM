@@ -319,6 +319,7 @@ class ReceivableStockLines
                 'receiving_report_item_serial_number' => 'ri.receiving_report_item_serial_number',
                 'receiving_report_item_brand' => 'ri.receiving_report_item_brand',
                 'receiving_report_item_unit_price' => 'ri.receiving_report_item_unit_price',
+                'receiving_report_item_units_per_pack' => 'ri.receiving_report_item_units_per_pack',
                 'receiving_report_item_amount' => 'ri.receiving_report_item_amount',
                 'receiving_report_item_condition' => 'ri.receiving_report_item_condition',
                 'receiving_report_item_supplier_id' => 'ri.receiving_report_item_supplier_id',
@@ -467,9 +468,14 @@ class ReceivableStockLines
                 $supplierName = (string) ($suppliers->get($supplierId)->supplier_name ?? '');
             }
 
-            $qty = max(0, (int) ($row->receiving_report_item_quantity ?? 0) - (int) ($row->receiving_report_item_damaged_qty ?? 0));
+            $packSize = UomPack::extractPackSize(
+                $row->receiving_report_item_unit ?? null,
+                isset($row->receiving_report_item_units_per_pack) ? (float) $row->receiving_report_item_units_per_pack : null
+            );
+            $rawGoodQty = max(0, (int) ($row->receiving_report_item_quantity ?? 0) - (int) ($row->receiving_report_item_damaged_qty ?? 0));
+            $qty = $rawGoodQty * $packSize;
             $ordered = isset($row->receiving_report_item_ordered_qty) && $row->receiving_report_item_ordered_qty !== null
-                ? (int) $row->receiving_report_item_ordered_qty
+                ? ((int) $row->receiving_report_item_ordered_qty * $packSize)
                 : null;
             $unitPrice = isset($row->receiving_report_item_unit_price) && $row->receiving_report_item_unit_price !== null
                 ? (float) $row->receiving_report_item_unit_price
@@ -477,7 +483,9 @@ class ReceivableStockLines
             $amount = isset($row->receiving_report_item_amount) && $row->receiving_report_item_amount !== null
                 ? (float) $row->receiving_report_item_amount
                 : null;
-            $unitCost = $unitPrice;
+            $unitCost = $unitPrice !== null && $packSize > 1
+                ? round($unitPrice / $packSize, 2)
+                : $unitPrice;
             if ($unitCost === null && $amount !== null && $qty > 0) {
                 $unitCost = round($amount / $qty, 2);
             }
@@ -515,6 +523,8 @@ class ReceivableStockLines
                 'serial_number' => $serialRaw !== '' ? $serialRaw : null,
                 'serial_numbers' => $serialList,
                 'quantity' => $qty,
+                'pack_size' => $packSize,
+                'packed_qty' => $rawGoodQty,
                 'ordered_qty' => $ordered,
                 'unit' => $row->receiving_report_item_unit ?? null,
                 'unit_cost' => $unitCost,

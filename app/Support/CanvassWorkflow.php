@@ -237,23 +237,16 @@ class CanvassWorkflow
     }
 
     /**
-     * Rounds up to whole offer units when an offer is sold in packs/boxes.
+     * Computes supplier order units across all 4 UOM cases (pcs->pcs, pcs->box, box->box, box->pcs).
      */
-    public static function computeOfferUnits(int $requestedQty, float $unitsPerPack): int
+    public static function computeOfferUnits(int $requestedQty, float $unitsPerPack, ?string $reqUnit = null, ?string $offerUnit = null): int
     {
-        $qty = max(0, $requestedQty);
-        if ($qty === 0) {
-            return 0;
-        }
-
-        $pack = $unitsPerPack > 0 ? $unitsPerPack : 1.0;
-
-        return (int) ceil($qty / $pack);
+        return UomPack::computeOrderUnits($requestedQty, $unitsPerPack, $reqUnit, $offerUnit);
     }
 
-    public static function computeOfferTotal(int $requestedQty, float $unitsPerPack, float $unitPrice): float
+    public static function computeOfferTotal(int $requestedQty, float $unitsPerPack, float $unitPrice, ?string $reqUnit = null, ?string $offerUnit = null): float
     {
-        $offerUnits = self::computeOfferUnits($requestedQty, $unitsPerPack);
+        $offerUnits = self::computeOfferUnits($requestedQty, $unitsPerPack, $reqUnit, $offerUnit);
 
         return round($offerUnits * max(0.0, $unitPrice), 2);
     }
@@ -531,13 +524,22 @@ class CanvassWorkflow
                 ) {
                     $unitsPerPack = max(0.01, (float) ($offer->offer_units_per_pack ?? 1));
                     $unitPrice = max(0.0, (float) ($offer->offer_unit_price ?? 0));
-                    $offerUnits = self::computeOfferUnits($qty, $unitsPerPack);
-                    $total = self::computeOfferTotal($qty, $unitsPerPack, $unitPrice);
+                    $reqUnitName = (string) ($item->uom_name ?? '');
+                    $offUnitName = (string) ($offer->offer_uom_name ?? $reqUnitName);
+                    $packDir = UomPack::direction($reqUnitName, $offUnitName);
+                    $offerUnits = self::computeOfferUnits($qty, $unitsPerPack, $reqUnitName, $offUnitName);
+                    $total = self::computeOfferTotal($qty, $unitsPerPack, $unitPrice, $reqUnitName, $offUnitName);
                     $alloc = $itemAllocations->get($offer->canvass_offer_id);
 
+                    $offer->pack_direction = $packDir;
+                    $offer->display_uom_label = in_array($packDir, ['req_to_pack', 'pack_same'], true)
+                        ? UomPack::formatUnit($offUnitName, $unitsPerPack, $packDir === 'pack_same' ? 'pcs' : ($reqUnitName ?: 'pcs'))
+                        : $offUnitName;
                     $offer->computed_offer_units = $offerUnits;
                     $offer->computed_total = $total;
-                    $offer->effective_unit_cost = self::effectiveUnitCost($unitPrice, $unitsPerPack);
+                    $offer->effective_unit_cost = in_array($packDir, ['pack_to_base', 'none'], true)
+                        ? round($unitPrice, 2)
+                        : self::effectiveUnitCost($unitPrice, $unitsPerPack);
                     $offer->supplier_id = (int) $sup->supplier_id;
                     $offer->supplier_display_name = (string) $sup->supplier_display_name;
                     $offer->supplier_payment_method = ProcurementPaymentPath::normalize($sup->canvass_supplier_payment_method ?? null)
@@ -885,7 +887,16 @@ class CanvassWorkflow
                 $supId = (int) $offer->supplier_id;
                 $brandId = (int) $offer->brand_id;
                 $uomId = $offer->offer_uom_id ? (int) $offer->offer_uom_id : ($item->uom_id ? (int) $item->uom_id : null);
-                $uomLabel = (string) ($offer->offer_uom_name ?: ($item->uom_name ?: 'Unit'));
+                $rawUomLabel = (string) ($offer->offer_uom_name ?: ($item->uom_name ?: 'Unit'));
+                $packDir = (string) ($offer->pack_direction ?? UomPack::direction($item->uom_name ?? null, $rawUomLabel));
+                $isPackedContainer = in_array($packDir, ['req_to_pack', 'pack_same'], true) && ((float) ($offer->offer_units_per_pack ?? 1) > 1.0001);
+                $packSize = $isPackedContainer ? round((float) $offer->offer_units_per_pack, 2) : 1.0;
+                $packBase = $isPackedContainer
+                    ? ($packDir === 'pack_same' ? 'pcs' : (trim((string) ($item->uom_name ?? '')) ?: 'pcs'))
+                    : null;
+                $uomLabel = $isPackedContainer
+                    ? UomPack::formatUnit($rawUomLabel, $packSize, $packBase)
+                    : $rawUomLabel;
 
                 $row = [
                     'ris_id' => $risId,
@@ -894,6 +905,12 @@ class CanvassWorkflow
                     'ris_quantity_issued' => $approvedUnits,
                     'ris_unit_cost' => $offerPrice,
                 ];
+                if (Schema::hasColumn('requisition_issue_slip_items_table', 'ris_item_units_per_pack')) {
+                    $row['ris_item_units_per_pack'] = $packSize;
+                }
+                if (Schema::hasColumn('requisition_issue_slip_items_table', 'ris_item_pack_base_unit')) {
+                    $row['ris_item_pack_base_unit'] = $packBase;
+                }
                 if ($hasUomCol) {
                     $row['ris_item_uom_id'] = $uomId;
                 }
@@ -922,6 +939,8 @@ class CanvassWorkflow
                     'description' => $desc,
                     'quantity' => $approvedUnits,
                     'unit' => $uomLabel,
+                    'units_per_pack' => $packSize,
+                    'pack_base_unit' => $packBase,
                     'unit_price' => $offerPrice,
                 ];
             }
@@ -1106,7 +1125,16 @@ class CanvassWorkflow
                         ? ('id:'.$supId)
                         : ($supBase !== '' ? mb_strtolower($supBase) : ($supName !== '' ? mb_strtolower($supName) : 'unknown'));
                     $groupKey = $baseKey.'|'.$paymentMethod;
-                    $uomLabel = (string) ($offer->offer_uom_name ?: ($item->uom_name ?: 'Unit'));
+                    $rawUomLabel = (string) ($offer->offer_uom_name ?: ($item->uom_name ?: 'Unit'));
+                    $packDir = (string) ($offer->pack_direction ?? UomPack::direction($item->uom_name ?? null, $rawUomLabel));
+                    $isPackedContainer = in_array($packDir, ['req_to_pack', 'pack_same'], true) && ((float) ($offer->offer_units_per_pack ?? 1) > 1.0001);
+                    $packSize = $isPackedContainer ? round((float) $offer->offer_units_per_pack, 2) : 1.0;
+                    $packBase = $isPackedContainer
+                        ? ($packDir === 'pack_same' ? 'pcs' : (trim((string) ($item->uom_name ?? '')) ?: 'pcs'))
+                        : null;
+                    $uomLabel = $isPackedContainer
+                        ? UomPack::formatUnit($rawUomLabel, $packSize, $packBase)
+                        : $rawUomLabel;
 
                     if (! isset($atpGroupsBySupplier[$groupKey])) {
                         $atpGroupsBySupplier[$groupKey] = [
@@ -1126,6 +1154,8 @@ class CanvassWorkflow
                         'description' => $desc,
                         'quantity' => $approvedUnits,
                         'unit' => $uomLabel,
+                        'units_per_pack' => $packSize,
+                        'pack_base_unit' => $packBase,
                         'unit_price' => $offerPrice,
                     ];
                 }
@@ -1144,7 +1174,10 @@ class CanvassWorkflow
                 $supName = trim((string) ($ri->supplier_display_name ?? ''));
                 $supBase = trim(explode('·', $supName)[0]);
                 $groupKey = $supBase !== '' ? mb_strtolower($supBase) : ($supName !== '' ? mb_strtolower($supName) : ('id:'.$supId));
-                $uomLabel = trim((string) ($ri->uom_name ?? '')) ?: 'Unit';
+                $rawUomLabel = trim((string) ($ri->uom_name ?? '')) ?: 'Unit';
+                $packSize = max(1.0, round((float) ($ri->ris_item_units_per_pack ?? 1), 2));
+                $packBase = trim((string) ($ri->ris_item_pack_base_unit ?? '')) ?: ($packSize > 1.0001 ? 'pcs' : null);
+                $uomLabel = $packSize > 1.0001 ? UomPack::formatUnit($rawUomLabel, $packSize, $packBase) : $rawUomLabel;
 
                 if (! isset($atpGroupsBySupplier[$groupKey])) {
                     $atpGroupsBySupplier[$groupKey] = [
@@ -1161,6 +1194,8 @@ class CanvassWorkflow
                     'description' => $desc,
                     'quantity' => $qty,
                     'unit' => $uomLabel,
+                    'units_per_pack' => $packSize,
+                    'pack_base_unit' => $packBase,
                     'unit_price' => $unitPrice,
                 ];
             }
@@ -1224,8 +1259,10 @@ class CanvassWorkflow
             $atpIds[] = $atpId;
 
             $atpItems = [];
+            $hasAtpPackCol = Schema::hasColumn('authority_to_purchase_items_table', 'atp_units_per_pack');
+            $hasAtpPackBaseCol = Schema::hasColumn('authority_to_purchase_items_table', 'atp_pack_base_unit');
             foreach ($lines as $line) {
-                $atpItems[] = [
+                $atpRow = [
                     'authority_purchase_id' => $atpId,
                     'atp_description' => $line['description'],
                     'atp_quantity' => $line['quantity'],
@@ -1233,6 +1270,13 @@ class CanvassWorkflow
                     'atp_unit_price' => $line['unit_price'],
                     'atp_amount' => round($line['quantity'] * $line['unit_price'], 2),
                 ];
+                if ($hasAtpPackCol) {
+                    $atpRow['atp_units_per_pack'] = max(1.0, (float) ($line['units_per_pack'] ?? 1));
+                }
+                if ($hasAtpPackBaseCol) {
+                    $atpRow['atp_pack_base_unit'] = $line['pack_base_unit'] ?? null;
+                }
+                $atpItems[] = $atpRow;
             }
             if ($atpItems !== []) {
                 DB::table('authority_to_purchase_items_table')->insert($atpItems);

@@ -92,7 +92,7 @@
                 $brandLabel = trim((string) ($o->brand_name ?? ''));
                 $bySupplier[$groupKey]['lines'][] = [
                     'qty' => (int) ($o->approved_offer_units ?? $o->computed_offer_units),
-                    'unit' => (string) ($o->offer_uom_name ?: ($it->uom_name ?: 'pcs')),
+                    'unit' => (string) ($o->display_uom_label ?: ($o->offer_uom_name ?: ($it->uom_name ?: 'pcs'))),
                     'description' => ($brandLabel !== '' && $brandLabel !== '—') ? ($itemLabel.' ('.$brandLabel.')') : $itemLabel,
                     'unitCost' => (float) $o->offer_unit_price,
                     'amount' => $lineAmount,
@@ -239,7 +239,7 @@
                     'itemName' => $itemName,
                     'nameKey' => $nameKey,
                     'brandLabel' => $brandLabel,
-                    'unit' => (string) ($o->offer_uom_name ?: ($it->uom_name ?: 'pcs')),
+                    'unit' => (string) ($o->display_uom_label ?: ($o->offer_uom_name ?: ($it->uom_name ?: 'pcs'))),
                     'supplierRaw' => $supRaw,
                     'supplierBase' => $supBase,
                     'supplierKey' => $supKey,

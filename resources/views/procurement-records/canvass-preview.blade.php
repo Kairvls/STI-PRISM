@@ -46,7 +46,7 @@
                 return [
                     'supplier' => (string) ($o->supplier_display_name ?? 'Supplier'),
                     'brand' => trim((string) ($o->brand_name ?? '')) ?: '—',
-                    'unit' => (string) ($o->offer_uom_name ?? 'pcs'),
+                    'unit' => (string) ($o->display_uom_label ?: ($o->offer_uom_name ?? 'pcs')),
                     'approvedQty' => $approvedQty,
                     'unitCost' => $unitCost,
                     'amount' => $amount,

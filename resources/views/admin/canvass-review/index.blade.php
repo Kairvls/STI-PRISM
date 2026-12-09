@@ -348,7 +348,7 @@
                                 'offers' => $it->comparison_offers->map(fn ($o) => [
                                     'id' => (int) $o->canvass_offer_id,
                                     'brand' => (string) ($o->brand_name ?: '—'),
-                                    'unit' => (string) ($o->offer_uom_name ?: ($it->uom_name ?: 'Pc')),
+                                    'unit' => (string) ($o->display_uom_label ?: ($o->offer_uom_name ?: ($it->uom_name ?: 'Pc'))),
                                     'supplierId' => (int) $o->supplier_id,
                                     'supplier' => (string) $o->supplier_display_name,
                                     'paymentMethod' => (string) ($o->supplier_payment_method ?? \App\Support\ProcurementPaymentPath::DIRECT_PAYMENT),

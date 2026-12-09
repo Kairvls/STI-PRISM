@@ -259,7 +259,7 @@
                     @if($item)
                         <tr>
                             <td class="border border-black text-center">{{ $item->atp_quantity }}</td>
-                            <td class="border border-black text-center">{{ $item->atp_unit }}</td>
+                            <td class="border border-black text-center">{{ \App\Support\UomPack::formatUnit($item->atp_unit, $item->atp_units_per_pack ?? null, $item->atp_pack_base_unit ?? 'pcs') }}</td>
                             <td class="border border-black px-2">{{ $item->atp_description }}</td>
                             <td class="border border-black px-2 text-right">{{ \App\Support\Money::format($item->atp_unit_price) }}</td>
                             <td class="border border-black px-2 text-right">{{ \App\Support\Money::format($item->atp_amount) }}</td>
