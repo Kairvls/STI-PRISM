@@ -562,11 +562,15 @@ class BackOrders
             $atpId = (int) ($rfc->request_check_authority_purchase_id ?? 0) ?: null;
         }
         $atp = $atpId ? DB::table('authority_to_purchase_table')->where('authority_purchase_id', $atpId)->first() : null;
+        $paymentPath = ($atp->authority_purchase_payment_path ?? null) ?: ($rfc->request_check_funding_type ?? null);
+        if (! $paymentPath && ! empty($rr->receiving_report_petty_cash_id)) {
+            $paymentPath = ProcurementPaymentPath::CASH_ADVANCE;
+        }
 
         return [
             'atp_id' => $atpId,
             'rfc_id' => $rfcId,
-            'payment_path' => ($atp->authority_purchase_payment_path ?? null) ?: ($rfc->request_check_funding_type ?? null),
+            'payment_path' => $paymentPath,
             'atp_supplier_id' => (int) ($atp->authority_purchase_supplier_id ?? 0) ?: null,
         ];
     }

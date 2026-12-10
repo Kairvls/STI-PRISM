@@ -15,6 +15,16 @@
     $releasedCount = $records->filter(fn ($r) => ! empty($r->check_released))->count();
     $defaultPkgFilter = $forReleaseCount > 0 ? 'for_release' : 'all';
 
+    $pkgPaymentCode = fn ($r) => \App\Support\ProcurementPaymentPath::normalize(is_string($r->fund_label ?? null) ? $r->fund_label : null) ?? '';
+    $pkgPaymentOptions = $records
+        ->map($pkgPaymentCode)
+        ->filter()
+        ->unique()
+        ->mapWithKeys(fn ($code) => [$code => \App\Support\ProcurementPaymentPath::label($code)])
+        ->sort()
+        ->all();
+    $pkgHasUnsetPayment = $records->contains(fn ($r) => $pkgPaymentCode($r) === '');
+
     $pkgGroupBuckets = [];
     foreach ($records as $rec) {
         $risId = (int) ($rec->ris_id ?? 0);
@@ -148,6 +158,19 @@
                     <option value="urgent">Urgent</option>
                     <option value="non_urgent">Non-Urgent</option>
                 </select>
+                <select
+                    id="pkgPaymentSelect"
+                    aria-label="Filter by payment method"
+                    class="h-9 rounded-lg border border-gray-200 bg-white px-3 pr-7 text-xs font-medium text-gray-700 outline-none transition hover:border-gray-300 focus:border-[#0025cc] focus:ring-2 focus:ring-blue-100"
+                >
+                    <option value="">All payment methods</option>
+                    @foreach($pkgPaymentOptions as $code => $label)
+                        <option value="{{ $code }}">{{ $label }}</option>
+                    @endforeach
+                    @if($pkgHasUnsetPayment)
+                        <option value="none">Not chosen</option>
+                    @endif
+                </select>
                 <div class="relative inline-flex items-center gap-1.5">
                     <button
                         type="button"
@@ -210,7 +233,7 @@
                         <th class="px-3 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">ATP</th>
                         <th class="px-3 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">Payee</th>
                         <th class="px-3 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">Requested By</th>
-                        <th class="px-3 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">Date</th>
+                        <th class="px-3 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">RFC Date</th>
                         <th class="px-3 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">Status</th>
                         <th class="px-3 py-3 text-center text-xs font-medium uppercase tracking-wide text-gray-500">Actions</th>
                     </tr>
@@ -231,7 +254,7 @@
                                     !empty($item->date) ? \Carbon\Carbon::parse($item->date)->format('M d, Y') : '',
                                 ]))));
                             @endphp
-                            <tr class="transition hover:bg-gray-50/70" data-pkg-row data-pkg-solo data-pkg-state="{{ !empty($item->check_released) ? 'released' : 'for_release' }}" data-pkg-urgency="{{ !empty($item->urgent_row) ? 'urgent' : 'non_urgent' }}" data-pkg-date="{{ $rowIsoDate }}" data-pkg-search="{{ $rowSearchBlob }}">
+                            <tr class="transition hover:bg-gray-50/70" data-pkg-row data-pkg-solo data-pkg-state="{{ !empty($item->check_released) ? 'released' : 'for_release' }}" data-pkg-urgency="{{ !empty($item->urgent_row) ? 'urgent' : 'non_urgent' }}" data-pkg-payment="{{ $pkgPaymentCode($item) ?: 'none' }}" data-pkg-date="{{ $rowIsoDate }}" data-pkg-search="{{ $rowSearchBlob }}">
                                 <td class="px-5 py-4">
                                     <div class="flex items-center gap-3">
                                         <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-gray-200 bg-gray-50 text-gray-500">
@@ -521,7 +544,7 @@
                                                             !empty($item->date) ? \Carbon\Carbon::parse($item->date)->format('M d, Y') : '',
                                                         ]))));
                                                     @endphp
-                                                    <tr class="bg-white transition hover:bg-slate-50/70" data-pkg-row data-pkg-child-row="{{ $entry->key }}" data-pkg-state="{{ !empty($item->check_released) ? 'released' : 'for_release' }}" data-pkg-urgency="{{ !empty($item->urgent_row) ? 'urgent' : 'non_urgent' }}" data-pkg-date="{{ $rowIsoDate }}" data-pkg-search="{{ $rowSearchBlob }}">
+                                                    <tr class="bg-white transition hover:bg-slate-50/70" data-pkg-row data-pkg-child-row="{{ $entry->key }}" data-pkg-state="{{ !empty($item->check_released) ? 'released' : 'for_release' }}" data-pkg-urgency="{{ !empty($item->urgent_row) ? 'urgent' : 'non_urgent' }}" data-pkg-payment="{{ $pkgPaymentCode($item) ?: 'none' }}" data-pkg-date="{{ $rowIsoDate }}" data-pkg-search="{{ $rowSearchBlob }}">
                                                         <td class="relative py-3.5 pl-14 pr-5">
                                                             <span class="pointer-events-none absolute left-[37px] top-0 w-px bg-slate-200 {{ $loop->last ? 'h-1/2' : 'h-full' }}" aria-hidden="true"></span>
                                                             <span class="pointer-events-none absolute left-[37px] top-1/2 h-px w-4 bg-slate-200" aria-hidden="true"></span>
@@ -1544,6 +1567,7 @@
 
         var searchInput = document.getElementById('pkgSearchInput');
         var urgencySelect = document.getElementById('pkgUrgencySelect');
+        var paymentSelect = document.getElementById('pkgPaymentSelect');
         var dateBtn = document.getElementById('pkgDateBtn');
         var dateInput = document.getElementById('pkgDateInput');
         var dateClear = document.getElementById('pkgDateClear');
@@ -1593,7 +1617,9 @@
             var matchU = u === '' || rowUrgency === u;
             var matchQ = q === '' || rowSearch.indexOf(q) !== -1;
             var matchD = d === '' || rowDate === d;
-            return matchF && matchU && matchQ && matchD;
+            var p = paymentSelect ? String(paymentSelect.value || '') : '';
+            var matchP = p === '' || (row.getAttribute('data-pkg-payment') || 'none') === p;
+            return matchF && matchU && matchQ && matchD && matchP;
         }
 
         function applyPkgFilters() {
@@ -1669,6 +1695,9 @@
 
         if (urgencySelect) {
             urgencySelect.addEventListener('change', applyPkgFilters);
+        }
+        if (paymentSelect) {
+            paymentSelect.addEventListener('change', applyPkgFilters);
         }
 
         paintFilterTabs();

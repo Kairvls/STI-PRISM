@@ -400,7 +400,7 @@
                         @foreach ($statusFilters as $key => $label)
                             @php $tabCount = $key === 'queue' ? (int) ($counts['queue'] ?? 0) : null; @endphp
                             <a
-                                href="{{ route('receiving.rr.index', array_filter(['status' => $key, 'date' => $dateFilter ?? null, 'search' => request('search') ?: null])) }}"
+                                href="{{ route('receiving.rr.index', array_filter(['status' => $key, 'date' => $dateFilter ?? null, 'search' => request('search') ?: null, 'payment' => $paymentFilter ?? null])) }}"
                                 role="tab"
                                 aria-selected="{{ $activeStatus === $key ? 'true' : 'false' }}"
                                 class="inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-2 text-sm transition {{ $activeStatus === $key ? 'bg-slate-100 font-medium text-slate-950' : 'text-slate-500 hover:bg-slate-100 hover:text-slate-800' }}"
@@ -413,6 +413,30 @@
                         @endforeach
                     </nav>
                     <div class="flex flex-wrap items-center justify-end gap-2">
+                        @if($activeStatus === 'all')
+                            <select
+                                name="rr_status"
+                                aria-label="Status"
+                                onchange="this.form.submit()"
+                                class="h-10 rounded-xl border px-3 text-sm font-medium outline-none transition focus:border-slate-300 focus:ring-2 focus:ring-slate-100 {{ ($rrStatusFilter ?? '') !== '' ? 'border-blue-300 bg-blue-50 text-[#0025cc]' : 'border-slate-200 bg-white text-slate-700' }}"
+                            >
+                                <option value="">All statuses</option>
+                                <option value="second_count" @selected(($rrStatusFilter ?? '') === 'second_count')>For Second Count</option>
+                                <option value="partial" @selected(($rrStatusFilter ?? '') === 'partial')>Partial Receive</option>
+                                <option value="completed" @selected(($rrStatusFilter ?? '') === 'completed')>Completed</option>
+                            </select>
+                        @endif
+                        <select
+                            name="payment"
+                            aria-label="Payment method"
+                            onchange="this.form.submit()"
+                            class="h-10 rounded-xl border px-3 text-sm font-medium outline-none transition focus:border-slate-300 focus:ring-2 focus:ring-slate-100 {{ !empty($paymentFilter) ? 'border-blue-300 bg-blue-50 text-[#0025cc]' : 'border-slate-200 bg-white text-slate-700' }}"
+                        >
+                            <option value="">All payments</option>
+                            @foreach(($paymentOptions ?? []) as $payCode => $payLabel)
+                                <option value="{{ $payCode }}" @selected(($paymentFilter ?? '') === $payCode)>{{ $payLabel }}</option>
+                            @endforeach
+                        </select>
                         <div class="relative">
                             <button
                                 type="button"
@@ -445,7 +469,7 @@
                                 class="h-10 w-64 rounded-xl border border-slate-200 bg-white pl-9 pr-3.5 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-slate-300 focus:ring-2 focus:ring-slate-100"
                             >
                         </div>
-                        @if(request()->filled('search') || !empty($dateFilter))
+                        @if(request()->filled('search') || !empty($dateFilter) || ($rrStatusFilter ?? '') !== '' || !empty($paymentFilter))
                             <a href="{{ route('receiving.rr.index', array_filter(['status' => $filter, 'focus' => $focusKey])) }}" class="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50">
                                 <i data-lucide="rotate-ccw" class="h-3.5 w-3.5"></i>
                                 Reset
@@ -463,7 +487,7 @@
                             <th class="px-5 py-3.5">Request No.</th>
                             <th class="px-5 py-3.5">RFC</th>
                             <th class="px-5 py-3.5">Received from</th>
-                            <th class="px-5 py-3.5">Date</th>
+                            <th class="px-5 py-3.5">RR Date</th>
                             <th class="px-5 py-3.5">Status</th>
                             <th class="px-5 py-3.5 text-center">Actions</th>
                         </tr>
@@ -1008,6 +1032,7 @@
                                             href="{{ asset('storage/'.$scOrPath) }}"
                                             target="_blank"
                                             rel="noopener noreferrer"
+                                            onclick="if (window.reviewRrFile) { event.preventDefault(); event.stopPropagation(); window.reviewRrFile(@js(asset('storage/'.$scOrPath)), @js($scOrName ?: 'Official Receipt')); }"
                                             class="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 transition hover:bg-emerald-100"
                                             title="{{ $scOrName ?: 'View Official Receipt' }}"
                                         >
@@ -2001,16 +2026,16 @@
                         @endforeach
 
                         <div id="roSigSlot-batch" class="mx-auto mt-4 w-full max-w-[1095px] min-w-0"></div>
-                    </div>
 
-                    <div class="flex items-center justify-end gap-2.5 border-t border-slate-200 bg-white px-6 py-4">
-                        <button type="button" @click="requestCloseBatchSc()" class="rounded-lg px-4 py-2 text-sm font-medium text-slate-600 transition hover:text-slate-900">Cancel</button>
-                        <button
-                            type="button"
-                            @click="openBatchScConfirm()"
-                            class="rounded-lg bg-[#0025cc] px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800"
-                            x-text="'Confirm Second Count (' + batchScItems.length + ')'"
-                        ></button>
+                        <div class="mx-auto mt-4 flex w-full max-w-[1095px] items-center justify-end gap-2.5">
+                            <button type="button" @click="requestCloseBatchSc()" class="rounded-lg px-4 py-2 text-sm font-medium text-slate-600 transition hover:text-slate-900">Cancel</button>
+                            <button
+                                type="button"
+                                @click="openBatchScConfirm()"
+                                class="rounded-lg bg-[#0025cc] px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800"
+                                x-text="'Proceed (' + batchScItems.length + ')'"
+                            ></button>
+                        </div>
                     </div>
                 </form>
             </div>
@@ -2042,7 +2067,7 @@
                                 x-text="'• ' + batchScSelected().length + ' of ' + batchScItems.length + ' selected'"
                             ></span>
                         </div>
-                        <p class="mt-0.5 text-xs text-slate-500" x-text="batchScPr + ' · Choose which RRs to confirm or skip'"></p>
+                        <p class="mt-0.5 text-xs text-slate-500" x-text="batchScPr + ' · Choose which RRs to select'"></p>
                     </div>
                 </div>
                 <button
@@ -2055,7 +2080,7 @@
                 </button>
             </div>
 
-            {{-- STEP 1: Confirm / Skip per RR --}}
+            {{-- STEP 1: Select / Unselect per RR --}}
             <div x-show="batchScConfirmStep === 'select'" class="px-6 py-5">
                 <div class="max-h-[300px] divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200 bg-white">
                     <template x-for="item in batchScItems" :key="'bsc-sel-' + item.id">
@@ -2078,7 +2103,7 @@
                                     class="rounded-md px-3 py-1 text-xs font-semibold transition"
                                     :class="item.selected ? 'bg-white text-[#0025cc] shadow-sm' : 'text-slate-500 hover:text-slate-800'"
                                 >
-                                    Confirm
+                                    Select
                                 </button>
                                 <button
                                     type="button"
@@ -2086,7 +2111,7 @@
                                     class="rounded-md px-3 py-1 text-xs font-semibold transition"
                                     :class="!item.selected ? 'bg-white text-slate-700 shadow-sm' : 'text-slate-500 hover:text-slate-800'"
                                 >
-                                    Skip
+                                    Unselect
                                 </button>
                             </div>
                         </div>
@@ -2100,19 +2125,19 @@
                             type="button"
                             @click="batchScSelectAll(true)"
                             class="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-semibold text-slate-700 transition hover:bg-slate-50"
-                            x-text="'Confirm all (' + batchScItems.length + ')'"
+                            x-text="'Select all (' + batchScItems.length + ')'"
                         ></button>
                         <button
                             type="button"
                             @click="batchScSelectAll(false)"
                             class="px-1.5 py-1 font-medium text-slate-500 transition hover:text-slate-900"
                         >
-                            Reset
+                            Unselect all
                         </button>
                     </div>
                     <span
                         class="inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-bold text-[#0025cc]"
-                        x-text="batchScSelected().length + ' to confirm'"
+                        x-text="batchScSelected().length + ' selected'"
                     ></span>
                 </div>
             </div>
@@ -2134,7 +2159,7 @@
                             </div>
                             <div class="flex shrink-0 items-center gap-1.5">
                                 <span x-show="item.condition_warn" class="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-700" x-text="item.condition_label"></span>
-                                <span class="rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-[11px] font-semibold text-[#0025cc]">Confirm</span>
+                                <span class="rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-[11px] font-semibold text-[#0025cc]">Selected</span>
                             </div>
                         </div>
                     </template>
@@ -2167,7 +2192,7 @@
                         :disabled="batchScSelected().length === 0"
                         @click="batchScConfirmStep = 'confirm'"
                         class="rounded-xl bg-[#0025cc] px-5 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-40"
-                        x-text="'Review & Confirm (' + batchScSelected().length + '/' + batchScItems.length + ')'"
+                        x-text="'Review (' + batchScSelected().length + '/' + batchScItems.length + ')'"
                     ></button>
                     <button
                         type="button"

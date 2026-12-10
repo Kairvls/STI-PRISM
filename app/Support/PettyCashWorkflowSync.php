@@ -114,8 +114,8 @@ class PettyCashWorkflowSync
             $update['petty_cash_liquidation_report_id'] = $liqId;
         }
 
-        if (isset($liq->liquidation_report_summary_total) && $liq->liquidation_report_summary_total !== null) {
-            $update['petty_cash_actual_spent'] = round((float) $liq->liquidation_report_summary_total, 2);
+        if (isset($liq->liquidation_report_summary_actual_expense) && $liq->liquidation_report_summary_actual_expense !== null) {
+            $update['petty_cash_actual_spent'] = round((float) $liq->liquidation_report_summary_actual_expense, 2);
         }
         if (isset($liq->liquidation_report_summary_balance) && $liq->liquidation_report_summary_balance !== null) {
             $update['petty_cash_change_amount'] = round(max(0, (float) $liq->liquidation_report_summary_balance), 2);

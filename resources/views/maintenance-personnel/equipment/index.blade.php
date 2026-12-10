@@ -3153,8 +3153,8 @@
         id="inventoryTransferToModal"
         class="fixed inset-0 z-50 hidden items-center justify-center bg-[#0b1220]/70 p-4"
     >
-        <div class="w-full max-w-md overflow-hidden rounded-2xl border border-black/5 bg-white shadow-[0_24px_80px_rgba(0,0,0,0.16)]">
-            <div class="flex items-start justify-between gap-6 px-6 pb-5 pt-6">
+        <div class="flex max-h-[85vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-black/5 bg-white shadow-[0_24px_80px_rgba(0,0,0,0.16)]">
+            <div class="flex shrink-0 items-start justify-between gap-6 px-6 pb-5 pt-6">
                 <div class="min-w-0">
                     <div class="mb-4 flex h-10 w-10 items-center justify-center rounded-full bg-sky-50 text-sky-700">
                         <i data-lucide="move" class="h-4 w-4"></i>
@@ -3169,11 +3169,11 @@
                 </button>
             </div>
 
-            <form action="{{ $equipmentActionBase }}/transfer" method="POST">
+            <form action="{{ $equipmentActionBase }}/transfer" method="POST" class="flex min-h-0 flex-1 flex-col">
                 @csrf
                 <input type="hidden" name="equipment_id" id="inventoryTransferEquipmentId" value="" />
 
-                <div class="max-h-[60vh] overflow-y-auto border-y border-slate-100 px-6 py-5 space-y-5">
+                <div class="min-h-0 flex-1 overflow-y-auto border-y border-slate-100 px-6 py-5 space-y-5">
                     <div class="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 bg-slate-50/60">
                         <div class="flex items-center justify-between gap-6 px-4 py-3.5">
                             <span class="shrink-0 text-sm text-slate-500">Equipment</span>
@@ -3197,7 +3197,7 @@
                     </div>
                 </div>
 
-                <div class="flex items-center justify-end gap-2 px-6 py-4">
+                <div class="flex shrink-0 items-center justify-end gap-2 px-6 py-4">
                     <button type="button" onclick="closeInventoryTransferToModal()" class="h-10 rounded-xl px-4 text-sm font-medium text-slate-600 transition hover:bg-slate-100">Cancel</button>
                     <button type="submit" class="h-10 rounded-xl bg-[#0025cc] px-5 text-sm font-medium text-white transition hover:bg-blue-800">{{ $transferNeedsApproval ? 'Send for approval' : 'Transfer' }}</button>
                 </div>

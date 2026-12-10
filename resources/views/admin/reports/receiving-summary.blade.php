@@ -21,7 +21,7 @@
                         <th class="px-5 py-3 text-xs font-semibold uppercase tracking-wide text-gray-500">OR</th>
                         <th class="px-5 py-3 text-xs font-semibold uppercase tracking-wide text-gray-500">Status</th>
                         <th class="px-5 py-3 text-xs font-semibold uppercase tracking-wide text-gray-500">Received by</th>
-                        <th class="px-5 py-3 text-xs font-semibold uppercase tracking-wide text-gray-500">Date</th>
+                        <th class="px-5 py-3 text-xs font-semibold uppercase tracking-wide text-gray-500">RR Date</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-gray-100">

@@ -46,7 +46,7 @@
                     <th class="col-reqno">Request No.</th>
                     <th class="col-req">Requester</th>
                     <th class="col-purpose">Purpose</th>
-                    <th class="col-date">Date</th>
+                    <th class="col-date">Submitted / Approved</th>
                     <th class="col-status" style="width:170px;min-width:160px;">Status</th>
                     <th class="col-actions">Actions</th>
                 </tr>

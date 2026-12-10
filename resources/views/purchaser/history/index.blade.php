@@ -379,7 +379,7 @@
                             <th class="px-5 py-3 text-right text-xs font-medium uppercase tracking-wide text-gray-500">Amount</th>
                             <th class="px-5 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">ATP / RIS</th>
                             <th class="px-5 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">Supplier</th>
-                            <th class="px-5 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">Date</th>
+                            <th class="px-5 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">Purchase Date</th>
                             <th class="px-5 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">Status</th>
                         </tr>
                     </thead>
@@ -403,7 +403,7 @@
                                         ['label' => 'ATP', 'value' => $item->authority_purchase_form_number ?: 'ATP #'.$item->authority_purchase_id],
                                         ['label' => 'RIS', 'value' => $item->ris_form_number ?: '—'],
                                         ['label' => 'Supplier', 'value' => $item->supplier_name ?: '—'],
-                                        ['label' => 'Date', 'value' => $shortDate($item->purchase_date)],
+                                        ['label' => 'Purchase Date', 'value' => $shortDate($item->purchase_date)],
                                     ],
                                 ];
                             @endphp
@@ -478,7 +478,7 @@
                             <th class="px-5 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">Document</th>
                             <th class="px-5 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">Details</th>
                             <th class="px-5 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">Status</th>
-                            <th class="px-5 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">Date</th>
+                            <th class="px-5 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">Submitted</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-gray-100 bg-white">
@@ -500,7 +500,7 @@
                                     'fields' => [
                                         ['label' => 'Document type', 'value' => $doc->type_label],
                                         ['label' => 'Details', 'value' => $doc->title ?: '—'],
-                                        ['label' => 'Date', 'value' => $shortDate($doc->date)],
+                                        ['label' => 'Submitted', 'value' => $shortDate($doc->date)],
                                     ],
                                 ];
                             @endphp

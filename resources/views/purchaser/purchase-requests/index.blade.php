@@ -193,7 +193,7 @@
                         <th class="px-4 py-3">Purpose</th>
                         <th class="px-4 py-3">Items</th>
                         <th class="px-4 py-3">Status</th>
-                        <th class="px-4 py-3">Date</th>
+                        <th class="px-4 py-3">Requested</th>
                         <th class="px-5 py-3 text-center">Actions</th>
                     </tr>
                 </thead>

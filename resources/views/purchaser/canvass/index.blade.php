@@ -201,7 +201,7 @@
                         <th class="px-2.5 py-3.5">Items</th>
                         <th class="px-2.5 py-3.5">Suppliers</th>
                         <th class="px-2.5 py-3.5">Details</th>
-                        <th class="px-2.5 py-3.5">Date</th>
+                        <th class="px-2.5 py-3.5">Submitted</th>
                         <th class="px-2.5 py-3.5">Status</th>
                         <th class="py-3.5 pl-2.5 pr-4 text-right">Actions</th>
                     </tr>

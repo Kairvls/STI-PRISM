@@ -765,7 +765,7 @@
                                     >
                                         <span class="truncate" x-text="item.name"></span>
                                     </button>
-                                    <button type="button" x-show="!(pcOrLocked && item.locked)" class="text-[11px] font-medium text-slate-400 transition hover:text-rose-600" x-on:click="removeOrFile(idx)">Remove</button>
+                                    <button type="button" x-show="!(pcOrLocked && item.locked)" class="rounded-md px-1.5 py-0.5 text-[11px] font-medium text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 focus-visible:bg-rose-50 focus-visible:text-rose-600 focus-visible:outline-none active:bg-rose-100 active:text-rose-700" x-on:click="removeOrFile(idx)">Remove</button>
                                 </div>
                             </template>
                             <button
@@ -810,7 +810,7 @@
                                     >
                                         <span class="truncate" x-text="item.name"></span>
                                     </button>
-                                    <button type="button" x-show="!(pcOrLocked && item.locked)" class="text-[11px] font-medium text-slate-400 transition hover:text-rose-600" x-on:click="removeOrFile(idx)">Remove</button>
+                                    <button type="button" x-show="!(pcOrLocked && item.locked)" class="rounded-md px-1.5 py-0.5 text-[11px] font-medium text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 focus-visible:bg-rose-50 focus-visible:text-rose-600 focus-visible:outline-none active:bg-rose-100 active:text-rose-700" x-on:click="removeOrFile(idx)">Remove</button>
                                 </div>
                             </template>
                             <button
@@ -829,6 +829,8 @@
                                     href="{{ $roAtt['url'] }}"
                                     target="_blank"
                                     rel="noopener noreferrer"
+                                    title="Review Official Receipt"
+                                    onclick="if (window.reviewRrFile) { event.preventDefault(); event.stopPropagation(); window.reviewRrFile(@js($roAtt['url']), @js($roAtt['name'])); }"
                                     class="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-[#0025cc] transition hover:bg-slate-100"
                                 >
                                     <i data-lucide="file-image" class="h-3.5 w-3.5"></i>
@@ -841,46 +843,6 @@
                         <span class="text-[11px] text-slate-400">No OR attached</span>
                     @endif
                 </div>
-                @if(!$editable)
-                    @php
-                        $roHasOrDetails = filled($orNumberValue)
-                            || ($orAmountValue !== '' && $orAmountValue !== null)
-                            || ($checkAmountValue !== '' && $checkAmountValue !== null);
-                        $roCheckNum = ($checkAmountValue !== '' && $checkAmountValue !== null && is_numeric($checkAmountValue)) ? (float) $checkAmountValue : null;
-                        $roOrNum = ($orAmountValue !== '' && $orAmountValue !== null && is_numeric($orAmountValue)) ? (float) $orAmountValue : null;
-                        $roChangeNum = ($changeAmountValue !== '' && $changeAmountValue !== null && is_numeric($changeAmountValue))
-                            ? (float) $changeAmountValue
-                            : (($roCheckNum !== null && $roOrNum !== null) ? max(0, round($roCheckNum - $roOrNum, 2)) : null);
-                    @endphp
-                    @if($roHasOrDetails)
-                        <div class="grid grid-cols-2 gap-3 border-t border-slate-200/80 bg-white/70 px-3.5 py-2.5 text-left sm:grid-cols-4">
-                            @if(filled($orNumberValue))
-                                <div>
-                                    <div class="text-[10px] font-semibold uppercase tracking-wide text-slate-400">OR Number</div>
-                                    <div class="mt-0.5 font-mono text-xs font-semibold text-slate-900">{{ $orNumberValue }}</div>
-                                </div>
-                            @endif
-                            @if($roCheckNum !== null)
-                                <div>
-                                    <div class="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Check / Funds Amount</div>
-                                    <div class="mt-0.5 text-xs font-semibold tabular-nums text-slate-800">₱{{ number_format($roCheckNum, 2) }}</div>
-                                </div>
-                            @endif
-                            @if($roOrNum !== null)
-                                <div>
-                                    <div class="text-[10px] font-semibold uppercase tracking-wide text-slate-400">OR Amount (Actual Spend)</div>
-                                    <div class="mt-0.5 text-xs font-semibold tabular-nums text-slate-900">₱{{ number_format($roOrNum, 2) }}</div>
-                                </div>
-                            @endif
-                            @if($roChangeNum !== null && $roOrNum !== null)
-                                <div>
-                                    <div class="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Change (Return to Cashier)</div>
-                                    <div class="mt-0.5 text-xs font-bold tabular-nums {{ $roChangeNum > 0 ? 'text-amber-700' : 'text-emerald-700' }}">₱{{ number_format($roChangeNum, 2) }}</div>
-                                </div>
-                            @endif
-                        </div>
-                    @endif
-                @endif
             @endif
 
             {{-- Multi-file input + Cash Advance dropzone body --}}
@@ -962,7 +924,7 @@
                             <button
                                 type="button"
                                 x-show="!(pcOrLocked && item.locked)"
-                                class="shrink-0 text-[11px] font-medium text-slate-400 transition hover:text-slate-800"
+                                class="shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 focus-visible:bg-rose-50 focus-visible:text-rose-600 focus-visible:outline-none active:bg-rose-100 active:text-rose-700"
                                 x-on:click="removeOrFile(idx)"
                             >Remove</button>
                         </div>
@@ -991,6 +953,8 @@
                             href="{{ $roAtt['url'] }}"
                             target="_blank"
                             rel="noopener noreferrer"
+                            title="Review Official Receipt"
+                            onclick="if (window.reviewRrFile) { event.preventDefault(); event.stopPropagation(); window.reviewRrFile(@js($roAtt['url']), @js($roAtt['name'])); }"
                             class="flex items-center gap-2 rounded-lg bg-slate-50 px-1.5 py-1.5 text-xs font-medium text-[#0025cc] transition hover:bg-slate-100"
                         >
                             <div class="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-white text-slate-500 ring-1 ring-slate-200/80">
@@ -1451,6 +1415,18 @@
             var trigger = document.createElement('a');
             trigger.setAttribute('href', src);
             trigger.setAttribute('data-name', name || 'Item photo');
+            window.openRisRevisionImage(trigger);
+            return;
+        }
+        window.open(src, '_blank', 'noopener,noreferrer');
+    };
+
+    window.reviewRrFile = function (src, name) {
+        if (!src) return;
+        if (typeof window.openRisRevisionImage === 'function') {
+            var trigger = document.createElement('a');
+            trigger.setAttribute('href', src);
+            trigger.setAttribute('data-name', name || 'Official Receipt');
             window.openRisRevisionImage(trigger);
             return;
         }

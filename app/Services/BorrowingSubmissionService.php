@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Support\BorrowingDecisionMail;
+use App\Support\BorrowReportConflicts;
 use App\Support\BorrowingSlipNumber;
 use App\Support\ComputerSetQrCodes;
 use App\Support\Custodians;
@@ -126,6 +127,7 @@ class BorrowingSubmissionService
                         ->where('property_assignments_table.assignment_status', 'Active');
                 })
             );
+        BorrowReportConflicts::excludeOpenReports($query);
 
         $select = [
             'equipment_table.*',
@@ -272,6 +274,8 @@ class BorrowingSubmissionService
 
             if ($inv === 'Under Maintenance' || $cond === 'Under Maintenance') {
                 $reason = "{$name} cannot be borrowed because it is currently under maintenance.";
+            } elseif (BorrowReportConflicts::hasOpenReport($equipmentId)) {
+                $reason = "{$name} cannot be borrowed because it has an open maintenance report.";
             } elseif (in_array($inv, ['For Replacement', 'Replaced'], true)) {
                 $reason = "{$name} cannot be borrowed because it is queued for replacement.";
             } elseif (in_array($inv, ['Disposed', 'Pending Disposal'], true)) {
@@ -474,6 +478,7 @@ class BorrowingSubmissionService
                 $query->whereNull('equipment_tracking_mode')
                     ->orWhere('equipment_tracking_mode', '!=', 'Bulk');
             })
+            ->tap(fn ($query) => BorrowReportConflicts::excludeOpenReports($query))
             ->orderBy('equipment_id')
             ->lockForUpdate()
             ->get(['equipment_id', 'equipment_name', 'equipment_quantity']);
@@ -549,6 +554,10 @@ class BorrowingSubmissionService
             || $status === EquipmentInventoryStatuses::UNDER_MAINTENANCE;
 
         if (! $blocked) {
+            if (! empty($equipment->equipment_id) && BorrowReportConflicts::hasOpenReport((int) $equipment->equipment_id)) {
+                throw new RuntimeException($label.' has an open maintenance report and cannot be borrowed.');
+            }
+
             return;
         }
 
@@ -1213,6 +1222,8 @@ class BorrowingSubmissionService
                     throw new RuntimeException('One of the equipment items on this slip no longer exists.');
                 }
 
+                $this->assertBorrowableCondition($equipment);
+
                 $qty = max(1, (int) ($row->borrowing_quantity ?? 1));
                 $isBulk = ($equipment->equipment_tracking_mode ?? 'Individual') === 'Bulk';
 
@@ -1417,6 +1428,136 @@ class BorrowingSubmissionService
         BorrowingDecisionMail::sendDecision($slipNo, 'denied', $reason !== '' ? $reason : null);
 
         return $result;
+    }
+
+    /**
+     * A newly reported unit cannot go out: move its Pending / Ready for Pickup slip lines to a free unit
+     * of the same item, or deny the line when none is free (bulk piles are always denied).
+     *
+     * @param  array<int, int|string>  $equipmentIds
+     * @return array{swapped:int,denied:int}
+     */
+    public function releaseSlipsForReportedEquipment(array $equipmentIds, int $reportId, ?int $actorUserId = null, ?string $ip = null): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $equipmentIds))));
+        $summary = ['swapped' => 0, 'denied' => 0];
+        if ($ids === [] || ! Schema::hasTable('borrowing_records_table')) {
+            return $summary;
+        }
+
+        $hasSlipNo = Schema::hasColumn('borrowing_records_table', 'borrowing_transaction_no');
+        $deniedBySlip = [];
+
+        DB::transaction(function () use ($ids, $reportId, $actorUserId, $ip, $hasSlipNo, &$summary, &$deniedBySlip) {
+            $lines = DB::table('borrowing_records_table')
+                ->whereIn('borrowing_equipment_id', $ids)
+                ->whereIn('borrowing_status', ['Pending', 'Ready for Pickup'])
+                ->orderBy('borrowing_record_id')
+                ->lockForUpdate()
+                ->get();
+
+            $claimed = [];
+            foreach ($lines as $line) {
+                $equipment = DB::table('equipment_table')
+                    ->where('equipment_id', (int) $line->borrowing_equipment_id)
+                    ->lockForUpdate()
+                    ->first();
+                $name = trim((string) ($equipment->equipment_name ?? '')) ?: 'Equipment';
+                $qty = max(1, (int) ($line->borrowing_quantity ?? 1));
+                $isBulk = ($equipment->equipment_tracking_mode ?? 'Individual') === 'Bulk';
+                $slipNo = $hasSlipNo ? (string) ($line->borrowing_transaction_no ?? '') : '';
+
+                $replacement = null;
+                if ($equipment && ! $isBulk) {
+                    $originRoomId = (int) ($line->borrowing_from_room_id ?: ($equipment->equipment_room_id ?? 0));
+                    foreach ($this->lockedIndividualPool($equipment, $claimed, $originRoomId) as $unit) {
+                        if ((int) $unit['id'] !== (int) $equipment->equipment_id && (int) $unit['available'] >= $qty) {
+                            $replacement = $unit;
+                            break;
+                        }
+                    }
+                }
+
+                if ($replacement) {
+                    $newId = (int) $replacement['id'];
+                    $claimed[$newId] = ($claimed[$newId] ?? 0) + $qty;
+                    DB::table('borrowing_records_table')
+                        ->where('borrowing_record_id', $line->borrowing_record_id)
+                        ->update(['borrowing_equipment_id' => $newId]);
+                    $summary['swapped']++;
+                    $this->auditReportConflict(
+                        $actorUserId,
+                        (int) $line->borrowing_record_id,
+                        'Swapped borrow unit',
+                        'Slip '.($slipNo ?: '#'.$line->borrowing_record_id).': '.$name.' #'.$line->borrowing_equipment_id
+                            .' swapped to unit #'.$newId.' because the original was reported (Ticket #'.$reportId.').',
+                        $ip
+                    );
+
+                    continue;
+                }
+
+                $reason = $name.' was reported for repair (Ticket #'.$reportId.') and removed from this request.';
+                $patch = ['borrowing_status' => 'Denied'];
+                if (Schema::hasColumn('borrowing_records_table', 'borrowing_rejection_reason')) {
+                    $patch['borrowing_rejection_reason'] = $reason;
+                }
+                if (Schema::hasColumn('borrowing_records_table', 'borrowing_decided_at')) {
+                    $patch['borrowing_decided_at'] = now();
+                }
+                if (Schema::hasColumn('borrowing_records_table', 'borrowing_decided_by')) {
+                    $patch['borrowing_decided_by'] = $actorUserId;
+                }
+                DB::table('borrowing_records_table')
+                    ->where('borrowing_record_id', $line->borrowing_record_id)
+                    ->update($patch);
+                $summary['denied']++;
+                if ($slipNo !== '') {
+                    $deniedBySlip[$slipNo][] = $reason;
+                }
+                $this->auditReportConflict(
+                    $actorUserId,
+                    (int) $line->borrowing_record_id,
+                    'Cancelled borrow line',
+                    'Slip '.($slipNo ?: '#'.$line->borrowing_record_id).': '.$reason,
+                    $ip
+                );
+            }
+        });
+
+        foreach ($deniedBySlip as $slipNo => $reasons) {
+            $remaining = DB::table('borrowing_records_table')
+                ->where('borrowing_transaction_no', $slipNo)
+                ->whereIn('borrowing_status', ['Pending', 'Ready for Pickup'])
+                ->pluck('borrowing_status');
+            $reason = implode(' ', $reasons);
+
+            if ($remaining->isEmpty()) {
+                BorrowingDecisionMail::sendDecision($slipNo, 'denied', $reason);
+            } elseif (! $remaining->contains('Pending')) {
+                BorrowingDecisionMail::sendDecision($slipNo, 'accepted', $reason.' The rest of your request is still ready for pickup.');
+            }
+        }
+
+        return $summary;
+    }
+
+    private function auditReportConflict(?int $actorUserId, int $recordId, string $action, string $description, ?string $ip): void
+    {
+        if (! Schema::hasTable('audit_logs_table')) {
+            return;
+        }
+
+        DB::table('audit_logs_table')->insert([
+            'audit_log_user_id' => $actorUserId ?? Auth::id(),
+            'audit_log_action' => $action,
+            'audit_log_module' => 'Borrowing',
+            'audit_log_table_name' => 'borrowing_records_table',
+            'audit_log_reference_id' => $recordId,
+            'audit_log_description' => $description,
+            'audit_log_ip_address' => $ip,
+            'audit_log_created_at' => now(),
+        ]);
     }
 
     /**

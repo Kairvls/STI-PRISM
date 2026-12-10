@@ -34,7 +34,7 @@
                     <th class="col-ref">RIS &amp; ATP Number</th>
                     <th class="col-reqno">Request No.</th>
                     <th class="col-purpose">Purpose</th>
-                    <th class="col-date">Date</th>
+                    <th class="col-date">Approved</th>
                     <th class="col-status">Status</th>
                     <th class="col-actions">Actions</th>
                 </tr>

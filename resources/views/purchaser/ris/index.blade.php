@@ -4824,7 +4824,7 @@
                         <th class="px-3 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">Urgency</th>
                         <th class="px-3 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">Requested By</th>
                         <th class="px-3 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">Documents</th>
-                        <th class="px-3 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">Date</th>
+                        <th class="px-3 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">Submitted</th>
                         <th class="px-3 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">Status</th>
                         <th class="py-3 pl-3 pr-5 text-center text-xs font-medium uppercase tracking-wide text-gray-500">Actions</th>
                     </tr>

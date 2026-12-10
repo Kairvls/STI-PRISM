@@ -223,7 +223,7 @@ class Departments
             return collect();
         }
 
-        return DB::table('departments_table')
+        $query = DB::table('departments_table')
             ->where(function ($q) use ($keepId) {
                 $q->where('department_is_archived', false);
                 if ($keepId) {
@@ -231,7 +231,20 @@ class Departments
                 }
             })
             ->orderBy('department_name')
-            ->get(['department_id', 'department_name', 'department_is_archived']);
+            ->select(['department_id', 'department_name', 'department_is_archived']);
+
+        if (Schema::hasTable('room_departments_table')) {
+            $query->selectSub(
+                DB::table('room_departments_table')
+                    ->whereColumn('room_departments_table.department_id', 'departments_table.department_id')
+                    ->orderBy('room_id')
+                    ->limit(1)
+                    ->select('room_id'),
+                'department_room_id'
+            );
+        }
+
+        return $query->get();
     }
 
     public static function find(int $departmentId): ?object

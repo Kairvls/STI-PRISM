@@ -40,7 +40,7 @@
                     <tr>
                         <th class="px-5 py-3 text-xs font-semibold uppercase tracking-wide text-gray-500">Item</th>
                         <th class="px-5 py-3 text-xs font-semibold uppercase tracking-wide text-gray-500">Qty added</th>
-                        <th class="px-5 py-3 text-xs font-semibold uppercase tracking-wide text-gray-500">Date</th>
+                        <th class="px-5 py-3 text-xs font-semibold uppercase tracking-wide text-gray-500">RR Date</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-gray-100">
@@ -75,7 +75,7 @@
                     'roSearch' => $name,
                     'fields' => [
                         ['label' => 'Qty added', 'value' => (string) $qty],
-                        ['label' => 'Date', 'value' => $date],
+                        ['label' => 'RR Date', 'value' => $date],
                     ],
                 ])
             @empty

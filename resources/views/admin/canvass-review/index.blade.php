@@ -263,7 +263,7 @@
                         <th class="px-4 py-3.5">Request No.</th>
                         <th class="px-4 py-3.5">Items &amp; Attachments</th>
                         <th class="px-4 py-3.5">Requested By</th>
-                        <th class="px-4 py-3.5">Date</th>
+                        <th class="px-4 py-3.5">Submitted</th>
                         <th class="px-4 py-3.5">Status</th>
                         <th class="px-5 py-3.5 text-center">Actions</th>
                     </tr>

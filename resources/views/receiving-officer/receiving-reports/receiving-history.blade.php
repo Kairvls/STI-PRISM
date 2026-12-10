@@ -60,7 +60,7 @@
                 <table class="w-full min-w-[1000px] text-left text-sm">
                     <thead class="border-b border-slate-100 bg-slate-50/80">
                         <tr>
-                            <th class="px-5 py-3.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500">Date</th>
+                            <th class="px-5 py-3.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500">Verified</th>
                             <th class="px-5 py-3.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500">RR / RIS</th>
                             <th class="px-5 py-3.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500">Items</th>
                             <th class="px-5 py-3.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500">Supplier</th>
@@ -169,7 +169,7 @@
                             ['label' => 'Items', 'value' => $row->item_names ?: '—', 'full' => true],
                             ['label' => 'Supplier', 'value' => $row->supplier_name ?: '—'],
                             ['label' => 'OR / PO', 'value' => ($row->official_receipt ?? '—').' / '.($row->authority_purchase_reference_po_no ?? '—')],
-                            ['label' => 'Date', 'value' => $row->received_at ? \Carbon\Carbon::parse($row->received_at)->format('M d, Y') : '—'],
+                            ['label' => 'Verified', 'value' => $row->received_at ? \Carbon\Carbon::parse($row->received_at)->format('M d, Y') : '—'],
                             ['label' => 'Officer', 'value' => $row->officer_name ?: '—'],
                         ],
                         'actionsHtml' => $actionsHtml,

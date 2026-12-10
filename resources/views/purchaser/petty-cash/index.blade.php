@@ -275,7 +275,7 @@
                         <th class="px-2.5 py-3">Type</th>
                         <th class="px-2.5 py-3">Item</th>
                         <th class="px-2.5 py-3">RR &amp; Liquidation</th>
-                        <th class="px-2.5 py-3">Date</th>
+                        <th class="px-2.5 py-3">Expense Date</th>
                         <th class="px-2.5 py-3">Status</th>
                         <th class="py-3 pl-2.5 pr-4 text-center">Actions</th>
                     </tr>

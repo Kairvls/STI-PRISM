@@ -445,18 +445,7 @@ class BackOrderController extends Controller
             DB::table(BackOrders::TABLE)->where('back_order_id', $bo->back_order_id)->update($update);
 
             if (! $isCashAdvance) {
-                $nextRrStatus = BackOrders::rrStatusAfterCount($rr);
-                if ($nextRrStatus === 'Completed' && $rr->receiving_report_status !== 'Completed') {
-                    DB::table('receiving_reports_table')
-                        ->where('receiving_report_id', $rr->receiving_report_id)
-                        ->update([
-                            'receiving_report_status' => 'Completed',
-                            'receiving_report_updated_at' => now(),
-                        ]);
-                    if (class_exists(\App\Support\ProcurementCompletion::class)) {
-                        \App\Support\ProcurementCompletion::syncFromRr((int) $rr->receiving_report_id);
-                    }
-                }
+                $nextRrStatus = $this->completeRrWhenResolved($rr);
 
                 $rrLabel = $rr->receiving_report_form_number ?: ('RR #'.$rr->receiving_report_id);
                 $paymentLabel = ProcurementPaymentPath::label($bo->back_order_payment_path) ?: 'Direct Payment';
@@ -484,6 +473,34 @@ class BackOrderController extends Controller
     }
 
     /**
+     * Mark the root RR Completed once no back order is left unresolved, then sync procurement and petty cash.
+     */
+    private function completeRrWhenResolved(object $rr): string
+    {
+        $rrId = (int) $rr->receiving_report_id;
+        $nextRrStatus = BackOrders::rrStatusAfterCount($rrId);
+        if ($nextRrStatus !== 'Completed' || $rr->receiving_report_status === 'Completed') {
+            return $nextRrStatus;
+        }
+
+        DB::table('receiving_reports_table')
+            ->where('receiving_report_id', $rrId)
+            ->update([
+                'receiving_report_status' => 'Completed',
+                'receiving_report_updated_at' => now(),
+            ]);
+        $fresh = DB::table('receiving_reports_table')->where('receiving_report_id', $rrId)->first();
+        if ($fresh && class_exists(\App\Support\ProcurementCompletion::class)) {
+            \App\Support\ProcurementCompletion::syncFromRr($fresh);
+        }
+        if ($fresh && ! empty($fresh->receiving_report_petty_cash_id)) {
+            \App\Support\PettyCashWorkflowSync::syncFromRr($rrId, (int) $fresh->receiving_report_petty_cash_id);
+        }
+
+        return $nextRrStatus;
+    }
+
+    /**
      * Cash Advance only: close a refunded back order without buying a replacement so the unused cash
      * is returned to the cashier and the root RR can auto-complete to unlock Liquidation.
      */
@@ -502,6 +519,9 @@ class BackOrderController extends Controller
             if (! ProcurementPaymentPath::allowsMultiSupplier($bo->back_order_payment_path)) {
                 return back()->with('error', 'Only Cash Advance refunded back orders can be closed by returning cash to the cashier.');
             }
+            if (! in_array($rr->receiving_report_status, self::REPLACEMENT_RR_STATUSES, true)) {
+                return back()->with('error', 'This back order can only be closed after Receiving finishes the second count.');
+            }
             if ($bo->back_order_status !== BackOrders::STATUS_REFUNDED) {
                 return back()->with('error', 'Record the supplier refund first before closing this back order.');
             }
@@ -514,18 +534,7 @@ class BackOrderController extends Controller
                 'back_order_updated_at' => now(),
             ]);
 
-            $nextRrStatus = BackOrders::rrStatusAfterCount($rr);
-            if ($nextRrStatus === 'Completed' && $rr->receiving_report_status !== 'Completed') {
-                DB::table('receiving_reports_table')
-                    ->where('receiving_report_id', $rr->receiving_report_id)
-                    ->update([
-                        'receiving_report_status' => 'Completed',
-                        'receiving_report_updated_at' => now(),
-                    ]);
-                if (class_exists(\App\Support\ProcurementCompletion::class)) {
-                    \App\Support\ProcurementCompletion::syncFromRr((int) $rr->receiving_report_id);
-                }
-            }
+            $nextRrStatus = $this->completeRrWhenResolved($rr);
 
             $msg = $nextRrStatus === 'Completed'
                 ? 'Back order closed (refund returned to cashier). The Receiving Report is now Completed and ready for Liquidation.'
@@ -567,6 +576,9 @@ class BackOrderController extends Controller
             }
             if (!in_array($rr->receiving_report_status, self::REPLACEMENT_RR_STATUSES, true)) {
                 return back()->with('error', 'Replacements can be recorded after Receiving finishes the second count (RR status Incomplete).');
+            }
+            if ($rr->receiving_report_status === 'Resubmitted') {
+                return back()->with('error', 'Receiving is doing the second count of this RR. Record this replacement after they finish.');
             }
             if (DB::table('receiving_report_items_table')->where('receiving_report_id', $rr->receiving_report_id)->count() >= self::MAX_RR_ROWS) {
                 return back()->with('error', 'This Receiving Report already has '.self::MAX_RR_ROWS.' rows, the most it can hold.');
@@ -756,10 +768,12 @@ class BackOrderController extends Controller
         $rrStatus = (string) ($bo->root_rr_status ?? '');
         $bo->can_replace = in_array($bo->back_order_status, BackOrders::REPLACEABLE, true)
             && in_array($rrStatus, self::REPLACEMENT_RR_STATUSES, true)
+            && $rrStatus !== 'Resubmitted'
             && !$bo->rr_full;
         $bo->replace_blocked_reason = match (true) {
             !in_array($bo->back_order_status, BackOrders::REPLACEABLE, true) => null,
             !in_array($rrStatus, self::REPLACEMENT_RR_STATUSES, true) => 'Available after Receiving finishes the second count.',
+            $rrStatus === 'Resubmitted' => 'Receiving is counting the current replacement. Available after they finish.',
             $bo->rr_full => 'The RR already has '.self::MAX_RR_ROWS.' rows.',
             default => null,
         };

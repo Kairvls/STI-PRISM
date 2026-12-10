@@ -19,6 +19,7 @@ use App\Support\MaintenanceAttentionSummary;
 use App\Support\ReportGrouping;
 use App\Support\ReplacementRequestBasket;
 use App\Support\ReplacementStock;
+use App\Support\BorrowReportConflicts;
 use App\Support\ReportItems;
 use App\Support\PersonNames;
 use App\Support\ReporterApprovals;
@@ -14450,10 +14451,11 @@ class MaintenanceController extends Controller
             return;
         }
 
-        $hasOpen = DB::table('reports_table')
-            ->where('report_equipment_id', $equipmentId)
-            ->whereIn('report_current_status', ['Pending', 'Processing', 'In Progress', 'Under Maintenance', 'For Replacement'])
-            ->exists();
+        $hasOpen = BorrowReportConflicts::hasOpenReport($equipmentId)
+            || DB::table('reports_table')
+                ->where('report_equipment_id', $equipmentId)
+                ->where('report_current_status', 'For Replacement')
+                ->exists();
         if ($hasOpen) {
             return;
         }
@@ -14466,8 +14468,9 @@ class MaintenanceController extends Controller
             'report_room_id' => $roomId > 0 ? $roomId : null,
             'report_suggested_issue' => 'Damaged on borrow return',
             'report_problem_description' => $desc,
-            'report_urgency_level' => 'High',
+            'report_urgency_level' => 'Urgent',
             'report_current_status' => 'Pending',
+            'report_is_archived' => false,
             'report_submitted_at' => now(),
         ];
         if (Schema::hasColumn('reports_table', 'report_reporter_employee_id')) {
@@ -14479,6 +14482,13 @@ class MaintenanceController extends Controller
 
         $reportId = (int) DB::table('reports_table')->insertGetId($payload);
         if ($reportId > 0) {
+            ReportItems::createForReport($reportId, [[
+                'equipment_id' => $equipmentId,
+                'room_id' => $roomId > 0 ? $roomId : null,
+                'suggested_issue' => 'Damaged on borrow return',
+                'problem_description' => $desc,
+            ]]);
+
             WorkflowNotifier::toRole(
                 WorkflowNotifier::ROLE_MAINTENANCE,
                 'Damaged Borrow Return',
@@ -15043,12 +15053,19 @@ class MaintenanceController extends Controller
             $nextStatus = $remainingOnLoan >= $stock
                 ? EquipmentInventoryStatuses::BORROWED
                 : ($allDamaged ? EquipmentInventoryStatuses::UNDER_MAINTENANCE : EquipmentInventoryStatuses::ACTIVE);
+            $heldForReport = $nextStatus === EquipmentInventoryStatuses::ACTIVE
+                && BorrowReportConflicts::hasOpenReport((int) $record->borrowing_equipment_id);
+            if ($heldForReport) {
+                $nextStatus = EquipmentInventoryStatuses::UNDER_MAINTENANCE;
+            }
 
             $equipmentUpdate = [
                 'equipment_inventory_status' => $nextStatus,
             ];
             if ($allDamaged) {
                 $equipmentUpdate['equipment_condition_status'] = 'Damaged';
+            } elseif ($heldForReport) {
+                $equipmentUpdate['equipment_condition_status'] = EquipmentConditions::UNDER_MAINTENANCE;
             }
             DB::table('equipment_table')
                 ->where('equipment_id', $record->borrowing_equipment_id)
@@ -15077,6 +15094,7 @@ class MaintenanceController extends Controller
                     'equipment_table',
                     (int) $record->borrowing_equipment_id,
                     $equipment->equipment_name.' was returned in good condition by '.$borrowerName.'.'
+                        .($heldForReport ? ' Kept Under Maintenance because it has an open maintenance report.' : '')
                 );
             }
         }

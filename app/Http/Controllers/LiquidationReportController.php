@@ -133,8 +133,18 @@ class LiquidationReportController extends Controller
         if ($error = $this->rrEligibilityError($validated['liquidation_report_receiving_report_id'] ?? null, null, !$isDraft)) {
             return back()->withInput()->with('error', $error);
         }
+        $validated = $this->applyServerAdvance($validated, $validated['liquidation_report_receiving_report_id'] ?? null);
 
         return DB::transaction(function () use ($request, $validated, $isDraft) {
+            $lockRrId = (int) ($validated['liquidation_report_receiving_report_id'] ?? 0);
+            if ($lockRrId > 0) {
+                DB::table('receiving_reports_table')->where('receiving_report_id', $lockRrId)->lockForUpdate()->first();
+                if ($this->hasBlocking($lockRrId)) {
+                    throw \Illuminate\Validation\ValidationException::withMessages([
+                        'liquidation_report_receiving_report_id' => 'A Liquidation Report already exists for the selected Receiving Report.',
+                    ]);
+                }
+            }
             $reviewerId = !$isDraft
                 ? ReviewerAssignment::resolve($request, WorkflowNotifier::ROLE_ACCOUNTING)
                 : null;
@@ -157,6 +167,11 @@ class LiquidationReportController extends Controller
                 if ($refError) {
                     throw \Illuminate\Validation\ValidationException::withMessages([
                         'items' => $refError,
+                    ]);
+                }
+                if ($moneyError = $this->assertLrMoneyMatchesRr($id, $validated['liquidation_report_receiving_report_id'] ?? null)) {
+                    throw \Illuminate\Validation\ValidationException::withMessages([
+                        'items' => $moneyError,
                     ]);
                 }
                 $orError = $this->assertHasSupportingReceipt($id, $validated['liquidation_report_receiving_report_id'] ?? null);
@@ -195,8 +210,9 @@ class LiquidationReportController extends Controller
         if ($error = $this->rrEligibilityError($rrId, $id, !$isDraft)) {
             return back()->withInput()->with('error', $error);
         }
+        $validated = $this->applyServerAdvance($validated, $rrId);
 
-        return DB::transaction(function () use ($request, $validated, $liq, $isDraft, $id) {
+        return DB::transaction(function () use ($request, $validated, $liq, $isDraft, $id, $rrId) {
             $reviewerId = !$isDraft
                 ? ReviewerAssignment::resolve($request, WorkflowNotifier::ROLE_ACCOUNTING)
                 : null;
@@ -224,6 +240,11 @@ class LiquidationReportController extends Controller
                 if ($refError) {
                     throw \Illuminate\Validation\ValidationException::withMessages([
                         'items' => $refError,
+                    ]);
+                }
+                if ($moneyError = $this->assertLrMoneyMatchesRr($id, $rrId)) {
+                    throw \Illuminate\Validation\ValidationException::withMessages([
+                        'items' => $moneyError,
                     ]);
                 }
                 $orError = $this->assertHasSupportingReceipt($id, $validated['liquidation_report_receiving_report_id'] ?? $liq->liquidation_report_receiving_report_id);
@@ -281,6 +302,10 @@ class LiquidationReportController extends Controller
 
             if ($refError = $this->assertExpenseLineRefs($id)) {
                 return back()->with('error', $refError);
+            }
+
+            if ($moneyError = $this->assertLrMoneyMatchesRr($id, $liq->liquidation_report_receiving_report_id)) {
+                return back()->with('error', $moneyError.' Open Edit to correct it.');
             }
 
             if ($orError = $this->assertHasSupportingReceipt($id, $liq->liquidation_report_receiving_report_id)) {
@@ -464,23 +489,22 @@ class LiquidationReportController extends Controller
         $status = $isDraft
             ? ($wasRevision ? 'Minor Revision' : 'Draft')
             : ($wasRevision ? 'Resubmitted' : 'Submitted');
-        $submittedDate = $validated['liquidation_report_date_submitted'] ?? ($isDraft ? null : $now->toDateString());
+        $submittedDate = $isDraft
+            ? ($existing?->liquidation_report_date_submitted ?? null)
+            : $now->toDateString();
         $activityEnd = $validated['liquidation_report_activity_end_date'] ?? null;
         $dateReleased = $validated['liquidation_report_date_released'] ?? null;
         // In preparation: do not start the 15-day clock from create date — only from activity end / release.
-        $deadline = !empty($validated['liquidation_report_submission_deadline'])
-            ? $validated['liquidation_report_submission_deadline']
+        // Deadline and days lapse are system-computed; a deadline set on return stays in place.
+        $deadline = $wasRevision && !empty($existing?->liquidation_report_submission_deadline)
+            ? (string) $existing->liquidation_report_submission_deadline
             : LiquidationDeadline::resolveDeadline(
                 $activityEnd,
                 $dateReleased,
                 null
             );
         $daysAsOf = $isDraft ? null : ($submittedDate ?: $now->toDateString());
-        $manualDaysLapse = array_key_exists('liquidation_report_days_lapse', $validated)
-            && $validated['liquidation_report_days_lapse'] !== null
-            && $validated['liquidation_report_days_lapse'] !== ''
-            ? (int) $validated['liquidation_report_days_lapse']
-            : null;
+        $manualDaysLapse = null;
 
         $row = [
             'liquidation_report_receiving_report_id' => $validated['liquidation_report_receiving_report_id'] ?? ($existing?->liquidation_report_receiving_report_id ?? null),
@@ -796,6 +820,108 @@ class LiquidationReportController extends Controller
 
     private function eligibleRrQuery()
     {
+        $liqCodes = ProcurementPaymentPath::liquidationCodes();
+
+        return $this->rrPrefillQuery()
+            ->whereIn('receiving_reports_table.receiving_report_status', ['Completed', 'Accepted'])
+            ->where(function ($q) use ($liqCodes) {
+                $q->whereIn('authority_to_purchase_table.authority_purchase_payment_path', $liqCodes)
+                    ->orWhereIn('request_check_table.request_check_funding_type', $liqCodes);
+            })
+            ->when(PettyCashWorkflowSync::rrSupportsPettyCash(), function ($q) {
+                $q->whereNull('receiving_reports_table.receiving_report_petty_cash_id');
+            })
+            ->where(function ($q) {
+                $q->whereNull('receiving_reports_table.receiving_report_is_archived')
+                    ->orWhere('receiving_reports_table.receiving_report_is_archived', 0);
+            })
+            ->whereNotExists(function ($q) {
+                $q->select(DB::raw(1))
+                    ->from('liquidation_reports_table')
+                    ->whereColumn(
+                        'liquidation_reports_table.liquidation_report_receiving_report_id',
+                        'receiving_reports_table.receiving_report_id'
+                    )
+                    ->where(function ($inner) {
+                        $inner->whereNull('liquidation_report_is_archived')->orWhere('liquidation_report_is_archived', 0);
+                    })
+                    ->whereIn('liquidation_report_status', self::ACTIVE_STATUSES);
+            })
+            ->when(BackOrders::supported(), function ($q) {
+                $q->whereNotExists(function ($sub) {
+                    $sub->select(DB::raw(1))
+                        ->from(BackOrders::TABLE)
+                        ->whereColumn(BackOrders::TABLE.'.back_order_root_receiving_report_id', 'receiving_reports_table.receiving_report_id')
+                        ->whereIn(BackOrders::TABLE.'.back_order_status', BackOrders::UNRESOLVED);
+                });
+            })
+            ->orderByDesc('receiving_reports_table.receiving_report_id')
+            ->limit(300);
+    }
+
+    /**
+     * Server-side Amount Advanced and RR-derived spend for one RR, built the same way as the form prefill.
+     *
+     * @return array{advance: ?float, spend: float}|null
+     */
+    private function rrMoneyExpectation($rrId): ?array
+    {
+        if (! $rrId) {
+            return null;
+        }
+        $rr = $this->rrPrefillQuery()->where('receiving_reports_table.receiving_report_id', (int) $rrId)->first();
+        if (! $rr) {
+            return null;
+        }
+        $prefill = $this->buildRrPrefill([$rr])[(string) $rr->receiving_report_id] ?? null;
+        if (! $prefill) {
+            return null;
+        }
+
+        return [
+            'advance' => is_numeric($prefill['amount']) ? round((float) $prefill['amount'], 2) : null,
+            'spend' => round(array_sum(array_map(fn ($r) => (float) ($r['actual_total'] ?? 0), $prefill['items'] ?? [])), 2),
+        ];
+    }
+
+    /**
+     * Amount Advanced comes from the RR / RFC check (or released Petty Cash), never from the form.
+     */
+    private function applyServerAdvance(array $validated, $rrId): array
+    {
+        $expected = $this->rrMoneyExpectation($rrId);
+        if ($expected && $expected['advance'] !== null) {
+            $validated['liquidation_report_amount_advance'] = $expected['advance'];
+        }
+
+        return $validated;
+    }
+
+    private function assertLrMoneyMatchesRr($liqId, $rrId): ?string
+    {
+        $expected = $this->rrMoneyExpectation($rrId);
+        if (! $expected) {
+            return null;
+        }
+        $liq = DB::table('liquidation_reports_table')->where('liquidation_report_id', (int) $liqId)->first();
+        if (! $liq) {
+            return null;
+        }
+
+        $advanced = round((float) ($liq->liquidation_report_summary_amt_advanced ?? $liq->liquidation_report_amount_advance ?? 0), 2);
+        if ($expected['advance'] !== null && abs($advanced - $expected['advance']) > 0.01) {
+            return 'Amount Advanced must be ₱'.number_format($expected['advance'], 2).', the released check / funds on the Receiving Report.';
+        }
+        $actual = round((float) ($liq->liquidation_report_summary_actual_expense ?? 0), 2);
+        if (abs($actual - $expected['spend']) > 0.01) {
+            return 'Total actual expenses (₱'.number_format($actual, 2).') must match the ₱'.number_format($expected['spend'], 2).' received on the Receiving Report.';
+        }
+
+        return null;
+    }
+
+    private function rrPrefillQuery()
+    {
         $query = DB::table('receiving_reports_table')
             ->leftJoin(
                 'request_check_table',
@@ -846,44 +972,7 @@ class LiquidationReportController extends Controller
         }
         PurchaserDocumentAccess::scopeOwned($query, 'rr', 'receiving_reports_table');
 
-        $liqCodes = ProcurementPaymentPath::liquidationCodes();
-
-        return $query
-            ->whereIn('receiving_reports_table.receiving_report_status', ['Completed', 'Accepted'])
-            ->where(function ($q) use ($liqCodes) {
-                $q->whereIn('authority_to_purchase_table.authority_purchase_payment_path', $liqCodes)
-                    ->orWhereIn('request_check_table.request_check_funding_type', $liqCodes);
-            })
-            ->when(PettyCashWorkflowSync::rrSupportsPettyCash(), function ($q) {
-                $q->whereNull('receiving_reports_table.receiving_report_petty_cash_id');
-            })
-            ->where(function ($q) {
-                $q->whereNull('receiving_reports_table.receiving_report_is_archived')
-                    ->orWhere('receiving_reports_table.receiving_report_is_archived', 0);
-            })
-            ->whereNotExists(function ($q) {
-                $q->select(DB::raw(1))
-                    ->from('liquidation_reports_table')
-                    ->whereColumn(
-                        'liquidation_reports_table.liquidation_report_receiving_report_id',
-                        'receiving_reports_table.receiving_report_id'
-                    )
-                    ->where(function ($inner) {
-                        $inner->whereNull('liquidation_report_is_archived')->orWhere('liquidation_report_is_archived', 0);
-                    })
-                    ->whereIn('liquidation_report_status', self::ACTIVE_STATUSES);
-            })
-            ->when(BackOrders::supported(), function ($q) {
-                $q->whereNotExists(function ($sub) {
-                    $sub->select(DB::raw(1))
-                        ->from(BackOrders::TABLE)
-                        ->whereColumn(BackOrders::TABLE.'.back_order_root_receiving_report_id', 'receiving_reports_table.receiving_report_id')
-                        ->whereIn(BackOrders::TABLE.'.back_order_status', BackOrders::UNRESOLVED);
-                });
-            })
-            ->select($select)
-            ->orderByDesc('receiving_reports_table.receiving_report_id')
-            ->limit(300);
+        return $query->select($select);
     }
 
     private function buildRrPrefill($eligibleRrs): array
@@ -995,7 +1084,9 @@ class LiquidationReportController extends Controller
                     }
                     unset($r);
                 }
-                if ($orAmount !== null) {
+                // With back orders, lineTotals already carry refunds and replacement costs; the OR only covers the first delivery.
+                $rrHasBackOrders = BackOrders::supported() && BackOrders::forRoot((int) $rr->receiving_report_id)->isNotEmpty();
+                if ($orAmount !== null && ! $rrHasBackOrders) {
                     if (count($rows) === 1) {
                         $rows[0]['actual_amount'] = $orAmount;
                         $rows[0]['actual_total'] = $orAmount;
@@ -1021,15 +1112,22 @@ class LiquidationReportController extends Controller
             }
 
             if ($changeFromOr !== null && $changeFromOr > 0) {
-                $shortfall = max($shortfall, $changeFromOr);
                 $notes[] = 'Change returned to cashier ₱'.number_format($changeFromOr, 2).' (check vs OR)';
             }
 
+            // Unused cash = advance minus what was actually received; this already includes OR change, refunds, and undelivered items.
+            $spend = round(array_sum(array_map(fn ($r) => (float) ($r['actual_total'] ?? 0), $rows)), 2);
+            if (is_numeric($amount)) {
+                $shortfall = max(0.0, round((float) $amount - $spend, 2));
+            } elseif ($changeFromOr !== null) {
+                $shortfall += $changeFromOr;
+            }
+
             $cashHint = '';
-            if ($changeFromOr !== null && $changeFromOr > 0 && $orAmount !== null && is_numeric($amount)) {
+            if ($shortfall > 0 && $changeFromOr !== null && $changeFromOr > 0 && abs($shortfall - $changeFromOr) < 0.01 && $orAmount !== null && is_numeric($amount)) {
                 $cashHint = 'Return unused cash ₱'.number_format($changeFromOr, 2).' (Check ₱'.number_format((float) $amount, 2).' vs OR ₱'.number_format($orAmount, 2).')';
             } elseif ($shortfall > 0) {
-                $cashHint = 'Return unused cash ₱'.number_format($shortfall, 2).' (undelivered or refunded items)';
+                $cashHint = 'Return unused cash ₱'.number_format($shortfall, 2).' (OR change, undelivered or refunded items)';
             }
 
             $orPath = trim((string) ($rr->receiving_report_or_attachment_path ?? ''));
@@ -1146,15 +1244,15 @@ class LiquidationReportController extends Controller
             return 'Only a completed Receiving Report can be used for a Liquidation Report.';
         }
 
-        $isPettyCashRr = ! empty($rr->receiving_report_petty_cash_id);
-        if (! $isPettyCashRr) {
-            $path = ProcurementPaymentPath::normalize(
-                $rr->authority_purchase_payment_path
-                    ?? ($rr->request_check_funding_type ?? null)
-            );
-            if (! ProcurementPaymentPath::requiresLiquidation($path)) {
-                return 'Liquidation Reports apply only to Cash Advance and Petty Cash workflows. Direct Payment and Cash Installment end after the Receiving Report.';
-            }
+        if (! empty($rr->receiving_report_petty_cash_id)) {
+            return 'Petty Cash Receiving Reports are liquidated by the Petty Cash Officer, not through a purchaser Liquidation Report.';
+        }
+        $path = ProcurementPaymentPath::normalize(
+            $rr->authority_purchase_payment_path
+                ?? ($rr->request_check_funding_type ?? null)
+        );
+        if (! ProcurementPaymentPath::requiresLiquidation($path)) {
+            return 'Liquidation Reports apply only to Cash Advance and Petty Cash workflows. Direct Payment and Cash Installment end after the Receiving Report.';
         }
 
         if ($required && ($open = BackOrders::unresolvedCounts([(int) $rrId])[(int) $rrId] ?? 0) > 0) {

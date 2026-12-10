@@ -5,8 +5,9 @@
 --}}
 @php
     $fieldClass = 'w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-slate-400 focus:ring-4 focus:ring-slate-100';
-    $deployRoomIds = collect($deployRooms ?? [])->pluck('room_id')->map(fn ($id) => (int) $id)->all();
     $roomOptions = $roomOptions ?? ($deployRooms ?? collect());
+    $roomOptionIds = collect($roomOptions)->pluck('room_id')->map(fn ($id) => (int) $id)->all();
+    $homeRoomId = fn ($id) => in_array((int) ($id ?? 0), $roomOptionIds, true) ? (int) $id : '';
 @endphp
 
 <div data-transfer-destination="{{ $prefix }}" class="space-y-5">
@@ -48,14 +49,14 @@
             id="{{ $prefix }}CustodianId"
             name="custodian_id"
             class="{{ $fieldClass }}"
-            onchange="inventoryTransferPersonChanged('{{ $prefix }}')"
+            onchange="inventoryTransferOwnerChanged('{{ $prefix }}')"
             disabled
         >
             <option value="">Select a person</option>
             @foreach (($transferPeople ?? collect()) as $person)
                 <option
                     value="{{ $person->custodian_id }}"
-                    data-room-id="{{ in_array((int) ($person->custodian_room_id ?? 0), $deployRoomIds, true) ? (int) $person->custodian_room_id : '' }}"
+                    data-room-id="{{ $homeRoomId($person->custodian_room_id ?? null) }}"
                     data-department-id="{{ $person->custodian_department_id ?? '' }}"
                 >{{ \App\Support\Custodians::optionLabel($person) }}{{ ! empty($person->custodian_department) ? ' · '.$person->custodian_department : '' }}</option>
             @endforeach
@@ -64,10 +65,19 @@
 
     <div id="{{ $prefix }}DepartmentField" class="hidden">
         <label for="{{ $prefix }}DepartmentId" class="mb-2 block text-sm font-medium text-slate-700">Department <span class="text-red-500">*</span></label>
-        <select id="{{ $prefix }}DepartmentId" name="department_id" class="{{ $fieldClass }}" disabled>
+        <select
+            id="{{ $prefix }}DepartmentId"
+            name="department_id"
+            class="{{ $fieldClass }}"
+            onchange="inventoryTransferOwnerChanged('{{ $prefix }}')"
+            disabled
+        >
             <option value="">Select a department</option>
             @foreach (($transferDepartments ?? collect()) as $department)
-                <option value="{{ $department->department_id }}">{{ $department->department_name }}</option>
+                <option
+                    value="{{ $department->department_id }}"
+                    data-room-id="{{ $homeRoomId($department->department_room_id ?? null) }}"
+                >{{ $department->department_name }}</option>
             @endforeach
         </select>
     </div>
@@ -100,6 +110,11 @@
                 <option value="{{ $room->room_id }}">{{ \App\Support\RoomCategories::isStorageType($room->room_type ?? null) ? 'Storage · '.$room->room_name : $room->room_name }}</option>
             @endforeach
         </select>
+        <input type="hidden" id="{{ $prefix }}RoomIdLocked" name="room_id" disabled>
+        <div id="{{ $prefix }}RoomHint" class="mt-1.5 hidden items-center justify-between gap-2 text-xs text-slate-500">
+            <span id="{{ $prefix }}RoomHintText"></span>
+            <button type="button" id="{{ $prefix }}RoomUnlock" class="shrink-0 font-semibold text-blue-700 hover:underline" onclick="inventoryTransferUnlockRoom('{{ $prefix }}')">Change room</button>
+        </div>
     </div>
 </div>
 

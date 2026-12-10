@@ -41,7 +41,7 @@
                         <th class="px-5 py-3 text-xs font-semibold uppercase tracking-wide text-gray-500">OR / Ref</th>
                         <th class="px-5 py-3 text-xs font-semibold uppercase tracking-wide text-gray-500">RR / RIS</th>
                         <th class="px-5 py-3 text-xs font-semibold uppercase tracking-wide text-gray-500">Supplier</th>
-                        <th class="px-5 py-3 text-xs font-semibold uppercase tracking-wide text-gray-500">Date</th>
+                        <th class="px-5 py-3 text-xs font-semibold uppercase tracking-wide text-gray-500">Verified</th>
                         <th class="px-5 py-3 text-right text-xs font-semibold uppercase tracking-wide text-gray-500">Official Receipt</th>
                     </tr>
                 </thead>
@@ -109,7 +109,7 @@
                     'roSearch' => $rowSearch,
                     'fields' => [
                         ['label' => 'Supplier', 'value' => $row->supplier_name ?: '—'],
-                        ['label' => 'Date', 'value' => $row->received_at ? \Carbon\Carbon::parse($row->received_at)->format('M d, Y') : '—'],
+                        ['label' => 'Verified', 'value' => $row->received_at ? \Carbon\Carbon::parse($row->received_at)->format('M d, Y') : '—'],
                     ],
                 ])
             @empty

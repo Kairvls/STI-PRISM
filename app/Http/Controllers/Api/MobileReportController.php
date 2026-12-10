@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Support\BorrowReportConflicts;
 use App\Support\ComputerSetQrCodes;
 use App\Support\ComputerSets;
 use App\Support\Custodians;
@@ -1148,6 +1149,16 @@ class MobileReportController extends Controller
                     ], 422);
                 }
             }
+
+            $onLoanIds = BorrowReportConflicts::onLoanEquipmentIds($equipmentIds->all());
+            if ($onLoanIds !== []) {
+                $name = $validEquipment->get($onLoanIds[0])->equipment_name ?? 'This equipment';
+
+                return response()->json([
+                    'success' => false,
+                    'message' => $name.' is currently on loan. Damage will be recorded when it is returned.',
+                ], 422);
+            }
         }
 
         $rawManualRooms = $request->input('manual_equipment_rooms', []);
@@ -1357,6 +1368,22 @@ class MobileReportController extends Controller
         }
 
         ReportItems::createForReport((int) $reportId, $itemPayloads);
+
+        if (collect($newEquipmentIds)->isNotEmpty()) {
+            try {
+                app(\App\Services\BorrowingSubmissionService::class)->releaseSlipsForReportedEquipment(
+                    collect($newEquipmentIds)->all(),
+                    (int) $reportId,
+                    null,
+                    $request->ip()
+                );
+            } catch (\Throwable $e) {
+                Log::warning('Could not release borrow slips for reported equipment', [
+                    'report_id' => $reportId,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+        }
 
         $report = DB::table('reports_table')
             ->where('report_id', $reportId)

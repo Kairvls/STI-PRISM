@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Support\BorrowReportConflicts;
 use App\Support\IssueChecks;
 use App\Support\ReportGrouping;
 use App\Support\ReportItems;
@@ -240,6 +241,14 @@ class ReportSubmissionService
                     );
                 }
             }
+
+            $onLoanIds = BorrowReportConflicts::onLoanEquipmentIds($equipmentIds->all());
+            if ($onLoanIds !== []) {
+                $name = $validEquipment->get($onLoanIds[0])->equipment_name ?? ('#'.$onLoanIds[0]);
+                $message = $name.' is currently on loan. Damage will be recorded when it is returned.';
+
+                return $this->fail($message, ['report_equipment_id' => $message]);
+            }
         }
 
         $equipmentRoomIds = $validEquipment->map(fn ($equipment) => (int) $equipment->equipment_room_id)->all();
@@ -434,6 +443,19 @@ class ReportSubmissionService
         }
 
         ReportItems::createForReport($reportId, $itemPayloads);
+
+        if ($newEquipmentIds->isNotEmpty()) {
+            try {
+                app(BorrowingSubmissionService::class)->releaseSlipsForReportedEquipment(
+                    $newEquipmentIds->all(),
+                    $reportId,
+                    $loggedByUserId,
+                    $request->ip()
+                );
+            } catch (\Throwable $e) {
+                report($e);
+            }
+        }
 
         try {
             $reportModel = \App\Models\Report::find($reportId);

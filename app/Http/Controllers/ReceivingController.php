@@ -122,6 +122,12 @@ class ReceivingController extends Controller
         return view($views[$section], $this->withQueryError($data));
     }
 
+    private const RR_STATUS_DROPDOWN = [
+        'second_count' => ['Pending', 'Submitted', 'Resubmitted', 'Under Review'],
+        'partial' => ['Incomplete'],
+        'completed' => ['Completed'],
+    ];
+
     public function reports(Request $request)
     {
         $hasExplicitStatus = $request->query->has('status') && trim((string) $request->query('status', '')) !== '';
@@ -133,10 +139,19 @@ class ReceivingController extends Controller
         } else {
             $focusKey = '';
         }
+        $rrStatusFilter = (string) $request->query('rr_status', '');
+        if (! isset(self::RR_STATUS_DROPDOWN[$rrStatusFilter])) {
+            $rrStatusFilter = '';
+        }
+        $paymentFilter = ProcurementPaymentPath::normalize(is_string($request->query('payment')) ? $request->query('payment') : null);
+        $paymentOptions = ProcurementPaymentPath::labels(true);
         $empty = $this->emptyRrPager($request);
 
         if (!Schema::hasTable('receiving_reports_table')) {
             return view('receiving-officer.receiving-reports.index', [
+                'rrStatusFilter' => $rrStatusFilter,
+                'paymentFilter' => $paymentFilter,
+                'paymentOptions' => $paymentOptions,
                 'reports' => $empty,
                 'items' => collect(),
                 'filter' => 'all',
@@ -169,6 +184,10 @@ class ReceivingController extends Controller
         } else {
             $this->applyRrStatusFilter($query, $filter);
             $this->applyRrDateFilter($query, $request);
+            if ($filter === 'all' && isset(self::RR_STATUS_DROPDOWN[$rrStatusFilter])) {
+                $query->whereIn('receiving_reports_table.receiving_report_status', self::RR_STATUS_DROPDOWN[$rrStatusFilter]);
+            }
+            $this->applyRrPaymentFilter($query, $paymentFilter);
         }
         if ($recordRrId === 0) {
             $this->applyRrSearch($query, $request);
@@ -288,6 +307,9 @@ class ReceivingController extends Controller
             'filter',
             'counts',
             'dateFilter',
+            'rrStatusFilter',
+            'paymentFilter',
+            'paymentOptions',
             'savedSignatures',
             'attentionFocus'
         ));
@@ -370,6 +392,33 @@ class ReceivingController extends Controller
         ReceivingAttentionSummary::scopeReviewer($query);
 
         return $query;
+    }
+
+    private function applyRrPaymentFilter($query, ?string $paymentFilter): void
+    {
+        if ($paymentFilter === null || ! Schema::hasTable('request_check_table')) {
+            return;
+        }
+
+        $values = ProcurementPaymentPath::storedValuesForFilter($paymentFilter);
+        $hasAtp = Schema::hasTable('authority_to_purchase_table')
+            && Schema::hasColumn('authority_to_purchase_table', 'authority_purchase_payment_path');
+        $hasPettyCash = Schema::hasColumn('receiving_reports_table', 'receiving_report_petty_cash_id');
+
+        $query->where(function ($q) use ($values, $hasAtp, $hasPettyCash, $paymentFilter) {
+            if ($hasAtp) {
+                $q->whereIn('authority_to_purchase_table.authority_purchase_payment_path', $values)
+                    ->orWhere(function ($fallback) use ($values) {
+                        $fallback->whereNull('authority_to_purchase_table.authority_purchase_payment_path')
+                            ->whereIn('request_check_table.request_check_funding_type', $values);
+                    });
+            } else {
+                $q->whereIn('request_check_table.request_check_funding_type', $values);
+            }
+            if ($hasPettyCash && $paymentFilter === ProcurementPaymentPath::CASH_ADVANCE) {
+                $q->orWhereNotNull('receiving_reports_table.receiving_report_petty_cash_id');
+            }
+        });
     }
 
     private function applyRrActiveScope($query): void
@@ -813,7 +862,7 @@ class ReceivingController extends Controller
                 }
                 if (
                     Schema::hasColumn('receiving_reports_table', 'receiving_report_assigned_reviewer_id')
-                    && ! \App\Support\ReviewerAssignment::canAct(
+                    && ! \App\Support\ReviewerAssignment::isAssignedToCurrentUser(
                         isset($rr->receiving_report_assigned_reviewer_id) ? (int) $rr->receiving_report_assigned_reviewer_id : null
                     )
                 ) {
@@ -920,25 +969,33 @@ class ReceivingController extends Controller
                     );
                 } else {
                     \App\Support\ProcurementCompletion::syncFromRr($rr);
-                    $rrPath = null;
-                    if (! empty($rr->receiving_report_atp_id) && Schema::hasTable('authority_to_purchase_table')) {
-                        $rrPath = DB::table('authority_to_purchase_table')
-                            ->where('authority_purchase_id', $rr->receiving_report_atp_id)
-                            ->value('authority_purchase_payment_path');
+                    $isPettyCashRr = ! empty($rr->receiving_report_petty_cash_id);
+                    if ($isPettyCashRr) {
+                        \App\Support\PettyCashWorkflowSync::syncFromRr((int) $rr->receiving_report_id, (int) $rr->receiving_report_petty_cash_id);
+                    } else {
+                        $rrPath = null;
+                        if (! empty($rr->receiving_report_atp_id) && Schema::hasTable('authority_to_purchase_table')) {
+                            $rrPath = DB::table('authority_to_purchase_table')
+                                ->where('authority_purchase_id', $rr->receiving_report_atp_id)
+                                ->value('authority_purchase_payment_path');
+                        }
+                        if (! $rrPath && ! empty($rr->receiving_report_request_check_id) && Schema::hasTable('request_check_table')) {
+                            $rrPath = DB::table('request_check_table')
+                                ->where('request_check_id', $rr->receiving_report_request_check_id)
+                                ->value('request_check_funding_type');
+                        }
+                        $needsLiq = \App\Support\ProcurementPaymentPath::requiresLiquidation(\App\Support\ProcurementPaymentPath::normalize($rrPath));
                     }
-                    if (! $rrPath && ! empty($rr->receiving_report_request_check_id) && Schema::hasTable('request_check_table')) {
-                        $rrPath = DB::table('request_check_table')
-                            ->where('request_check_id', $rr->receiving_report_request_check_id)
-                            ->value('request_check_funding_type');
-                    }
-                    $needsLiq = \App\Support\ProcurementPaymentPath::requiresLiquidation(\App\Support\ProcurementPaymentPath::normalize($rrPath));
                     $this->notifyPurchaserRr(
                         $rr,
                         'Receiving completed',
-                        $needsLiq
-                            ? 'All items were delivered. You may create a Liquidation Report.'
-                            : 'All items were delivered and verified.',
-                        'rr_completed'
+                        $isPettyCashRr
+                            ? 'All items were delivered and verified. Petty Cash Officer will handle liquidation.'
+                            : ($needsLiq
+                                ? 'All items were delivered. You may create a Liquidation Report.'
+                                : 'All items were delivered and verified.'),
+                        'rr_completed',
+                        $needsLiq ? '/purchaser/liquidation-reports?selected_rr='.(int) $rr->receiving_report_id : '/purchaser/receiving-reports'
                     );
                 }
 
@@ -2189,6 +2246,9 @@ class ReceivingController extends Controller
         }
         $submittedSerials = [];
 
+        $formPostedRows = $items->contains(fn ($it) => !($hasVerified && !empty($it->receiving_report_item_verified))
+            && array_key_exists((int) $it->receiving_report_item_id, $received));
+
         $updates = [];
         foreach ($items->values() as $index => $item) {
             if ($hasVerified && !empty($item->receiving_report_item_verified)) {
@@ -2196,6 +2256,9 @@ class ReceivingController extends Controller
             }
             $itemId = (int) $item->receiving_report_item_id;
             $line = 'Item '.($index + 1);
+            if ($formPostedRows && !array_key_exists($itemId, $received)) {
+                return $line.' ('.trim((string) ($item->receiving_report_item_article ?? '')).') was added after this page was opened. Reload and count it before confirming.';
+            }
             $ordered = $item->receiving_report_item_ordered_qty !== null ? (int) $item->receiving_report_item_ordered_qty : null;
             $limit = $parentQty->get((int) ($item->receiving_report_item_back_order_id ?? 0)) ?? $ordered;
 
@@ -2316,6 +2379,7 @@ class ReceivingController extends Controller
                 ->where('rri.receiving_report_id', '!=', $rrId)
                 ->whereNotNull('rri.receiving_report_item_serial_number')
                 ->where('rri.receiving_report_item_serial_number', '!=', '')
+                ->whereNotIn('rr.receiving_report_status', ['Rejected', 'Voided', 'Cancelled', 'Returned'])
                 ->when(
                     Schema::hasColumn('receiving_reports_table', 'receiving_report_is_archived'),
                     fn ($q) => $q->where(fn ($w) => $w->whereNull('rr.receiving_report_is_archived')->orWhere('rr.receiving_report_is_archived', 0))

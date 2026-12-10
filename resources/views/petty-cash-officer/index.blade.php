@@ -41,6 +41,7 @@
             'liq_id' => $r->liq_id ?? null,
             'liq_form_number' => (string) ($r->liq_form_number ?? ''),
             'liq_status' => (string) ($r->liq_status ?? ''),
+            'liq_with_accounting' => (bool) ($r->liq_with_accounting ?? false),
             'items' => $r->items->map(fn ($it) => [
                 'item_id' => (int) ($it->item_id ?? 0),
                 'item_description' => (string) $it->item_description,
@@ -230,7 +231,7 @@
                         <th class="px-2.5 py-3">Type</th>
                         <th class="px-2.5 py-3">Item</th>
                         <th class="px-2.5 py-3">Post-Release</th>
-                        <th class="px-2.5 py-3">Date</th>
+                        <th class="px-2.5 py-3">Expense Date</th>
                         <th class="px-2.5 py-3">Status</th>
                         <th class="py-3 pl-2.5 pr-4 text-center">Actions</th>
                     </tr>
@@ -619,16 +620,20 @@
                     </div>
 
                     <div class="flex flex-wrap items-center justify-end gap-2 pt-2">
-                        <form :action="baseUrl + '/' + active.pc_id + '/return-liquidation'" method="POST" @submit="if(!verifyNotes.trim()){ $event.preventDefault(); alert('Please enter a reason before returning this liquidation.'); }">
+                        <span x-show="active.liq_with_accounting" class="mr-auto inline-flex items-center gap-1.5 rounded-lg bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-[#0025cc]">
+                            <i data-lucide="clock" class="h-3.5 w-3.5"></i>
+                            With Accounting — available after Accounting finishes the review
+                        </span>
+                        <form :action="baseUrl + '/' + active.pc_id + '/return-liquidation'" method="POST" @submit="if(active.liq_with_accounting){ $event.preventDefault(); return; } if(!verifyNotes.trim()){ $event.preventDefault(); alert('Please enter a reason before returning this liquidation.'); }">
                             @csrf
                             <input type="hidden" name="verification_notes" :value="verifyNotes">
-                            <button type="submit" class="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-semibold text-amber-800 hover:bg-amber-100">Return for Revision</button>
+                            <button type="submit" :disabled="active.liq_with_accounting" :title="active.liq_with_accounting ? 'With Accounting' : ''" class="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-semibold text-amber-800 hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-amber-50">Return for Revision</button>
                         </form>
-                        <form :action="baseUrl + '/' + active.pc_id + '/verify-liquidation'" method="POST">
+                        <form :action="baseUrl + '/' + active.pc_id + '/verify-liquidation'" method="POST" @submit="if(active.liq_with_accounting){ $event.preventDefault(); }">
                             @csrf
                             <input type="hidden" name="verification_notes" :value="verifyNotes">
                             <input type="hidden" name="verifier_signature" :value="defaultSignature">
-                            <button type="submit" class="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700">
+                            <button type="submit" :disabled="active.liq_with_accounting" :title="active.liq_with_accounting ? 'With Accounting' : ''" class="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-emerald-600">
                                 Verify &amp; Mark Completed
                             </button>
                         </form>
