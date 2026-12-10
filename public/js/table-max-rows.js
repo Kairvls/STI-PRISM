@@ -4,6 +4,12 @@
  * Skips printable paper forms (RIS, ATP, RFC, RR, LR) and restores all rows on print.
  */
 (function () {
+    // Turbo re-runs body scripts on every visit; keep one instance (and one state map) per session.
+    if (window.__paayoTableRows) {
+        window.__paayoTableRows.rescan();
+        return;
+    }
+
     const PER_PAGE = 8;
 
     const EXCLUDED_SELECTOR = [
@@ -29,13 +35,44 @@
     ].join(', ');
 
     const stateMap = new WeakMap();
+    const SERVER_PAGER = 'nav[aria-label="Pagination Navigation"], [data-page-carousel], .receiving-pager';
+
+    // Server-paginated tables already have their own pager next to them.
+    function hasServerPagination(table) {
+        let node = table.parentElement;
+        for (let depth = 0; node && depth < 4; depth++, node = node.parentElement) {
+            // Past this point a pager may belong to another table.
+            const tables = node.querySelectorAll('table');
+            for (let i = 0; i < tables.length; i++) {
+                if (tables[i] !== table && !table.contains(tables[i]) && !tables[i].contains(table)) return false;
+            }
+            const navs = node.querySelectorAll(SERVER_PAGER);
+            for (let i = 0; i < navs.length; i++) {
+                if (!table.contains(navs[i])) return true;
+            }
+        }
+        return false;
+    }
 
     function isTableExcluded(table) {
         if (!table || table.nodeName !== 'TABLE') return true;
         if (table.matches(EXCLUDED_SELECTOR) || table.closest(EXCLUDED_SELECTOR)) return true;
         if (table.querySelector('tbody td[rowspan]')) return true;
         if (!table.tBodies || table.tBodies.length === 0) return true;
+        if (hasServerPagination(table)) return true;
         return false;
+    }
+
+    function releaseTable(table) {
+        const st = stateMap.get(table);
+        if (st && st.bar && st.bar.parentNode) st.bar.parentNode.removeChild(st.bar);
+        stateMap.delete(table);
+        const anchor = getAnchorParent(table);
+        const next = anchor && anchor.nextElementSibling;
+        if (next && next.classList.contains('paayo-pg-bar')) next.remove();
+        table.querySelectorAll('tr.paayo-pg-hidden').forEach(function (tr) {
+            tr.classList.remove('paayo-pg-hidden');
+        });
     }
 
     function getEligibleRows(table) {
@@ -93,7 +130,12 @@
     }
 
     function renderTable(table) {
-        if (isTableExcluded(table)) return;
+        if (isTableExcluded(table)) {
+            const anchor = table.nodeName === 'TABLE' ? getAnchorParent(table) : null;
+            const next = anchor && anchor.nextElementSibling;
+            if (stateMap.has(table) || (next && next.classList.contains('paayo-pg-bar'))) releaseTable(table);
+            return;
+        }
 
         const rows = getEligibleRows(table);
         let st = stateMap.get(table);
@@ -140,14 +182,25 @@
             }
         }
 
-        if (!st.bar) {
-            const bar = document.createElement('div');
-            bar.className = 'paayo-pg-bar';
-            const anchor = getAnchorParent(table);
-            if (anchor && anchor.parentNode) {
+        const anchor = getAnchorParent(table);
+        if (st.bar && (!st.bar.isConnected || !anchor || st.bar.previousElementSibling !== anchor)) {
+            st.bar.remove();
+            st.bar = null;
+        }
+        if (!st.bar && anchor && anchor.parentNode) {
+            let bar = anchor.nextElementSibling;
+            if (!bar || !bar.classList.contains('paayo-pg-bar')) {
+                bar = document.createElement('div');
+                bar.className = 'paayo-pg-bar';
                 anchor.parentNode.insertBefore(bar, anchor.nextSibling);
-                st.bar = bar;
             }
+            st.bar = bar;
+        }
+        let extra = st.bar ? st.bar.nextElementSibling : null;
+        while (extra && extra.classList.contains('paayo-pg-bar')) {
+            const following = extra.nextElementSibling;
+            extra.remove();
+            extra = following;
         }
 
         if (!st.bar) return;
@@ -220,6 +273,7 @@
         }
     }
     window.paayoRefreshTablePagination = scanAllTables;
+    window.__paayoTableRows = { rescan: function () { scheduleScan(20); } };
 
     let timer = null;
     function scheduleScan(delay) {
@@ -241,6 +295,7 @@
     }
 
     window.addEventListener('load', function () { scheduleScan(50); });
+    document.addEventListener('turbo:load', function () { scheduleScan(20); });
 
     const observer = new MutationObserver(function (mutations) {
         for (let i = 0; i < mutations.length; i++) {
@@ -264,10 +319,9 @@
         }
     });
 
-    if (document.body) {
-        observer.observe(document.body, {
-            childList: true,
-            subtree: true,
-        });
-    }
+    // Observe the root, not <body>: Turbo swaps the body element on every visit.
+    observer.observe(document.documentElement, {
+        childList: true,
+        subtree: true,
+    });
 })();

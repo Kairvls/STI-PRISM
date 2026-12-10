@@ -218,11 +218,30 @@
                                                     <i data-lucide="chevron-right" class="h-4 w-4"></i>
                                                 </span>
                                                 <div class="min-w-0 flex-1">
-                                                    <p class="truncate text-sm font-semibold text-slate-900">
-                                                        <span x-text="group.rr_number"></span>
-                                                        <span class="ml-1.5 text-xs font-normal text-slate-400" x-text="group.lines.length + (group.lines.length === 1 ? ' item' : ' items')"></span>
+                                                    <p class="flex flex-wrap items-center gap-1.5 text-sm font-semibold text-slate-900">
+                                                        <span class="truncate" x-text="group.rr_number"></span>
+                                                        <span
+                                                            class="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold ring-1"
+                                                            :class="group.rr_delivery_status === 'partial'
+                                                                ? 'bg-amber-50 text-amber-800 ring-amber-200/80'
+                                                                : 'bg-emerald-50 text-emerald-700 ring-emerald-200/80'"
+                                                            x-text="group.rr_delivery_label || 'Completed'"
+                                                        ></span>
+                                                        <span
+                                                            class="text-xs font-normal text-slate-400"
+                                                            x-text="group.lines.length === 1
+                                                                ? (group.totalUnits + (group.totalUnits === 1 ? ' pc' : ' pcs'))
+                                                                : (group.lines.length + ' lines · ' + group.totalUnits + ' pcs')"
+                                                        ></span>
                                                     </p>
                                                     <p class="mt-0.5 truncate text-xs text-slate-500" x-text="[rrGroupMeta(group), rrGroupPaperwork(group)].filter(Boolean).join(' · ')"></p>
+                                                    <p
+                                                        x-show="group.rr_delivery_note"
+                                                        x-cloak
+                                                        class="mt-0.5 text-[11px] font-medium"
+                                                        :class="group.rr_delivery_status === 'completed_from_bo' ? 'text-sky-700' : 'text-amber-700'"
+                                                        x-text="group.rr_delivery_note"
+                                                    ></p>
                                                 </div>
                                                 <div class="flex shrink-0 items-center gap-1.5">
                                                     <span
@@ -351,11 +370,30 @@
                                                                     <i data-lucide="chevron-right" class="h-4 w-4"></i>
                                                                 </span>
                                                                 <div class="min-w-0 flex-1">
-                                                                    <p class="truncate text-sm font-semibold text-slate-700">
-                                                                        <span x-text="group.rr_number"></span>
-                                                                        <span class="ml-1.5 text-xs font-normal text-slate-400" x-text="group.lines.length + (group.lines.length === 1 ? ' item' : ' items')"></span>
+                                                                    <p class="flex flex-wrap items-center gap-1.5 text-sm font-semibold text-slate-700">
+                                                                        <span class="truncate" x-text="group.rr_number"></span>
+                                                                        <span
+                                                                            class="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold ring-1"
+                                                                            :class="group.rr_delivery_status === 'partial'
+                                                                                ? 'bg-amber-50 text-amber-800 ring-amber-200/80'
+                                                                                : 'bg-emerald-50 text-emerald-700 ring-emerald-200/80'"
+                                                                            x-text="group.rr_delivery_label || 'Completed'"
+                                                                        ></span>
+                                                                        <span
+                                                                            class="text-xs font-normal text-slate-400"
+                                                                            x-text="group.lines.length === 1
+                                                                                ? (group.totalUnits + (group.totalUnits === 1 ? ' pc' : ' pcs'))
+                                                                                : (group.lines.length + ' lines · ' + group.totalUnits + ' pcs')"
+                                                                        ></span>
                                                                     </p>
                                                                     <p class="mt-0.5 truncate text-xs text-slate-500" x-text="[rrGroupMeta(group), rrGroupPaperwork(group)].filter(Boolean).join(' · ')"></p>
+                                                                    <p
+                                                                        x-show="group.rr_delivery_note"
+                                                                        x-cloak
+                                                                        class="mt-0.5 text-[11px] font-medium"
+                                                                        :class="group.rr_delivery_status === 'completed_from_bo' ? 'text-sky-700' : 'text-amber-700'"
+                                                                        x-text="group.rr_delivery_note"
+                                                                    ></p>
                                                                 </div>
                                                                 <div class="flex shrink-0 items-center gap-1.5">
                                                                     <span
@@ -974,10 +1012,11 @@
                                         :disabled="!manualIntake()"
                                         class="{{ $eqField }}"
                                     >
-                                        <option value="Good">Good</option>
+                                        <option value="Good">Operational</option>
                                         <option value="Under Maintenance">Under Maintenance</option>
-                                        <option value="Defective">Defective</option>
+                                        <option value="Critical">Critical</option>
                                         <option value="Damaged">Damaged</option>
+                                        <option value="Condemned">Condemned</option>
                                     </select>
                                 </div>
                             </div>
@@ -1619,10 +1658,11 @@
                                         x-model="row.condition"
                                         class="h-8 rounded-lg border-0 bg-white py-0 pl-2.5 pr-8 text-xs font-medium text-slate-700 ring-1 ring-slate-200/80 focus:ring-2 focus:ring-[#0025cc]/30"
                                     >
-                                        <option value="Good">Good</option>
+                                        <option value="Good">Operational</option>
                                         <option value="Under Maintenance">Under Maintenance</option>
-                                        <option value="Defective">Defective</option>
+                                        <option value="Critical">Critical</option>
                                         <option value="Damaged">Damaged</option>
+                                        <option value="Condemned">Condemned</option>
                                     </select>
                                     <button
                                         type="button"
@@ -2370,10 +2410,11 @@
                                             :disabled="!manualIntake()"
                                             class="h-8 w-full min-w-0 rounded-lg border border-slate-200 px-2 text-xs"
                                         >
-                                            <option value="Good">Good</option>
+                                            <option value="Good">Operational</option>
                                             <option value="Under Maintenance">Under Maintenance</option>
-                                            <option value="Defective">Defective</option>
+                                            <option value="Critical">Critical</option>
                                             <option value="Damaged">Damaged</option>
+                                            <option value="Condemned">Condemned</option>
                                         </select>
                                     </td>
                                     <td x-show="showUnitOverrides" x-cloak class="px-2 py-2">
@@ -3131,12 +3172,16 @@
                             byKey[key] = {
                                 key,
                                 rr_number: line.rr_number || 'RR',
+                                rr_delivery_status: line.rr_delivery_status || 'completed',
+                                rr_delivery_label: line.rr_delivery_label || 'Completed',
+                                rr_delivery_note: line.rr_delivery_note || '',
                                 po_number: line.po_number || null,
                                 supplier_name: line.supplier_name || null,
                                 atp_number: line.atp_number || null,
                                 rr_date: line.rr_date || null,
                                 invoice_no: line.invoice_no || null,
                                 dr_no: line.dr_no || null,
+                                totalUnits: 0,
                                 remaining: 0,
                                 backorder: 0,
                                 ready: 0,
@@ -3147,8 +3192,14 @@
                         const group = byKey[key];
                         group.po_number = group.po_number || line.po_number || null;
                         group.supplier_name = group.supplier_name || line.supplier_name || null;
+                        group.totalUnits += Number(line.quantity) || 0;
                         group.remaining += Number(line.remaining_qty) || 0;
                         group.backorder += Number(line.backorder_qty) || 0;
+                        if (group.backorder > 0 && group.rr_delivery_status !== 'partial') {
+                            group.rr_delivery_status = 'partial';
+                            group.rr_delivery_label = 'Partial Receive';
+                            group.rr_delivery_note = group.rr_delivery_note || (group.backorder + ' unit(s) on back order');
+                        }
                         if (line.is_selectable) group.ready += 1;
                         group.lines.push(line);
                     });

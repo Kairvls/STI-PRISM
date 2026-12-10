@@ -845,6 +845,7 @@ Route::middleware(['auth', 'admin'])
         Route::post('/borrowing/deny', [MaintenanceController::class, 'denyOnlineBorrowing'])->name('borrowing.deny');
         Route::post('/borrowing/external-borrowers', [MaintenanceController::class, 'storeExternalBorrower'])->name('borrowing.external-borrowers.store');
         Route::post('/borrowing/return', [MaintenanceController::class, 'returnEquipment'])->name('borrowing.return');
+        Route::post('/borrowing/reject-queued', [MaintenanceController::class, 'rejectQueuedReservations'])->name('borrowing.reject-queued');
         Route::post('/borrowing/{record}/settle-fee', [MaintenanceController::class, 'settleBorrowingFee'])->whereNumber('record')->name('borrowing.settle-fee');
         Route::post('/borrowing/block', [MaintenanceController::class, 'blockBorrower'])->name('borrowing.block');
         Route::post('/borrowing/unblock/{id}', [MaintenanceController::class, 'unblockBorrower'])->whereNumber('id')->name('borrowing.unblock');
@@ -1916,6 +1917,11 @@ Route::get('/maintenance/equipment/qr-tools', function (\Illuminate\Http\Request
 
     return redirect('/maintenance/dashboard')->with('status', 'QR Tools is now handled by the Administrator.');
 });
+
+Route::get(
+    '/equipment/qr/{code}',
+    [QRController::class, 'showByQrCode']
+)->name('equipment.qr.history');
 
 Route::post(
     '/maintenance/equipment/qr/scan',

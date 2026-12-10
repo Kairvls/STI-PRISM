@@ -7,6 +7,13 @@
 (function () {
     'use strict';
 
+    if (window.__paayoCollapsibleSigPanels) {
+        if (typeof window.__paayoCollapsibleSigPanels.scan === 'function') {
+            window.__paayoCollapsibleSigPanels.scan(document);
+        }
+        return;
+    }
+
     function isDataImage(val) {
         return typeof val === 'string' && val.trim().indexOf('data:image/') === 0;
     }
@@ -280,11 +287,14 @@
         });
     }
 
+    window.__paayoCollapsibleSigPanels = { scan: scanPanels };
+
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', function () { scanPanels(document); });
     } else {
         scanPanels(document);
     }
+    document.addEventListener('turbo:load', function () { scanPanels(document); });
 
     // Watch for dynamically injected AJAX modals (e.g. Approve Directly, President Approve, etc.)
     if (window.MutationObserver) {

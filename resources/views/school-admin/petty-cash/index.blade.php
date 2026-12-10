@@ -181,7 +181,8 @@
                     </button>
                 </div>
 
-                <div class="flex-1 overflow-y-auto px-6 py-5 space-y-4 text-xs" x-if="active">
+                <template x-if="active">
+                <div class="flex-1 overflow-y-auto px-6 py-5 space-y-4 text-xs">
                     <div class="grid grid-cols-2 gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 sm:grid-cols-3">
                         <div>
                             <p class="text-[10px] font-semibold uppercase text-slate-400">Requested By</p>
@@ -281,6 +282,7 @@
                         </div>
                     </template>
                 </div>
+                </template>
 
                 <div class="flex justify-end border-t border-slate-100 px-6 py-3.5">
                     <button type="button" @click="modalOpen = false" class="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">Close</button>

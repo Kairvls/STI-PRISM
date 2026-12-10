@@ -669,7 +669,8 @@ class CanvassReviewController extends Controller
         if (! in_array($urgency, ['Urgent', 'Non-Urgent'], true)) {
             $urgency = '';
         }
-        $approvalType = $isPresidentPortal ? '' : trim((string) $request->query('approval_type', ''));
+        $isPresident = $this->isPresidentPortal($request);
+        $approvalType = $isPresident ? '' : trim((string) $request->query('approval_type', ''));
         if (! in_array($approvalType, ['direct', 'president'], true)) {
             $approvalType = '';
         }
@@ -690,8 +691,6 @@ class CanvassReviewController extends Controller
         if (! preg_match('/^\d{4}-\d{2}-\d{2}$/', $submitted)) {
             $submitted = '';
         }
-
-        $isPresident = $this->isPresidentPortal($request);
 
         $query = DB::table('canvass_table as c')
             ->leftJoin('users_table as owner', 'owner.user_id', '=', 'c.canvass_owner_user_id')
@@ -983,11 +982,24 @@ class CanvassReviewController extends Controller
             $offer = $offersById->get($offerId);
             $pack = max(0.01, (float) ($offer->offer_units_per_pack ?? 1));
             $unitPrice = max(0.0, (float) ($offer->offer_unit_price ?? 0));
-            $covered = round($offerUnits * $pack, 2);
+            $direction = \App\Support\UomPack::direction(
+                $item->canvass_item_unit ?? null,
+                $offer->offer_unit ?? null
+            );
+            if ($direction === 'req_to_pack') {
+                $covered = round($offerUnits * $pack, 2);
+                $stepPack = $pack;
+            } elseif ($direction === 'pack_to_base') {
+                $covered = round($offerUnits / $pack, 4);
+                $stepPack = 1.0;
+            } else {
+                $covered = round((float) $offerUnits, 2);
+                $stepPack = 1.0;
+            }
             $amount = round($offerUnits * $unitPrice, 2);
 
             $allocatedRequestedUnits += $covered;
-            $minCheckedPack = $minCheckedPack === null ? $pack : min($minCheckedPack, $pack);
+            $minCheckedPack = $minCheckedPack === null ? $stepPack : min($minCheckedPack, $stepPack);
             $cleanAllocs[] = [
                 'canvass_item_id' => $itemId,
                 'canvass_offer_id' => $offerId,
@@ -1329,11 +1341,24 @@ class CanvassReviewController extends Controller
                 $offer = $offersById->get($offerId);
                 $pack = max(0.01, (float) ($offer->offer_units_per_pack ?? 1));
                 $unitPrice = max(0.0, (float) ($offer->offer_unit_price ?? 0));
-                $covered = round($offerUnits * $pack, 2);
+                $direction = \App\Support\UomPack::direction(
+                    $item->canvass_item_unit ?? null,
+                    $offer->offer_unit ?? null
+                );
+                if ($direction === 'req_to_pack') {
+                    $covered = round($offerUnits * $pack, 2);
+                    $stepPack = $pack;
+                } elseif ($direction === 'pack_to_base') {
+                    $covered = round($offerUnits / $pack, 4);
+                    $stepPack = 1.0;
+                } else {
+                    $covered = round((float) $offerUnits, 2);
+                    $stepPack = 1.0;
+                }
                 $amount = round($offerUnits * $unitPrice, 2);
 
                 $allocatedUnits += $covered;
-                $minCheckedPack = $minCheckedPack === null ? $pack : min($minCheckedPack, $pack);
+                $minCheckedPack = $minCheckedPack === null ? $stepPack : min($minCheckedPack, $stepPack);
                 $cleanAllocs[] = [
                     'canvass_item_id' => $itemId,
                     'canvass_offer_id' => $offerId,

@@ -1429,52 +1429,94 @@
         }
     });
 
-    function syncForm(root) {
+    function updateOverdueUi(root, daysOut, lapsedNum) {
+        var isOverdue = lapsedNum > 0;
+        if (daysOut && daysOut.tagName === 'INPUT') {
+            daysOut.classList.toggle('border-rose-300', isOverdue);
+            daysOut.classList.toggle('bg-rose-50', isOverdue);
+            daysOut.classList.toggle('text-rose-700', isOverdue);
+            daysOut.classList.toggle('border-slate-200', !isOverdue);
+            daysOut.classList.toggle('bg-slate-50', !isOverdue);
+            daysOut.classList.toggle('text-slate-700', !isOverdue);
+        }
+        root.querySelectorAll('[data-liq-overdue-notice]').forEach(function (banner) {
+            banner.classList.toggle('hidden', !isOverdue);
+            var daysSpan = banner.querySelector('[data-liq-overdue-days]');
+            if (daysSpan) daysSpan.textContent = String(lapsedNum);
+        });
+    }
+
+    function syncForm(root, recomputeDeadline) {
         if (!root) return;
+        if (typeof recomputeDeadline === 'undefined') recomputeDeadline = true;
         var activity = root.querySelector('[data-liq-activity-end]');
         var released = root.querySelector('[data-liq-date-released]');
         var deadline = root.querySelector('[data-liq-deadline]');
+        var submitted = root.querySelector('[data-liq-date-submitted], [name="liquidation_report_date_submitted"]');
         var daysOut = root.querySelector('[data-liq-days-lapsed]');
         if (!deadline) return;
 
-        var anchor = parseYmd(activity && activity.value) || parseYmd(released && released.value);
-        if (!anchor) {
-            if (deadline.tagName === 'INPUT') deadline.value = '';
-            if (daysOut) {
-                if (daysOut.tagName === 'INPUT') daysOut.value = '';
-                else daysOut.textContent = '';
+        var due = null;
+        if (recomputeDeadline) {
+            var anchor = parseYmd(activity && activity.value) || parseYmd(released && released.value);
+            if (!anchor) {
+                if (deadline.tagName === 'INPUT') deadline.value = '';
+                if (daysOut) {
+                    if (daysOut.tagName === 'INPUT') daysOut.value = '0';
+                    else daysOut.textContent = '0';
+                }
+                updateOverdueUi(root, daysOut, 0);
+                return;
             }
+            due = new Date(anchor.getFullYear(), anchor.getMonth(), anchor.getDate());
+            due.setDate(due.getDate() + WINDOW_DAYS);
+            if (deadline.tagName === 'INPUT') {
+                deadline.value = formatYmd(due);
+            } else {
+                deadline.textContent = (due.getMonth() + 1) + '/' + due.getDate() + '/' + due.getFullYear();
+            }
+        } else {
+            due = parseYmd(deadline.tagName === 'INPUT' ? deadline.value : deadline.textContent);
+        }
+
+        if (!due) {
+            if (daysOut) {
+                if (daysOut.tagName === 'INPUT') daysOut.value = '0';
+                else daysOut.textContent = '0';
+            }
+            updateOverdueUi(root, daysOut, 0);
             return;
         }
 
-        var due = new Date(anchor.getFullYear(), anchor.getMonth(), anchor.getDate());
-        due.setDate(due.getDate() + WINDOW_DAYS);
-        if (deadline.tagName === 'INPUT') {
-            deadline.value = formatYmd(due);
-        } else {
-            deadline.textContent = (due.getMonth() + 1) + '/' + due.getDate() + '/' + due.getFullYear();
+        var asOf = parseYmd(submitted && submitted.value);
+        if (!asOf) {
+            var nowD = new Date();
+            asOf = new Date(nowD.getFullYear(), nowD.getMonth(), nowD.getDate());
         }
-
+        var lapsedNum = asOf > due ? daysBetween(due, asOf) : 0;
+        var lapsedText = String(lapsedNum);
         if (daysOut) {
-            var today = new Date();
-            today = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-            var lapsedText = today > due ? String(daysBetween(due, today)) : '0';
             if (daysOut.tagName === 'INPUT') daysOut.value = lapsedText;
             else daysOut.textContent = lapsedText;
         }
+        updateOverdueUi(root, daysOut, lapsedNum);
     }
 
     function bindRoot(root) {
-        if (!root || root.dataset.liqDeadlineBound === '1') return;
-        root.dataset.liqDeadlineBound = '1';
-        root.addEventListener('change', function (event) {
-            var t = event.target;
-            if (!t || !t.matches) return;
-            if (t.matches('[data-liq-activity-end], [data-liq-date-released]')) {
-                syncForm(root);
-            }
-        });
-        syncForm(root);
+        if (!root) return;
+        if (root.dataset.liqDeadlineBound !== '1') {
+            root.dataset.liqDeadlineBound = '1';
+            root.addEventListener('change', function (event) {
+                var t = event.target;
+                if (!t || !t.matches) return;
+                if (t.matches('[data-liq-activity-end], [data-liq-date-released]')) {
+                    syncForm(root, true);
+                } else if (t.matches('[data-liq-deadline], [data-liq-date-submitted], [name="liquidation_report_date_submitted"]')) {
+                    syncForm(root, false);
+                }
+            });
+        }
+        syncForm(root, true);
     }
 
     function scan() {
@@ -1489,6 +1531,7 @@
         scan();
     }
     document.addEventListener('alpine:initialized', scan);
+    document.addEventListener('turbo:load', scan);
     window.addEventListener('liq-deadline-resync', scan);
 })();
 </script>

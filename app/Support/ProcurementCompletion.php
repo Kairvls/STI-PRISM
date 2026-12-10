@@ -96,7 +96,7 @@ class ProcurementCompletion
             ->all();
 
         if ($risIds === []) {
-            return self::markCompleted($prId);
+            return false;
         }
 
         $atps = DB::table('authority_to_purchase_table')

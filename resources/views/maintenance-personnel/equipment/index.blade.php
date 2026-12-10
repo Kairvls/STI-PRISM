@@ -613,6 +613,45 @@
                                 ></i>
                             </div>
 
+                            {{-- CONDITION FILTER (outside collapsible, beside Status) --}}
+                            <div class="relative shrink-0">
+                                <select
+                                    id="eqFilterCondition"
+                                    name="condition"
+                                    aria-label="Filter by condition"
+                                    onchange="this.form.submit()"
+                                    class="h-9 appearance-none rounded-lg border border-slate-200 bg-white pl-3 pr-8 text-xs font-semibold text-slate-700 outline-none transition hover:border-slate-300 focus:border-slate-400 focus:ring-2 focus:ring-slate-100"
+                                >
+                                    <option value="">All Conditions</option>
+                                    @foreach (\App\Support\EquipmentConditions::FILTERABLE as $conditionValue)
+                                        @if ($isStockPage && $conditionValue === 'Disposed')
+                                            @continue
+                                        @endif
+                                        <option value="{{ $conditionValue }}" @selected(request('condition') === $conditionValue)>
+                                            {{ \App\Support\EquipmentConditions::label($conditionValue) }}
+                                        </option>
+                                    @endforeach
+                                </select>
+                                <i data-lucide="chevron-down" class="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"></i>
+                            </div>
+
+                            @if (! $isStockPage)
+                                {{-- PLACEMENT FILTER (All / Equipment in Storage / Deployed Equipment) --}}
+                                <div class="relative shrink-0">
+                                    <select
+                                        name="placement"
+                                        aria-label="Filter by placement"
+                                        onchange="this.form.submit()"
+                                        class="h-9 appearance-none rounded-lg border border-slate-200 bg-white pl-3 pr-8 text-xs font-semibold text-slate-700 outline-none transition hover:border-slate-300 focus:border-slate-400 focus:ring-2 focus:ring-slate-100"
+                                    >
+                                        <option value="" @selected(! request()->filled('placement'))>All Placement</option>
+                                        <option value="storage" @selected(request('placement') === 'storage')>Equipment in Storage</option>
+                                        <option value="deployed" @selected(request('placement') === 'deployed')>Deployed Equipment</option>
+                                    </select>
+                                    <i data-lucide="chevron-down" class="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"></i>
+                                </div>
+                            @endif
+
                             {{-- COMPACT FILTERS DRAWER TOGGLE --}}
                             <button
                                 type="button"
@@ -623,7 +662,7 @@
                                 class="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition {{ $secondaryFilterCount > 0 ? 'border-blue-200 bg-blue-50/70 text-[#0025cc] hover:bg-blue-50' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50' }}"
                             >
                                 <i data-lucide="sliders-horizontal" class="h-3.5 w-3.5"></i>
-                                <span>Filters</span>
+                                <span>Other Filters</span>
                                 @if ($secondaryFilterCount > 0)
                                     <span class="inline-flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-[#0025cc] px-1 text-[10px] font-bold leading-none text-white">{{ $secondaryFilterCount }}</span>
                                 @endif
@@ -635,8 +674,8 @@
                             id="eqSecondaryFiltersPanel"
                             class="hidden space-y-3 rounded-lg border border-slate-200 bg-slate-50/80 p-3"
                         >
-                            {{-- Row 1: Classification, Room (All Equipment), Condition, Sort by --}}
-                            <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2 {{ $isStockPage ? 'lg:grid-cols-3' : 'lg:grid-cols-4' }}">
+                            {{-- Row 1: Classification, Room (All Equipment), Sort by --}}
+                            <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2 {{ $isStockPage ? 'lg:grid-cols-2' : 'lg:grid-cols-3' }}">
                                 {{-- CLASSIFICATION --}}
                                 <div>
                                     <label for="eqFilterCategory" class="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-slate-500">
@@ -692,34 +731,6 @@
                                         </div>
                                     </div>
                                 @endunless
-
-                                {{-- CONDITION --}}
-                                <div>
-                                    <label for="eqFilterCondition" class="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-slate-500">
-                                        Condition
-                                    </label>
-                                    <div class="relative">
-                                        <select
-                                            id="eqFilterCondition"
-                                            name="condition"
-                                            data-searchable="1"
-                                            data-preserve-order="1"
-                                            data-search-placeholder="Search condition…"
-                                            class="h-9 w-full appearance-none rounded-lg border border-slate-200 bg-white pl-2.5 pr-8 text-xs text-slate-700 outline-none transition focus:border-slate-400 focus:ring-2 focus:ring-slate-100"
-                                        >
-                                            <option value="">All Conditions</option>
-                                            @foreach (\App\Support\EquipmentConditions::ALL as $conditionValue)
-                                                @if ($isStockPage && $conditionValue === 'Disposed')
-                                                    @continue
-                                                @endif
-                                                <option value="{{ $conditionValue }}" @selected(request('condition') === $conditionValue)>
-                                                    {{ $conditionValue }}
-                                                </option>
-                                            @endforeach
-                                        </select>
-                                        <i data-lucide="chevron-down" class="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"></i>
-                                    </div>
-                                </div>
 
                                 {{-- SORT BY / RECENCY --}}
                                 <div>
@@ -925,18 +936,15 @@
                                 $conditionClass = match ($item->equipment_condition_status ?? "") {
                                     "Good" => "bg-emerald-50 text-emerald-700 ring-emerald-200/80",
                                     "Under Maintenance" => "bg-amber-50 text-amber-700 ring-amber-200/80",
+                                    "Critical" => "bg-orange-100 text-orange-800 ring-orange-200/80",
                                     "Defective" => "bg-orange-50 text-orange-700 ring-orange-200/80",
                                     "Damaged" => "bg-rose-50 text-rose-700 ring-rose-200/80",
-                                    "Disposed" => "bg-rose-50 text-rose-700 ring-rose-200/80",
+                                    "Condemned" => "bg-red-100 text-red-800 ring-red-200/80",
+                                    "Missing" => "bg-amber-100 text-amber-800 ring-amber-200/80",
+                                    "Disposed" => "bg-slate-200 text-slate-700 ring-slate-300/80",
                                     default => "bg-slate-100 text-slate-600 ring-slate-200/80",
                                 };
-                                $conditionDotClass = match ($item->equipment_condition_status ?? "") {
-                                    "Good" => "bg-emerald-500",
-                                    "Under Maintenance" => "bg-amber-500",
-                                    "Defective" => "bg-orange-500",
-                                    "Damaged", "Disposed" => "bg-rose-500",
-                                    default => "bg-slate-400",
-                                };
+                                $conditionDotClass = \App\Support\EquipmentConditions::dotClasses($item->equipment_condition_status ?? null);
 
                                 $inventoryClass = match ($item->equipment_inventory_status ?? "") {
                                     "Active" => "bg-emerald-50 text-emerald-700 ring-emerald-200/80",
@@ -1026,8 +1034,13 @@
                                     || $rowCanMaintDispose
                                 );
                                 $rowMenuId = 'eqRowMenu_' . (int) $item->equipment_id . '_' . $loop->index;
+                                $groupedMembers = (! $isStockPage && is_array($item->grouped_members ?? null) && count($item->grouped_members) > 1)
+                                    ? $item->grouped_members
+                                    : [];
+                                $isGroupedParent = count($groupedMembers) > 1;
+                                $eqGroupKey = 'eq-grp-' . (int) $item->equipment_id . '-' . $loop->index;
                             @endphp
-                            <tr class="align-middle transition-colors duration-150 hover:bg-slate-50/80">
+                            <tr class="align-middle transition-colors duration-150 hover:bg-slate-50/80" @if ($isGroupedParent) data-pkg-group-header="{{ $eqGroupKey }}" @endif>
                                 @if ($selectable)
                                     <td class="px-3 py-3 text-center align-middle">
                                         @if ($rowLockReason !== null)
@@ -1058,6 +1071,17 @@
                                 @endif
                                 <td class="px-4 py-3 align-middle">
                                     <div class="flex items-center gap-2.5">
+                                        @if ($isGroupedParent)
+                                            <button
+                                                type="button"
+                                                onclick="toggleEqGroup('{{ $eqGroupKey }}', this)"
+                                                aria-expanded="false"
+                                                title="Expand {{ count($groupedMembers) }} unique units"
+                                                class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-slate-400 transition hover:bg-slate-200/70 hover:text-slate-800"
+                                            >
+                                                <i data-lucide="chevron-right" class="eq-group-chevron h-4 w-4 transition-transform duration-150"></i>
+                                            </button>
+                                        @endif
                                         <div class="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white ring-1 ring-slate-200/80">
                                             @if (filled($item->equipment_image))
                                                 <button
@@ -1087,9 +1111,26 @@
                                                 <span class="truncate text-[15px] font-semibold leading-snug text-slate-900">
                                                     {{ $item->equipment_name }}
                                                 </span>
-                                                <span class="inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold leading-none ring-1 ring-inset {{ $placementClass }}">
-                                                    {{ $placementLabel }}
-                                                </span>
+                                                @if ($isGroupedParent)
+                                                    @php
+                                                        $grpInStorage = (int) ($item->grouped_in_storage ?? 0);
+                                                        $grpDeployed = (int) ($item->grouped_deployed ?? 0);
+                                                    @endphp
+                                                    @if ($grpInStorage > 0)
+                                                        <span class="inline-flex items-center rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold leading-none text-amber-800 ring-1 ring-inset ring-amber-200/80">
+                                                            {{ $grpDeployed > 0 ? ($grpInStorage . ' In Storage') : 'In Storage' }}
+                                                        </span>
+                                                    @endif
+                                                    @if ($grpDeployed > 0)
+                                                        <span class="inline-flex items-center rounded-full bg-sky-50 px-2 py-0.5 text-[11px] font-semibold leading-none text-sky-700 ring-1 ring-inset ring-sky-200/80">
+                                                            {{ $grpInStorage > 0 ? ($grpDeployed . ' Deployed') : 'Deployed' }}
+                                                        </span>
+                                                    @endif
+                                                @else
+                                                    <span class="inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold leading-none ring-1 ring-inset {{ $placementClass }}">
+                                                        {{ $placementLabel }}
+                                                    </span>
+                                                @endif
                                                 @php $rowIsBorrowable = ! isset($item->equipment_is_borrowable) || (bool) $item->equipment_is_borrowable; @endphp
                                                 <span class="inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold leading-none ring-1 ring-inset {{ $rowIsBorrowable ? 'bg-indigo-50 text-indigo-700 ring-indigo-200/80' : 'bg-slate-100 text-slate-600 ring-slate-200/80' }}">
                                                     {{ $rowIsBorrowable ? 'Borrowable' : 'Not borrowable' }}
@@ -1108,16 +1149,23 @@
                                 </td>
 
                                 <td class="px-3 py-3 align-middle">
-                                    <p class="text-sm font-medium leading-tight {{ filled($item->room_name) ? 'text-slate-700' : 'text-slate-400' }}">{{ $item->room_name ?: 'Unassigned' }}</p>
-                                    @if ($placementZone !== '' && strcasecmp($placementZone, 'Holding') !== 0)
-                                        <p class="mt-0.5 text-xs leading-tight text-slate-400">{{ $placementZone }}</p>
+                                    @if ($isGroupedParent && is_array($item->grouped_rooms ?? null) && count($item->grouped_rooms) > 1)
+                                        <p class="text-sm font-medium leading-tight text-slate-700">{{ count($item->grouped_rooms) }} locations</p>
+                                        <p class="mt-0.5 truncate text-xs leading-tight text-slate-400" title="{{ implode(', ', $item->grouped_rooms) }}">
+                                            {{ implode(', ', array_slice($item->grouped_rooms, 0, 2)) }}{{ count($item->grouped_rooms) > 2 ? ' +' . (count($item->grouped_rooms) - 2) : '' }}
+                                        </p>
+                                    @else
+                                        <p class="text-sm font-medium leading-tight {{ filled($item->room_name) ? 'text-slate-700' : 'text-slate-400' }}">{{ $item->room_name ?: 'Unassigned' }}</p>
+                                        @if ($placementZone !== '' && strcasecmp($placementZone, 'Holding') !== 0)
+                                            <p class="mt-0.5 text-xs leading-tight text-slate-400">{{ $placementZone }}</p>
+                                        @endif
                                     @endif
                                 </td>
 
                                 <td class="px-3 py-3 text-center align-middle">
                                     <span class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset {{ $conditionClass }}">
                                         <span class="h-1.5 w-1.5 rounded-full {{ $conditionDotClass }}"></span>
-                                        {{ $item->equipment_condition_status }}
+                                        {{ \App\Support\EquipmentConditions::label($item->equipment_condition_status) }}
                                     </span>
                                 </td>
 
@@ -1361,6 +1409,189 @@
                                     </div>
                                 </td>
                             </tr>
+                            @if ($isGroupedParent)
+                                @foreach ($groupedMembers as $childIdx => $child)
+                                    @php
+                                        $childInStorage = \App\Support\RoomCategories::isStorageType($child->room_type ?? null);
+                                        $childCondClass = \App\Support\EquipmentConditions::pillClasses($child->equipment_condition_status ?? null);
+                                        $childCondDot = \App\Support\EquipmentConditions::dotClasses($child->equipment_condition_status ?? null);
+                                        $childInvStatus = (string) ($child->equipment_inventory_status ?? 'Active');
+                                        $childInvClass = match ($childInvStatus) {
+                                            'Active' => 'bg-emerald-50 text-emerald-700 ring-emerald-200/80',
+                                            'Borrowed' => 'bg-sky-50 text-sky-700 ring-sky-200/80',
+                                            'Under Maintenance' => 'bg-amber-50 text-amber-700 ring-amber-200/80',
+                                            'Missing' => 'bg-amber-100 text-amber-800 ring-amber-200/80',
+                                            'For Replacement' => 'bg-violet-50 text-violet-700 ring-violet-200/80',
+                                            'Pending Disposal', 'Disposed' => 'bg-rose-50 text-rose-700 ring-rose-200/80',
+                                            default => 'bg-slate-100 text-slate-600 ring-slate-200/80',
+                                        };
+                                        $childInvDot = match ($childInvStatus) {
+                                            'Active' => 'bg-emerald-500',
+                                            'Borrowed' => 'bg-sky-500',
+                                            'Under Maintenance', 'Missing' => 'bg-amber-500',
+                                            'For Replacement' => 'bg-violet-500',
+                                            'Pending Disposal', 'Disposed' => 'bg-rose-500',
+                                            default => 'bg-slate-400',
+                                        };
+                                        $childCanDispose = $canManage
+                                            && \App\Support\EquipmentConditions::isDisposable($child->equipment_condition_status ?? null)
+                                            && ! in_array($childInvStatus, ['Disposed', 'Pending Disposal'], true)
+                                            && ! isset($pendingDisposalIds[(int) $child->equipment_id]);
+                                        $childLockReason = \App\Support\TransferLocks::reason($child, $openLoans);
+                                        $childBrandModel = trim(($child->equipment_brand_name ?? '') . ' ' . ($child->equipment_model ?? ''));
+                                    @endphp
+                                    <tr
+                                        data-eq-group-body="{{ $eqGroupKey }}"
+                                        data-pkg-group-body="{{ $eqGroupKey }}"
+                                        class="hidden border-t border-slate-100 bg-slate-50/75 align-middle transition-colors hover:bg-blue-50/40"
+                                    >
+                                        @if ($selectable)
+                                            <td class="px-3 py-2.5 align-middle"></td>
+                                        @endif
+                                        <td class="relative py-2.5 pl-12 pr-4 align-middle">
+                                            {{-- Tree connector lines matching Add to Inventory --}}
+                                            <span
+                                                aria-hidden="true"
+                                                class="pointer-events-none absolute left-6 w-px bg-slate-200 {{ $loop->last ? 'top-0 h-1/2' : 'inset-y-0' }}"
+                                            ></span>
+                                            <span
+                                                aria-hidden="true"
+                                                class="pointer-events-none absolute left-6 top-1/2 h-px w-4 bg-slate-200"
+                                            ></span>
+                                            <div class="flex items-center gap-2.5">
+                                                @if ($selectable)
+                                                    @if ($childLockReason !== null)
+                                                        <input type="checkbox" disabled class="h-4 w-4 shrink-0 cursor-not-allowed rounded border-slate-200 opacity-40" title="{{ $childLockReason }}" />
+                                                    @else
+                                                        <input
+                                                            type="checkbox"
+                                                            class="inventory-stock-checkbox h-4 w-4 shrink-0 rounded border-slate-300 text-slate-900 focus:ring-slate-400"
+                                                            value="{{ (int) ($child->equipment_id ?? 0) }}"
+                                                            data-name="{{ $child->equipment_name ?? '' }}"
+                                                            data-tag="{{ $child->equipment_asset_tag ?? '' }}"
+                                                            data-category="{{ $child->equipment_category_name ?? '' }}"
+                                                            data-qty="{{ $child->equipment_quantity ?? 1 }}"
+                                                            data-status="{{ $childInvStatus }}"
+                                                            data-disposable="{{ $childCanDispose ? '1' : '0' }}"
+                                                            onchange="syncInventoryTransferSelection()"
+                                                        />
+                                                    @endif
+                                                @endif
+                                                <div class="flex min-w-0 flex-col">
+                                                    <div class="flex flex-wrap items-center gap-1.5">
+                                                        <span class="font-mono text-xs font-semibold text-slate-800">
+                                                            {{ ! empty($child->equipment_asset_tag) ? $child->equipment_asset_tag : ('Unit #' . ($childIdx + 1)) }}
+                                                        </span>
+                                                        <span class="inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-semibold ring-1 ring-inset {{ $childInStorage ? 'bg-amber-50 text-amber-800 ring-amber-200/80' : 'bg-sky-50 text-sky-700 ring-sky-200/80' }}">
+                                                            {{ $childInStorage ? 'In Storage' : 'Deployed' }}
+                                                        </span>
+                                                    </div>
+                                                    <div class="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-slate-500">
+                                                        @if ($childBrandModel !== '')
+                                                            <span>{{ $childBrandModel }}</span>
+                                                        @endif
+                                                        @if (filled($child->equipment_serial_number ?? null))
+                                                            <span class="font-mono text-slate-600">S/N: {{ $child->equipment_serial_number }}</span>
+                                                        @endif
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </td>
+                                        <td class="px-3 py-2.5 align-middle text-xs font-medium text-slate-700">
+                                            {{ ! empty($child->room_name) ? $child->room_name : 'Unassigned' }}
+                                        </td>
+                                        <td class="px-3 py-2.5 text-center align-middle">
+                                            <span class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold {{ $childCondClass }}">
+                                                <span class="h-1.5 w-1.5 rounded-full {{ $childCondDot }}"></span>
+                                                {{ \App\Support\EquipmentConditions::label($child->equipment_condition_status ?? 'Good') }}
+                                            </span>
+                                        </td>
+                                        <td class="px-3 py-2.5 text-center align-middle">
+                                            <span class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ring-inset {{ $childInvClass }}">
+                                                <span class="h-1.5 w-1.5 rounded-full {{ $childInvDot }}"></span>
+                                                {{ \App\Support\EquipmentInventoryStatuses::display($childInvStatus, $isStockPage) }}
+                                            </span>
+                                        </td>
+                                        <td class="whitespace-nowrap px-3 py-2.5 text-xs text-slate-400">
+                                            {{ filled($child->next_maintenance_date ?? null) ? \Carbon\Carbon::parse($child->next_maintenance_date)->format('M j, Y') : 'Not scheduled' }}
+                                        </td>
+                                        <td class="px-3 py-2.5 align-middle">
+                                            <div class="flex items-center gap-1">
+                                                <button
+                                                    type="button"
+                                                    onclick='openEquipmentModal(@json(\App\Support\LayoutEquipmentPayload::fromRow($child, $eqImageUrl($child->equipment_image ?? null))))'
+                                                    class="inline-flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-600 transition hover:border-slate-300 hover:bg-slate-50 hover:text-slate-950"
+                                                    title="View unit details"
+                                                >
+                                                    <i data-lucide="eye" class="h-3.5 w-3.5"></i>
+                                                </button>
+                                                @if ($canManage && $childInvStatus !== 'Disposed')
+                                                    <button
+                                                        type="button"
+                                                        onclick="openEditEquipmentModal(
+                                                            {{ (int) $child->equipment_id }},
+                                                            {{ json_encode($child->equipment_name) }},
+                                                            {{ (int) ($child->equipment_category_id ?? 0) }},
+                                                            {{ (int) ($child->equipment_room_id ?? 0) }},
+                                                            {{ (int) ($child->equipment_quantity ?? 1) }},
+                                                            {{ json_encode($child->equipment_condition_status ?? 'Good') }},
+                                                            {{ json_encode($childInvStatus) }},
+                                                            {{ json_encode($child->equipment_brand_name ?? '') }},
+                                                            {{ json_encode($child->equipment_model ?? '') }},
+                                                            {{ json_encode($child->equipment_serial_number ?? '') }},
+                                                            {{ json_encode($child->equipment_asset_tag ?? '') }},
+                                                            {{ json_encode($child->equipment_purchase_date ?? '') }},
+                                                            {{ json_encode($child->equipment_purchase_cost ?? '') }},
+                                                            {{ json_encode($child->equipment_warranty_expiration ?? '') }},
+                                                            {{ json_encode($child->equipment_useful_life_years ?? '') }},
+                                                            {{ json_encode($child->equipment_tracking_mode ?? 'Individual') }},
+                                                            {{ ! isset($child->equipment_is_borrowable) || (bool) $child->equipment_is_borrowable ? 'true' : 'false' }}
+                                                        )"
+                                                        class="inline-flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-600 transition hover:border-slate-300 hover:bg-slate-50 hover:text-slate-950"
+                                                        title="Edit unit"
+                                                    >
+                                                        <i data-lucide="pencil" class="h-3.5 w-3.5"></i>
+                                                    </button>
+                                                @endif
+                                                @if ($canTransfer && $childLockReason === null && $childInvStatus !== 'Disposed')
+                                                    <button
+                                                        type="button"
+                                                        onclick="openInventoryTransferToModal(
+                                                            {{ (int) $child->equipment_id }},
+                                                            {{ json_encode($child->equipment_name) }},
+                                                            {{ json_encode($child->room_name ?? '') }},
+                                                            {{ json_encode($child->equipment_asset_tag ?? '') }},
+                                                            {{ json_encode($child->equipment_tracking_mode ?? 'Individual') }},
+                                                            {{ (int) ($child->equipment_quantity ?? 1) }}
+                                                        )"
+                                                        class="inline-flex h-7 w-7 items-center justify-center rounded-md border border-sky-200 bg-sky-50 text-sky-700 transition hover:bg-sky-100"
+                                                        title="{{ $childInStorage ? 'Deploy to room' : 'Transfer room' }}"
+                                                    >
+                                                        <i data-lucide="{{ $childInStorage ? 'arrow-right-from-line' : 'arrow-left-right' }}" class="h-3.5 w-3.5"></i>
+                                                    </button>
+                                                @endif
+                                                @if ($childCanDispose)
+                                                    <button
+                                                        type="button"
+                                                        onclick="openInventoryDisposeModal(
+                                                            {{ (int) $child->equipment_id }},
+                                                            {{ json_encode($child->equipment_name) }},
+                                                            {{ (int) ($child->equipment_room_id ?? 0) }},
+                                                            {{ json_encode($child->equipment_asset_tag ?? '') }},
+                                                            {{ json_encode($child->equipment_category_name ?? '') }},
+                                                            {{ json_encode($child->equipment_quantity ?? 1) }}
+                                                        )"
+                                                        class="inline-flex h-7 w-7 items-center justify-center rounded-md border border-rose-200 bg-rose-50 text-rose-600 transition hover:bg-rose-100"
+                                                        title="Dispose unit"
+                                                    >
+                                                        <i data-lucide="archive-x" class="h-3.5 w-3.5"></i>
+                                                    </button>
+                                                @endif
+                                            </div>
+                                        </td>
+                                    </tr>
+                                @endforeach
+                            @endif
 
                         @empty
 
@@ -2097,12 +2328,11 @@
                 <div>
                     <label for="maintenance_condition" class="{{ $eqLabel }}">Condition</label>
                     <select id="maintenance_condition" name="equipment_condition_status" required class="{{ $eqField }}">
-                        <option value="Good">Good</option>
-                        <option value="Under Maintenance">Under Maintenance</option>
-                        <option value="Defective">Defective</option>
-                        <option value="Damaged">Damaged</option>
+                        @foreach (\App\Support\EquipmentConditions::ASSIGNABLE as $condVal)
+                            <option value="{{ $condVal }}">{{ \App\Support\EquipmentConditions::label($condVal) }}</option>
+                        @endforeach
                     </select>
-                    <p id="maintenance_condition_hint" class="mt-1.5 text-[11px] leading-4 text-slate-500">Damaged equipment can be disposed from Equipment Disposal.</p>
+                    <p id="maintenance_condition_hint" class="mt-1.5 text-[11px] leading-4 text-slate-500">Critical, Damaged, and Condemned equipment can be disposed from Equipment Disposal.</p>
                 </div>
                 <div>
                     <label for="maintenance_status" class="{{ $eqLabel }}">Inventory status</label>
@@ -3043,6 +3273,8 @@
                 items
             );
 
+            initInventoryTransferCarousel(items);
+
             const applyAll = document.getElementById('inventoryTransferSelectedApplyAll');
             if (applyAll) applyAll.classList.toggle('hidden', items.length < 2);
 
@@ -3053,6 +3285,70 @@
             modal.classList.add('flex');
             if (window.lucide) window.lucide.createIcons();
         }
+
+        let invTransferCarouselIdx = 0;
+
+        function initInventoryTransferCarousel(items) {
+            invTransferCarouselIdx = 0;
+            const nav = document.getElementById('inventoryTransferSelectedCarouselNav');
+            const pills = document.getElementById('inventoryTransferSelectedPills');
+            if (!nav || !pills) return;
+            const multi = items.length > 1;
+            nav.classList.toggle('hidden', !multi);
+            nav.classList.toggle('flex', multi);
+            pills.innerHTML = items.map((it, idx) =>
+                `<button type="button" data-slide-pill="${idx}" onclick="goToInventoryTransferSlide(${idx})" title="${String(it.tag || it.name || ('Item ' + (idx + 1))).replace(/"/g, '&quot;')}" class="inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-xs font-semibold transition"><span>Item ${idx + 1}</span></button>`
+            ).join('');
+            renderInventoryTransferSlide();
+        }
+
+        function goToInventoryTransferSlide(idx) {
+            const container = document.getElementById('inventoryTransferSelectedRows');
+            if (!container) return;
+            const slides = Array.from(container.children);
+            if (!slides.length) return;
+            invTransferCarouselIdx = Math.max(0, Math.min(idx, slides.length - 1));
+            renderInventoryTransferSlide();
+        }
+
+        function stepInventoryTransferSlide(delta) {
+            goToInventoryTransferSlide(invTransferCarouselIdx + delta);
+        }
+
+        function renderInventoryTransferSlide() {
+            const container = document.getElementById('inventoryTransferSelectedRows');
+            if (!container) return;
+            const slides = Array.from(container.children);
+            const total = slides.length;
+            slides.forEach((slide, i) => {
+                slide.classList.toggle('hidden', total > 1 && i !== invTransferCarouselIdx);
+            });
+            const counter = document.getElementById('inventoryTransferSelectedCounter');
+            if (counter) counter.textContent = (invTransferCarouselIdx + 1) + ' of ' + total;
+            const prevBtn = document.getElementById('inventoryTransferSelectedPrev');
+            const nextBtn = document.getElementById('inventoryTransferSelectedNext');
+            if (prevBtn) prevBtn.disabled = invTransferCarouselIdx <= 0;
+            if (nextBtn) nextBtn.disabled = invTransferCarouselIdx >= total - 1;
+            document.querySelectorAll('#inventoryTransferSelectedPills [data-slide-pill]').forEach((pill) => {
+                const i = Number(pill.getAttribute('data-slide-pill'));
+                const active = i === invTransferCarouselIdx;
+                pill.className = 'inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-xs font-semibold transition ' + (
+                    active
+                        ? 'bg-[#0025cc] text-white shadow-sm'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                );
+            });
+        }
+
+        document.addEventListener('invalid', function (event) {
+            const container = document.getElementById('inventoryTransferSelectedRows');
+            if (!container || !container.contains(event.target)) return;
+            const slides = Array.from(container.children);
+            const idx = slides.findIndex((slide) => slide.contains(event.target));
+            if (idx >= 0 && idx !== invTransferCarouselIdx) {
+                goToInventoryTransferSlide(idx);
+            }
+        }, true);
 
         function closeInventoryTransferSelectedModal() {
             const modal = document.getElementById('inventoryTransferSelectedModal');
@@ -3122,6 +3418,15 @@
                         >
                             Apply first to all
                         </button>
+                    </div>
+
+                    <div id="inventoryTransferSelectedCarouselNav" class="hidden flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50/80 px-3 py-2">
+                        <div id="inventoryTransferSelectedPills" class="flex flex-wrap items-center gap-1.5"></div>
+                        <div class="flex items-center gap-1.5">
+                            <span id="inventoryTransferSelectedCounter" class="mr-1 text-xs font-medium tabular-nums text-slate-500">1 of 1</span>
+                            <button type="button" id="inventoryTransferSelectedPrev" onclick="stepInventoryTransferSlide(-1)" class="inline-flex h-7 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40">&lsaquo; Prev</button>
+                            <button type="button" id="inventoryTransferSelectedNext" onclick="stepInventoryTransferSlide(1)" class="inline-flex h-7 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40">Next &rsaquo;</button>
+                        </div>
                     </div>
 
                     <div id="inventoryTransferSelectedRows" class="space-y-3"></div>
@@ -3668,5 +3973,27 @@
             })();
         </script>
     @endif
+
+    <script>
+        window.toggleEqGroup = function (groupKey, btn) {
+            if (!groupKey) return;
+            var rows = document.querySelectorAll('tr[data-eq-group-body="' + groupKey + '"]');
+            if (!rows.length) return;
+            var opening = rows[0].classList.contains('hidden');
+            rows.forEach(function (tr) {
+                tr.classList.toggle('hidden', !opening);
+            });
+            if (btn) {
+                btn.setAttribute('aria-expanded', opening ? 'true' : 'false');
+                var icon = btn.querySelector('.eq-group-chevron');
+                if (icon) {
+                    icon.style.transform = opening ? 'rotate(90deg)' : '';
+                }
+            }
+            if (window.lucide && typeof window.lucide.createIcons === 'function') {
+                window.lucide.createIcons();
+            }
+        };
+    </script>
 
 @endsection

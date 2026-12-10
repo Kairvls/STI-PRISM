@@ -477,7 +477,7 @@
             .then(function () {
                 // Reload pagination via full page fragment if needed — keep simple: navigate
             });
-        window.location.href = href;
+        window.prismVisit(href);
     });
 
     window.openDirectApprovalDetail = function (payload) {

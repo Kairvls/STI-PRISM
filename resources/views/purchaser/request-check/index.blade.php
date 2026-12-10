@@ -66,7 +66,7 @@
             const ids = this.batchRrSelectedItems().map((it) => it.id);
             if (!ids.length) return;
             const sep = this.batchRrBaseUrl.includes('?') ? '&' : '?';
-            window.location.href = this.batchRrBaseUrl + sep + 'batch_rfcs=' + encodeURIComponent(ids.join(','));
+            window.prismVisit(this.batchRrBaseUrl + sep + 'batch_rfcs=' + encodeURIComponent(ids.join(',')));
         },
 
         syncBatchSigPreview() {
@@ -192,11 +192,11 @@
 
         openCreate() {
             @if(empty($loadFormDatasets))
-            window.location.href = @js(route(($pp ?? 'purchaser').'.rfc.index', array_filter([
+            window.prismVisit(@js(route(($pp ?? 'purchaser').'.rfc.index', array_filter([
                 'view' => !empty($archiveView) ? 'archive' : null,
                 'fund' => $fundFilter ?? null,
                 'create' => 1,
-            ])));
+            ]))));
             return;
             @endif
             this.createOpen = true;
@@ -519,7 +519,7 @@
                 </div>
             </div>
             <a
-                href="{{ route($portalPrefix.'.liq.index') }}"
+                href="{{ route(($pp ?? 'purchaser').'.liq.index') }}"
                 class="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-[11px] font-semibold text-amber-900 transition hover:bg-amber-100"
             >
                 <span>Open Liquidation Reports</span>

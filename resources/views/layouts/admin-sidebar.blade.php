@@ -222,26 +222,13 @@
                             'url' => route('admin.equipment-all.index'),
                             'label' => 'Equipment Inventory',
                             'icon' => 'layers',
-                            'active' => request()->is('admin/equipment/all*', 'admin/operations/equipment*'),
+                            'active' => request()->is('admin/equipment/all*', 'admin/operations/equipment*', 'admin/inventory', 'admin/inventory/deployed*'),
                         ],
                         [
                             'url' => route('admin.qr-tools.index'),
                             'label' => 'Property Tagging',
                             'icon' => 'qr-code',
                             'active' => request()->is('admin/qr-tools*'),
-                        ],
-                        [
-                            'url' => route('admin.inventory.index'),
-                            'label' => 'Equipment in Storage',
-                            'icon' => 'package',
-                            'active' => request()->is('admin/inventory')
-                                || (request()->is('admin/inventory/*') && ! request()->is('admin/inventory/transfer-requests*', 'admin/inventory/deployed*')),
-                        ],
-                        [
-                            'url' => route('admin.inventory.deployed'),
-                            'label' => 'Deployed Equipment',
-                            'icon' => 'boxes',
-                            'active' => request()->is('admin/inventory/deployed*'),
                         ],
                         [
                             'url' => route('admin.computer-sets.index'),

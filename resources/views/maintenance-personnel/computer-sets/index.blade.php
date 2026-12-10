@@ -531,7 +531,7 @@ function computerSetsIndex(rooms, initialFilterRoomId) {
                     params.set('room', this.filterRoomId);
                 }
                 const qs = params.toString();
-                window.location.assign(form.action + (qs ? '?' + qs : ''));
+                window.prismVisit(form.action + (qs ? '?' + qs : ''));
             });
         },
         equipmentUniqueId(item) {

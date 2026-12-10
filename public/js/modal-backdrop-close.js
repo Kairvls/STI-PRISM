@@ -9,6 +9,9 @@
 (function () {
     'use strict';
 
+    if (window.__paayoModalBackdropClose) return;
+    window.__paayoModalBackdropClose = true;
+
     function isExcluded(el) {
         if (!(el instanceof Element)) return true;
         if (el.closest('[data-no-backdrop-close]')) return true;

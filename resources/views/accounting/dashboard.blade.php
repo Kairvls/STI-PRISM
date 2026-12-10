@@ -273,7 +273,7 @@
             const previewUrl = trigger.dataset.previewUrl || '';
             const continueUrl = trigger.dataset.continueUrl || '';
             if (!previewUrl) {
-                if (continueUrl) window.location = continueUrl;
+                if (continueUrl) window.prismVisit(continueUrl);
                 return;
             }
 

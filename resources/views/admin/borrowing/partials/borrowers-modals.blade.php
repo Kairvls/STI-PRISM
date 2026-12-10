@@ -167,8 +167,8 @@
                     role="link"
                     tabindex="0"
                     data-href="${escapeBorrowerHtml(href.toString())}"
-                    onclick="window.location.href = this.dataset.href"
-                    onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); window.location.href = this.dataset.href; }"
+                    onclick="window.prismVisit(this.dataset.href)"
+                    onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); window.prismVisit(this.dataset.href); }"
                 >
                     <td class="px-4 py-3">
                         <p class="text-sm font-semibold text-slate-900">${escapeBorrowerHtml(row.equipment || 'Equipment')}</p>

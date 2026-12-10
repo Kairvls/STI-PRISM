@@ -24,6 +24,7 @@
         "vite": "^7.0.7"
     },
     "dependencies": {
+        "@hotwired/turbo": "^8.0.23",
         "bootstrap": "^5.3.8"
     }
 }

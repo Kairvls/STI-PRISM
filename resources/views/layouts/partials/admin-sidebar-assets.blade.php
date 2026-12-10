@@ -284,20 +284,22 @@
     color: inherit;
 }
 
-.menu-item .menu-count {
+.menu-item .menu-count,
+.menu-sub-item .menu-count {
     margin-left: auto;
     display: inline-flex;
-    height: 18px;
-    min-width: 18px;
+    height: 20px;
+    min-width: 20px;
     align-items: center;
     justify-content: center;
-    border-radius: 999px;
-    background: #0025cc;
+    border-radius: 6px;
+    background: rgba(251, 191, 36, 0.15);
+    border: 1px solid rgba(251, 191, 36, 0.3);
     padding: 0 6px;
-    font-size: 10px;
-    font-weight: 700;
+    font-size: 11px;
+    font-weight: 600;
     line-height: 1;
-    color: #ffffff !important;
+    color: #fcd34d !important;
 }
 
 
@@ -559,6 +561,7 @@
 </style>
 
 <script>
+(function () {
     // =====================================================
     // SIDEBAR ELEMENTS
     // =====================================================
@@ -856,4 +859,5 @@
     });
 
     // Sidebar / portal prefetch is handled globally by public/js/sidebar-nav-fast.js
+})();
 </script>

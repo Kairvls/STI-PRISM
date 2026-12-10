@@ -257,7 +257,10 @@ class RrLineIntake
                         'equipment_category_id' => (int) $line['category_id'],
                         'equipment_room_id' => $lineStorageRoomId,
                         'equipment_asset_tag' => self::clean($unit['tag']),
-                        'equipment_name' => trim((string) $line['name']),
+                        'equipment_name' => EquipmentBrands::stripTrailingBrand(
+                            trim((string) $line['name']),
+                            $unit['brand'] ?? ($line['brand'] ?? null)
+                        ),
                         'equipment_brand_name' => $unit['brand'],
                         'equipment_model' => $unit['model'],
                         'equipment_serial_number' => self::clean($unit['serial']),
@@ -328,8 +331,38 @@ class RrLineIntake
                     : ReceivableStockImporter::resolveReplacedEquipmentIdFromRr((int) $rr->receiving_report_id);
                 if ($replacesId > 0 && Schema::hasColumn('equipment_table', 'equipment_replaces_id')) {
                     DB::table('equipment_table')->whereIn('equipment_id', $createdIds)->update(['equipment_replaces_id' => $replacesId]);
+                    $oldUpdate = [];
                     if (Schema::hasColumn('equipment_table', 'equipment_replaced_by_id')) {
-                        DB::table('equipment_table')->where('equipment_id', $replacesId)->update(['equipment_replaced_by_id' => $createdIds[0]]);
+                        $oldUpdate['equipment_replaced_by_id'] = $createdIds[0];
+                    }
+                    if ($oldUpdate !== []) {
+                        DB::table('equipment_table')->where('equipment_id', $replacesId)->update($oldUpdate);
+                    }
+                    DB::table('equipment_table')
+                        ->where('equipment_id', $replacesId)
+                        ->where('equipment_inventory_status', EquipmentInventoryStatuses::FOR_REPLACEMENT)
+                        ->update(['equipment_inventory_status' => EquipmentInventoryStatuses::REPLACED]);
+
+                    if (Schema::hasTable('equipment_replacement_logs_table')) {
+                        $newEq = DB::table('equipment_table')
+                            ->where('equipment_id', $createdIds[0])
+                            ->first(['equipment_name', 'equipment_asset_tag']);
+                        $logUpdate = [
+                            'replacement_log_replacement_equipment_id' => $createdIds[0],
+                        ];
+                        if (Schema::hasColumn('equipment_replacement_logs_table', 'replacement_log_replacement_equipment_label')) {
+                            $logUpdate['replacement_log_replacement_equipment_label'] = (string) ($newEq->equipment_name ?? $name);
+                        }
+                        if (Schema::hasColumn('equipment_replacement_logs_table', 'replacement_log_replacement_asset_tag')) {
+                            $logUpdate['replacement_log_replacement_asset_tag'] = $newEq->equipment_asset_tag ?? null;
+                        }
+                        if (Schema::hasColumn('equipment_replacement_logs_table', 'replacement_log_updated_at')) {
+                            $logUpdate['replacement_log_updated_at'] = now();
+                        }
+                        DB::table('equipment_replacement_logs_table')
+                            ->where('replacement_log_original_equipment_id', $replacesId)
+                            ->whereNull('replacement_log_replacement_equipment_id')
+                            ->update($logUpdate);
                     }
                 }
 
@@ -374,24 +407,41 @@ class RrLineIntake
     private static function assertUniqueTags(array $plan): void
     {
         $seen = [];
+        $seenSerials = [];
         foreach ($plan as $entry) {
             foreach ($entry['units'] as $unit) {
                 $value = trim((string) ($unit['tag'] ?? ''));
-                if ($value === '') {
-                    continue;
-                }
-                $key = mb_strtolower($value);
-                if (isset($seen[$key])) {
-                    throw ValidationException::withMessages(["lines.{$entry['index']}.asset_tag" => 'Asset tag "'.$value.'" is used twice.']);
-                }
-                $seen[$key] = true;
+                if ($value !== '') {
+                    $key = mb_strtolower($value);
+                    if (isset($seen[$key])) {
+                        throw ValidationException::withMessages(["lines.{$entry['index']}.asset_tag" => 'Asset tag "'.$value.'" is used twice.']);
+                    }
+                    $seen[$key] = true;
 
-                $taken = DB::table('equipment_table')
-                    ->whereRaw('LOWER(equipment_asset_tag) = ?', [$key])
-                    ->whereNotIn('equipment_inventory_status', ['Disposed'])
-                    ->exists();
-                if ($taken) {
-                    throw ValidationException::withMessages(["lines.{$entry['index']}.asset_tag" => 'Asset tag "'.$value.'" is already in use.']);
+                    $taken = DB::table('equipment_table')
+                        ->whereRaw('LOWER(equipment_asset_tag) = ?', [$key])
+                        ->whereNotIn('equipment_inventory_status', ['Disposed'])
+                        ->exists();
+                    if ($taken) {
+                        throw ValidationException::withMessages(["lines.{$entry['index']}.asset_tag" => 'Asset tag "'.$value.'" is already in use.']);
+                    }
+                }
+
+                $serial = trim((string) ($unit['serial'] ?? ''));
+                if ($serial !== '') {
+                    $sKey = mb_strtolower($serial);
+                    if (isset($seenSerials[$sKey])) {
+                        throw ValidationException::withMessages(["lines.{$entry['index']}.serial_number" => 'Serial number "'.$serial.'" is used twice.']);
+                    }
+                    $seenSerials[$sKey] = true;
+
+                    $serialTaken = DB::table('equipment_table')
+                        ->whereRaw('LOWER(equipment_serial_number) = ?', [$sKey])
+                        ->whereNotIn('equipment_inventory_status', ['Disposed'])
+                        ->exists();
+                    if ($serialTaken) {
+                        throw ValidationException::withMessages(["lines.{$entry['index']}.serial_number" => 'Serial number "'.$serial.'" is already in use.']);
+                    }
                 }
             }
         }

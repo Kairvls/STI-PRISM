@@ -886,12 +886,19 @@ class PropertyAssignments
             }
 
             $inventory = (string) ($row->equipment_inventory_status ?? '');
-            $row->can_report = $inventory !== 'For Replacement'
-                && $inventory !== 'Replaced'
-                && ! isset($blockedIds[$equipmentId]);
+            $isReplacementBlocked = $inventory === 'For Replacement'
+                || $inventory === 'Replaced'
+                || isset($blockedIds[$equipmentId]);
+            $isOtherBlocked = in_array($inventory, ['Pending Disposal', 'Missing', 'Under Maintenance'], true);
+
+            $row->can_report = ! $isReplacementBlocked && ! $isOtherBlocked;
             $row->report_block_reason = $row->can_report
                 ? null
-                : 'Already queued for replacement';
+                : ($isReplacementBlocked
+                    ? 'Already queued for replacement'
+                    : ($inventory === 'Under Maintenance'
+                        ? 'Currently under maintenance'
+                        : 'Marked as '.$inventory));
 
             return $row;
         })->values();
@@ -1033,6 +1040,11 @@ class PropertyAssignments
         if (($equipment->equipment_inventory_status ?? null) === 'Disposed'
             || ($equipment->equipment_condition_status ?? null) === 'Disposed') {
             return 'Disposed equipment cannot be assigned.';
+        }
+
+        if (in_array((string) ($equipment->equipment_inventory_status ?? ''), ['Missing', 'Pending Disposal', 'For Replacement', 'Replaced'], true)
+            || in_array((string) ($equipment->equipment_condition_status ?? ''), ['Condemned', 'Missing', 'Critical'], true)) {
+            return 'This item is marked '.($equipment->equipment_condition_status ?: $equipment->equipment_inventory_status).' and cannot be assigned.';
         }
 
         if (($equipment->equipment_inventory_status ?? null) === 'Borrowed') {

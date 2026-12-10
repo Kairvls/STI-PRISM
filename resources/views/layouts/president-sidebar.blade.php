@@ -350,6 +350,7 @@
 </style>
 
 <script>
+(function () {
     const sidebarContent = document.querySelector('#sidebar .sidebar-content');
     const sidebarScrollKey = 'presidentSidebarScrollPosition';
 
@@ -410,4 +411,5 @@
             sessionStorage.setItem(sidebarScrollKey, sidebarContent.scrollTop);
         });
     });
+})();
 </script>

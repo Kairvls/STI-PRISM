@@ -345,11 +345,18 @@ class ReplacementRequestController extends Controller
                     'procurement_request_status' => 'Rejected',
                 ]);
 
-            // Revert linked equipment from 'For Replacement' so it is not stranded.
+            // Revert linked equipment from 'For Replacement' (including multi-report basket items) so none are stranded.
             if (Schema::hasTable('equipment_table')) {
                 $equipIds = collect();
                 if (! empty($replacementRequest->procurement_request_equipment_id)) {
                     $equipIds->push((int) $replacementRequest->procurement_request_equipment_id);
+                }
+                if (Schema::hasTable('procurement_request_items_table')) {
+                    $basketEquipIds = DB::table('procurement_request_items_table')
+                        ->where('procurement_request_id', $requestId)
+                        ->whereNotNull('equipment_id')
+                        ->pluck('equipment_id');
+                    $equipIds = $equipIds->merge($basketEquipIds);
                 }
                 if (Schema::hasTable('report_items_table') && ! empty($replacementRequest->procurement_request_report_id)) {
                     $itemEquipIds = DB::table('report_items_table')

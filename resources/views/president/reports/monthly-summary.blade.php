@@ -303,7 +303,7 @@
         else url.searchParams.delete('month');
         if (year) url.searchParams.set('year', year);
         else url.searchParams.delete('year');
-        window.location.href = url.toString();
+        window.prismVisit(url.toString());
     }
 
     document.addEventListener('DOMContentLoaded', () => {
@@ -726,7 +726,7 @@
                 url.searchParams.delete('month');
                 url.searchParams.delete('year');
                 url.searchParams.set('tab', 'monthly');
-                window.location.href = url.toString();
+                window.prismVisit(url.toString());
             });
         }
     });

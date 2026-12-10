@@ -5,6 +5,7 @@
 @if(!empty($exportUrl))
     <a
         href="{{ $exportUrl }}"
+        data-turbo="false"
         title="Export the current list to PDF"
         data-pur-tip-title="Export PDF"
         class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 text-xs font-semibold text-gray-700 transition hover:bg-gray-50"

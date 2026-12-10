@@ -690,6 +690,25 @@ class QRController extends Controller
         // RETURN EQUIPMENT INFORMATION TO DASHBOARD
         // =====================================================
 
+        $lifecycle = \App\Support\EquipmentTimeline::forEquipment((int) $equipment->equipment_id);
+        $events = collect($lifecycle['events'] ?? []);
+
+        $sliceByTypes = static function (array $types) use ($events): array {
+            return $events
+                ->filter(fn ($ev) => in_array($ev['type'] ?? '', $types, true))
+                ->take(10)
+                ->map(fn ($ev) => [
+                    'type' => $ev['type'] ?? '',
+                    'title' => $ev['title'] ?? '',
+                    'summary' => $ev['summary'] ?? ($ev['description'] ?? ''),
+                    'actor' => $ev['actor'] ?? null,
+                    'date' => $ev['date_label'] ?? ($ev['date'] ?? null),
+                    'status' => $ev['status'] ?? null,
+                ])
+                ->values()
+                ->all();
+        };
+
         return response()->json([
 
             'success' => true,
@@ -738,11 +757,85 @@ class QRController extends Controller
                 'purchase_date' =>
                     $equipment->equipment_purchase_date,
 
+                'purchase_cost' =>
+                    $equipment->equipment_purchase_cost ?? null,
+
                 'warranty_expiration' =>
                     $equipment->equipment_warranty_expiration,
 
+                'history_url' =>
+                    url('/equipment/qr/'.rawurlencode((string) $equipment->equipment_qr_code)),
+
+                'profile_url' =>
+                    url('/admin/operations/equipment/'.$equipment->equipment_id),
+
+                'procurement_records' => $sliceByTypes(['acquisition']),
+
+                'maintenance_records' => $sliceByTypes(['maintenance', 'report']),
+
+                'borrowing_history' => $sliceByTypes(['borrow']),
+
+                'location_history' => $sliceByTypes(['transfer', 'assignment']),
+
+                'history_counts' => $lifecycle['counts'] ?? [],
+
             ],
 
+        ]);
+    }
+
+    public function showByQrCode(string $code)
+    {
+        $cleanCode = trim($code);
+        $equipment = DB::table('equipment_table')
+            ->leftJoin(
+                'equipment_categories_table',
+                'equipment_table.equipment_category_id',
+                '=',
+                'equipment_categories_table.equipment_category_id'
+            )
+            ->leftJoin(
+                'rooms_table',
+                'equipment_table.equipment_room_id',
+                '=',
+                'rooms_table.room_id'
+            )
+            ->where(function ($q) use ($cleanCode) {
+                $q->where('equipment_table.equipment_qr_code', $cleanCode)
+                    ->orWhere('equipment_table.equipment_asset_tag', $cleanCode);
+            })
+            ->select(
+                'equipment_table.*',
+                'equipment_categories_table.equipment_category_name',
+                'rooms_table.room_name'
+            )
+            ->first();
+
+        if (! $equipment) {
+            abort(404, 'Equipment QR code not found.');
+        }
+
+        if (\Illuminate\Support\Facades\Schema::hasTable('qr_code_logs_table')) {
+            DB::table('qr_code_logs_table')->insert([
+                'qr_code_equipment_id' => $equipment->equipment_id,
+                'qr_code_scanned_by' => Auth::id(),
+                'qr_code_scan_location' => request()->ip(),
+                'qr_code_scan_device' => substr((string) request()->userAgent(), 0, 255),
+                'qr_code_scanned_at' => now(),
+            ]);
+        }
+
+        $lifecycle = \App\Support\EquipmentTimeline::forEquipment((int) $equipment->equipment_id);
+        $events = collect($lifecycle['events'] ?? []);
+
+        return view('qr.equipment-history', [
+            'equipment' => $equipment,
+            'lifecycleProfile' => $lifecycle['equipment'] ?? null,
+            'procurementRecords' => $events->filter(fn ($ev) => ($ev['type'] ?? '') === 'acquisition')->values(),
+            'maintenanceRecords' => $events->filter(fn ($ev) => in_array($ev['type'] ?? '', ['maintenance', 'report'], true))->values(),
+            'borrowingHistory' => $events->filter(fn ($ev) => ($ev['type'] ?? '') === 'borrow')->values(),
+            'locationHistory' => $events->filter(fn ($ev) => in_array($ev['type'] ?? '', ['transfer', 'assignment'], true))->values(),
+            'counts' => $lifecycle['counts'] ?? [],
         ]);
     }
 

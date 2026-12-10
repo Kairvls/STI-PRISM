@@ -230,7 +230,7 @@
             const previewUrl = trigger.getAttribute('data-preview-url') || '';
             const continueUrl = trigger.getAttribute('data-continue-url') || '';
             if (!previewUrl) {
-                if (continueUrl) window.location = continueUrl;
+                if (continueUrl) window.prismVisit(continueUrl);
                 return;
             }
             title.textContent = trigger.getAttribute('data-preview-title') || 'Form';

@@ -173,37 +173,6 @@
                 || request()->is('maintenance/equipment/history*')
                 || request()->is('maintenance/lifespan-broadcasts*');
         @endphp
-        <div class="menu-group {{ $managementActive ? 'is-open' : '' }}" data-menu-group>
-            <button
-                type="button"
-                class="menu-item menu-group-toggle {{ $managementActive ? 'active-parent' : '' }}"
-                data-menu-group-toggle
-                aria-expanded="{{ $managementActive ? 'true' : 'false' }}"
-            >
-                <i class="h-5 w-5" data-lucide="package"></i>
-                <span>Management</span>
-                <span class="menu-group-trail">
-                    <i data-lucide="chevron-down" class="menu-group-chevron"></i>
-                </span>
-            </button>
-            <div class="menu-sub" @if (! $managementActive) hidden @endif>
-                <a
-                    href="/maintenance/equipment/inventory"
-                    class="menu-sub-item {{ request()->is('maintenance/equipment/inventory') || request()->is('maintenance/equipment/inventory/*') ? 'active' : '' }}"
-                >
-                    <i data-lucide="package"></i>
-                    <span>Equipment in Storage</span>
-                </a>
-                <a
-                    href="/maintenance/equipment/deployed"
-                    class="menu-sub-item {{ request()->is('maintenance/equipment/deployed') || request()->is('maintenance/equipment/deployed/*') ? 'active' : '' }}"
-                >
-                    <i data-lucide="boxes"></i>
-                    <span>Deployed Equipment</span>
-                </a>
-            </div>
-        </div>
-
         <div class="menu-group {{ $equipmentActive ? 'is-open' : '' }}" data-menu-group>
             <button
                 type="button"
@@ -831,6 +800,7 @@
 </style>
 
 <script>
+(function () {
     // =====================================================
     // SIDEBAR ELEMENTS
     // =====================================================
@@ -1179,4 +1149,5 @@
         });
 
     });
+})();
 </script>

@@ -204,3 +204,11 @@ import Alpine from 'alpinejs';
 window.Alpine = Alpine;
 
 Alpine.start();
+
+if (document.querySelector('meta[name="prism-turbo"][content="on"]')) {
+    import('@hotwired/turbo').then((Turbo) => {
+        // POST forms keep their classic submit + redirect + flash flow.
+        Turbo.config.forms.mode = 'optin';
+        Turbo.config.drive.progressBarDelay = 150;
+    });
+}

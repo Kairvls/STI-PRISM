@@ -36,7 +36,7 @@
                 'labelClass' => 'w-[13.5rem] shrink-0 leading-snug',
                 'hint' => $editable ? 'Auto: date released + 15 days' : null,
             ])
-            @include('partials.liquidation-line', ['label' => 'Date Submitted', 'name' => 'liquidation_report_date_submitted', 'value' => old('liquidation_report_date_submitted', filled($liq?->liquidation_report_date_submitted) ? $liq->liquidation_report_date_submitted : ($editable ? $todayDate : '')), 'editable' => $editable, 'type' => 'date'])
+            @include('partials.liquidation-line', ['label' => 'Date Submitted', 'name' => 'liquidation_report_date_submitted', 'value' => old('liquidation_report_date_submitted', filled($liq?->liquidation_report_date_submitted) ? $liq->liquidation_report_date_submitted : ($editable ? $todayDate : '')), 'editable' => $editable, 'type' => 'date', 'attrs' => 'data-liq-date-submitted'])
             <div class="flex items-end gap-3 py-1.5">
                 <span class="w-[13.5rem] shrink-0 leading-snug">No. Of Days Lapsed:</span>
                 @if($editable)
@@ -46,17 +46,32 @@
                         max="99999"
                         step="1"
                         inputmode="numeric"
+                        readonly
+                        tabindex="-1"
                         name="liquidation_report_days_lapse"
-                        value="{{ old('liquidation_report_days_lapse', $liq?->liquidation_report_days_lapse ?? '') }}"
+                        value="{{ old('liquidation_report_days_lapse', $liq?->liquidation_report_days_lapse ?? 0) }}"
                         data-liq-days-lapsed
-                        class="min-h-[2rem] flex-1 border-0 border-b border-black bg-transparent pb-0.5 leading-8 outline-none"
+                        class="min-h-[2rem] flex-1 cursor-not-allowed border-0 border-b border-black bg-transparent pb-0.5 leading-8 outline-none"
                     >
                 @else
-                    <span class="min-h-[2rem] flex-1 border-b border-black pb-0.5 leading-8" data-liq-days-lapsed>{{ $liq?->liquidation_report_days_lapse ?? '' }}</span>
+                    <span class="min-h-[2rem] flex-1 border-b border-black pb-0.5 leading-8 {{ (int) ($liq?->liquidation_report_days_lapse ?? 0) > 0 ? 'font-bold text-rose-700' : '' }}" data-liq-days-lapsed>{{ $liq?->liquidation_report_days_lapse ?? '' }}</span>
                 @endif
             </div>
         </div>
     </div>
+
+    @php
+        $paperDaysLapsed = (int) old('liquidation_report_days_lapse', $liq?->liquidation_report_days_lapse ?? 0);
+    @endphp
+    @if($editable || $paperDaysLapsed > 0)
+        <div
+            data-liq-overdue-notice
+            class="{{ $paperDaysLapsed > 0 ? '' : 'hidden' }} mt-4 rounded border border-rose-300 bg-rose-50 px-3.5 py-2 text-[11px] leading-relaxed text-rose-900"
+        >
+            <span class="font-bold uppercase tracking-wide text-rose-800">Overdue Liquidation Notice (Policy Violation):</span>
+            This liquidation report is <strong class="tabular-nums" data-liq-overdue-days>{{ $paperDaysLapsed }}</strong> day(s) past the {{ \App\Support\LiquidationDeadline::DAYS }}-day submission deadline. Submitting past the {{ \App\Support\LiquidationDeadline::DAYS }}-day liquidation period is a policy violation and the unliquidated cash advance <strong>may be deducted from your salary</strong>.
+        </div>
+    @endif
 
     {{-- Items table --}}
     <div @if($editable) data-doc-rows data-doc-rows-min="1" data-doc-rows-max="{{ $liqMaxRows }}" @endif>

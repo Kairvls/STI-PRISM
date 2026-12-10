@@ -235,6 +235,9 @@ class ProcurementPrTracker
             ? BackOrders::unresolvedCounts($allRrIds)
             : [];
 
+        // 3b. Inventory stocking status per RR
+        $stockingByRr = $allRrIds !== [] ? self::stockingStatusByRrIds($allRrIds) : [];
+
         // 4. Liquidation Reports per RR
         $liqByRr = [];
         if ($allRrIds !== [] && Schema::hasTable('liquidation_reports_table')) {
@@ -448,6 +451,10 @@ class ProcurementPrTracker
                 'rr_status' => $rrStatus,
                 'rr_completed' => $rrCompleted && $openBo === 0,
                 'rr_url' => $rrId ? RequestExplorer::viewUrlFor('rr', $rrId) : null,
+                'inventory_recorded' => (bool) ($rrId ? ($stockingByRr[$rrId]['fully_stocked'] ?? false) : false),
+                'inventory_status_label' => $rrId && $rrCompleted
+                    ? (string) ($stockingByRr[$rrId]['label'] ?? 'Pending Stocking')
+                    : null,
                 'open_back_orders' => $openBo,
                 'liq_id' => $liq ? (int) $liq->liquidation_report_id : null,
                 'liq_number' => $liq ? (string) ($liq->liquidation_report_form_number ?: ('LR #' . $liq->liquidation_report_id)) : null,
@@ -465,8 +472,10 @@ class ProcurementPrTracker
         $totalLegs = count($legs);
         $percent = $totalLegs > 0 ? (int) round(($completedLegs / $totalLegs) * 100) : 0;
         $isComplete = $totalLegs > 0 && $completedLegs === $totalLegs;
+        $allInventoryRecorded = $totalLegs > 0
+            && collect($legs)->every(fn ($leg) => ! empty($leg['inventory_recorded']));
         $overallStatus = $isComplete
-            ? 'Completed'
+            ? ($allInventoryRecorded ? 'Inventory Recorded' : 'Completed')
             : ($completedLegs > 0 ? 'Partially Completed' : 'In Progress');
 
         return [
@@ -477,12 +486,85 @@ class ProcurementPrTracker
             'remaining_legs' => max(0, $totalLegs - $completedLegs),
             'percent' => $percent,
             'is_complete' => $isComplete,
+            'inventory_recorded' => $allInventoryRecorded,
             'overall_status' => $overallStatus,
             'counts' => $counts,
             'payment_breakdown' => $paymentBreakdown,
             'ready_for_rr_rfc_ids' => array_values(array_unique($readyForRrRfcIds)),
             'legs' => $legs,
         ];
+    }
+
+    /**
+     * Check whether verified Receiving Report items have been stocked into equipment_table.
+     *
+     * @param  array<int, int>  $rrIds
+     * @return array<int, array{total_lines: int, stocked_lines: int, fully_stocked: bool, label: string}>
+     */
+    public static function stockingStatusByRrIds(array $rrIds): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $rrIds), fn ($id) => $id > 0)));
+        if ($ids === [] || ! Schema::hasTable('receiving_report_items_table') || ! Schema::hasTable('equipment_table')) {
+            return [];
+        }
+
+        $items = DB::table('receiving_report_items_table')
+            ->whereIn('receiving_report_id', $ids)
+            ->get();
+
+        $itemIds = $items->pluck('receiving_report_item_id')->map(fn ($v) => (int) $v)->all();
+        $stockedByItem = [];
+        if ($itemIds !== [] && Schema::hasColumn('equipment_table', 'equipment_receiving_report_item_id')) {
+            $stockedByItem = DB::table('equipment_table')
+                ->whereIn('equipment_receiving_report_item_id', $itemIds)
+                ->groupBy('equipment_receiving_report_item_id')
+                ->selectRaw('equipment_receiving_report_item_id, COUNT(*) as cnt')
+                ->pluck('cnt', 'equipment_receiving_report_item_id')
+                ->map(fn ($v) => (int) $v)
+                ->all();
+        }
+
+        $out = [];
+        foreach ($ids as $rrId) {
+            $rrItems = $items->where('receiving_report_id', $rrId);
+            $total = 0;
+            $stocked = 0;
+            foreach ($rrItems as $line) {
+                $rawQty = (int) ($line->receiving_report_item_quantity ?? 0);
+                $damagedQty = (int) ($line->receiving_report_item_damaged_qty ?? 0);
+                $goodQty = max(0, $rawQty - $damagedQty);
+                if ($goodQty <= 0) {
+                    continue;
+                }
+                $packSize = \App\Support\UomPack::extractPackSize(
+                    isset($line->receiving_report_item_unit) ? (string) $line->receiving_report_item_unit : null,
+                    isset($line->receiving_report_item_units_per_pack) && $line->receiving_report_item_units_per_pack !== ''
+                        ? (float) $line->receiving_report_item_units_per_pack
+                        : null
+                );
+                $expectedUnits = $goodQty * max(1, $packSize);
+                $total++;
+                $lineId = (int) $line->receiving_report_item_id;
+                $stockedCnt = (int) ($stockedByItem[$lineId] ?? 0);
+                $linkedEq = ! empty($line->receiving_report_item_equipment_id) || $stockedCnt >= $expectedUnits;
+                if ($linkedEq) {
+                    $stocked++;
+                }
+            }
+            $fully = $total > 0 && $stocked >= $total;
+            $label = $fully
+                ? 'Inventory Recorded'
+                : ($stocked > 0 ? 'Partially Stocked' : 'Pending Stocking');
+
+            $out[$rrId] = [
+                'total_lines' => $total,
+                'stocked_lines' => $stocked,
+                'fully_stocked' => $fully,
+                'label' => $label,
+            ];
+        }
+
+        return $out;
     }
 
     /**

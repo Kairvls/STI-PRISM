@@ -39,10 +39,17 @@
             </div>
             <div class="flex items-end gap-3 py-1.5">
                 <span class="w-[13.5rem] shrink-0 leading-snug">No. Of Days Lapsed:</span>
-                <span class="min-h-[1.75rem] flex-1 border-b border-black pb-0.5 leading-7" x-text="{{ $m }}.days_lapsed !== '' && {{ $m }}.days_lapsed !== null && typeof {{ $m }}.days_lapsed !== 'undefined' ? {{ $m }}.days_lapsed : ''"></span>
+                <span class="min-h-[1.75rem] flex-1 border-b border-black pb-0.5 leading-7" :class="Number({{ $m }}.days_lapsed || 0) > 0 ? 'font-bold text-rose-700' : ''" x-text="{{ $m }}.days_lapsed !== '' && {{ $m }}.days_lapsed !== null && typeof {{ $m }}.days_lapsed !== 'undefined' ? {{ $m }}.days_lapsed : ''"></span>
             </div>
         </div>
     </div>
+
+    <template x-if="Number({{ $m }}.days_lapsed || 0) > 0">
+        <div class="mt-4 rounded border border-rose-300 bg-rose-50 px-3.5 py-2 text-[11px] leading-relaxed text-rose-900">
+            <span class="font-bold uppercase tracking-wide text-rose-800">Overdue Liquidation Notice (Policy Violation):</span>
+            This liquidation report is <strong class="tabular-nums" x-text="Number({{ $m }}.days_lapsed || 0)"></strong> day(s) past the {{ \App\Support\LiquidationDeadline::DAYS }}-day submission deadline. Submitting past the {{ \App\Support\LiquidationDeadline::DAYS }}-day liquidation period is a policy violation and the unliquidated cash advance <strong>may be deducted from your salary</strong>.
+        </div>
+    </template>
 
     {{-- Expense Breakdown Table --}}
     <table class="mt-8 w-full border-collapse border border-black text-center">

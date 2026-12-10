@@ -329,6 +329,7 @@ class ReceivableStockLines
             ],
             'receiving_reports_table' => [
                 'receiving_report_form_number' => 'rr.receiving_report_form_number',
+                'receiving_report_status' => 'rr.receiving_report_status',
                 'receiving_report_date' => 'rr.receiving_report_date',
                 'receiving_report_delivery_date' => 'rr.receiving_report_delivery_date',
                 'receiving_report_invoice_no' => 'rr.receiving_report_invoice_no',
@@ -454,7 +455,27 @@ class ReceivableStockLines
                 ->keyBy('authority_purchase_id');
         }
 
-        return $rows->map(function ($row) use ($suppliers, $atpMeta, $poByAtp) {
+        $boStatsByRr = [];
+        $rrIds = $rows->pluck('receiving_report_id')->filter()->map(fn ($id) => (int) $id)->unique()->values()->all();
+        if ($rrIds !== [] && BackOrders::supported() && Schema::hasTable('back_orders_table')) {
+            $boRows = DB::table('back_orders_table')
+                ->whereIn('back_order_receiving_report_id', $rrIds)
+                ->get(['back_order_receiving_report_id', 'back_order_status']);
+            foreach ($boRows as $bo) {
+                $rid = (int) $bo->back_order_receiving_report_id;
+                if (! isset($boStatsByRr[$rid])) {
+                    $boStatsByRr[$rid] = ['open' => 0, 'resolved' => 0];
+                }
+                $st = trim((string) ($bo->back_order_status ?? ''));
+                if (in_array($st, ['Resolved', 'Completed', 'Closed', 'Replaced', 'Fulfilled'], true)) {
+                    $boStatsByRr[$rid]['resolved']++;
+                } elseif (! in_array($st, ['Cancelled', 'Rejected'], true)) {
+                    $boStatsByRr[$rid]['open']++;
+                }
+            }
+        }
+
+        return $rows->map(function ($row) use ($suppliers, $atpMeta, $poByAtp, $boStatsByRr) {
             $atpId = (int) ($row->receiving_report_atp_id ?? 0);
             $atp = $atpId > 0 ? $atpMeta->get($atpId) : null;
             $po = $atpId > 0 ? $poByAtp->get($atpId) : null;
@@ -494,8 +515,11 @@ class ReceivableStockLines
                 ?? $row->receiving_report_delivery_date
                 ?? ($atp->authority_purchase_date ?? null);
 
-            $article = trim((string) ($row->receiving_report_item_article ?? 'Received item'));
             $rrBrand = trim((string) ($row->receiving_report_item_brand ?? ''));
+            $article = EquipmentBrands::stripTrailingBrand(
+                trim((string) ($row->receiving_report_item_article ?? 'Received item')),
+                $rrBrand
+            );
             $serialRaw = trim((string) ($row->receiving_report_item_serial_number ?? ''));
             $serialList = $serialRaw !== ''
                 ? array_values(array_filter(array_map('trim', preg_split('/[\r\n,;]+/', $serialRaw) ?: []), fn ($s) => $s !== ''))
@@ -510,10 +534,32 @@ class ReceivableStockLines
             $drNo = trim((string) ($row->receiving_report_dr_no ?? ''));
             $rrDate = $row->receiving_report_date ?? $row->receiving_report_delivery_date ?? null;
 
+            $rrIdInt = (int) $row->receiving_report_id;
+            $boStat = $boStatsByRr[$rrIdInt] ?? ['open' => 0, 'resolved' => 0];
+            $rawRrStatus = trim((string) ($row->receiving_report_status ?? ''));
+            if ($boStat['open'] > 0 || strcasecmp($rawRrStatus, 'Incomplete') === 0) {
+                $rrDeliveryStatus = 'partial';
+                $rrDeliveryLabel = 'Partial Receive';
+                $rrDeliveryNote = $boStat['open'] > 0
+                    ? ($boStat['open'].' back order'.($boStat['open'] === 1 ? '' : 's').' pending')
+                    : 'Partial delivery received';
+            } elseif ($boStat['resolved'] > 0) {
+                $rrDeliveryStatus = 'completed_from_bo';
+                $rrDeliveryLabel = 'Completed';
+                $rrDeliveryNote = 'Completed from Back Order';
+            } else {
+                $rrDeliveryStatus = 'completed';
+                $rrDeliveryLabel = 'Completed';
+                $rrDeliveryNote = '';
+            }
+
             return (object) [
                 'receiving_report_item_id' => (int) $row->receiving_report_item_id,
-                'receiving_report_id' => (int) $row->receiving_report_id,
+                'receiving_report_id' => $rrIdInt,
                 'rr_number' => $rrNumber,
+                'rr_delivery_status' => $rrDeliveryStatus,
+                'rr_delivery_label' => $rrDeliveryLabel,
+                'rr_delivery_note' => $rrDeliveryNote,
                 'po_number' => $poNumber !== '' ? $poNumber : null,
                 'purchase_order_id' => $po ? (int) $po->purchase_order_id : null,
                 'atp_number' => $atpNumber !== '' ? $atpNumber : null,

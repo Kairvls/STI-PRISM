@@ -7,6 +7,7 @@ use App\Support\ComputerSetQrCodes;
 use App\Support\ComputerSets;
 use App\Support\Custodians;
 use App\Support\IssueChecks;
+use App\Support\MobileSubmissions;
 use App\Support\PropertyAssignments;
 use App\Support\ReportGrouping;
 use App\Support\ReportItems;
@@ -224,7 +225,10 @@ class MobileReportController extends Controller
                             && empty($m->needs_replacement)
                             && strcasecmp($status, 'For Replacement') !== 0
                             && strcasecmp($status, 'Replaced') !== 0
-                            && strcasecmp($status, 'Disposed') !== 0;
+                            && strcasecmp($status, 'Disposed') !== 0
+                            && strcasecmp($status, 'Pending Disposal') !== 0
+                            && strcasecmp($status, 'Missing') !== 0
+                            && strcasecmp($status, 'Under Maintenance') !== 0;
 
                         $block = null;
                         if ($held === 'other') {
@@ -525,7 +529,7 @@ class MobileReportController extends Controller
         }
 
         $inventory = (string) ($row->equipment_inventory_status ?? '');
-        if (in_array($inventory, ['For Replacement', 'Replaced'], true)) {
+        if (in_array($inventory, ['For Replacement', 'Replaced', 'Pending Disposal', 'Missing'], true)) {
             return null;
         }
 
@@ -847,6 +851,16 @@ class MobileReportController extends Controller
     public function submitReport(Request $request)
     {
         $tokenReporter = ReporterPins::apiReporter($request);
+        $key = $tokenReporter
+            ? MobileSubmissions::key('report', $tokenReporter->reporter_employee_id ?? null, $request->input('submission_id'))
+            : null;
+
+        return MobileSubmissions::once($key, fn () => $this->storeReport($request));
+    }
+
+    private function storeReport(Request $request)
+    {
+        $tokenReporter = ReporterPins::apiReporter($request);
 
         if (! $tokenReporter) {
             return $this->pinRequiredResponse();
@@ -869,7 +883,8 @@ class MobileReportController extends Controller
 
             'equipment_id' => 'nullable|integer',
 
-            'equipment_ids' => 'nullable|array',
+            // Same cap as the web reporter (RisWorkflow::MAX_ITEMS).
+            'equipment_ids' => 'nullable|array|max:50',
 
             'equipment_ids.*' => 'integer',
 
@@ -897,7 +912,19 @@ class MobileReportController extends Controller
             'manual_equipment_details.*' => 'nullable|string|max:2000',
 
             // Quick-check answers, parallel to equipment_ids: JSON string or list of {id, answer}.
-            'equipment_checks' => 'nullable|array',
+            'equipment_checks' => 'nullable|array|max:50',
+
+            // JSON string (current app) or list of {id, answer} (older clients).
+            'equipment_checks.*' => [
+                'nullable',
+                function (string $attribute, mixed $value, \Closure $fail) {
+                    if (is_string($value) && mb_strlen($value) > 5000) {
+                        $fail('Quick-check answers are too long. Please redo the quick check.');
+                    } elseif (is_array($value) && count($value) > 50) {
+                        $fail('Too many quick-check answers for one equipment.');
+                    }
+                },
+            ],
 
             // Parallel to manual_equipment_names; items may come from different rooms.
             'manual_equipment_rooms' => 'nullable|array',
@@ -906,7 +933,7 @@ class MobileReportController extends Controller
 
             'issue_template_id' => 'nullable|integer',
 
-            'description' => 'nullable|string',
+            'description' => 'nullable|string|max:2000',
 
             // Older app builds still send priority; the system decides it now.
             'priority' => 'nullable|string',
@@ -916,14 +943,27 @@ class MobileReportController extends Controller
             'photo' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:10240',
 
             // One optional photo per item: keyed by equipment id / manual_equipment_names index.
-            'equipment_photos' => 'nullable|array',
+            'equipment_photos' => 'nullable|array|max:50',
 
             'equipment_photos.*' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:10240',
 
-            'manual_equipment_photos' => 'nullable|array',
+            'manual_equipment_photos' => 'nullable|array|max:50',
 
             'manual_equipment_photos.*' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:10240',
 
+        ], [
+            'equipment_ids.max' => 'A report can have up to 50 equipment. Submit this one, then start another.',
+            'equipment_photos.max' => 'A report can have up to 50 photos.',
+            'manual_equipment_photos.max' => 'A report can have up to 50 photos.',
+            'equipment_issues.*.max' => 'Each issue must be 255 characters or fewer.',
+            'equipment_details.*.max' => 'Each problem description must be 2,000 characters or fewer.',
+            'equipment_photos.*.image' => 'Each photo must be an image (JPG, PNG or WEBP).',
+            'equipment_photos.*.mimes' => 'Each photo must be a JPG, PNG or WEBP image.',
+            'equipment_photos.*.max' => 'Each photo must be 10 MB or smaller.',
+            'manual_equipment_photos.*.image' => 'Each photo must be an image (JPG, PNG or WEBP).',
+            'manual_equipment_photos.*.mimes' => 'Each photo must be a JPG, PNG or WEBP image.',
+            'manual_equipment_photos.*.max' => 'Each photo must be 10 MB or smaller.',
+            'description.max' => 'The description must be 2,000 characters or fewer.',
         ]);
 
         $rawEquipmentIds = collect($request->input('equipment_ids', []));
@@ -1142,10 +1182,21 @@ class MobileReportController extends Controller
             $equipmentRoomIds = $validEquipment->map(fn ($row) => (int) $row->equipment_room_id);
 
             foreach ($equipmentIds as $equipmentId) {
-                if (ReportGrouping::equipmentIsForReplacement((int) $equipmentId)) {
+                $row = $validEquipment->get($equipmentId);
+                $inventory = trim((string) ($row->equipment_inventory_status ?? ''));
+
+                // Status may have changed after the item was added on the phone.
+                if (
+                    ReportGrouping::equipmentIsForReplacement((int) $equipmentId)
+                    || in_array($inventory, ['Replaced', 'Disposed', 'Pending Disposal', 'Missing', 'Under Maintenance'], true)
+                ) {
                     return response()->json([
                         'success' => false,
-                        'message' => 'An equipment is already marked for replacement and cannot be reported again.',
+                        'code' => 'not_reportable',
+                        'equipment_id' => (int) $equipmentId,
+                        'message' => $row
+                            ? $this->reportBlockMessage($row)
+                            : 'An equipment is already marked for replacement and cannot be reported again.',
                     ], 422);
                 }
             }

@@ -460,7 +460,7 @@
                 @endif
 
                 <div class="border-t border-slate-100 p-2">
-                    <form method="POST" action="{{ route('logout') }}">
+                    <form method="POST" action="{{ route('logout') }}" data-turbo="false">
                         @csrf
                         <button
                             type="submit"

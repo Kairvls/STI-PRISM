@@ -320,7 +320,8 @@
                     </button>
                 </div>
 
-                <div class="flex-1 space-y-4 overflow-y-auto px-6 py-5 text-xs" x-if="active">
+                <template x-if="active">
+                <div class="flex-1 space-y-4 overflow-y-auto px-6 py-5 text-xs">
                     <div class="grid grid-cols-2 gap-3">
                         <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
                             <div class="text-[10px] font-semibold uppercase text-slate-400">Urgency</div>
@@ -446,8 +447,10 @@
                         </div>
                     </template>
                 </div>
+                </template>
 
-                <div class="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-slate-100 bg-slate-50/70 px-6 py-3.5" x-if="active">
+                <template x-if="active">
+                <div class="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-slate-100 bg-slate-50/70 px-6 py-3.5">
                     <button type="button" @click="reviewOpen = false" class="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">Close</button>
 
                     <template x-if="active.status === 'Submitted'">
@@ -473,6 +476,7 @@
                         </div>
                     </template>
                 </div>
+                </template>
             </div>
         </div>
     </template>

@@ -16,6 +16,12 @@ return [
     'name' => env('APP_NAME', 'Laravel'),
 
     /*
+    | Live (no full reload) navigation between pages via Hotwire Turbo Drive.
+    | Set PRISM_TURBO=false to fall back to classic full page loads.
+    */
+    'turbo' => (bool) env('PRISM_TURBO', true),
+
+    /*
     |--------------------------------------------------------------------------
     | Application Environment
     |--------------------------------------------------------------------------

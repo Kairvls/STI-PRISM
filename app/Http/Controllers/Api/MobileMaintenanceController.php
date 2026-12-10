@@ -626,6 +626,35 @@ class MobileMaintenanceController extends Controller
             DB::table('maintenance_schedules_table')
                 ->where('maintenance_schedule_id', $schedule->maintenance_schedule_id)
                 ->update(EquipmentSchedules::completionUpdatePayload($schedule));
+
+            $eq = DB::table('equipment_table')
+                ->where('equipment_id', $schedule->maintenance_schedule_equipment_id)
+                ->first();
+            if (
+                $eq
+                && (string) ($eq->equipment_inventory_status ?? '') === \App\Support\EquipmentInventoryStatuses::UNDER_MAINTENANCE
+                && ! in_array((string) ($validated['maintenance_status'] ?? ''), ['For Replacement', 'Needs Replacement', 'Damaged', 'Critical', 'Condemned'], true)
+            ) {
+                $hasOpenReport = Schema::hasTable('reports_table') && DB::table('reports_table')
+                    ->where('report_equipment_id', $eq->equipment_id)
+                    ->whereIn('report_current_status', \App\Support\ReportGrouping::openStatuses())
+                    ->exists();
+                if (! $hasOpenReport) {
+                    DB::table('equipment_table')
+                        ->where('equipment_id', $eq->equipment_id)
+                        ->update([
+                            'equipment_inventory_status' => \App\Support\EquipmentInventoryStatuses::ACTIVE,
+                            'equipment_condition_status' => \App\Support\EquipmentConditions::GOOD,
+                        ]);
+                    \App\Support\EquipmentConditionHistory::record(
+                        (int) $eq->equipment_id,
+                        $eq->equipment_condition_status ?? null,
+                        \App\Support\EquipmentConditions::GOOD,
+                        'maintenance_schedule',
+                        'Preventive maintenance schedule #'.$schedule->maintenance_schedule_id.' completed via mobile'
+                    );
+                }
+            }
         });
 
         $fresh = DB::table('maintenance_schedules_table')

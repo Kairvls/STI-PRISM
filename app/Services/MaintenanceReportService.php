@@ -331,6 +331,28 @@ class MaintenanceReportService
                     return;
                 }
 
+                if (
+                    in_array($newStatus, [ReportStatuses::WAITING_FOR_PARTS, ReportStatuses::PROCESSING], true)
+                    && $newStatus !== $report->report_current_status
+                ) {
+                    $updates = [
+                        'report_current_status' => $newStatus,
+                        'report_updated_at' => now(),
+                    ];
+                    if ($remarks !== '') {
+                        $updates['report_resolution_notes'] = $remarks;
+                    }
+                    $this->applyReportStatusUpdate($id, $report, $updates);
+
+                    $result = [
+                        'success' => true,
+                        'message' => 'Report marked as '.$newStatus.'.',
+                        'report' => $this->getReportPayload($id),
+                    ];
+
+                    return;
+                }
+
                 if ($newStatus === ReportStatuses::CLOSED_CANCELLED) {
                     $this->applyReportStatusUpdate($id, $report, [
                         'report_current_status' => ReportStatuses::CLOSED_CANCELLED,
@@ -348,7 +370,7 @@ class MaintenanceReportService
                 }
             }
 
-            if ($report->report_current_status === 'Processing') {
+            if (in_array($report->report_current_status, ['Processing', ReportStatuses::WAITING_FOR_PARTS], true)) {
                 if (! $adminOverride && $report->report_assigned_purchaser_id !== null) {
                     $result = [
                         'success' => false,
@@ -535,6 +557,28 @@ class MaintenanceReportService
                     return;
                 }
 
+                if (
+                    in_array($newStatus, [ReportStatuses::WAITING_FOR_PARTS, ReportStatuses::PROCESSING], true)
+                    && $newStatus !== $report->report_current_status
+                ) {
+                    $updates = [
+                        'report_current_status' => $newStatus,
+                        'report_updated_at' => now(),
+                    ];
+                    if ($remarks !== '') {
+                        $updates['report_resolution_notes'] = $remarks;
+                    }
+                    $this->applyReportStatusUpdate($id, $report, $updates);
+
+                    $result = [
+                        'success' => true,
+                        'message' => 'Report marked as '.$newStatus.'.',
+                        'report' => $this->getReportPayload($id),
+                    ];
+
+                    return;
+                }
+
                 if ($newStatus === ReportStatuses::CLOSED_CANCELLED) {
                     $this->applyReportStatusUpdate($id, $report, [
                         'report_current_status' => ReportStatuses::CLOSED_CANCELLED,
@@ -680,6 +724,72 @@ class MaintenanceReportService
         }
 
         ReportGrouping::syncOpenSiblings($report, $updates);
+
+        // Sync equipment status with ticket lifecycle (Processing/Waiting for Parts -> Under Maintenance; Resolved/Closed/Rejected -> Active/Good)
+        if (
+            in_array($newStatus, ['Processing', ReportStatuses::WAITING_FOR_PARTS, 'Resolved', 'Rejected', ReportStatuses::CLOSED_CANCELLED], true)
+            && Schema::hasTable('equipment_table')
+        ) {
+            $eqIds = collect();
+            if (! empty($report->report_equipment_id)) {
+                $eqIds->push((int) $report->report_equipment_id);
+            }
+            if (ReportItems::tableExists()) {
+                $eqIds = $eqIds->merge(
+                    DB::table('report_items_table')
+                        ->where('report_id', (int) $id)
+                        ->whereNotNull('report_item_equipment_id')
+                        ->pluck('report_item_equipment_id')
+                );
+            }
+            $eqIds = $eqIds->map(fn ($v) => (int) $v)->filter(fn ($v) => $v > 0)->unique()->values()->all();
+            if ($eqIds !== []) {
+                $eqRows = DB::table('equipment_table')->whereIn('equipment_id', $eqIds)->get();
+                foreach ($eqRows as $eq) {
+                    $curInv = (string) ($eq->equipment_inventory_status ?? '');
+                    if (in_array($newStatus, ['Processing', ReportStatuses::WAITING_FOR_PARTS], true)
+                        && $curInv === \App\Support\EquipmentInventoryStatuses::ACTIVE
+                    ) {
+                        DB::table('equipment_table')
+                            ->where('equipment_id', $eq->equipment_id)
+                            ->update([
+                                'equipment_inventory_status' => \App\Support\EquipmentInventoryStatuses::UNDER_MAINTENANCE,
+                                'equipment_condition_status' => \App\Support\EquipmentConditions::UNDER_MAINTENANCE,
+                            ]);
+                        \App\Support\EquipmentConditionHistory::record(
+                            (int) $eq->equipment_id,
+                            $eq->equipment_condition_status ?? null,
+                            \App\Support\EquipmentConditions::UNDER_MAINTENANCE,
+                            'maintenance',
+                            'Ticket #'.$id.' moved to '.$newStatus
+                        );
+                    } elseif (in_array($newStatus, ['Resolved', 'Rejected', ReportStatuses::CLOSED_CANCELLED], true)
+                        && $curInv === \App\Support\EquipmentInventoryStatuses::UNDER_MAINTENANCE
+                    ) {
+                        $hasOtherOpen = DB::table('reports_table')
+                            ->where('report_equipment_id', $eq->equipment_id)
+                            ->where('report_id', '!=', (int) $id)
+                            ->whereIn('report_current_status', ReportGrouping::openStatuses())
+                            ->exists();
+                        if (! $hasOtherOpen) {
+                            DB::table('equipment_table')
+                                ->where('equipment_id', $eq->equipment_id)
+                                ->update([
+                                    'equipment_inventory_status' => \App\Support\EquipmentInventoryStatuses::ACTIVE,
+                                    'equipment_condition_status' => \App\Support\EquipmentConditions::GOOD,
+                                ]);
+                            \App\Support\EquipmentConditionHistory::record(
+                                (int) $eq->equipment_id,
+                                $eq->equipment_condition_status ?? null,
+                                \App\Support\EquipmentConditions::GOOD,
+                                'maintenance',
+                                'Ticket #'.$id.' marked '.$newStatus
+                            );
+                        }
+                    }
+                }
+            }
+        }
 
         $note = trim((string) (
             $updates['report_resolution_notes']

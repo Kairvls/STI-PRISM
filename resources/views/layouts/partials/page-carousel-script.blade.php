@@ -49,6 +49,9 @@
                 } else {
                     window.bindPageCarousels();
                 }
+                document.addEventListener('turbo:load', window.bindPageCarousels);
+            } else {
+                window.bindPageCarousels();
             }
 
             window.buildPageCarouselHtml = function (data, pageFnName) {

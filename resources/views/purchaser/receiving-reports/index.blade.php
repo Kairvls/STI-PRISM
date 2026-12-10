@@ -787,7 +787,23 @@
             const checkAmt = form.querySelector('[name=receiving_report_check_amount]');
             const orNo = form.querySelector('[name=receiving_report_or_number]');
             if (from) from.value = data.received_from || '';
-            if (address) address.value = data.address || '';
+            if (address) {
+                let resolvedAddr = String(data.address || '').trim();
+                if (!resolvedAddr && data.received_from) {
+                    const supSel = form.querySelector('[data-rr-supplier-select]');
+                    const targetName = String(data.received_from).trim().toLowerCase();
+                    if (supSel) {
+                        const match = Array.from(supSel.options).find((o) => {
+                            const n = String((o.dataset && o.dataset.name) || o.textContent || '').trim().toLowerCase();
+                            return n !== '' && n === targetName;
+                        });
+                        if (match && match.dataset && match.dataset.address) {
+                            resolvedAddr = String(match.dataset.address).trim();
+                        }
+                    }
+                }
+                address.value = resolvedAddr;
+            }
             if (orNo) {
                 orNo.value = data.or_number || '';
             }
@@ -1420,6 +1436,28 @@
                                         <span class="mt-1 whitespace-nowrap text-[11px] font-medium leading-tight text-slate-500">
                                             {{ $rrBadge['sub'] }}
                                         </span>
+                                    @endif
+                                    @if(in_array($rrRawStatus, ['Completed', 'Accepted', 'Delivered'], true))
+                                        @php
+                                            $rrStockInfo = \App\Support\ProcurementPrTracker::stockingStatusByRrIds([(int) $rr->receiving_report_id])[(int) $rr->receiving_report_id] ?? null;
+                                            $rrStockLabel = $rrStockInfo['label'] ?? 'Pending Stocking';
+                                            $rrStockDone = !empty($rrStockInfo['fully_stocked']);
+                                        @endphp
+                                        @if($rrStockDone)
+                                            <span class="mt-1 inline-flex items-center gap-1 rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-emerald-200">
+                                                Inventory Recorded
+                                            </span>
+                                        @elseif(\App\Support\RoleAccess::isAdmin(auth()->user()))
+                                            <a href="{{ url('/admin/equipment/all') }}"
+                                               class="mt-1 inline-flex items-center gap-1 rounded-md bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 ring-1 ring-amber-200 transition hover:bg-amber-100"
+                                               title="Go to Equipment Inventory to stock verified items from this RR">
+                                                {{ $rrStockLabel }} →
+                                            </a>
+                                        @else
+                                            <span class="mt-1 inline-flex items-center gap-1 rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 ring-1 ring-slate-200">
+                                                {{ $rrStockLabel }}
+                                            </span>
+                                        @endif
                                     @endif
                                 </div>
                             </td>

@@ -276,10 +276,7 @@ class EquipmentIdentity
         $buckets = [];
         foreach ($rows as $row) {
             $name = mb_strtolower(trim((string) ($row->equipment_name ?? '')));
-            $room = (int) ($row->equipment_room_id ?? 0);
-            $status = (string) ($row->equipment_inventory_status ?? '');
-            $condition = (string) ($row->equipment_condition_status ?? '');
-            $buckets[$name.'|'.$room.'|'.$status.'|'.$condition][] = $row;
+            $buckets[$name][] = $row;
         }
 
         $presented = [];
@@ -293,14 +290,35 @@ class EquipmentIdentity
                 continue;
             }
 
-            $primary = $items[0];
+            $primary = clone $items[0];
             $units = [];
             $quantity = 0;
+            $inStorageCount = 0;
+            $deployedCount = 0;
+            $roomNames = [];
+            $conditions = [];
+            $statuses = [];
             $newest = (string) ($primary->equipment_created_at ?? '');
             $oldest = (string) ($primary->equipment_created_at ?? '');
             $latestEdited = (string) ($primary->equipment_last_edited_at ?? $primary->equipment_created_at ?? '');
             foreach ($items as $item) {
-                $quantity += max(1, (int) ($item->equipment_quantity ?? 1));
+                $itemQty = max(1, (int) ($item->equipment_quantity ?? 1));
+                $quantity += $itemQty;
+                $isInStorage = \App\Support\RoomCategories::isStorageType($item->room_type ?? null);
+                if ($isInStorage) {
+                    $inStorageCount += $itemQty;
+                } else {
+                    $deployedCount += $itemQty;
+                }
+                $rName = trim((string) ($item->room_name ?? ''));
+                if ($rName !== '') {
+                    $roomNames[$rName] = true;
+                }
+                $condKey = trim((string) ($item->equipment_condition_status ?? 'Good')) ?: 'Good';
+                $conditions[$condKey] = ($conditions[$condKey] ?? 0) + $itemQty;
+                $statKey = trim((string) ($item->equipment_inventory_status ?? 'Active')) ?: 'Active';
+                $statuses[$statKey] = ($statuses[$statKey] ?? 0) + $itemQty;
+
                 $created = (string) ($item->equipment_created_at ?? '');
                 if ($created !== '' && ($newest === '' || $created > $newest)) {
                     $newest = $created;
@@ -314,9 +332,8 @@ class EquipmentIdentity
                 }
                 $tags = self::unitTags($item);
                 if ($tags === []) {
-                    $missing = max(1, (int) ($item->equipment_quantity ?? 1));
                     $fallback = trim((string) ($item->equipment_asset_tag ?? ''));
-                    $tags = array_fill(0, $missing, $fallback !== '' ? $fallback : 'No asset tag');
+                    $tags = array_fill(0, $itemQty, $fallback !== '' ? $fallback : 'No asset tag');
                 }
                 $synthetic = count($tags) > 1 || (($item->equipment_tracking_mode ?? '') === 'Bulk' && (int) ($item->equipment_quantity ?? 1) > 1);
                 foreach ($tags as $tag) {
@@ -333,6 +350,12 @@ class EquipmentIdentity
             $primary->equipment_created_at = $sort === 'created_asc' ? $oldest : $newest;
             $primary->equipment_last_edited_at = $latestEdited;
             $primary->grouped_units = $units;
+            $primary->grouped_members = $items;
+            $primary->grouped_in_storage = $inStorageCount;
+            $primary->grouped_deployed = $deployedCount;
+            $primary->grouped_rooms = array_keys($roomNames);
+            $primary->grouped_conditions = $conditions;
+            $primary->grouped_statuses = $statuses;
             $primary->grouped_bulk = true;
             $presented[] = $primary;
         }

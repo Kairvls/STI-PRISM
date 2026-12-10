@@ -4024,7 +4024,7 @@
         }
 
         if (schedule.kind && schedule.kind !== "equipment" && schedule.href) {
-            window.location.href = schedule.href;
+            window.prismVisit(schedule.href);
             return;
         }
 
@@ -4329,7 +4329,7 @@
     function viewSelectedSchedule() {
         if (!calendarSelectedSchedule) return;
         if (calendarSelectedSchedule.kind && calendarSelectedSchedule.kind !== "equipment" && calendarSelectedSchedule.href) {
-            window.location.href = calendarSelectedSchedule.href;
+            window.prismVisit(calendarSelectedSchedule.href);
             return;
         }
         viewSchedule(calendarSelectedSchedule);

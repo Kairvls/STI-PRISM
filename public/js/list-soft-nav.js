@@ -5,7 +5,12 @@
  * - Swap table+pagination panel as soon as HTML arrives
  */
 (function () {
-    if (window.PrismListSoftNav) return;
+    if (window.PrismListSoftNav) {
+        if (typeof window.PrismListSoftNav.rescan === 'function') {
+            window.PrismListSoftNav.rescan();
+        }
+        return;
+    }
 
     var CACHE_TTL_MS = 90000;
     var htmlCache = new Map();
@@ -258,7 +263,11 @@
 
     async function softNavigate(url, panel, panelSelector, form) {
         if (!panel) {
-            window.location.href = url;
+            if (typeof window.prismVisit === 'function') {
+                window.prismVisit(url);
+            } else {
+                window.location.href = url;
+            }
             return;
         }
 
@@ -294,7 +303,11 @@
             if (error && String(error.message || '').indexOf('non-HTML') !== -1) {
                 return;
             }
-            window.location.href = url;
+            if (typeof window.prismVisit === 'function') {
+                window.prismVisit(url);
+            } else {
+                window.location.href = url;
+            }
         } finally {
             hideOverlay(panel);
         }
@@ -317,9 +330,7 @@
         softNavigate(formUrl(form), panel, panelSelector, form);
     }
 
-    function boot() {
-        document.addEventListener('submit', onSubmit, true);
-
+    function rescan() {
         document.querySelectorAll('form[data-auto-filter][data-list-panel]').forEach(function (form) {
             var panel = findPanel(form);
             if (panel) {
@@ -327,6 +338,12 @@
             }
         });
         bindPanelLinks(document);
+    }
+
+    function boot() {
+        document.addEventListener('submit', onSubmit, true);
+        document.addEventListener('turbo:load', rescan);
+        rescan();
     }
 
     if (document.readyState === 'loading') {
@@ -340,6 +357,7 @@
         softNavigate: softNavigate,
         cacheGet: cacheGet,
         cacheSet: cacheSet,
+        rescan: rescan,
     };
 
     // Shared cache helper for Alpine list refreshers (RIS / RFC).

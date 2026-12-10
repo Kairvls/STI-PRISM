@@ -1175,7 +1175,8 @@
                     </button>
                 </div>
 
-                <div class="flex-1 overflow-y-auto px-6 py-5 space-y-4 text-xs" x-if="activeRecord">
+                <template x-if="activeRecord">
+                <div class="flex-1 overflow-y-auto px-6 py-5 space-y-4 text-xs">
                     <template x-if="activeRecord.review_notes">
                         <div class="rounded-xl border border-amber-200 bg-amber-50 p-3 text-amber-900">
                             <p class="font-semibold">Petty Cash Officer Notes:</p>
@@ -1271,6 +1272,7 @@
                         </div>
                     </template>
                 </div>
+                </template>
 
                 <div class="flex justify-end border-t border-slate-100 px-6 py-3.5">
                     <button type="button" @click="viewModalOpen = false" class="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">Close</button>

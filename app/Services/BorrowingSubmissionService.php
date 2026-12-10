@@ -24,6 +24,53 @@ class BorrowingSubmissionService
     /** Statuses that actually hold stock (approved & out). Pending requests do not block stock until approved. */
     public const RESERVED_STATUSES = ['Ready for Pickup', 'Borrowed', 'Overdue'];
 
+    /** Minimum hours between claim and return for online (landing / mobile) requests. */
+    public const MIN_ONLINE_BORROW_HOURS = 5;
+
+    /**
+     * Upcoming active/approved/pending borrow windows for schedule preview (shared by Web & Mobile).
+     *
+     * @return list<array{equipment:string,qty:int,status:string,window:string}>
+     */
+    public function upcomingReservations(int $limit = 15): array
+    {
+        if (! Schema::hasTable('borrowing_records_table')) {
+            return [];
+        }
+
+        return DB::table('borrowing_records_table as b')
+            ->leftJoin('equipment_table as e', 'e.equipment_id', '=', 'b.borrowing_equipment_id')
+            ->whereIn('b.borrowing_status', ['Pending', 'Approved', 'Ready for Pickup', 'Borrowed'])
+            ->whereNotNull('b.borrowing_expected_return_date')
+            ->where('b.borrowing_expected_return_date', '>=', now()->startOfDay())
+            ->orderBy('b.borrowing_date')
+            ->limit(max(1, min(50, $limit)))
+            ->get([
+                'e.equipment_name',
+                'b.borrowing_quantity',
+                'b.borrowing_status',
+                'b.borrowing_date',
+                'b.borrowing_expected_return_date',
+            ])
+            ->map(function ($row) {
+                $from = $row->borrowing_date
+                    ? Carbon::parse($row->borrowing_date)->format('M d, g:i A')
+                    : '—';
+                $to = $row->borrowing_expected_return_date
+                    ? Carbon::parse($row->borrowing_expected_return_date)->format('M d, g:i A')
+                    : '—';
+
+                return [
+                    'equipment' => (string) ($row->equipment_name ?: 'Equipment'),
+                    'qty' => max(1, (int) ($row->borrowing_quantity ?? 1)),
+                    'status' => (string) ($row->borrowing_status ?? 'Pending'),
+                    'window' => $from.' → '.$to,
+                ];
+            })
+            ->values()
+            ->all();
+    }
+
     /**
      * Active equipment still in inventory (storage), minus actually out qty.
      * Deployed equipment is excluded. Pending requests are surfaced as demand count, not deducted.
@@ -278,9 +325,9 @@ class BorrowingSubmissionService
                 $reason = "{$name} cannot be borrowed because it has an open maintenance report.";
             } elseif (in_array($inv, ['For Replacement', 'Replaced'], true)) {
                 $reason = "{$name} cannot be borrowed because it is queued for replacement.";
-            } elseif (in_array($inv, ['Disposed', 'Pending Disposal'], true)) {
+            } elseif (in_array($inv, ['Disposed', 'Pending Disposal', 'Missing'], true)) {
                 $reason = "{$name} is {$inv} and cannot be borrowed.";
-            } elseif (in_array($cond, ['Damaged', 'Defective', 'Destroyed'], true)) {
+            } elseif (in_array($cond, ['Damaged', 'Defective', 'Critical', 'Condemned', 'Missing', 'Disposed', 'Destroyed'], true)) {
                 $reason = "{$name} cannot be borrowed because its condition is {$cond}.";
             } elseif (in_array($inv, ['Borrowed', 'Ready for Pickup'], true)) {
                 $reason = "{$name} is currently borrowed or reserved for pickup.";
@@ -478,6 +525,15 @@ class BorrowingSubmissionService
                 $query->whereNull('equipment_tracking_mode')
                     ->orWhere('equipment_tracking_mode', '!=', 'Bulk');
             })
+            ->when(
+                Schema::hasTable('property_assignments_table'),
+                fn ($q) => $q->whereNotExists(function ($sub) {
+                    $sub->selectRaw('1')
+                        ->from('property_assignments_table as pa')
+                        ->whereColumn('pa.assignment_equipment_id', 'equipment_table.equipment_id')
+                        ->where('pa.assignment_status', \App\Models\PropertyAssignment::STATUS_ACTIVE);
+                })
+            )
             ->tap(fn ($query) => BorrowReportConflicts::excludeOpenReports($query))
             ->orderBy('equipment_id')
             ->lockForUpdate()
@@ -564,6 +620,10 @@ class BorrowingSubmissionService
         $reason = match (true) {
             $condition === EquipmentConditions::DAMAGED => 'damaged',
             $condition === EquipmentConditions::DEFECTIVE => 'defective',
+            $condition === EquipmentConditions::CRITICAL => 'in critical condition',
+            $condition === EquipmentConditions::CONDEMNED => 'condemned',
+            $condition === EquipmentConditions::MISSING => 'missing',
+            $condition === EquipmentConditions::DISPOSED => 'disposed',
             default => 'under maintenance',
         };
 
@@ -667,7 +727,7 @@ class BorrowingSubmissionService
             'borrowing_date' => [
                 'required',
                 'date',
-                function (string $attribute, mixed $value, \Closure $fail) {
+                function (string $attribute, mixed $value, \Closure $fail) use ($source) {
                     try {
                         $borrowDay = Carbon::parse((string) $value)->startOfDay();
                     } catch (\Throwable $e) {
@@ -684,9 +744,18 @@ class BorrowingSubmissionService
 
                     $rawBorrow = trim((string) $value);
                     if (preg_match('/[T\s]\d{1,2}:\d{2}/', $rawBorrow)) {
-                        $hm = Carbon::parse($rawBorrow)->format('H:i');
+                        $borrowAt = Carbon::parse($rawBorrow);
+                        $hm = $borrowAt->format('H:i');
                         if ($hm < '09:00' || $hm > '17:00') {
                             $fail('Claim / borrow time must be between 9:00 AM and 5:00 PM.');
+
+                            return;
+                        }
+
+                        // Online requests can't claim an earlier slot today
+                        // (30-minute grace covers the slot that just started).
+                        if ($source === 'online' && $borrowAt->lt(now()->subMinutes(30))) {
+                            $fail('Claim time has already passed. Pick a later slot.');
                         }
                     }
                 },
@@ -695,7 +764,7 @@ class BorrowingSubmissionService
                 'required',
                 'date',
                 'after_or_equal:borrowing_date',
-                function (string $attribute, mixed $value, \Closure $fail) use ($input) {
+                function (string $attribute, mixed $value, \Closure $fail) use ($input, $source) {
                     try {
                         $borrowAt = Carbon::parse((string) ($input['borrowing_date'] ?? ''));
                         $returnAt = Carbon::parse((string) $value);
@@ -717,6 +786,19 @@ class BorrowingSubmissionService
 
                     if ($returnAt->lt($borrowAt)) {
                         $fail('Expected return must be on or after the claim / borrow date and time.');
+
+                        return;
+                    }
+
+                    // Online requests: at least 5 hours between claim and return.
+                    $rawBorrow = trim((string) ($input['borrowing_date'] ?? ''));
+                    if (
+                        $source === 'online'
+                        && preg_match('/[T\s]\d{1,2}:\d{2}/', $rawBorrow)
+                        && preg_match('/[T\s]\d{1,2}:\d{2}/', $rawReturn)
+                        && $returnAt->lt($borrowAt->copy()->addHours(self::MIN_ONLINE_BORROW_HOURS))
+                    ) {
+                        $fail('Return must be at least '.self::MIN_ONLINE_BORROW_HOURS.' hours after the claim time.');
 
                         return;
                     }
@@ -881,11 +963,45 @@ class BorrowingSubmissionService
                 }
 
                 if (
+                    Schema::hasTable('property_assignments_table')
+                    && DB::table('property_assignments_table')
+                        ->where('assignment_equipment_id', $equipment->equipment_id)
+                        ->where('assignment_status', \App\Models\PropertyAssignment::STATUS_ACTIVE)
+                        ->exists()
+                ) {
+                    throw new RuntimeException(($equipment->equipment_name ?? 'Equipment').' is currently assigned to a custodian and cannot be borrowed.');
+                }
+
+                if (
                     ! empty($equipment->equipment_room_id)
                     && Schema::hasColumn('rooms_table', 'room_is_archived')
                     && DB::table('rooms_table')->where('room_id', (int) $equipment->equipment_room_id)->where('room_is_archived', true)->exists()
                 ) {
                     throw new RuntimeException(($equipment->equipment_name ?? 'Equipment').' is in an archived room and cannot be borrowed.');
+                }
+
+                // One open online request per borrower and equipment.
+                if ($source === 'online') {
+                    $duplicate = DB::table('borrowing_records_table')
+                        ->where('borrowing_equipment_id', $equipment->equipment_id)
+                        ->where('borrowing_status', 'Pending')
+                        ->where(function ($q) use ($borrowerCustodianId, $validated) {
+                            if (
+                                $borrowerCustodianId > 0
+                                && Schema::hasColumn('borrowing_records_table', 'borrowing_borrower_custodian_id')
+                            ) {
+                                $q->where('borrowing_borrower_custodian_id', $borrowerCustodianId);
+                            } else {
+                                $q->where('borrowing_borrower_name', $validated['borrowing_borrower_name']);
+                            }
+                        })
+                        ->exists();
+                    if ($duplicate) {
+                        throw new RuntimeException(
+                            ($equipment->equipment_name ?? 'Equipment')
+                            .' already has a pending request from you. Wait for it to be reviewed, or check your borrow status.'
+                        );
+                    }
                 }
 
                 $stock = max(1, (int) ($equipment->equipment_quantity ?? 1));
@@ -1223,6 +1339,11 @@ class BorrowingSubmissionService
                 }
 
                 $this->assertBorrowableCondition($equipment);
+
+                $invStatus = (string) ($equipment->equipment_inventory_status ?? '');
+                if (! in_array($invStatus, [EquipmentInventoryStatuses::ACTIVE, 'Ready for Pickup'], true)) {
+                    throw new RuntimeException(($equipment->equipment_name ?? 'Equipment').' cannot be released (status: '.($invStatus ?: 'Unavailable').').');
+                }
 
                 $qty = max(1, (int) ($row->borrowing_quantity ?? 1));
                 $isBulk = ($equipment->equipment_tracking_mode ?? 'Individual') === 'Bulk';

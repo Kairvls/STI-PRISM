@@ -552,7 +552,7 @@
         hits?.addEventListener('click', (event) => {
             const hit = event.target.closest('.big-line-hit');
             const href = hit ? stages[Number(hit.dataset.index)]?.href : '';
-            if (href) window.location.href = href;
+            if (href) window.prismVisit(href);
         });
 
         if (!menuBtn || !menu) return;

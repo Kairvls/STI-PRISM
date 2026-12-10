@@ -185,8 +185,8 @@
                             </td>
                             <td>
                                 @if (filled($row->equipment_condition_status))
-                                    <span class="inline-flex items-center rounded-md px-2.5 py-1 text-[11px] font-medium {{ $conditionPill($row->equipment_condition_status) }}">
-                                        {{ $row->equipment_condition_status }}
+                                    <span class="inline-flex items-center rounded-md px-2.5 py-1 text-[11px] font-medium {{ \App\Support\EquipmentConditions::pillClasses($row->equipment_condition_status) }}">
+                                        {{ \App\Support\EquipmentConditions::label($row->equipment_condition_status) }}
                                     </span>
                                 @else
                                     <span class="text-sm text-gray-400">—</span>

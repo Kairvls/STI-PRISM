@@ -1,7 +1,7 @@
 @php
     $dark = (bool) ($dark ?? false);
     $status = (string) ($currentStatus ?? '');
-    $includeProcessingOptions = $status === 'Processing' || ! empty($hasOpenItems);
+    $includeProcessingOptions = in_array($status, ['Processing', 'Waiting for Parts'], true) || ! empty($hasOpenItems);
 
     $options = [];
     if ($status === 'Pending') {
@@ -32,23 +32,41 @@
             ],
         ];
     } elseif ($includeProcessingOptions) {
-        $options = [
-            [
-                'value' => 'Resolved',
-                'label' => 'Resolved',
-                'hint' => 'Issue fixed and equipment restored',
-                'dot' => 'bg-emerald-500',
-                'checkedLight' => 'peer-checked:border-emerald-600 peer-checked:bg-emerald-50/60 peer-checked:ring-1 peer-checked:ring-emerald-600',
-                'checkedDark' => 'peer-checked:border-emerald-400 peer-checked:bg-emerald-500/15',
-            ],
-            [
-                'value' => 'For Replacement',
-                'label' => 'For Replacement',
-                'hint' => 'Unrepairable — swap from stock or send to Purchaser',
-                'dot' => 'bg-amber-500',
-                'checkedLight' => 'peer-checked:border-amber-500 peer-checked:bg-amber-50/70 peer-checked:ring-1 peer-checked:ring-amber-500',
-                'checkedDark' => 'peer-checked:border-amber-400 peer-checked:bg-amber-500/15',
-            ],
+        if ($status === 'Waiting for Parts') {
+            $options[] = [
+                'value' => 'Processing',
+                'label' => 'In Progress',
+                'hint' => 'Parts arrived — resume active repair',
+                'dot' => 'bg-blue-500',
+                'checkedLight' => 'peer-checked:border-blue-600 peer-checked:bg-blue-50/60 peer-checked:ring-1 peer-checked:ring-blue-600',
+                'checkedDark' => 'peer-checked:border-blue-400 peer-checked:bg-blue-500/15',
+            ];
+        } else {
+            $options[] = [
+                'value' => 'Waiting for Parts',
+                'label' => 'Waiting for Parts',
+                'hint' => 'Repair paused while waiting for spare parts or supplies',
+                'dot' => 'bg-orange-500',
+                'checkedLight' => 'peer-checked:border-orange-500 peer-checked:bg-orange-50/70 peer-checked:ring-1 peer-checked:ring-orange-500',
+                'checkedDark' => 'peer-checked:border-orange-400 peer-checked:bg-orange-500/15',
+            ];
+        }
+
+        $options[] = [
+            'value' => 'Resolved',
+            'label' => 'Resolved',
+            'hint' => 'Issue fixed and equipment restored',
+            'dot' => 'bg-emerald-500',
+            'checkedLight' => 'peer-checked:border-emerald-600 peer-checked:bg-emerald-50/60 peer-checked:ring-1 peer-checked:ring-emerald-600',
+            'checkedDark' => 'peer-checked:border-emerald-400 peer-checked:bg-emerald-500/15',
+        ];
+        $options[] = [
+            'value' => 'For Replacement',
+            'label' => 'For Replacement',
+            'hint' => 'Unrepairable — swap from stock or send to Purchaser',
+            'dot' => 'bg-amber-500',
+            'checkedLight' => 'peer-checked:border-amber-500 peer-checked:bg-amber-50/70 peer-checked:ring-1 peer-checked:ring-amber-500',
+            'checkedDark' => 'peer-checked:border-amber-400 peer-checked:bg-amber-500/15',
         ];
     }
 @endphp

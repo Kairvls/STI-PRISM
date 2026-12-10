@@ -26,6 +26,23 @@ class EquipmentBrands
     }
 
     /**
+     * Remove a redundant trailing "(Brand)" suffix when a dedicated Brand field already holds it.
+     */
+    public static function stripTrailingBrand(string $name, ?string $brand = null): string
+    {
+        $cleanName = trim($name);
+        $cleanBrand = trim((string) $brand);
+        if ($cleanName === '' || $cleanBrand === '') {
+            return $cleanName;
+        }
+
+        $pattern = '/\s*\('.preg_quote($cleanBrand, '/').'\)\s*$/iu';
+        $stripped = trim((string) preg_replace($pattern, '', $cleanName));
+
+        return $stripped !== '' ? $stripped : $cleanName;
+    }
+
+    /**
      * Labels for searchable select (option value = brand name).
      *
      * @return Collection<int, string>

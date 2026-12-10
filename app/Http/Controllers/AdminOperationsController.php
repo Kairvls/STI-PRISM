@@ -601,23 +601,50 @@ class AdminOperationsController extends Controller
         ])));
 
         DB::transaction(function () use ($eq, $id, $status, $fullNotes) {
-            $reportPayload = [
-                'report_equipment_id' => $id,
-                'report_room_id' => $eq->equipment_room_id ?? null,
-                'report_suggested_issue' => $status === \App\Support\EquipmentInventoryStatuses::MISSING ? 'Missing borrowed equipment' : 'Damaged borrowed equipment',
-                'report_problem_description' => $fullNotes,
-                'report_replacement_notes' => $fullNotes,
-                'report_urgency_level' => 'High',
-                'report_current_status' => 'For Replacement',
-                'report_submitted_at' => now(),
-            ];
-            if (Schema::hasColumn('reports_table', 'report_reporter_employee_id')) {
-                $reportPayload['report_reporter_employee_id'] = (string) (auth()->user()?->user_employee_id ?? 'ADMIN');
+            $existingOpenReport = DB::table('reports_table')
+                ->where('report_equipment_id', $id)
+                ->whereIn('report_current_status', \App\Support\ReportGrouping::openStatuses())
+                ->orderByDesc('report_id')
+                ->first();
+
+            if ($existingOpenReport) {
+                $reportId = (int) $existingOpenReport->report_id;
+                DB::table('reports_table')
+                    ->where('report_id', $reportId)
+                    ->update(collect([
+                        'report_current_status' => 'For Replacement',
+                        'report_replacement_notes' => $fullNotes,
+                        'report_updated_at' => now(),
+                    ])->filter(fn ($v, $k) => Schema::hasColumn('reports_table', (string) $k))->all());
+                if (\App\Support\ReportItems::tableExists()) {
+                    DB::table('report_items_table')
+                        ->where('report_id', $reportId)
+                        ->whereIn('report_item_status', \App\Support\ReportGrouping::openStatuses())
+                        ->update([
+                            'report_item_status' => 'For Replacement',
+                            'report_item_replacement_notes' => $fullNotes,
+                            'report_item_updated_at' => now(),
+                        ]);
+                }
+            } else {
+                $reportPayload = [
+                    'report_equipment_id' => $id,
+                    'report_room_id' => $eq->equipment_room_id ?? null,
+                    'report_suggested_issue' => $status === \App\Support\EquipmentInventoryStatuses::MISSING ? 'Missing borrowed equipment' : 'Damaged borrowed equipment',
+                    'report_problem_description' => $fullNotes,
+                    'report_replacement_notes' => $fullNotes,
+                    'report_urgency_level' => 'High',
+                    'report_current_status' => 'For Replacement',
+                    'report_submitted_at' => now(),
+                ];
+                if (Schema::hasColumn('reports_table', 'report_reporter_employee_id')) {
+                    $reportPayload['report_reporter_employee_id'] = (string) (auth()->user()?->user_employee_id ?? 'ADMIN');
+                }
+                $reportPayload = collect($reportPayload)
+                    ->filter(fn ($v, $k) => Schema::hasColumn('reports_table', (string) $k))
+                    ->all();
+                $reportId = (int) DB::table('reports_table')->insertGetId($reportPayload);
             }
-            $reportPayload = collect($reportPayload)
-                ->filter(fn ($v, $k) => Schema::hasColumn('reports_table', (string) $k))
-                ->all();
-            $reportId = (int) DB::table('reports_table')->insertGetId($reportPayload);
 
             $prPayload = [
                 'procurement_request_report_id' => $reportId,
@@ -644,7 +671,7 @@ class AdminOperationsController extends Controller
                 'replacement_request',
                 'PROCUREMENT_REQUEST',
                 $prId,
-                '/purchaser/replacement-requests'
+                '/purchaser/procurement/replacement-requests'
             );
         });
 
@@ -679,6 +706,17 @@ class AdminOperationsController extends Controller
                 'equipment_inventory_status' => \App\Support\EquipmentInventoryStatuses::DISPOSED,
                 'equipment_condition_status' => 'Disposed',
             ]);
+
+        if (Schema::hasTable('reports_table')) {
+            DB::table('reports_table')
+                ->where('report_equipment_id', $id)
+                ->whereIn('report_current_status', \App\Support\ReportGrouping::openStatuses())
+                ->update([
+                    'report_current_status' => \App\Support\ReportStatuses::CLOSED_CANCELLED,
+                    'report_rejection_notes' => $note,
+                    'report_updated_at' => now(),
+                ]);
+        }
 
         EquipmentConditionHistory::record(
             $id,

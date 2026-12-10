@@ -31,7 +31,7 @@ class ReplacementStock
 
     private const USABLE_STATUSES = ['active', 'available', 'in stock'];
 
-    private const UNUSABLE_CONDITIONS = ['damaged', 'defective', 'poor', 'for repair', 'disposed'];
+    private const UNUSABLE_CONDITIONS = ['damaged', 'defective', 'critical', 'condemned', 'missing', 'under maintenance', 'poor', 'for repair', 'disposed'];
 
     private const MAX_CANDIDATES = 25;
 

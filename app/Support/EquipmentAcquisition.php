@@ -182,7 +182,7 @@ class EquipmentAcquisition
 
         return DB::table('equipment_table as e')
             ->leftJoin('rooms_table as room', 'room.room_id', '=', 'e.equipment_room_id')
-            ->where('e.equipment_inventory_status', 'For Replacement')
+            ->whereIn('e.equipment_inventory_status', ['For Replacement', 'Replaced'])
             ->when(
                 Schema::hasColumn('equipment_table', 'equipment_replaced_by_id'),
                 fn ($q) => $q->whereNull('e.equipment_replaced_by_id')

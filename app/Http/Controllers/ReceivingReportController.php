@@ -1922,7 +1922,10 @@ class ReceivingReportController extends Controller
             }
             $qty = $row['quantity'] ?? null;
             $unit = $row['unit'] ?? null;
-            $article = $row['article'] ?? null;
+            $brandVal = filled($row['brand'] ?? null) ? mb_substr(trim((string) $row['brand']), 0, 150) : null;
+            $article = isset($row['article']) && $row['article'] !== null
+                ? \App\Support\EquipmentBrands::stripTrailingBrand((string) $row['article'], $brandVal)
+                : null;
             if ($qty === null && blank($unit) && blank($article)) {
                 continue;
             }
@@ -2206,7 +2209,16 @@ class ReceivingReportController extends Controller
                 ->where('authority_purchase_id', $atpId)
                 ->orderBy('atp_item_id')
                 ->get(['atp_description', 'atp_quantity'])
-                ->map(fn ($line) => ['description' => $normalize($line->atp_description), 'quantity' => (int) $line->atp_quantity])
+                ->map(function ($line) use ($normalize) {
+                    $rawDesc = trim((string) ($line->atp_description ?? ''));
+                    $baseDesc = preg_replace('/\s*\([^()]{2,60}\)\s*$/u', '', $rawDesc);
+
+                    return [
+                        'description' => $normalize($rawDesc),
+                        'base_description' => $normalize($baseDesc !== '' ? $baseDesc : $rawDesc),
+                        'quantity' => (int) $line->atp_quantity,
+                    ];
+                })
                 ->all()
             : [];
         $backOrders = $rrId && BackOrders::supported()
@@ -2248,9 +2260,13 @@ class ReceivingReportController extends Controller
             }
 
             $key = $normalize($article);
+            $baseKey = $normalize(\App\Support\EquipmentBrands::stripTrailingBrand((string) $article, $row['brand'] ?? null));
             $matchedAtpLine = false;
             foreach ($atpLines as $atpIndex => $atpLine) {
-                if ($atpLine['description'] !== $key) {
+                $matchesDesc = $atpLine['description'] === $key
+                    || $atpLine['base_description'] === $key
+                    || $atpLine['base_description'] === $baseKey;
+                if (! $matchesDesc) {
                     continue;
                 }
                 unset($atpLines[$atpIndex]);
@@ -3072,6 +3088,7 @@ class ReceivingReportController extends Controller
                 if ($brand === '' && preg_match('/^(.+?)\s*\(([^()]{2,60})\)\s*$/u', $article, $m)) {
                     $brand = trim($m[2]);
                 }
+                $cleanArticle = \App\Support\EquipmentBrands::stripTrailingBrand($article, $brand);
                 $rows[] = [
                     'quantity' => $item->atp_quantity,
                     'ordered_qty' => $item->atp_quantity,
@@ -3080,7 +3097,7 @@ class ReceivingReportController extends Controller
                     'serial_number' => '',
                     'brand' => $brand,
                     'unit' => $item->atp_unit,
-                    'article' => $item->atp_description,
+                    'article' => $cleanArticle,
                     'unit_price' => $item->atp_unit_price,
                     'equipment_id' => null,
                     'supplier_id' => $rfc->authority_purchase_supplier_id,
@@ -3483,23 +3500,44 @@ class ReceivingReportController extends Controller
 
     private function attachRelatedDocuments($rrId, $rfcId, $atpId = null): void
     {
-        if (!$rfcId) {
-            return;
+        $risId = null;
+        $procurementId = 0;
+
+        if ($rfcId) {
+            $atpId = (int) ($atpId ?: DB::table('request_check_table')
+                ->where('request_check_id', $rfcId)
+                ->value('request_check_authority_purchase_id'));
+        } elseif (
+            Schema::hasColumn('receiving_reports_table', 'receiving_report_petty_cash_id')
+            && Schema::hasTable('petty_cash_requests_table')
+        ) {
+            $pcId = (int) DB::table('receiving_reports_table')
+                ->where('receiving_report_id', $rrId)
+                ->value('receiving_report_petty_cash_id');
+            if ($pcId > 0) {
+                $pcRow = DB::table('petty_cash_requests_table')
+                    ->where('petty_cash_id', $pcId)
+                    ->first();
+                if ($pcRow) {
+                    $atpId = (int) ($atpId ?: ($pcRow->petty_cash_atp_id ?? $pcRow->petty_cash_authority_purchase_id ?? 0));
+                    $risId = (int) ($pcRow->petty_cash_ris_id ?? 0) ?: null;
+                    $procurementId = (int) ($pcRow->petty_cash_procurement_request_id ?? 0);
+                }
+            }
         }
 
-        $atpId = (int) ($atpId ?: DB::table('request_check_table')
-            ->where('request_check_id', $rfcId)
-            ->value('request_check_authority_purchase_id'));
-        if ($atpId < 1) {
-            return;
+        if ($atpId > 0 && empty($risId)) {
+            $risId = DB::table('authority_to_purchase_table')
+                ->where('authority_purchase_id', $atpId)
+                ->value('authority_purchase_ris_id');
         }
 
-        $risId = DB::table('authority_to_purchase_table')
-            ->where('authority_purchase_id', $atpId)
-            ->value('authority_purchase_ris_id');
+        if ($atpId < 1 && empty($risId) && $procurementId < 1) {
+            return;
+        }
 
         $payload = [];
-        if ($this->rrHasAtpColumn()) {
+        if ($atpId > 0 && $this->rrHasAtpColumn()) {
             $payload['receiving_report_atp_id'] = $atpId;
         }
         if (Schema::hasColumn('receiving_reports_table', 'receiving_report_ris_id') && !empty($risId)) {
@@ -3507,15 +3545,16 @@ class ReceivingReportController extends Controller
         }
         if (
             Schema::hasColumn('receiving_reports_table', 'receiving_report_procurement_request_id')
+            && $procurementId < 1
             && ! empty($risId)
             && Schema::hasColumn('requisition_issue_slip_table', 'ris_procurement_request_id')
         ) {
             $procurementId = (int) DB::table('requisition_issue_slip_table')
                 ->where('ris_id', $risId)
                 ->value('ris_procurement_request_id');
-            if ($procurementId > 0) {
-                $payload['receiving_report_procurement_request_id'] = $procurementId;
-            }
+        }
+        if (Schema::hasColumn('receiving_reports_table', 'receiving_report_procurement_request_id') && $procurementId > 0) {
+            $payload['receiving_report_procurement_request_id'] = $procurementId;
         }
 
         if ($payload !== []) {

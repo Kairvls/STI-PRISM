@@ -267,9 +267,30 @@ class BorrowingDecisionMail
     }
 
     /**
-     * Email the borrower once a borrow becomes overdue.
+     * Email the borrower on the day a borrow is due (Due Today reminder).
+     */
+    public static function sendDueToday(string $slipNo): bool
+    {
+        return self::sendTieredReminder($slipNo, 'due_today');
+    }
+
+    /**
+     * Email the borrower once a borrow becomes overdue (24h / past due).
      */
     public static function sendOverdue(string $slipNo): bool
+    {
+        return self::sendTieredReminder($slipNo, 'overdue_24h');
+    }
+
+    /**
+     * Escalation email once a borrow is overdue by 7 or more days.
+     */
+    public static function sendOverdue7Days(string $slipNo): bool
+    {
+        return self::sendTieredReminder($slipNo, 'overdue_7d');
+    }
+
+    private static function sendTieredReminder(string $slipNo, string $tier): bool
     {
         $slipNo = trim($slipNo);
         if ($slipNo === '') {
@@ -281,7 +302,35 @@ class BorrowingDecisionMail
             return false;
         }
 
-        $subject = 'Re: PaAyo Borrow '.$slipNo;
+        $meta = match ($tier) {
+            'due_today' => [
+                'subject' => 'Reminder (Due Today): PaAyo Borrow '.$slipNo,
+                'headline' => 'Borrowed equipment is due today',
+                'statusLabel' => 'Due Today',
+                'dateLabel' => 'Due date',
+                'intro' => 'is scheduled to be returned today. Please return it on time to avoid overdue penalties.',
+                'nextStep' => 'Return the equipment to Property / Maintenance before the end of the day.',
+                'tone' => 'amber',
+            ],
+            'overdue_7d' => [
+                'subject' => 'URGENT (7 Days Overdue): PaAyo Borrow '.$slipNo,
+                'headline' => 'Borrowed equipment is 7+ days overdue',
+                'statusLabel' => 'Overdue (7+ Days)',
+                'dateLabel' => 'Was due',
+                'intro' => 'is now 7 or more days past its expected return date. This has been flagged for administrative follow-up.',
+                'nextStep' => 'Return the equipment immediately to Property / Maintenance and settle any applicable late fees.',
+                'tone' => 'red',
+            ],
+            default => [
+                'subject' => 'Re: PaAyo Borrow '.$slipNo,
+                'headline' => 'Borrowed equipment is overdue',
+                'statusLabel' => 'Overdue',
+                'dateLabel' => 'Was due',
+                'intro' => 'has passed its expected return date and is now overdue.',
+                'nextStep' => 'Return the equipment to Property / Maintenance as soon as possible. You can check your borrow details anytime in PaAyo using your employee ID.',
+                'tone' => 'orange',
+            ],
+        };
 
         try {
             Mail::send('emails.borrow-overdue', [
@@ -291,10 +340,15 @@ class BorrowingDecisionMail
                 'borrowFrom' => $payload['borrow_from'],
                 'expectedReturn' => $payload['expected_return'],
                 'items' => $payload['items'],
-                'nextStep' => 'Return the equipment to Property / Maintenance as soon as possible. You can check your borrow details anytime in PaAyo using your employee ID.',
+                'headline' => $meta['headline'],
+                'statusLabel' => $meta['statusLabel'],
+                'dateLabel' => $meta['dateLabel'],
+                'introText' => $meta['intro'],
+                'tone' => $meta['tone'],
+                'nextStep' => $meta['nextStep'],
                 'appUrl' => $payload['app_url'],
-            ], function ($message) use ($payload, $subject, $slipNo) {
-                $message->to($payload['reporter']->reporter_email_address)->subject($subject);
+            ], function ($message) use ($payload, $meta, $slipNo) {
+                $message->to($payload['reporter']->reporter_email_address)->subject($meta['subject']);
                 self::applyThreadHeaders($message, $slipNo, false);
             });
 

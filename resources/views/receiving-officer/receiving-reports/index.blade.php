@@ -994,7 +994,7 @@
                         @input="if ($event.isTrusted) signDirty = true"
                         @change="if ($event.isTrusted) signDirty = true"
                         @pointerup="if ($event.isTrusted && $event.target && $event.target.tagName === 'CANVAS') signDirty = true"
-                        @click="if ($event.isTrusted && $event.target && $event.target.closest && ($event.target.closest('#roSigSlot-{{ $rr->receiving_report_id }} button') || $event.target.closest('button[title=\\'Remove photo\\']'))) signDirty = true"
+                        @click="if ($event.isTrusted && $event.target && $event.target.closest && ($event.target.closest('#roSigSlot-{{ $rr->receiving_report_id }} button') || $event.target.closest('button[title=&quot;Remove photo&quot;]'))) signDirty = true"
                         class="relative my-auto w-full max-w-5xl rounded-2xl bg-white shadow-xl"
                         data-second-count-form="{{ $rr->receiving_report_id }}"
                     >
@@ -1792,7 +1792,7 @@
                     enctype="multipart/form-data"
                     @input="if ($event.isTrusted) batchScDirty = true"
                     @pointerup="if ($event.isTrusted && $event.target && $event.target.tagName === 'CANVAS') batchScDirty = true"
-                    @click="if ($event.isTrusted && $event.target && $event.target.closest && ($event.target.closest('#roSigSlot-batch button') || $event.target.closest('button[title=\\'Remove photo\\']'))) batchScDirty = true; setTimeout(() => syncBatchScSignatures(), 60)"
+                    @click="if ($event.isTrusted && $event.target && $event.target.closest && ($event.target.closest('#roSigSlot-batch button') || $event.target.closest('button[title=&quot;Remove photo&quot;]'))) batchScDirty = true; setTimeout(() => syncBatchScSignatures(), 60)"
                     @change="if ($event.isTrusted) batchScDirty = true; setTimeout(() => syncBatchScSignatures(), 60)"
                 >
                     @csrf

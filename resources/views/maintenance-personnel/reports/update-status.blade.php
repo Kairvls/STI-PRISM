@@ -78,7 +78,7 @@
 
                 @php
                     $items = $reportItems ?? ($report->report_items ?? collect());
-                    $openItems = $items->filter(fn ($item) => in_array($item->report_item_status, ['Pending', 'Processing'], true));
+                    $openItems = $items->filter(fn ($item) => in_array($item->report_item_status, ['Pending', 'Processing', 'Waiting for Parts'], true));
                 @endphp
 
                 @if ($items->count() > 1)
@@ -92,8 +92,8 @@
                         </p>
                         <div class="space-y-2">
                             @foreach ($items as $item)
-                                <label class="flex items-start gap-3 rounded-2xl border border-white/10 bg-[#0F172A] px-4 py-3 {{ in_array($item->report_item_status, ['Pending', 'Processing'], true) ? 'cursor-pointer' : 'opacity-60' }}">
-                                    @if (in_array($item->report_item_status, ['Pending', 'Processing'], true))
+                                <label class="flex items-start gap-3 rounded-2xl border border-white/10 bg-[#0F172A] px-4 py-3 {{ in_array($item->report_item_status, ['Pending', 'Processing', 'Waiting for Parts'], true) ? 'cursor-pointer' : 'opacity-60' }}">
+                                    @if (in_array($item->report_item_status, ['Pending', 'Processing', 'Waiting for Parts'], true))
                                         <input
                                             type="checkbox"
                                             name="report_item_ids[]"

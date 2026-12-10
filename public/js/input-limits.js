@@ -11,6 +11,13 @@
 (function () {
     'use strict';
 
+    if (window.PrismInputLimits) {
+        if (typeof window.PrismInputLimits.scan === 'function') {
+            window.PrismInputLimits.scan(document);
+        }
+        return;
+    }
+
     var TEXT_TYPES = {
         text: true,
         search: true,
@@ -693,6 +700,9 @@
         ensureMoneyStyles();
         bindFormDataStrip();
         scan(document);
+        document.addEventListener('turbo:load', function () {
+            scan(document);
+        });
 
         if (typeof MutationObserver === 'undefined') {
             return;

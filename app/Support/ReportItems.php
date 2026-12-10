@@ -668,6 +668,10 @@ class ReportItems
             return 'Processing';
         }
 
+        if (in_array(ReportStatuses::WAITING_FOR_PARTS, $unique, true)) {
+            return ReportStatuses::WAITING_FOR_PARTS;
+        }
+
         if (in_array('Pending', $unique, true)) {
             return 'Pending';
         }

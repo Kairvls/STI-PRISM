@@ -237,7 +237,7 @@
                 const t = (calTo?.value || '').trim();
                 if (f) params.set('date_from', f); else params.delete('date_from');
                 if (t) params.set('date_to', t); else params.delete('date_to');
-                window.location.href = '/accounting/history?' + params.toString();
+                window.prismVisit('/accounting/history?' + params.toString());
             });
         }
 

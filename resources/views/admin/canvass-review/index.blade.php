@@ -241,7 +241,7 @@
                                         const t = ($refs.tbTo?.value || '').trim();
                                         if (f) params.set('date_from', f); else params.delete('date_from');
                                         if (t) params.set('date_to', t); else params.delete('date_to');
-                                        window.location.search = params.toString();
+                                        window.prismVisit('?' + params.toString());
                                     "
                                     class="inline-flex h-7 items-center rounded-lg bg-[#0025cc] px-3 text-xs font-semibold text-white hover:bg-blue-800"
                                 >

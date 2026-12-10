@@ -3,6 +3,12 @@
  * Opt-in via data-auto-filter on the <form>. Skip controls with data-no-auto-filter.
  */
 (function () {
+    if (window.PrismAutoFilter) {
+        if (typeof window.PrismAutoFilter.scan === 'function') {
+            window.PrismAutoFilter.scan(document);
+        }
+        return;
+    }
     function shouldAutoFilter(el) {
         if (!el || el.disabled || el.dataset.noAutoFilter !== undefined) return false;
         if (el.closest('[data-no-auto-filter]')) return false;
@@ -49,6 +55,7 @@
     } else {
         scan(document);
     }
+    document.addEventListener('turbo:load', function () { scan(document); });
 
     window.PrismAutoFilter = { scan: scan, bind: bindForm };
 })();

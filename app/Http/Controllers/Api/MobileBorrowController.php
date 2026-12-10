@@ -8,6 +8,7 @@ use App\Support\BorrowerBlocklist;
 use App\Support\BorrowingDecisionMail;
 use App\Support\EventNames;
 use App\Support\EventTypes;
+use App\Support\MobileSubmissions;
 use App\Support\ReporterPins;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -44,6 +45,7 @@ class MobileBorrowController extends Controller
                 'caution' => $borrowing->cautionForReporter($reporter),
                 'block_status' => BorrowerBlocklist::statusForReporter($reporter),
                 'equipment' => $borrowing->borrowableCatalog(),
+                'upcoming_reservations' => $borrowing->upcomingReservations(),
                 'event_names' => EventNames::options()
                     ->map(fn ($row) => (string) $row->event_name_label)
                     ->values()
@@ -96,6 +98,16 @@ class MobileBorrowController extends Controller
     }
 
     public function store(Request $request, BorrowingSubmissionService $borrowing): JsonResponse
+    {
+        $reporter = ReporterPins::apiReporter($request);
+        $key = $reporter
+            ? MobileSubmissions::key('borrow', $reporter->reporter_employee_id ?? null, $request->input('submission_id'))
+            : null;
+
+        return MobileSubmissions::once($key, fn () => $this->storeBorrow($request, $borrowing));
+    }
+
+    private function storeBorrow(Request $request, BorrowingSubmissionService $borrowing): JsonResponse
     {
         $reporter = ReporterPins::apiReporter($request);
         if (! $reporter) {

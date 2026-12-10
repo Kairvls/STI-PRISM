@@ -295,6 +295,7 @@
 </style>
 
 <script>
+(function () {
     const sidebarContent = document.querySelector('#sidebar .sidebar-content');
     const sidebarScrollKey = 'accountingSidebarScrollPosition';
 
@@ -341,4 +342,5 @@
             sessionStorage.setItem(sidebarScrollKey, sidebarContent.scrollTop);
         });
     });
+})();
 </script>

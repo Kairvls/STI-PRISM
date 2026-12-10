@@ -25,22 +25,16 @@
     $conditionClass = match ($condition) {
         'Good' => 'border-emerald-200 bg-emerald-50 text-emerald-700',
         'Under Maintenance' => 'border-amber-200 bg-amber-50 text-amber-700',
+        'Critical' => 'border-orange-300 bg-orange-100 text-orange-800',
         'Defective' => 'border-orange-200 bg-orange-50 text-orange-700',
         'Damaged' => 'border-rose-200 bg-rose-50 text-rose-700',
-        'Missing' => 'border-rose-200 bg-rose-50 text-rose-700',
+        'Condemned' => 'border-red-300 bg-red-100 text-red-800',
+        'Missing' => 'border-amber-300 bg-amber-100 text-amber-800',
         'Disposed' => 'border-slate-200 bg-slate-100 text-slate-700',
         default => 'border-slate-200 bg-slate-50 text-slate-600',
     };
 
-    $conditionDot = match ($condition) {
-        'Good' => 'bg-emerald-500',
-        'Under Maintenance' => 'bg-amber-500',
-        'Defective' => 'bg-orange-500',
-        'Damaged' => 'bg-rose-500',
-        'Missing' => 'bg-rose-500',
-        'Disposed' => 'bg-slate-500',
-        default => 'bg-slate-400',
-    };
+    $conditionDot = \App\Support\EquipmentConditions::dotClasses($condition);
 
     $inventoryClass = match ($inventory) {
         'Active' => 'border-emerald-200 bg-emerald-50 text-emerald-700',
@@ -101,7 +95,7 @@
                     @if ($condition)
                         <span class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold {{ $conditionClass }}">
                             <span class="h-1.5 w-1.5 rounded-full {{ $conditionDot }}"></span>
-                            {{ $condition }}
+                            {{ \App\Support\EquipmentConditions::label($condition) }}
                         </span>
                     @endif
 

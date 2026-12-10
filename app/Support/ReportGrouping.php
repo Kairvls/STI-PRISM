@@ -14,6 +14,7 @@ class ReportGrouping
         return [
             ReportStatuses::PENDING,
             ReportStatuses::PROCESSING,
+            ReportStatuses::WAITING_FOR_PARTS,
         ];
     }
 
@@ -41,6 +42,7 @@ class ReportGrouping
         return [
             ReportStatuses::PENDING,
             ReportStatuses::PROCESSING,
+            ReportStatuses::WAITING_FOR_PARTS,
             ReportStatuses::RESOLVED,
             ReportStatuses::FOR_REPLACEMENT,
         ];
@@ -55,7 +57,7 @@ class ReportGrouping
     public static function groupBucketSql(string $table = 'reports_table'): string
     {
         return "CASE
-            WHEN {$table}.report_current_status IN ('Pending', 'Processing') THEN 'open'
+            WHEN {$table}.report_current_status IN ('Pending', 'Processing', 'Waiting for Parts') THEN 'open'
             WHEN {$table}.report_current_status = 'Resolved' THEN 'resolved'
             WHEN {$table}.report_current_status = 'For Replacement' THEN 'replacement'
             WHEN {$table}.report_current_status IN ('Rejected', 'Closed / Cancelled') THEN 'closed'
@@ -269,6 +271,7 @@ class ReportGrouping
                 'Pending Disposal',
                 'Replaced',
                 'Borrowed',
+                'Missing',
             ])
             ->where(function ($q) {
                 $q->where(function ($active) {

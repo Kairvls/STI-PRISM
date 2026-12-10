@@ -23,6 +23,21 @@ class ReplacementDeliveries
 
         $risId = (int) ($rr->receiving_report_ris_id ?? 0);
         $atpId = (int) ($rr->receiving_report_atp_id ?? 0);
+
+        if ($risId < 1 && $atpId < 1 && ! empty($rr->receiving_report_petty_cash_id) && Schema::hasTable('petty_cash_requests_table')) {
+            $pcRow = DB::table('petty_cash_requests_table')
+                ->where('petty_cash_id', (int) $rr->receiving_report_petty_cash_id)
+                ->first();
+            if ($pcRow) {
+                $pcPrId = (int) ($pcRow->petty_cash_procurement_request_id ?? 0);
+                if ($pcPrId > 0) {
+                    return $pcPrId;
+                }
+                $atpId = (int) ($pcRow->petty_cash_atp_id ?? $pcRow->petty_cash_authority_purchase_id ?? 0);
+                $risId = (int) ($pcRow->petty_cash_ris_id ?? 0);
+            }
+        }
+
         if ($risId < 1 && $atpId > 0 && Schema::hasTable('authority_to_purchase_table')) {
             $risId = (int) DB::table('authority_to_purchase_table')
                 ->where('authority_purchase_id', $atpId)
@@ -40,7 +55,7 @@ class ReplacementDeliveries
 
     public static function replacedEquipmentIdForRr(int $receivingReportId): int
     {
-        if ($receivingReportId < 1 || ! ReplacementRequestBasket::tableExists()) {
+        if ($receivingReportId < 1) {
             return 0;
         }
 
@@ -50,12 +65,52 @@ class ReplacementDeliveries
             return 0;
         }
 
-        return (int) DB::table('procurement_request_items_table')
-            ->where('procurement_request_id', $requestId)
-            ->whereNotNull('equipment_id')
-            ->where('equipment_id', '>', 0)
-            ->orderBy('procurement_request_item_id')
-            ->value('equipment_id');
+        if (ReplacementRequestBasket::tableExists()) {
+            $hasReplacedBy = Schema::hasColumn('equipment_table', 'equipment_replaced_by_id');
+            if ($hasReplacedBy) {
+                $unlinked = (int) DB::table('procurement_request_items_table as pri')
+                    ->join('equipment_table as e', 'e.equipment_id', '=', 'pri.equipment_id')
+                    ->where('pri.procurement_request_id', $requestId)
+                    ->whereNotNull('pri.equipment_id')
+                    ->where('pri.equipment_id', '>', 0)
+                    ->whereNull('e.equipment_replaced_by_id')
+                    ->orderBy('pri.procurement_request_item_id')
+                    ->value('pri.equipment_id');
+                if ($unlinked > 0) {
+                    return $unlinked;
+                }
+            }
+
+            $firstItemEq = (int) DB::table('procurement_request_items_table')
+                ->where('procurement_request_id', $requestId)
+                ->whereNotNull('equipment_id')
+                ->where('equipment_id', '>', 0)
+                ->orderBy('procurement_request_item_id')
+                ->value('equipment_id');
+            if ($firstItemEq > 0) {
+                return $firstItemEq;
+            }
+        }
+
+        if (Schema::hasTable('procurement_requests_table')) {
+            $pr = DB::table('procurement_requests_table')
+                ->where('procurement_request_id', $requestId)
+                ->first();
+            if ($pr) {
+                $directEq = (int) ($pr->procurement_request_equipment_id ?? 0);
+                if ($directEq > 0) {
+                    return $directEq;
+                }
+                $repId = (int) ($pr->procurement_request_report_id ?? 0);
+                if ($repId > 0 && Schema::hasTable('reports_table')) {
+                    return (int) DB::table('reports_table')
+                        ->where('report_id', $repId)
+                        ->value('report_equipment_id');
+                }
+            }
+        }
+
+        return 0;
     }
 
     /**

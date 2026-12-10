@@ -4123,7 +4123,7 @@
                                                         </span>
                                                         <button type="button" class="ris-row-delete-hit" x-on:click="removeCreateItem(index)" x-bind:disabled="createItems.length === 1 || item._sourceLocked" tabindex="-1" aria-label="Remove item row"></button>
                                                         @include('purchaser.ris._item-select', ['listVar' => 'createItems'])
-                                                        <p class="mt-1 px-1 text-[10px] leading-4 sm:px-2 sm:text-[11px] text-red-700" x-show="risDuplicateSupplierInfo(createItems, index)" x-cloak x-text="(() => { const info = risDuplicateSupplierInfo(createItems, index); if (!info) return ''; return '\"' + info.label + '\" with this brand and supplier already exists on item ' + info.otherRow + '. Change the brand or supplier, or combine into one row.'; })()"></p>
+                                                        <p class="mt-1 px-1 text-[10px] leading-4 sm:px-2 sm:text-[11px] text-red-700" x-show="risDuplicateSupplierInfo(createItems, index)" x-cloak x-text="(() => { const info = risDuplicateSupplierInfo(createItems, index); if (!info) return ''; return '&quot;' + info.label + '&quot; with this brand and supplier already exists on item ' + info.otherRow + '. Change the brand or supplier, or combine into one row.'; })()"></p>
                                                         <p class="mt-1 px-1 text-[10px] leading-4 sm:px-2 sm:text-[11px]" x-show="risSplitInfo(createItems, index)" x-cloak :class="risSplitInfo(createItems, index)?.overflow ? 'text-red-700' : 'text-amber-700'" x-text="(() => { const info = risSplitInfo(createItems, index); if (!info) return ''; return 'Issued cannot be more than requested (' + info.allocated + ' of ' + info.asked + ').'; })()"></p>
                                                     </td>
                                                 </template>
@@ -4139,7 +4139,7 @@
                                                         'textAlign' => 'center',
                                                         'panelMinWidth' => 'min-w-[12rem]',
                                                     ])
-                                                    <p class="mt-1 px-1 text-[10px] leading-4 sm:px-2 sm:text-[11px] text-red-700" x-show="risSameItemAsPrev(createItems, index) && risDuplicateSupplierInfo(createItems, index)" x-cloak x-text="(() => { const info = risDuplicateSupplierInfo(createItems, index); if (!info) return ''; return '\"' + info.label + '\" with this brand and supplier already exists on item ' + info.otherRow + '. Change the brand or supplier, or combine into one row.'; })()"></p>
+                                                    <p class="mt-1 px-1 text-[10px] leading-4 sm:px-2 sm:text-[11px] text-red-700" x-show="risSameItemAsPrev(createItems, index) && risDuplicateSupplierInfo(createItems, index)" x-cloak x-text="(() => { const info = risDuplicateSupplierInfo(createItems, index); if (!info) return ''; return '&quot;' + info.label + '&quot; with this brand and supplier already exists on item ' + info.otherRow + '. Change the brand or supplier, or combine into one row.'; })()"></p>
                                                     <p class="mt-1 px-1 text-[10px] leading-4 sm:px-2 sm:text-[11px]" x-show="risSameItemAsPrev(createItems, index) && risSplitInfo(createItems, index)" x-cloak :class="risSplitInfo(createItems, index)?.overflow ? 'text-red-700' : 'text-amber-700'" x-text="(() => { const info = risSplitInfo(createItems, index); if (!info) return ''; return 'Issued cannot be more than requested (' + info.allocated + ' of ' + info.asked + ').'; })()"></p>
                                                     <button type="button" class="ris-row-delete-hit" x-on:click="removeCreateItem(index)" x-bind:disabled="createItems.length === 1 || item._sourceLocked" tabindex="-1" aria-label="Remove item row"></button>
                                                 </td>
@@ -6457,7 +6457,7 @@
                                                                     x-text="(() => {
                                                                         const info = risDuplicateSupplierInfo(editItems, index);
                                                                         if (!info) return '';
-                                                                        return '\"' + info.label + '\" with this brand and supplier already exists on item ' + info.otherRow + '. Change the brand or supplier, or combine into one row.';
+                                                                        return '&quot;' + info.label + '&quot; with this brand and supplier already exists on item ' + info.otherRow + '. Change the brand or supplier, or combine into one row.';
                                                                     })()"
                                                                 ></p>
                                                                 <p
@@ -6509,7 +6509,7 @@
                                                             x-text="(() => {
                                                                 const info = risDuplicateSupplierInfo(editItems, index);
                                                                 if (!info) return '';
-                                                                return '\"' + info.label + '\" with this brand and supplier already exists on item ' + info.otherRow + '. Change the brand or supplier, or combine into one row.';
+                                                                return '&quot;' + info.label + '&quot; with this brand and supplier already exists on item ' + info.otherRow + '. Change the brand or supplier, or combine into one row.';
                                                             })()"
                                                         ></p>
                                                         <p

@@ -846,6 +846,7 @@ class ReporterController extends Controller
             'caution' => $borrowing->cautionForReporter($reporter),
             'block_status' => \App\Support\BorrowerBlocklist::statusForReporter($reporter),
             'equipment' => $borrowing->borrowableCatalog(),
+            'upcoming_reservations' => $borrowing->upcomingReservations(),
             'event_names' => EventNames::options()
                 ->map(fn ($row) => (string) $row->event_name_label)
                 ->values()

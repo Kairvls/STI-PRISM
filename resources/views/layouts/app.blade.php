@@ -19,6 +19,15 @@
         content="{{ csrf_token() }}"
     >
 
+    <meta name="prism-turbo" content="{{ config('app.turbo') ? 'on' : 'off' }}">
+    @if (config('app.turbo'))
+        {{-- Each portal has its own head CSS: switching portals does one full reload. --}}
+        <meta name="prism-portal" content="{{ request()->segment(1) }}" data-turbo-track="reload">
+        <meta name="turbo-cache-control" content="no-preview">
+        @include('layouts.partials.turbo-compat')
+    @endif
+    <script>window.prismVisit = window.prismVisit || function (href) { window.location.href = href; };</script>
+
     <!-- TAILWIND -->
     <script src="https://cdn.tailwindcss.com"></script>
 
@@ -27,6 +36,9 @@
 
     <!-- LOCAL APP JS / ALPINE -->
     @vite(['resources/js/app.js'])
+
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <script src="https://cdn.jsdelivr.net/npm/interactjs/dist/interact.min.js"></script>
 
     <!-- FONT -->
     <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700;800&display=swap"
@@ -140,9 +152,15 @@
 
     @include('layouts.partials.prism-skeleton')
 
-    @stack('styles')
+    @if (config('app.turbo'))
+        {{-- Page-specific head CSS is dropped when the next page doesn't use it. --}}
+        {!! \App\Support\TurboHead::dynamic($__env->yieldPushContent('styles')) !!}
+        {!! \App\Support\TurboHead::dynamic($__env->yieldPushContent('head')) !!}
+    @else
+        @stack('styles')
 
-    @stack('head')
+        @stack('head')
+    @endif
     <style>
         /* Prevent Tailwind space-y-* utilities from pushing fixed full-screen modal backdrops down */
         [class*="space-y-"] > .fixed.inset-0 {
@@ -919,7 +937,6 @@
 </script> --}}
 
 
-    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
     @include('layouts.partials.flash-swal')
     @include('partials.required-field-marker')
 
@@ -1001,14 +1018,14 @@
     <link rel="stylesheet" href="{{ asset('css/sidebar-nav-fast.css') }}?v=3">
     <link rel="stylesheet" href="{{ asset('css/modal-backdrop-unified.css') }}?v=1">
     <link rel="stylesheet" href="{{ asset('css/table-max-rows.css') }}?v=2">
-    <script src="{{ asset('js/auto-filter.js') }}" defer></script>
-    <script src="{{ asset('js/list-soft-nav.js') }}?v=3" defer></script>
+    <script src="{{ asset('js/auto-filter.js') }}?v=2" defer></script>
+    <script src="{{ asset('js/list-soft-nav.js') }}?v=4" defer></script>
     <script src="{{ asset('js/sidebar-nav-fast.js') }}?v=3" defer></script>
-    <script src="{{ asset('js/input-limits.js') }}" defer></script>
+    <script src="{{ asset('js/input-limits.js') }}?v=2" defer></script>
     <script src="{{ asset('js/signature-image.js') }}?v=2" defer></script>
-    <script src="{{ asset('js/modal-backdrop-close.js') }}?v=2" defer></script>
-    <script src="{{ asset('js/collapsible-signature-panels.js') }}?v=2" defer></script>
-    <script src="{{ asset('js/table-max-rows.js') }}?v=2" defer></script>
+    <script src="{{ asset('js/modal-backdrop-close.js') }}?v=3" defer></script>
+    <script src="{{ asset('js/collapsible-signature-panels.js') }}?v=3" defer></script>
+    <script src="{{ asset('js/table-max-rows.js') }}?v=4" defer></script>
 
     @include('layouts.partials.floating-tip')
 
@@ -1016,10 +1033,8 @@
 
     @include('layouts.partials.idle-session-timeout')
 
-    <script src="https://cdn.jsdelivr.net/npm/interactjs/dist/interact.min.js"></script>
-
-    {{-- Chat/messaging: exclude from outside-click close --}}
-    <div data-no-backdrop-close class="contents">
+    {{-- Chat/messaging: exclude from outside-click close. Kept alive across Turbo visits. --}}
+    <div id="prism-messaging-root" data-turbo-permanent data-no-backdrop-close class="contents">
         @include('layouts.partials.messaging-modal')
         @include('layouts.partials.share-document-to-messages')
         @include('layouts.partials.file-preview-overlay')

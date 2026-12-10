@@ -552,3 +552,12 @@ Use Prepare Cash / Prepare Payout when the Purchaser is not at the counter yet �
 Use Release Cash / Reimburse directly for walk-ins when the Purchaser is already right in front of you — you hand over the cash immediately without an unnecessary extra step.
 
 If you prefer a strict 2-step flow (where Prepare Cash / Prepare Payout must always be clicked first before Confirm Pickup / Confirm Payout appears, so every request has a pickup notification), I can switch it to that — otherwise keeping both buttons as-is is the most practical real-world setup.
+
+should we make the equipment in storage and deployed equipment to be just dropdown filter in equipment inventory module right? like All, Equipment in Storage, and Deployed Equipment right? plan and also we make a collapsible row for all the same item it will just expand to knows its uniqueness and like theres still its own buttons right? or what
+
+Yes — both ideas make Equipment Inventory much cleaner and directly showcase individual asset uniqueness for your defense! I put the full plan in implementation_plan.md.
+
+Just confirm one detail before I implement:
+
+Option A (Recommended): Group all units of the same item name across rooms under one collapsible row (e.g., ▸ CPU · 2 units · 1 In Storage, 1 Deployed), expanding to show each unique unit's Asset Tag, Serial Number, Brand, Location, Condition, Status, and its own 👁 + ... action buttons.
+Option B: Keep separate rows per room/status/condition, and only make same-room piles (like Mouse · Qty 3) collapsible.

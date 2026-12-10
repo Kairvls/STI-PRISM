@@ -3091,8 +3091,31 @@
                 from.dispatchEvent(new Event('input', { bubbles: true }));
             }
             var addr = sheet.querySelector('[name="receiving_report_supplier_address_override"]');
-            if (addr && supplierAddr) addr.value = supplierAddr;
+            if (addr) {
+                addr.value = supplierAddr || '';
+                addr.dispatchEvent(new Event('input', { bubbles: true }));
+            }
         }
+
+        function syncHeaderAddressFromSupplierName(sheet) {
+            if (!sheet) return;
+            var from = sheet.querySelector('[name="receiving_report_received_from"]');
+            var addr = sheet.querySelector('[name="receiving_report_supplier_address_override"]');
+            var sel = sheet.querySelector('[data-rr-supplier-select]');
+            if (!from || !addr || !sel) return;
+            var name = String(from.value || '').trim().toLowerCase();
+            if (!name || String(addr.value || '').trim() !== '') return;
+            var match = Array.from(sel.options).find(function (o) {
+                var n = String((o.dataset && o.dataset.name) || o.textContent || '').trim().toLowerCase();
+                return n !== '' && n === name;
+            });
+            if (match && match.dataset && String(match.dataset.address || '').trim() !== '') {
+                addr.value = String(match.dataset.address).trim();
+                addr.dispatchEvent(new Event('input', { bubbles: true }));
+            }
+        }
+        window.rrSyncSupplierAddressFromName = syncHeaderAddressFromSupplierName;
+        document.querySelectorAll('.rr-print-sheet').forEach(syncHeaderAddressFromSupplierName);
 
         function selectSupplierOption(id, name, address) {
             if (activeHeaderSheet) {
@@ -3932,18 +3955,22 @@
         };
     })();
 
-    window.rrSyncOrFromItems = function (root) {
+    window.rrSyncOrFromItems = function (root, sourceName) {
         var sheet = (root && root.classList && root.classList.contains('rr-print-sheet')) ? root : paperRoot(root);
         if (!sheet || sheet.dataset.rrSupplierVisible !== '1') return;
 
         var total = 0;
         var hasAnyPrice = false;
+        var activeRows = [];
         sheet.querySelectorAll('[data-rr-row]').forEach(function (row) {
             var qEl = row.querySelector('[name$="[quantity]"]');
             var pEl = row.querySelector('[name$="[unit_price]"]');
             var q = qEl ? parseFloat(String(qEl.value || '').replace(/,/g, '')) : 0;
             var p = pEl ? parseFloat(String(pEl.value || '').replace(/,/g, '')) : 0;
             if (!Number.isNaN(p) && p > 0) hasAnyPrice = true;
+            if (!Number.isNaN(q) && q > 0 && pEl) {
+                activeRows.push({ row: row, q: q, pEl: pEl });
+            }
             if (!Number.isNaN(q) && q > 0 && !Number.isNaN(p) && p > 0) {
                 total += q * p;
             }
@@ -3951,12 +3978,29 @@
         total = Math.round(total * 100) / 100;
 
         var orInp = sheet.querySelector('[name="receiving_report_or_amount"]');
-        var orVal = orInp ? parseFloat(String(orInp.value || '').replace(/,/g, '')) : NaN;
-        var hasOr = !Number.isNaN(orVal) && orVal > 0;
-
         var checkInp = sheet.querySelector('[name="receiving_report_check_amount"]');
         var checkVal = checkInp ? parseFloat(String(checkInp.value || '').replace(/,/g, '')) : NaN;
         var hasCheck = !Number.isNaN(checkVal) && checkVal > 0;
+
+        // If user edited a row's unit cost or received quantity, auto-sync OR Amount (Actual Spend) & Change.
+        if (
+            sourceName
+            && (sourceName.endsWith('[unit_price]') || sourceName.endsWith('[quantity]'))
+            && orInp
+            && !orInp.readOnly
+            && !orInp.disabled
+            && total > 0
+            && (!hasCheck || total <= checkVal + 0.009)
+        ) {
+            var curOr = parseFloat(String(orInp.value || '').replace(/,/g, ''));
+            if (Number.isNaN(curOr) || Math.abs(curOr - total) > 0.009) {
+                orInp.value = total.toFixed(2);
+                orInp.dispatchEvent(new Event('input', { bubbles: true }));
+            }
+        }
+
+        var orVal = orInp ? parseFloat(String(orInp.value || '').replace(/,/g, '')) : NaN;
+        var hasOr = !Number.isNaN(orVal) && orVal > 0;
 
         var masterCap = hasOr ? orVal : (hasCheck ? checkVal : NaN);
         var capLabel = hasOr ? 'OR Amount' : 'released funds';
@@ -3967,7 +4011,27 @@
         if (banner) {
             if (over) {
                 var fmtPeso = function (v) { return '₱' + Number(v).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
-                banner.textContent = 'Items total (' + fmtPeso(total) + ') exceeds the ' + capLabel + ' of ' + fmtPeso(masterCap) + '. Please adjust the unit cost(s).';
+                banner.innerHTML = '';
+                var msgSpan = document.createElement('span');
+                msgSpan.textContent = 'Items total (' + fmtPeso(total) + ') exceeds the ' + capLabel + ' of ' + fmtPeso(masterCap) + '. Please adjust the unit cost(s).';
+                banner.appendChild(msgSpan);
+
+                if (activeRows.length === 1 && activeRows[0].q > 0 && !activeRows[0].pEl.readOnly && !activeRows[0].pEl.disabled) {
+                    var suggested = Math.round((masterCap / activeRows[0].q) * 100) / 100;
+                    if (suggested > 0) {
+                        var fixBtn = document.createElement('button');
+                        fixBtn.type = 'button';
+                        fixBtn.className = 'ml-2 inline-flex items-center rounded-md bg-rose-700 px-2.5 py-0.5 text-[11px] font-semibold text-white transition hover:bg-rose-800';
+                        fixBtn.textContent = 'Set unit cost to ' + fmtPeso(suggested);
+                        fixBtn.addEventListener('click', function () {
+                            activeRows[0].pEl.value = suggested.toFixed(2);
+                            activeRows[0].pEl.dispatchEvent(new Event('input', { bubbles: true }));
+                            activeRows[0].pEl.dispatchEvent(new Event('blur', { bubbles: true }));
+                            window.rrSyncOrFromItems(sheet);
+                        });
+                        banner.appendChild(fixBtn);
+                    }
+                }
                 banner.classList.remove('hidden');
             } else {
                 banner.textContent = '';
@@ -4045,7 +4109,7 @@
             var t = ev.target;
             if (!t || !t.name) return;
             if (t.name.endsWith('[unit_price]') || t.name.endsWith('[quantity]') || t.name === 'receiving_report_or_amount') {
-                window.rrSyncOrFromItems(t);
+                window.rrSyncOrFromItems(t, t.name);
             }
             var sheet = paperRoot(t);
             if (!sheet) return;

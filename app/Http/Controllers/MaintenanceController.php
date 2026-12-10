@@ -19,7 +19,6 @@ use App\Support\MaintenanceAttentionSummary;
 use App\Support\ReportGrouping;
 use App\Support\ReplacementRequestBasket;
 use App\Support\ReplacementStock;
-use App\Support\BorrowReportConflicts;
 use App\Support\ReportItems;
 use App\Support\PersonNames;
 use App\Support\ReporterApprovals;
@@ -2174,9 +2173,9 @@ class MaintenanceController extends Controller
 
         ReportGrouping::syncOpenSiblings($report, $updates);
 
-        // Sync equipment status with ticket lifecycle (Processing -> Under Maintenance, Resolved -> Active/Good)
+        // Sync equipment status with ticket lifecycle (Processing/Waiting for Parts -> Under Maintenance, Resolved/Closed/Rejected -> Active/Good)
         $newStatus = $updates['report_current_status'] ?? null;
-        if (in_array($newStatus, ['Processing', 'Resolved'], true) && Schema::hasTable('equipment_table')) {
+        if (in_array($newStatus, ['Processing', \App\Support\ReportStatuses::WAITING_FOR_PARTS, 'Resolved', 'Rejected', \App\Support\ReportStatuses::CLOSED_CANCELLED], true) && Schema::hasTable('equipment_table')) {
             $eqIds = collect();
             if (! empty($report->report_equipment_id)) {
                 $eqIds->push((int) $report->report_equipment_id);
@@ -2194,7 +2193,7 @@ class MaintenanceController extends Controller
                 $eqRows = DB::table('equipment_table')->whereIn('equipment_id', $eqIds)->get();
                 foreach ($eqRows as $eq) {
                     $curInv = (string) ($eq->equipment_inventory_status ?? '');
-                    if ($newStatus === 'Processing' && $curInv === EquipmentInventoryStatuses::ACTIVE) {
+                    if (in_array($newStatus, ['Processing', \App\Support\ReportStatuses::WAITING_FOR_PARTS], true) && $curInv === EquipmentInventoryStatuses::ACTIVE) {
                         DB::table('equipment_table')
                             ->where('equipment_id', $eq->equipment_id)
                             ->update([
@@ -2206,22 +2205,29 @@ class MaintenanceController extends Controller
                             $eq->equipment_condition_status ?? null,
                             EquipmentConditions::UNDER_MAINTENANCE,
                             'maintenance',
-                            'Ticket #'.$id.' moved to Processing'
+                            'Ticket #'.$id.' moved to '.$newStatus
                         );
-                    } elseif ($newStatus === 'Resolved' && $curInv === EquipmentInventoryStatuses::UNDER_MAINTENANCE) {
-                        DB::table('equipment_table')
-                            ->where('equipment_id', $eq->equipment_id)
-                            ->update([
-                                'equipment_inventory_status' => EquipmentInventoryStatuses::ACTIVE,
-                                'equipment_condition_status' => EquipmentConditions::GOOD,
-                            ]);
-                        EquipmentConditionHistory::record(
-                            (int) $eq->equipment_id,
-                            $eq->equipment_condition_status ?? null,
-                            EquipmentConditions::GOOD,
-                            'maintenance',
-                            'Ticket #'.$id.' resolved'
-                        );
+                    } elseif (in_array($newStatus, ['Resolved', 'Rejected', \App\Support\ReportStatuses::CLOSED_CANCELLED], true) && $curInv === EquipmentInventoryStatuses::UNDER_MAINTENANCE) {
+                        $hasOtherOpen = DB::table('reports_table')
+                            ->where('report_equipment_id', $eq->equipment_id)
+                            ->where('report_id', '!=', (int) $id)
+                            ->whereIn('report_current_status', ReportGrouping::openStatuses())
+                            ->exists();
+                        if (! $hasOtherOpen) {
+                            DB::table('equipment_table')
+                                ->where('equipment_id', $eq->equipment_id)
+                                ->update([
+                                    'equipment_inventory_status' => EquipmentInventoryStatuses::ACTIVE,
+                                    'equipment_condition_status' => EquipmentConditions::GOOD,
+                                ]);
+                            EquipmentConditionHistory::record(
+                                (int) $eq->equipment_id,
+                                $eq->equipment_condition_status ?? null,
+                                EquipmentConditions::GOOD,
+                                'maintenance',
+                                'Ticket #'.$id.' marked '.$newStatus
+                            );
+                        }
                     }
                 }
             }
@@ -4216,11 +4222,7 @@ class MaintenanceController extends Controller
             // PROCESSING REPORT ACTIONS HERE
             // =================================================
 
-            if (
-                $report->report_current_status
-                ===
-                'Processing'
-            ) {
+            if (in_array($report->report_current_status, ['Processing', \App\Support\ReportStatuses::WAITING_FOR_PARTS], true)) {
 
 
                 // =================================================
@@ -4526,6 +4528,60 @@ class MaintenanceController extends Controller
 
             }
 
+
+            // =================================================
+            // HANDLE WAITING FOR PARTS / RESUME PROCESSING
+            // =================================================
+            if (in_array($report->report_current_status, ['Processing', \App\Support\ReportStatuses::WAITING_FOR_PARTS], true)
+                && in_array($newStatus, [\App\Support\ReportStatuses::WAITING_FOR_PARTS, 'Processing'], true)
+                && $newStatus !== $report->report_current_status
+            ) {
+                $statusUpdates = [
+                    'report_current_status' => $newStatus,
+                    'report_updated_at' => now(),
+                ];
+                if ($request->filled('remarks')) {
+                    $statusUpdates['report_resolution_notes'] = $request->remarks;
+                }
+                $this->applyReportStatusUpdate($id, $report, $statusUpdates);
+
+                $this->logActivity(
+                    $newStatus === \App\Support\ReportStatuses::WAITING_FOR_PARTS ? 'Marked report waiting for parts' : 'Resumed report processing',
+                    'Reports',
+                    'reports_table',
+                    (int) $id,
+                    'Marked Report #'.$id.' as '.$newStatus.'.'
+                );
+
+                return back()->with('success', 'Report marked as '.$newStatus.'.');
+            }
+
+            // =================================================
+            // HANDLE FOR REPLACEMENT -> RESOLVED
+            // =================================================
+            if ($report->report_current_status === \App\Support\ReportStatuses::FOR_REPLACEMENT && $newStatus === 'Resolved') {
+                $resolveUpdates = [
+                    'report_current_status' => 'Resolved',
+                    'report_updated_at' => now(),
+                ];
+                if ($request->filled('remarks')) {
+                    $resolveUpdates['report_resolution_notes'] = $request->remarks;
+                }
+                if ($imagePath) {
+                    $resolveUpdates['report_resolution_image'] = $imagePath;
+                }
+                $this->applyReportStatusUpdate($id, $report, $resolveUpdates);
+
+                $this->logActivity(
+                    'Resolved report',
+                    'Reports',
+                    'reports_table',
+                    (int) $id,
+                    'Marked Report #'.$id.' as Resolved.'
+                );
+
+                return back()->with('success', 'Report resolved successfully.');
+            }
 
             // =================================================
             // HANDLE REJECTED (FROM PROCESSING) OR CLOSED / CANCELLED
@@ -5519,6 +5575,28 @@ class MaintenanceController extends Controller
             }
         }
 
+        if (! $isStockPage && $request->filled('placement')) {
+            $placementFilter = (string) $request->query('placement', '');
+            $storageRoomIdsForFilter = DB::table('rooms_table')
+                ->get(['room_id', 'room_type'])
+                ->filter(fn ($r) => \App\Support\RoomCategories::isStorageType($r->room_type ?? null))
+                ->pluck('room_id')
+                ->map(fn ($id) => (int) $id)
+                ->values()
+                ->all();
+            if ($placementFilter === 'storage') {
+                if ($storageRoomIdsForFilter !== []) {
+                    $query->whereIn('equipment_table.equipment_room_id', $storageRoomIdsForFilter);
+                } else {
+                    $query->whereRaw('1 = 0');
+                }
+            } elseif ($placementFilter === 'deployed') {
+                if ($storageRoomIdsForFilter !== []) {
+                    $query->whereNotIn('equipment_table.equipment_room_id', $storageRoomIdsForFilter);
+                }
+            }
+        }
+
         /*
         |--------------------------------------------------------------------------
         | DATE ADDED FILTER
@@ -5646,9 +5724,18 @@ class MaintenanceController extends Controller
         }
 
         $pageEquipmentIds = collect($equipment->items())
-            ->pluck('equipment_id')
-            ->map(fn ($id) => (int) $id)
+            ->flatMap(function ($row) {
+                $ids = [(int) ($row->equipment_id ?? 0)];
+                if (! empty($row->grouped_members) && is_iterable($row->grouped_members)) {
+                    foreach ($row->grouped_members as $m) {
+                        $ids[] = (int) ($m->equipment_id ?? 0);
+                    }
+                }
+
+                return $ids;
+            })
             ->filter()
+            ->unique()
             ->values()
             ->all();
         $openLoans = TransferLocks::openLoans($pageEquipmentIds);
@@ -8937,6 +9024,9 @@ class MaintenanceController extends Controller
                 'receiving_report_item_id' => $line->receiving_report_item_id,
                 'receiving_report_id' => $line->receiving_report_id,
                 'rr_number' => $line->rr_number,
+                'rr_delivery_status' => $line->rr_delivery_status ?? 'completed',
+                'rr_delivery_label' => $line->rr_delivery_label ?? 'Completed',
+                'rr_delivery_note' => $line->rr_delivery_note ?? '',
                 'po_number' => $line->po_number,
                 'atp_number' => $line->atp_number,
                 'article' => $line->article,
@@ -11095,6 +11185,28 @@ class MaintenanceController extends Controller
             PropertyAssignments::issue((int) $equipment->equipment_id, (int) $destination['custodian_id'], [
                 'notes' => $remarks ?: 'Issued through an Inventory transfer.',
             ]);
+        } elseif (Schema::hasTable('property_assignments_table')) {
+            if (\App\Support\RoomCategories::isStorageType($newRoom->room_type ?? null)) {
+                $returnPayload = [
+                    'assignment_status' => 'Returned',
+                    'assignment_returned_at' => now(),
+                ];
+                if (Schema::hasColumn('property_assignments_table', 'assignment_return_notes')) {
+                    $returnPayload['assignment_return_notes'] = $remarks ?: 'Returned to Storage Room via Inventory transfer.';
+                }
+                if (Schema::hasColumn('property_assignments_table', 'assignment_updated_at')) {
+                    $returnPayload['assignment_updated_at'] = now();
+                }
+                DB::table('property_assignments_table')
+                    ->where('assignment_equipment_id', $equipment->equipment_id)
+                    ->where('assignment_status', 'Active')
+                    ->update($returnPayload);
+            } elseif (! $sameRoom && Schema::hasColumn('property_assignments_table', 'assignment_room_id')) {
+                DB::table('property_assignments_table')
+                    ->where('assignment_equipment_id', $equipment->equipment_id)
+                    ->where('assignment_status', 'Active')
+                    ->update(['assignment_room_id' => $newRoom->room_id]);
+            }
         }
 
         $qtyNote = $partialBulk ? ($moveQty.' of '.$sourceStock.' ') : '';
@@ -13684,108 +13796,6 @@ class MaintenanceController extends Controller
         } catch (\Illuminate\Validation\ValidationException $e) {
             throw $e;
         } catch (\RuntimeException $e) {
-            return back()->with('error', $e->getMessage())->withInput();
-        }
-
-        $lineCount = (int) ($result['line_count'] ?? 0);
-        if (! empty($result['slip_no']) && class_exists(\App\Support\BorrowingDecisionMail::class)) {
-            \App\Support\BorrowingDecisionMail::sendLogged((string) $result['slip_no']);
-        }
-
-        return back()->with(
-            'success',
-            $lineCount > 1
-                ? "Borrowed {$lineCount} equipment lines successfully."
-                : 'Equipment borrowed successfully.'
-        );
-    }
-
-    public function acceptOnlineBorrowing(Request $request, \App\Services\BorrowingSubmissionService $borrowing)
-    {
-        $validated = $request->validate([
-            'slip' => 'required|string|max:40',
-        ]);
-
-        try {
-            $result = $borrowing->acceptPendingSlip(
-                $validated['slip'],
-                Auth::id(),
-                (string) $request->ip()
-            );
-        } catch (\RuntimeException $e) {
-            return back()->with('error', $e->getMessage());
-        }
-
-        return back()->with(
-            'success',
-            'Approved online borrow slip '.$result['slip_no']
-            .' for '.$result['borrower_name'].' — Ready for Pickup.'
-        );
-    }
-
-    public function releaseReadyBorrowing(Request $request, \App\Services\BorrowingSubmissionService $borrowing)
-    {
-        $validated = $request->validate([
-            'slip' => 'required|string|max:40',
-        ]);
-
-        try {
-            $result = $borrowing->releaseReadySlip(
-                $validated['slip'],
-                Auth::id(),
-                (string) $request->ip()
-            );
-        } catch (\RuntimeException $e) {
-            return back()->with('error', $e->getMessage());
-        }
-
-        return back()->with(
-            'success',
-            'Released borrow slip '.$result['slip_no']
-            .' to '.$result['borrower_name'].'. Status is now Borrowed.'
-        );
-    }
-
-    public function cancelReadyBorrowing(Request $request, \App\Services\BorrowingSubmissionService $borrowing)
-    {
-        $validated = $request->validate([
-            'slip' => 'required|string|max:40',
-            'reason' => 'nullable|string|max:500',
-        ]);
-
-        try {
-            $result = $borrowing->cancelReadySlip(
-                $validated['slip'],
-                $validated['reason'] ?? null,
-                Auth::id(),
-                (string) $request->ip()
-            );
-        } catch (\RuntimeException $e) {
-            return back()->with('error', $e->getMessage());
-        }
-
-        return back()->with(
-            'success',
-            'Cancelled Ready for Pickup slip '.$result['slip_no']
-            .' for '.$result['borrower_name'].'.'
-        );
-    }
-
-    public function denyOnlineBorrowing(Request $request, \App\Services\BorrowingSubmissionService $borrowing)
-    {
-        $validated = $request->validate([
-            'slip' => 'required|string|max:40',
-            'reason' => 'nullable|string|max:500',
-        ]);
-
-        try {
-            $result = $borrowing->denyPendingSlip(
-                $validated['slip'],
-                $validated['reason'] ?? null,
-                Auth::id(),
-                (string) $request->ip()
-            );
-        } catch (\RuntimeException $e) {
             return back()->with('error', $e->getMessage());
         }
 
@@ -14364,7 +14374,174 @@ class MaintenanceController extends Controller
             \App\Support\BorrowingDecisionMail::sendReturned((string) $slipNo, (string) $returnMessage, $mailSummary);
         }
 
-        return back()->with('success', $returnMessage);
+        $damagedCount = (int) ($mailSummary['damaged_qty'] ?? 0);
+        $missingCount = (int) ($mailSummary['missing_qty'] ?? 0);
+        $redirect = back()->with('success', $returnMessage);
+        if ($damagedCount > 0 || $missingCount > 0) {
+            $affectedQueue = $this->findAffectedQueuedReservations(
+                (int) $request->input('borrowing_record_id'),
+                (string) $slipNo,
+                $damagedCount > 0 && $missingCount > 0 ? 'Damaged & Missing' : ($missingCount > 0 ? 'Missing' : 'Damaged')
+            );
+            if ($affectedQueue !== null) {
+                $redirect->with('affected_borrow_queue', $affectedQueue);
+            }
+        }
+
+        return $redirect;
+    }
+
+    private function findAffectedQueuedReservations(int $returnedRecordId, string $returnedSlipNo, string $incidentLabel): ?array
+    {
+        $returnedRows = DB::table('borrowing_records_table')
+            ->when(
+                $returnedSlipNo !== '' && Schema::hasColumn('borrowing_records_table', 'borrowing_transaction_no'),
+                fn ($q) => $q->where('borrowing_transaction_no', $returnedSlipNo),
+                fn ($q) => $q->where('borrowing_record_id', $returnedRecordId)
+            )
+            ->get(['borrowing_record_id', 'borrowing_equipment_id']);
+
+        $equipIds = $returnedRows->pluck('borrowing_equipment_id')->filter()->map(fn ($v) => (int) $v)->unique()->values()->all();
+        if ($equipIds === []) {
+            return null;
+        }
+
+        $queued = DB::table('borrowing_records_table as b')
+            ->leftJoin('equipment_table as e', 'e.equipment_id', '=', 'b.borrowing_equipment_id')
+            ->whereIn('b.borrowing_equipment_id', $equipIds)
+            ->whereIn('b.borrowing_status', ['Pending', 'Approved', 'Ready for Pickup'])
+            ->when(
+                $returnedSlipNo !== '' && Schema::hasColumn('borrowing_records_table', 'borrowing_transaction_no'),
+                fn ($q) => $q->where(function ($sub) use ($returnedSlipNo) {
+                    $sub->whereNull('b.borrowing_transaction_no')
+                        ->orWhere('b.borrowing_transaction_no', '!=', $returnedSlipNo);
+                }),
+                fn ($q) => $q->where('b.borrowing_record_id', '!=', $returnedRecordId)
+            )
+            ->orderBy('b.borrowing_date')
+            ->get([
+                'b.borrowing_record_id',
+                'b.borrowing_transaction_no',
+                'b.borrowing_borrower_name',
+                'b.borrowing_status',
+                'b.borrowing_date',
+                'b.borrowing_expected_return_date',
+                'e.equipment_name',
+            ]);
+
+        if ($queued->isEmpty()) {
+            return null;
+        }
+
+        $slips = [];
+        $seenSlips = [];
+        $equipmentNames = [];
+        foreach ($queued as $qRow) {
+            $qSlipNo = trim((string) ($qRow->borrowing_transaction_no ?? ''));
+            if ($qSlipNo === '') {
+                $qSlipNo = '#'.$qRow->borrowing_record_id;
+            }
+            if (isset($seenSlips[$qSlipNo])) {
+                continue;
+            }
+            $seenSlips[$qSlipNo] = true;
+            $eqName = trim((string) ($qRow->equipment_name ?? 'Equipment'));
+            if ($eqName !== '' && ! in_array($eqName, $equipmentNames, true)) {
+                $equipmentNames[] = $eqName;
+            }
+            $from = $qRow->borrowing_date ? Carbon::parse($qRow->borrowing_date)->format('M d, Y g:i A') : '—';
+            $to = $qRow->borrowing_expected_return_date ? Carbon::parse($qRow->borrowing_expected_return_date)->format('M d, Y g:i A') : '—';
+            $slips[] = [
+                'slip_no' => $qSlipNo,
+                'borrower_name' => (string) ($qRow->borrowing_borrower_name ?? 'Borrower'),
+                'status' => (string) ($qRow->borrowing_status ?? 'Pending'),
+                'equipment_name' => $eqName,
+                'window' => $from.' → '.$to,
+            ];
+        }
+
+        if ($slips === []) {
+            return null;
+        }
+
+        $defaultReason = 'Your reservation could not be fulfilled because '.implode(', ', $equipmentNames).' was recently returned '.strtolower($incidentLabel).' and is currently unavailable for borrowing.';
+
+        return [
+            'incident' => $incidentLabel,
+            'equipment_names' => $equipmentNames,
+            'slips' => $slips,
+            'default_reason' => $defaultReason,
+        ];
+    }
+
+    public function rejectQueuedReservations(Request $request)
+    {
+        $validated = $request->validate([
+            'slip_numbers' => 'required|array|min:1',
+            'slip_numbers.*' => 'required|string|max:120',
+            'reason' => 'required|string|min:5|max:500',
+        ]);
+
+        $reason = trim((string) $validated['reason']);
+        $actorId = (int) (Auth::id() ?? 0);
+        $svc = app(\App\Services\BorrowingSubmissionService::class);
+        $rejected = 0;
+
+        foreach (array_unique($validated['slip_numbers']) as $slipNo) {
+            $slipNo = trim((string) $slipNo);
+            if ($slipNo === '') {
+                continue;
+            }
+            try {
+                if (str_starts_with($slipNo, '#')) {
+                    $recId = (int) ltrim($slipNo, '#');
+                    if ($recId > 0) {
+                        DB::table('borrowing_records_table')
+                            ->where('borrowing_record_id', $recId)
+                            ->whereIn('borrowing_status', ['Pending', 'Approved', 'Ready for Pickup'])
+                            ->update([
+                                'borrowing_status' => 'Cancelled',
+                                'borrowing_notes' => $reason,
+                                'borrowing_updated_at' => now(),
+                            ]);
+                        $rejected++;
+                    }
+                    continue;
+                }
+
+                $firstStatus = (string) (DB::table('borrowing_records_table')
+                    ->where('borrowing_transaction_no', $slipNo)
+                    ->whereIn('borrowing_status', ['Pending', 'Approved', 'Ready for Pickup'])
+                    ->value('borrowing_status') ?? '');
+
+                if ($firstStatus === 'Pending') {
+                    $svc->denyPendingSlip($slipNo, $actorId, $reason);
+                    $rejected++;
+                } elseif (in_array($firstStatus, ['Approved', 'Ready for Pickup'], true)) {
+                    $svc->cancelReadySlip($slipNo, $actorId, $reason);
+                    $rejected++;
+                }
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::warning('rejectQueuedReservations failed for slip '.$slipNo.': '.$e->getMessage());
+            }
+        }
+
+        if ($rejected > 0) {
+            $this->logActivity(
+                'Rejected queued reservations',
+                'Borrowing',
+                'borrowing_records_table',
+                null,
+                "Rejected {$rejected} queued reservation(s) due to unavailable equipment: {$reason}"
+            );
+        }
+
+        return back()->with(
+            $rejected > 0 ? 'success' : 'error',
+            $rejected > 0
+                ? "Rejected {$rejected} queued reservation".($rejected === 1 ? '' : 's').' and notified the borrower(s).'
+                : 'No eligible queued reservations were found to reject.'
+        );
     }
 
     /**
@@ -16930,6 +17107,32 @@ class MaintenanceController extends Controller
                 )
                 ->update(EquipmentSchedules::completionUpdatePayload($schedule));
 
+            if (
+                $equipment
+                && (string) ($equipment->equipment_inventory_status ?? '') === EquipmentInventoryStatuses::UNDER_MAINTENANCE
+                && ! in_array((string) $request->maintenance_status, ['For Replacement', 'Needs Replacement', 'Damaged', 'Critical', 'Condemned'], true)
+            ) {
+                $hasOpenReport = Schema::hasTable('reports_table') && DB::table('reports_table')
+                    ->where('report_equipment_id', $equipment->equipment_id)
+                    ->whereIn('report_current_status', ReportGrouping::openStatuses())
+                    ->exists();
+                if (! $hasOpenReport) {
+                    DB::table('equipment_table')
+                        ->where('equipment_id', $equipment->equipment_id)
+                        ->update([
+                            'equipment_inventory_status' => EquipmentInventoryStatuses::ACTIVE,
+                            'equipment_condition_status' => EquipmentConditions::GOOD,
+                        ]);
+                    EquipmentConditionHistory::record(
+                        (int) $equipment->equipment_id,
+                        $equipment->equipment_condition_status ?? null,
+                        EquipmentConditions::GOOD,
+                        'maintenance_schedule',
+                        'Preventive maintenance schedule #'.$schedule->maintenance_schedule_id.' completed'
+                    );
+                }
+            }
+
 
             // =================================================
             // RECENT ACTIVITY
@@ -17009,28 +17212,21 @@ class MaintenanceController extends Controller
 
         ->first();
 
-        DB::table(
-            'maintenance_schedules_table'
-        )
+        $newDateCarbon = Carbon::parse($request->new_date)->startOfDay();
+        $reschedulePayload = [
+            'maintenance_schedule_next_date' => $request->new_date,
+            'maintenance_schedule_description' => $schedule->maintenance_schedule_description . "\n\nReschedule Reason:\n" . $request->reason,
+        ];
+        if (
+            in_array((string) ($schedule->maintenance_schedule_status ?? ''), ['Overdue', 'Pending'], true)
+            && $newDateCarbon->greaterThanOrEqualTo(now()->startOfDay())
+        ) {
+            $reschedulePayload['maintenance_schedule_status'] = 'Active';
+        }
 
-        ->where(
-            'maintenance_schedule_id',
-            $request->schedule_id
-        )
-
-        ->update([
-
-            'maintenance_schedule_next_date'
-                => $request->new_date,
-
-            'maintenance_schedule_description'
-                => $schedule->maintenance_schedule_description .
-
-                "\n\nReschedule Reason:\n" .
-
-                $request->reason
-
-        ]);
+        DB::table('maintenance_schedules_table')
+            ->where('maintenance_schedule_id', $request->schedule_id)
+            ->update($reschedulePayload);
 
         return back()->with(
             'success',

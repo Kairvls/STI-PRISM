@@ -65,19 +65,16 @@
             </div>
             <div>
                 <label class="mb-1 block text-xs font-medium text-slate-700">Cash Advance Amount <span class="text-rose-500">*</span></label>
-                <div class="relative">
-                    <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-slate-400">₱</span>
-                    <input
-                        type="text"
-                        inputmode="decimal"
-                        data-money
-                        name="liquidation_report_amount_advance"
-                        value="{{ old('liquidation_report_amount_advance', $liq?->liquidation_report_amount_advance ?? '') }}"
-                        required
-                        placeholder="0.00"
-                        class="w-full rounded-lg border border-slate-200 bg-white py-2 pl-7 pr-3 text-right text-xs font-semibold tabular-nums text-slate-900 focus:border-[#0025cc] focus:outline-none"
-                    >
-                </div>
+                <input
+                    type="text"
+                    inputmode="decimal"
+                    data-money
+                    name="liquidation_report_amount_advance"
+                    value="{{ old('liquidation_report_amount_advance', $liq?->liquidation_report_amount_advance ?? '') }}"
+                    required
+                    placeholder="0.00"
+                    class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-right text-xs font-semibold tabular-nums text-slate-900 focus:border-[#0025cc] focus:outline-none"
+                >
             </div>
             <div class="sm:col-span-2 lg:col-span-3">
                 <label class="mb-1 block text-xs font-medium text-slate-700">Purpose <span class="text-rose-500">*</span></label>
@@ -118,9 +115,13 @@
                     type="date"
                     name="liquidation_report_date_submitted"
                     value="{{ old('liquidation_report_date_submitted', filled($liq?->liquidation_report_date_submitted) ? $liq->liquidation_report_date_submitted : $todayDate) }}"
+                    data-liq-date-submitted
                     class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 focus:border-[#0025cc] focus:outline-none"
                 >
             </div>
+            @php
+                $initialDaysLapsed = (int) old('liquidation_report_days_lapse', $liq?->liquidation_report_days_lapse ?? 0);
+            @endphp
             <div>
                 <label class="mb-1 block text-xs font-medium text-slate-700">No. of Days Lapsed</label>
                 <input
@@ -129,12 +130,27 @@
                     max="99999"
                     step="1"
                     inputmode="numeric"
+                    readonly
+                    tabindex="-1"
                     name="liquidation_report_days_lapse"
-                    value="{{ old('liquidation_report_days_lapse', $liq?->liquidation_report_days_lapse ?? '') }}"
+                    value="{{ old('liquidation_report_days_lapse', $liq?->liquidation_report_days_lapse ?? 0) }}"
                     data-liq-days-lapsed
                     placeholder="0"
-                    class="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs tabular-nums text-slate-800 focus:border-[#0025cc] focus:bg-white focus:outline-none"
+                    class="w-full cursor-not-allowed rounded-lg border px-3 py-2 text-xs font-semibold tabular-nums outline-none {{ $initialDaysLapsed > 0 ? 'border-rose-300 bg-rose-50 text-rose-700' : 'border-slate-200 bg-slate-50 text-slate-700' }}"
                 >
+                <p class="mt-0.5 text-[10px] text-slate-400">Auto-calculated past {{ \App\Support\LiquidationDeadline::DAYS }}-day deadline</p>
+            </div>
+        </div>
+        <div
+            data-liq-overdue-notice
+            class="{{ $initialDaysLapsed > 0 ? '' : 'hidden' }} flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-rose-900"
+        >
+            <i data-lucide="alert-triangle" class="mt-0.5 h-4 w-4 shrink-0 text-rose-600"></i>
+            <div class="text-[11px] leading-relaxed">
+                <div class="font-semibold text-rose-800">Overdue Liquidation Notice (Policy Violation)</div>
+                <p class="mt-0.5 text-rose-700">
+                    This liquidation report is <strong class="tabular-nums" data-liq-overdue-days>{{ $initialDaysLapsed }}</strong> day(s) past the {{ \App\Support\LiquidationDeadline::DAYS }}-day submission deadline. Submitting past the {{ \App\Support\LiquidationDeadline::DAYS }}-day liquidation period is a policy violation and the unliquidated cash advance <strong>may be deducted from your salary</strong>.
+                </p>
             </div>
         </div>
     </div>

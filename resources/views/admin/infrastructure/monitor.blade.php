@@ -3005,6 +3005,7 @@
                     zoomInput: "100",
                     roomRotationInput: 0,
                     roomPaintMode: false,
+                    roomPaintColor: '#FFF200',
                     roomPaintPanel: {
                         x: null,
                         y: null,

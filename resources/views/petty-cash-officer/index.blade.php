@@ -553,7 +553,8 @@
                     </button>
                 </div>
 
-                <div class="flex-1 overflow-y-auto p-6 space-y-4 text-xs" x-if="active">
+                <template x-if="active">
+                <div class="flex-1 overflow-y-auto p-6 space-y-4 text-xs">
                     {{-- Completion Highlight Card --}}
                     <div class="rounded-2xl border-2 border-emerald-400 bg-emerald-50/70 p-4">
                         <div class="flex items-center justify-between">
@@ -639,6 +640,7 @@
                         </form>
                     </div>
                 </div>
+                </template>
             </div>
         </div>
     </template>
@@ -666,7 +668,8 @@
                     </button>
                 </div>
 
-                <div class="flex-1 overflow-y-auto px-6 py-5 space-y-4 text-xs" x-if="active">
+                <template x-if="active">
+                <div class="flex-1 overflow-y-auto px-6 py-5 space-y-4 text-xs">
                     <div class="grid grid-cols-2 gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 sm:grid-cols-3">
                         <div>
                             <p class="text-[10px] font-semibold uppercase text-slate-400">Payee</p>
@@ -744,6 +747,7 @@
                         </div>
                     </template>
                 </div>
+                </template>
 
                 <div class="flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 px-6 py-3.5" x-show="active">
                     <button type="button" @click="viewModalOpen = false" class="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">Close</button>
@@ -886,6 +890,18 @@
                                 >
                             </div>
                         </div>
+
+                        <template x-if="Number(officerLiqPreviewData().days_lapsed || 0) > 0">
+                            <div class="flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-rose-900">
+                                <i data-lucide="alert-triangle" class="mt-0.5 h-4 w-4 shrink-0 text-rose-600"></i>
+                                <div class="text-[11px] leading-relaxed">
+                                    <div class="font-semibold text-rose-800">Overdue Liquidation Notice (Policy Violation)</div>
+                                    <p class="mt-0.5 text-rose-700">
+                                        This liquidation report is <strong class="tabular-nums" x-text="Number(officerLiqPreviewData().days_lapsed || 0)"></strong> day(s) past the {{ \App\Support\LiquidationDeadline::DAYS }}-day submission deadline. Submitting past the {{ \App\Support\LiquidationDeadline::DAYS }}-day liquidation period is a policy violation and the unliquidated cash advance <strong>may be deducted from your salary</strong>.
+                                    </p>
+                                </div>
+                            </div>
+                        </template>
 
                         <template x-if="active && active.status === 'Liquidation Revision' && active.verification_notes">
                             <div class="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-rose-900">

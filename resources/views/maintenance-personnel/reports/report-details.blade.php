@@ -816,7 +816,7 @@
                     {{-- UPDATE STATUS --}}
                     {{-- ================================================= --}}
 
-                    @if ($canManageReportProgress && in_array($report->report_current_status, ['Pending', 'Processing'], true))
+                    @if ($canManageReportProgress && in_array($report->report_current_status, ['Pending', 'Processing', 'Waiting for Parts'], true))
 
                         <button
                             type="button"
@@ -1120,7 +1120,8 @@
                         $report->report_current_status,
                         [
                             "Pending",
-                            "Processing"
+                            "Processing",
+                            "Waiting for Parts"
                         ]
                     )
                 )

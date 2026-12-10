@@ -232,9 +232,15 @@ class ReportSubmissionService
             }
 
             foreach ($equipmentIds as $equipmentId) {
-                if (ReportGrouping::equipmentIsForReplacement((int) $equipmentId)) {
-                    $name = $validEquipment->get($equipmentId)->equipment_name ?? ('#'.$equipmentId);
+                $eqRow = $validEquipment->get($equipmentId);
+                $name = $eqRow->equipment_name ?? ('#'.$equipmentId);
+                $invStatus = (string) ($eqRow->equipment_inventory_status ?? '');
+                if (in_array($invStatus, ['Pending Disposal', 'Missing', 'Under Maintenance'], true)) {
+                    $msg = $name.' is currently '.$invStatus.' and cannot be reported right now.';
 
+                    return $this->fail($msg, ['report_equipment_id' => $msg]);
+                }
+                if (ReportGrouping::equipmentIsForReplacement((int) $equipmentId)) {
                     return $this->fail(
                         $name.' is already marked for replacement and cannot be reported again.',
                         ['report_equipment_id' => $name.' is already marked for replacement and cannot be reported again.']
@@ -458,9 +464,9 @@ class ReportSubmissionService
         }
 
         try {
-            $reportModel = \App\Models\Report::find($reportId);
-            if ($reportModel) {
-                event(new \App\Events\ReportSubmitted($reportModel));
+            $reportRow = DB::table('reports_table')->where('report_id', $reportId)->first();
+            if ($reportRow) {
+                event(new \App\Events\ReportSubmitted($reportRow));
             }
         } catch (\Throwable $e) {
             // Live broadcast is best-effort; never fail report submission if Reverb/Pusher is offline.
