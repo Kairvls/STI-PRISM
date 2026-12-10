@@ -88,7 +88,7 @@
 
             <i data-lucide="clipboard-list"></i>
 
-            <span>Pending Receiving Reports</span>
+            <span>Receiving Reports</span>
 
             @if($recvCounts['pending'] > 0)
                 <span class="{{ $navCount }}" title="{{ $recvCounts['pending'] }} not viewed yet">{{ $recvCounts['pending'] }}</span>

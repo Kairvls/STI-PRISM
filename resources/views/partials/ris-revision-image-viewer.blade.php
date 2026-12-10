@@ -45,6 +45,8 @@
         document.addEventListener('keydown', function (event) {
             var box = document.getElementById('risRevisionImageViewer');
             if (event.key === 'Escape' && box && !box.classList.contains('hidden')) {
+                event.preventDefault();
+                event.stopPropagation();
                 event.stopImmediatePropagation();
                 window.closeRisRevisionImage();
             }

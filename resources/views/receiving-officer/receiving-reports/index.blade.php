@@ -853,6 +853,9 @@
                 @forelse($reports as $rr)
                     @php
                         $reviewable = in_array($rr->receiving_report_status, ['Pending','Submitted','Resubmitted','Under Review'], true);
+                        if ($filter === 'queue' && ! $reviewable) {
+                            continue;
+                        }
                         $displayStatus = \App\Support\ProcurementStatus::label($rr->receiving_report_status, 'rr');
                         $requestNo = trim((string) ($rr->receiving_report_request_no ?? $rr->request_check_request_no ?? ''));
                         $actionsHtml = '<button type="button" @click="openView('.$rr->receiving_report_id.'); fetch(\''.route('receiving.rr.start-review', $rr->receiving_report_id).'\', {method:\'POST\', headers:{\'X-CSRF-TOKEN\':\''.csrf_token().'\',\'Accept\':\'application/json\'}})" class="inline-flex h-9 items-center rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700">View</button>'
@@ -1103,9 +1106,11 @@
                                     <div x-show="photos.length > 0" class="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-3" style="display:none;">
                                         <template x-for="(photo, idx) in photos" :key="photo.id">
                                             <div class="group relative flex items-center gap-2.5 rounded-lg border border-slate-200 bg-slate-50/70 p-2">
-                                                <img :src="photo.url" :alt="photo.name" class="h-12 w-12 shrink-0 rounded-md border border-slate-200 object-cover bg-white">
+                                                <button type="button" class="shrink-0" title="Review photo" @click.stop="window.reviewRrItemPhoto && window.reviewRrItemPhoto(photo.url, photo.name)">
+                                                    <img :src="photo.url" :alt="photo.name" class="h-12 w-12 rounded-md border border-slate-200 bg-white object-cover">
+                                                </button>
                                                 <div class="min-w-0 flex-1">
-                                                    <p class="truncate text-xs font-medium text-slate-700" :title="photo.name" x-text="photo.name"></p>
+                                                    <button type="button" class="block w-full truncate text-left text-xs font-medium text-[#0025cc] hover:underline" :title="photo.name" @click.stop="window.reviewRrItemPhoto && window.reviewRrItemPhoto(photo.url, photo.name)" x-text="photo.name"></button>
                                                     <p class="text-[11px] text-slate-400" x-text="'Photo ' + (idx + 1)"></p>
                                                 </div>
                                                 <button
@@ -1842,9 +1847,11 @@
                                             <div x-show="photos.length > 0" class="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-3" style="display:none;">
                                                 <template x-for="(photo, idx) in photos" :key="photo.id">
                                                     <div class="group relative flex items-center gap-2.5 rounded-lg border border-slate-200 bg-slate-50/70 p-2">
-                                                        <img :src="photo.url" :alt="photo.name" class="h-12 w-12 shrink-0 rounded-md border border-slate-200 bg-white object-cover">
+                                                        <button type="button" class="shrink-0" title="Review photo" @click.stop="window.reviewRrItemPhoto && window.reviewRrItemPhoto(photo.url, photo.name)">
+                                                            <img :src="photo.url" :alt="photo.name" class="h-12 w-12 rounded-md border border-slate-200 bg-white object-cover">
+                                                        </button>
                                                         <div class="min-w-0 flex-1">
-                                                            <p class="truncate text-xs font-medium text-slate-700" :title="photo.name" x-text="photo.name"></p>
+                                                            <button type="button" class="block w-full truncate text-left text-xs font-medium text-[#0025cc] hover:underline" :title="photo.name" @click.stop="window.reviewRrItemPhoto && window.reviewRrItemPhoto(photo.url, photo.name)" x-text="photo.name"></button>
                                                             <p class="text-[11px] text-slate-400" x-text="'Photo ' + (idx + 1)"></p>
                                                         </div>
                                                         <button type="button" @click="removePhoto(idx)" title="Remove photo" aria-label="Remove photo" class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-500 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600">
@@ -2226,4 +2233,5 @@ document.addEventListener('DOMContentLoaded', function () {
     });
 });
 </script>
+@include('partials.ris-revision-image-viewer')
 @endsection

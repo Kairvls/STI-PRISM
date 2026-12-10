@@ -55,7 +55,7 @@
     <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-3 py-2">
         <div class="min-w-0">
             <p class="truncate text-xs font-medium text-slate-800" data-rr-photo-label>{{ $labelText }}</p>
-            <p class="mt-0.5 text-[10px] text-slate-400" data-rr-photo-hint>Bulk group shot and/or one photo per received unit</p>
+            <p class="mt-0.5 text-[10px] text-slate-400" data-rr-photo-hint>Group photo and/or one photo per received unit</p>
         </div>
         @if($isVerified)
             <span class="shrink-0 text-[10px] font-medium text-emerald-700">Verified · locked</span>
@@ -65,15 +65,18 @@
     <div class="space-y-3 px-3 py-2.5">
         {{-- Bulk / group photo --}}
         <div data-rr-bulk-photo>
-            <p class="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-slate-500">Bulk photo <span class="font-normal normal-case text-slate-400">· whole line / group shot</span></p>
+            <p class="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-slate-500">Group photo <span class="font-normal normal-case text-slate-400">· whole line</span></p>
             @if($cellsEditable)
                 <div
+                    data-rr-photo-state
                     class="overflow-hidden rounded-lg border border-slate-200 bg-white"
                     x-data="{
                         fileName: '',
+                        previewUrl: '',
                         clear: false,
                         hasExisting: @js((bool) $photoPath),
                         existingName: @js($photoName ?: 'Current photo'),
+                        existingUrl: @js($photoPath ? asset('storage/'.$photoPath) : ''),
                         displayName() {
                             if (this.fileName) return this.fileName;
                             return this.hasExisting && !this.clear ? this.existingName : '';
@@ -84,7 +87,22 @@
                         showUpload() {
                             return !this.showFile();
                         },
+                        reviewSrc() {
+                            if (this.previewUrl) return this.previewUrl;
+                            if (this.hasExisting && !this.clear && !this.fileName) return this.existingUrl || '';
+                            return '';
+                        },
+                        review() {
+                            const src = this.reviewSrc();
+                            if (src && window.reviewRrItemPhoto) window.reviewRrItemPhoto(src, this.displayName() || 'Group photo');
+                        },
+                        revokePreview() {
+                            if (!this.previewUrl) return;
+                            try { URL.revokeObjectURL(this.previewUrl); } catch (e) {}
+                            this.previewUrl = '';
+                        },
                         clearFile() {
+                            this.revokePreview();
                             this.fileName = '';
                             this.clear = this.hasExisting;
                             if (this.$refs.bulkPhoto) this.$refs.bulkPhoto.value = '';
@@ -92,34 +110,28 @@
                         },
                         onPick(e) {
                             const f = e.target.files && e.target.files[0];
+                            this.revokePreview();
                             this.fileName = f ? f.name : '';
+                            this.previewUrl = f ? URL.createObjectURL(f) : '';
                             if (this.fileName) this.clear = false;
                             this.$nextTick(() => window.lucide && window.lucide.createIcons());
                         },
                     }"
                 >
                     <div class="space-y-1.5 px-2.5 py-2">
-                        <p class="text-[10px] text-slate-400">1 file · optional group shot</p>
+                        <p class="text-[10px] text-slate-400">1 file · optional</p>
                         <input type="checkbox" name="items[{{ $i }}][clear_photo]" value="1" class="sr-only" x-model="clear" tabindex="-1" aria-hidden="true">
                         <div class="flex items-center gap-2 rounded-lg bg-slate-50 px-1.5 py-1.5" x-show="showFile()" x-cloak>
-                            @if($photoPath)
-                                <a
-                                    href="{{ asset('storage/'.$photoPath) }}"
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    class="shrink-0"
-                                    x-show="hasExisting && !clear && !fileName"
-                                >
-                                    <img src="{{ asset('storage/'.$photoPath) }}" alt="Bulk photo" class="h-7 w-7 rounded object-cover ring-1 ring-slate-200">
-                                </a>
-                            @endif
+                            <button type="button" class="shrink-0" x-show="reviewSrc()" x-on:click="review()" title="Review photo">
+                                <img :src="reviewSrc()" alt="Group photo" class="h-7 w-7 rounded object-cover ring-1 ring-slate-200">
+                            </button>
                             <div
                                 class="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-white text-slate-500 ring-1 ring-slate-200/80"
-                                x-show="fileName || !hasExisting || clear"
+                                x-show="!reviewSrc()"
                             >
                                 <i data-lucide="camera" class="h-3.5 w-3.5"></i>
                             </div>
-                            <p class="min-w-0 flex-1 truncate text-xs font-medium text-slate-800" x-text="displayName()"></p>
+                            <button type="button" class="min-w-0 flex-1 truncate text-left text-xs font-medium text-[#0025cc] hover:underline" x-text="displayName()" x-on:click="review()" title="Review photo"></button>
                             <button type="button" class="shrink-0 text-[11px] font-medium text-slate-400 transition hover:text-slate-800" x-on:click="clearFile()">Remove</button>
                         </div>
                         <label
@@ -139,7 +151,7 @@
                                 <i data-lucide="camera" class="h-3.5 w-3.5"></i>
                             </div>
                             <div class="min-w-0 flex-1">
-                                <p class="text-xs font-medium text-slate-800">Upload bulk photo</p>
+                                <p class="text-xs font-medium text-slate-800">Upload group photo</p>
                                 <p class="truncate text-[10px] text-slate-500">One file only</p>
                             </div>
                         </label>
@@ -147,13 +159,13 @@
                 </div>
             @elseif($photoPath)
                 <div class="flex items-center gap-2.5">
-                    <a href="{{ asset('storage/'.$photoPath) }}" target="_blank" rel="noopener noreferrer" class="shrink-0" title="{{ $photoName ?: 'View photo' }}">
-                        <img src="{{ asset('storage/'.$photoPath) }}" alt="{{ $photoName ?: 'Bulk photo' }}" class="h-10 w-10 rounded-md object-cover ring-1 ring-slate-200">
-                    </a>
-                    <a href="{{ asset('storage/'.$photoPath) }}" target="_blank" rel="noopener noreferrer" class="min-w-0 truncate text-xs font-medium text-[#0025cc] hover:underline">{{ $photoName ?: 'View photo' }}</a>
+                    <button type="button" class="shrink-0" title="Review photo" onclick="window.reviewRrItemPhoto(this.dataset.src, this.dataset.name)" data-src="{{ asset('storage/'.$photoPath) }}" data-name="{{ $photoName ?: 'Group photo' }}">
+                        <img src="{{ asset('storage/'.$photoPath) }}" alt="{{ $photoName ?: 'Group photo' }}" class="h-10 w-10 rounded-md object-cover ring-1 ring-slate-200">
+                    </button>
+                    <button type="button" class="min-w-0 truncate text-left text-xs font-medium text-[#0025cc] hover:underline" onclick="window.reviewRrItemPhoto(this.dataset.src, this.dataset.name)" data-src="{{ asset('storage/'.$photoPath) }}" data-name="{{ $photoName ?: 'Group photo' }}">{{ $photoName ?: 'View photo' }}</button>
                 </div>
             @else
-                <p class="text-xs text-slate-400">No bulk photo</p>
+                <p class="text-xs text-slate-400">No group photo</p>
             @endif
         </div>
 
@@ -206,12 +218,15 @@
                         <p class="mb-1.5 text-[10px] font-medium text-slate-600">Unit {{ $u + 1 }}</p>
                         @if($cellsEditable)
                             <div
+                                data-rr-photo-state
                                 class="overflow-hidden rounded border border-slate-200 bg-white"
                                 x-data="{
                                     fileName: '',
+                                    previewUrl: '',
                                     clear: false,
                                     hasExisting: @js((bool) $unitPath),
                                     existingName: @js($unitName ?: 'Photo'),
+                                    existingUrl: @js($unitPath ? asset('storage/'.$unitPath) : ''),
                                     displayName() {
                                         if (this.fileName) return this.fileName;
                                         return this.hasExisting && !this.clear ? this.existingName : '';
@@ -222,7 +237,22 @@
                                     showUpload() {
                                         return !this.showFile();
                                     },
+                                    reviewSrc() {
+                                        if (this.previewUrl) return this.previewUrl;
+                                        if (this.hasExisting && !this.clear && !this.fileName) return this.existingUrl || '';
+                                        return '';
+                                    },
+                                    review() {
+                                        const src = this.reviewSrc();
+                                        if (src && window.reviewRrItemPhoto) window.reviewRrItemPhoto(src, this.displayName() || 'Unit photo');
+                                    },
+                                    revokePreview() {
+                                        if (!this.previewUrl) return;
+                                        try { URL.revokeObjectURL(this.previewUrl); } catch (e) {}
+                                        this.previewUrl = '';
+                                    },
                                     clearFile() {
+                                        this.revokePreview();
                                         this.fileName = '';
                                         this.clear = this.hasExisting;
                                         if (this.$refs.unitPhoto) this.$refs.unitPhoto.value = '';
@@ -230,7 +260,9 @@
                                     },
                                     onPick(e) {
                                         const f = e.target.files && e.target.files[0];
+                                        this.revokePreview();
                                         this.fileName = f ? f.name : '';
+                                        this.previewUrl = f ? URL.createObjectURL(f) : '';
                                         if (this.fileName) this.clear = false;
                                         this.$nextTick(() => window.lucide && window.lucide.createIcons());
                                     },
@@ -238,15 +270,13 @@
                             >
                                 <input type="checkbox" name="items[{{ $i }}][clear_unit_photos][{{ $u }}]" value="{{ $u }}" class="sr-only" x-model="clear" tabindex="-1" aria-hidden="true">
                                 <div class="flex items-center gap-1.5 px-2 py-1.5" x-show="showFile()" x-cloak>
-                                    @if($unitPath)
-                                        <a href="{{ asset('storage/'.$unitPath) }}" target="_blank" rel="noopener noreferrer" class="shrink-0" x-show="hasExisting && !clear && !fileName">
-                                            <img src="{{ asset('storage/'.$unitPath) }}" alt="Unit {{ $u + 1 }}" class="h-7 w-7 rounded object-cover ring-1 ring-slate-200">
-                                        </a>
-                                    @endif
-                                    <div class="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-slate-50 text-slate-500" x-show="fileName || !hasExisting || clear">
+                                    <button type="button" class="shrink-0" x-show="reviewSrc()" x-on:click="review()" title="Review photo">
+                                        <img :src="reviewSrc()" alt="Unit photo" class="h-7 w-7 rounded object-cover ring-1 ring-slate-200">
+                                    </button>
+                                    <div class="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-slate-50 text-slate-500" x-show="!reviewSrc()">
                                         <i data-lucide="camera" class="h-3 w-3"></i>
                                     </div>
-                                    <p class="min-w-0 flex-1 truncate text-[10px] font-medium text-slate-800" x-text="displayName()"></p>
+                                    <button type="button" class="min-w-0 flex-1 truncate text-left text-[10px] font-medium text-[#0025cc] hover:underline" x-text="displayName()" x-on:click="review()" title="Review photo"></button>
                                     <button type="button" class="shrink-0 text-[10px] font-medium text-slate-400 hover:text-slate-800" x-on:click="clearFile()">Remove</button>
                                 </div>
                                 <label
@@ -267,10 +297,10 @@
                                 </label>
                             </div>
                         @elseif($unitPath)
-                            <a href="{{ asset('storage/'.$unitPath) }}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-2">
+                            <button type="button" class="inline-flex items-center gap-2" title="Review photo" onclick="window.reviewRrItemPhoto(this.dataset.src, this.dataset.name)" data-src="{{ asset('storage/'.$unitPath) }}" data-name="{{ $unitName ?: ('Unit '.($u + 1)) }}">
                                 <img src="{{ asset('storage/'.$unitPath) }}" alt="Unit {{ $u + 1 }}" class="h-8 w-8 rounded object-cover ring-1 ring-slate-200">
                                 <span class="truncate text-[10px] font-medium text-[#0025cc]">{{ $unitName ?: 'View' }}</span>
-                            </a>
+                            </button>
                         @else
                             <p class="text-[10px] text-slate-400">No photo</p>
                         @endif
@@ -281,27 +311,45 @@
                 <div data-rr-unit-slot data-rr-unit-index="__UNIT__" class="rounded-md border border-slate-200 bg-slate-50/50 p-2">
                     <p class="mb-1.5 text-[10px] font-medium text-slate-600" data-rr-unit-title>Unit __UNIT_LABEL__</p>
                     <div
+                        data-rr-photo-state
                         class="overflow-hidden rounded border border-slate-200 bg-white"
                         x-data="{
                             fileName: '',
+                            previewUrl: '',
                             clear: false,
                             hasExisting: false,
                             showFile() { return !!this.fileName; },
                             showUpload() { return !this.fileName; },
+                            reviewSrc() { return this.previewUrl || ''; },
+                            review() {
+                                const src = this.reviewSrc();
+                                if (src && window.reviewRrItemPhoto) window.reviewRrItemPhoto(src, this.fileName || 'Unit photo');
+                            },
+                            revokePreview() {
+                                if (!this.previewUrl) return;
+                                try { URL.revokeObjectURL(this.previewUrl); } catch (e) {}
+                                this.previewUrl = '';
+                            },
                             clearFile() {
+                                this.revokePreview();
                                 this.fileName = '';
                                 if (this.$refs.unitPhoto) this.$refs.unitPhoto.value = '';
                                 this.$nextTick(() => window.lucide && window.lucide.createIcons());
                             },
                             onPick(e) {
                                 const f = e.target.files && e.target.files[0];
+                                this.revokePreview();
                                 this.fileName = f ? f.name : '';
+                                this.previewUrl = f ? URL.createObjectURL(f) : '';
                                 this.$nextTick(() => window.lucide && window.lucide.createIcons());
                             },
                         }"
                     >
                         <div class="flex items-center gap-1.5 px-2 py-1.5" x-show="showFile()" x-cloak>
-                            <p class="min-w-0 flex-1 truncate text-[10px] font-medium text-slate-800" x-text="fileName"></p>
+                            <button type="button" class="shrink-0" x-show="reviewSrc()" x-on:click="review()" title="Review photo">
+                                <img :src="reviewSrc()" alt="Unit photo" class="h-7 w-7 rounded object-cover ring-1 ring-slate-200">
+                            </button>
+                            <button type="button" class="min-w-0 flex-1 truncate text-left text-[10px] font-medium text-[#0025cc] hover:underline" x-text="fileName" x-on:click="review()" title="Review photo"></button>
                             <button type="button" class="shrink-0 text-[10px] font-medium text-slate-400 hover:text-slate-800" x-on:click="clearFile()">Remove</button>
                         </div>
                         <label

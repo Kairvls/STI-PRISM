@@ -27,6 +27,7 @@
         batchRrQueue: @js($batchRrQueue ?? []),
         batchDrafts: {},
         batchOrFiles: {},
+        batchItemPhotos: {},
         snapshotCurrentBatchDraft() {
             const key = String(this.selectedFundingKey || '');
             const form = this.$refs.createForm;
@@ -61,6 +62,7 @@
             if (orInput) {
                 this.batchOrFiles[key] = (orInput.files && orInput.files[0]) ? orInput.files[0] : null;
             }
+            this.batchItemPhotos[key] = window.rrSnapshotItemPhotos ? window.rrSnapshotItemPhotos(form) : [];
             this.batchDrafts[key] = {
                 receiving_report_date: val('receiving_report_date'),
                 receiving_report_delivery_date: val('receiving_report_delivery_date'),
@@ -120,6 +122,9 @@
             this.syncExternalBatchSerials(key);
             if (typeof window.rrRefreshConditions === 'function') window.rrRefreshConditions(form);
             if (typeof window.rrSyncItemPhotos === 'function') window.rrSyncItemPhotos(form);
+            if (typeof window.rrApplyItemPhotos === 'function') {
+                window.rrApplyItemPhotos(form, this.batchItemPhotos[key] || []);
+            }
         },
         syncExternalBatchSerials(activeKey) {
             const ext = {};
@@ -177,7 +182,10 @@
             const sel = this.$refs.createForm && this.$refs.createForm.querySelector('select[name=receiving_report_funding_key]');
             if (sel) sel.value = this.selectedFundingKey;
             this.applyRfcPrefill(this.selectedFundingKey);
-            this.$nextTick(() => this.restoreBatchDraft(this.selectedFundingKey));
+            this.$nextTick(() => {
+                this.restoreBatchDraft(this.selectedFundingKey);
+                if (this.rrBatchInlineChecked) this.showCurrentRrInlineErrors();
+            });
         },
         prevBatchRr() {
             if (this.batchRrIndex() > 0) this.selectBatchRr(this.batchRrIndex() - 1);
@@ -311,6 +319,102 @@
         batchCreateSubmitStep: 'select',
         batchCreateSubmitItems: [],
         batchCreateSubmitSubmitting: false,
+        rrBatchInlineChecked: false,
+
+        collectRrInlineErrors(form) {
+            const fromVal = (form.querySelector('[name=receiving_report_received_from]')?.value || '').trim();
+            const invVal = (form.querySelector('[name=receiving_report_invoice_no]')?.value || '').trim();
+            const drVal = (form.querySelector('[name=receiving_report_dr_no]')?.value || '').trim();
+            const orNoInput = form.querySelector('[name=receiving_report_or_number]');
+            const orAmtInput = form.querySelector('[name=receiving_report_or_amount]');
+            const orVal = (orNoInput && !orNoInput.disabled ? (orNoInput.value || '') : '').trim();
+            const orAmtVal = (orAmtInput && !orAmtInput.disabled ? (orAmtInput.value || '') : '').trim();
+            const orNeedsMoney = !!(orNoInput && !orNoInput.disabled);
+            const errors = {};
+            if (!fromVal) {
+                errors.received_from = 'Please select or enter the supplier (Received from).';
+            }
+            if (!invVal && !drVal) {
+                errors.doc_ref = 'Please enter at least a Refer Invoice No. or a D.R. No.';
+            }
+            if (orNeedsMoney && !orVal) {
+                errors.or_number = 'Official Receipt (OR) number is required before submitting.';
+            }
+            if (orNeedsMoney && !orAmtVal) {
+                errors.or_amount = 'OR amount (actual spend) is required before submitting.';
+            }
+            const orCard = form.querySelector('.rr-or-card');
+            if (orCard && orCard.getAttribute('data-rr-or-attached') !== '1') {
+                errors.or_file = 'Please upload a photo or PDF of the Official Receipt before submitting.';
+            }
+
+            const normRef = (v) => String(v || '').trim().toUpperCase().replace(/[\s\-_\/]+/g, '');
+            const normSup = (v) => String(v || '').trim().toLowerCase().replace(/\s+/g, ' ');
+            const editIdMatch = String(form.getAttribute('action') || '').match(/receiving-reports\/(\d+)/);
+            const currentEditId = editIdMatch ? Number(editIdMatch[1]) : 0;
+            const supKey = normSup(fromVal);
+            const warnings = [];
+            if (supKey && Array.isArray(this.existingDocRefs)) {
+                if (orVal) {
+                    const orKey = normRef(orVal);
+                    const dupOr = this.existingDocRefs.find((r) => Number(r.id) !== currentEditId && normSup(r.supplier) === supKey && r.or_no && normRef(r.or_no) === orKey);
+                    if (dupOr) {
+                        errors.or_number = 'Official Receipt No. \u201C' + orVal + '\u201D for ' + fromVal + ' is already recorded in ' + dupOr.rr_no + '. Each Official Receipt can only be claimed once.';
+                    }
+                }
+                if (invVal) {
+                    const invKey = normRef(invVal);
+                    const dupInv = this.existingDocRefs.find((r) => Number(r.id) !== currentEditId && normSup(r.supplier) === supKey && r.invoice_no && normRef(r.invoice_no) === invKey);
+                    if (dupInv) {
+                        warnings.push('Invoice No. \u201C' + invVal + '\u201D for ' + fromVal + ' already exists in ' + dupInv.rr_no + '. Confirm if this is a split or partial delivery.');
+                    }
+                }
+                if (drVal) {
+                    const drKey = normRef(drVal);
+                    const dupDr = this.existingDocRefs.find((r) => Number(r.id) !== currentEditId && normSup(r.supplier) === supKey && r.dr_no && normRef(r.dr_no) === drKey);
+                    if (dupDr) {
+                        warnings.push('D.R. No. \u201C' + drVal + '\u201D for ' + fromVal + ' already exists in ' + dupDr.rr_no + '. Confirm if this is a split or partial delivery.');
+                    }
+                }
+            }
+            return { errors, warnings, receivedFrom: fromVal };
+        },
+
+        mergeBatchReasonsIntoInline(errors, reasons) {
+            const list = Array.isArray(reasons) ? reasons : [];
+            const say = (key, msg) => { if (!errors[key]) errors[key] = msg; };
+            if (list.includes('Missing OR')) say('or_file', 'Please upload a photo or PDF of the Official Receipt before submitting.');
+            if (list.includes('Missing supplier')) say('received_from', 'Please select or enter the supplier (Received from).');
+            if (list.includes('Missing Invoice or D.R. No.')) say('doc_ref', 'Please enter at least a Refer Invoice No. or a D.R. No.');
+            if (list.includes('Missing OR No.')) say('or_number', 'Official Receipt (OR) number is required before submitting.');
+            if (list.includes('Missing OR Amount')) say('or_amount', 'OR amount (actual spend) is required before submitting.');
+            const itemBits = [];
+            if (list.includes('Missing items')) itemBits.push('Add at least one item.');
+            if (list.includes('Missing unit')) itemBits.push('Enter a unit for each item.');
+            if (list.includes('Invalid qty')) itemBits.push('Check the received and damaged quantities.');
+            if (list.includes('Duplicate SN')) itemBits.push('Each unit needs a unique serial number.');
+            if (itemBits.length) say('items', itemBits.join(' '));
+        },
+
+        showCurrentRrInlineErrors() {
+            const form = this.$refs.createForm;
+            if (!form) return false;
+            const collected = this.collectRrInlineErrors(form);
+            const currentKey = String(this.selectedFundingKey || '');
+            const item = (this.batchRrQueue || []).find((q) => String(q.funding_key) === currentKey) || { funding_key: currentKey };
+            this.mergeBatchReasonsIntoInline(collected.errors, this.batchItemMissingReasons(item));
+            if (Object.keys(collected.errors).length > 0) {
+                if (window.rrShowInlineErrors) window.rrShowInlineErrors(form, collected.errors);
+                return true;
+            }
+            if (window.rrIsOverBudget && window.rrIsOverBudget(form)) {
+                const budgetBanner = form.querySelector('[data-rr-budget-error-banner]');
+                if (budgetBanner) budgetBanner.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                return true;
+            }
+            if (window.rrClearInlineErrors) window.rrClearInlineErrors(form);
+            return false;
+        },
 
         batchItemMissingReasons(item) {
             const fKey = String(item.funding_key || '');
@@ -330,11 +434,8 @@
 
             const invoiceNo = String((draft && draft.receiving_report_invoice_no) || '').trim();
             const drNo = String((draft && draft.receiving_report_dr_no) || '').trim();
-            if (!invoiceNo) {
-                reasons.push('Missing Invoice No.');
-            }
-            if (!drNo) {
-                reasons.push('Missing D.R. No.');
+            if (!invoiceNo && !drNo) {
+                reasons.push('Missing Invoice or D.R. No.');
             }
 
             if (isCa) {
@@ -397,6 +498,7 @@
             });
         },
         confirmBatchCreateSubmit() {
+            if (this.batchCreateSubmitSubmitting) return;
             const selected = this.batchCreateSubmitSelected();
             if (!selected.length) return;
             const form = this.$refs.createForm;
@@ -455,54 +557,80 @@
                 return;
             }
 
-            // If user skipped the currently displayed RR, switch to the first selected RR first.
-            const currentKey = String(this.selectedFundingKey || '');
-            const currentSelected = selected.some((it) => String(it.funding_key) === currentKey);
-            if (!currentSelected) {
-                const firstIdx = this.batchRrQueue.findIndex((q) => String(q.funding_key) === String(selected[0].funding_key));
-                if (firstIdx >= 0) {
-                    this.selectedFundingKey = String(selected[0].funding_key);
-                    const sel = form.querySelector('select[name=receiving_report_funding_key]');
-                    if (sel) sel.value = this.selectedFundingKey;
-                    this.applyRfcPrefill(this.selectedFundingKey);
-                    this.restoreBatchDraft(this.selectedFundingKey);
-                }
-            }
-
-            // Attach per-RR OR files for all other selected RRs in the batch
-            const activeKey = String(this.selectedFundingKey || '');
-            const filesHost = form.querySelector('#batchOrFilesHost');
-            if (filesHost) {
-                filesHost.innerHTML = '';
-                selected.forEach((it) => {
-                    const fKey = String(it.funding_key || '');
-                    if (!fKey || fKey === activeKey) return;
-                    const file = this.batchOrFiles[fKey];
-                    if (!file || typeof DataTransfer === 'undefined') return;
-                    const inp = document.createElement('input');
-                    inp.type = 'file';
-                    inp.name = 'batch_or_attachments[' + fKey + ']';
-                    inp.className = 'hidden';
-                    const dt = new DataTransfer();
-                    dt.items.add(file);
-                    inp.files = dt.files;
-                    filesHost.appendChild(inp);
-                });
-            }
-
             this.batchCreateSubmitSubmitting = true;
-            this.batchCreateSubmitOpen = false;
-            const saveInput = form.querySelector('input[name=save_action]');
-            if (saveInput) saveInput.value = 'submit';
-            const selInput = form.querySelector('input[name=batch_selected_rfcs]');
-            if (selInput) selInput.value = selected.map((it) => it.rfc_id).join(',');
-            const draftsInput = form.querySelector('input[name=batch_drafts_json]');
-            if (draftsInput) draftsInput.value = JSON.stringify(this.batchDrafts || {});
-            if (window.purchaserDocumentSignature && typeof window.purchaserDocumentSignature.flush === 'function') {
-                window.purchaserDocumentSignature.flush();
-            }
-            if (typeof form.requestSubmit === 'function') form.requestSubmit();
-            else form.submit();
+            this.$nextTick(() => {
+                // If user skipped the currently displayed RR, switch to the first selected RR first.
+                const currentKey = String(this.selectedFundingKey || '');
+                const currentSelected = selected.some((it) => String(it.funding_key) === currentKey);
+                if (!currentSelected) {
+                    const firstIdx = this.batchRrQueue.findIndex((q) => String(q.funding_key) === String(selected[0].funding_key));
+                    if (firstIdx >= 0) {
+                        this.selectedFundingKey = String(selected[0].funding_key);
+                        const sel = form.querySelector('select[name=receiving_report_funding_key]');
+                        if (sel) sel.value = this.selectedFundingKey;
+                        this.applyRfcPrefill(this.selectedFundingKey);
+                        this.restoreBatchDraft(this.selectedFundingKey);
+                    }
+                }
+
+                // Attach per-RR OR files for all other selected RRs in the batch
+                const activeKey = String(this.selectedFundingKey || '');
+                const filesHost = form.querySelector('#batchOrFilesHost');
+                if (filesHost) {
+                    filesHost.innerHTML = '';
+                    selected.forEach((it) => {
+                        const fKey = String(it.funding_key || '');
+                        if (!fKey || fKey === activeKey) return;
+                        const file = this.batchOrFiles[fKey];
+                        if (file && typeof DataTransfer !== 'undefined') {
+                            const inp = document.createElement('input');
+                            inp.type = 'file';
+                            inp.name = 'batch_or_attachments[' + fKey + ']';
+                            inp.className = 'hidden';
+                            const dt = new DataTransfer();
+                            dt.items.add(file);
+                            inp.files = dt.files;
+                            filesHost.appendChild(inp);
+                        }
+                        const packs = this.batchItemPhotos[fKey] || [];
+                        packs.forEach((pack, idx) => {
+                            if (!pack || typeof DataTransfer === 'undefined') return;
+                            const addPhoto = (photoFile, name) => {
+                                if (!photoFile) return;
+                                const photoInput = document.createElement('input');
+                                photoInput.type = 'file';
+                                photoInput.name = name;
+                                photoInput.className = 'hidden';
+                                const photoDt = new DataTransfer();
+                                photoDt.items.add(photoFile);
+                                photoInput.files = photoDt.files;
+                                filesHost.appendChild(photoInput);
+                            };
+                            addPhoto(pack.bulk, 'batch_item_photos[' + fKey + '][' + idx + '][photo]');
+                            Object.keys(pack.units || {}).forEach((unitIndex) => {
+                                addPhoto(pack.units[unitIndex], 'batch_item_photos[' + fKey + '][' + idx + '][unit_photos][' + unitIndex + ']');
+                            });
+                        });
+                    });
+                }
+
+                const saveInput = form.querySelector('input[name=save_action]');
+                if (saveInput) saveInput.value = 'submit';
+                const selInput = form.querySelector('input[name=batch_selected_rfcs]');
+                if (selInput) selInput.value = selected.map((it) => it.rfc_id).join(',');
+                const draftsInput = form.querySelector('input[name=batch_drafts_json]');
+                if (draftsInput) draftsInput.value = JSON.stringify(this.batchDrafts || {});
+                if (window.purchaserDocumentSignature && typeof window.purchaserDocumentSignature.flush === 'function') {
+                    window.purchaserDocumentSignature.flush();
+                }
+                if (typeof form.checkValidity === 'function' && !form.checkValidity()) {
+                    this.batchCreateSubmitSubmitting = false;
+                    if (typeof form.reportValidity === 'function') form.reportValidity();
+                    return;
+                }
+                if (typeof form.requestSubmit === 'function') form.requestSubmit();
+                else form.submit();
+            });
         },
 
         openRrSubmitConfirm(btn, isResubmit = false) {
@@ -511,6 +639,8 @@
 
             if (!isResubmit && form === this.$refs.createForm && this.batchRrQueue.length > 1) {
                 this.snapshotCurrentBatchDraft();
+                this.rrBatchInlineChecked = true;
+                if (this.showCurrentRrInlineErrors()) return;
                 const currentKey = String(this.selectedFundingKey || '');
                 this.batchCreateSubmitItems = this.batchRrQueue.map((item) => {
                     const fKey = String(item.funding_key || '');
@@ -545,64 +675,10 @@
 
             if (window.rrClearInlineErrors) window.rrClearInlineErrors(form);
 
-            const fromVal = (form.querySelector('[name=receiving_report_received_from]')?.value || '').trim();
-            const invVal = (form.querySelector('[name=receiving_report_invoice_no]')?.value || '').trim();
-            const drVal = (form.querySelector('[name=receiving_report_dr_no]')?.value || '').trim();
-            const orNoInput = form.querySelector('[name=receiving_report_or_number]');
-            const orAmtInput = form.querySelector('[name=receiving_report_or_amount]');
-            const orVal = (orNoInput && !orNoInput.disabled ? (orNoInput.value || '') : '').trim();
-            const orAmtVal = (orAmtInput && !orAmtInput.disabled ? (orAmtInput.value || '') : '').trim();
-            const orNeedsMoney = !!(orNoInput && !orNoInput.disabled);
-
-            const inlineErrors = {};
-            if (!fromVal) {
-                inlineErrors.received_from = 'Please select or enter the supplier (Received from).';
-            }
-            if (!invVal && !drVal) {
-                inlineErrors.doc_ref = 'Please enter at least a Refer Invoice No. or a D.R. No.';
-            }
-            if (orNeedsMoney && !orVal) {
-                inlineErrors.or_number = 'Official Receipt (OR) number is required before submitting.';
-            }
-            if (orNeedsMoney && !orAmtVal) {
-                inlineErrors.or_amount = 'OR amount (actual spend) is required before submitting.';
-            }
-
-            const orCard = form.querySelector('.rr-or-card');
-            if (orCard && orCard.getAttribute('data-rr-or-attached') !== '1') {
-                inlineErrors.or_file = 'Please upload a photo or PDF of the Official Receipt before submitting.';
-            }
-
-            const normRef = (v) => String(v || '').trim().toUpperCase().replace(/[\s\-_\/]+/g, '');
-            const normSup = (v) => String(v || '').trim().toLowerCase().replace(/\s+/g, ' ');
-            const editIdMatch = String(form.getAttribute('action') || '').match(/receiving-reports\/(\d+)/);
-            const currentEditId = editIdMatch ? Number(editIdMatch[1]) : 0;
-            const supKey = normSup(fromVal);
-            const dupWarnings = [];
-
-            if (supKey && Array.isArray(this.existingDocRefs)) {
-                if (orVal) {
-                    const orKey = normRef(orVal);
-                    const dupOr = this.existingDocRefs.find((r) => Number(r.id) !== currentEditId && normSup(r.supplier) === supKey && r.or_no && normRef(r.or_no) === orKey);
-                    if (dupOr) {
-                        inlineErrors.or_number = 'Official Receipt No. \u201C' + orVal + '\u201D for ' + fromVal + ' is already recorded in ' + dupOr.rr_no + '. Each Official Receipt can only be claimed once.';
-                    }
-                }
-                if (invVal) {
-                    const invKey = normRef(invVal);
-                    const dupInv = this.existingDocRefs.find((r) => Number(r.id) !== currentEditId && normSup(r.supplier) === supKey && r.invoice_no && normRef(r.invoice_no) === invKey);
-                    if (dupInv) {
-                        dupWarnings.push('Invoice No. \u201C' + invVal + '\u201D for ' + fromVal + ' already exists in ' + dupInv.rr_no + '. Confirm if this is a split or partial delivery.');
-                    }
-                }
-                if (drVal) {
-                    const drKey = normRef(drVal);
-                    const dupDr = this.existingDocRefs.find((r) => Number(r.id) !== currentEditId && normSup(r.supplier) === supKey && r.dr_no && normRef(r.dr_no) === drKey);
-                    if (dupDr) {
-                        dupWarnings.push('D.R. No. \u201C' + drVal + '\u201D for ' + fromVal + ' already exists in ' + dupDr.rr_no + '. Confirm if this is a split or partial delivery.');
-                    }
-                }
-            }
+            const collected = this.collectRrInlineErrors(form);
+            const inlineErrors = collected.errors;
+            const dupWarnings = collected.warnings;
+            const fromVal = collected.receivedFrom;
 
             const overBudget = window.rrIsOverBudget && window.rrIsOverBudget(form);
             if (Object.keys(inlineErrors).length > 0) {
@@ -2416,8 +2492,8 @@
             x-cloak
             x-show="batchCreateSubmitOpen"
             x-transition.opacity
-            @keydown.escape.window="if (batchCreateSubmitOpen) batchCreateSubmitOpen = false"
-            @click.self="batchCreateSubmitOpen = false"
+            @keydown.escape.window="if (batchCreateSubmitOpen && !batchCreateSubmitSubmitting) batchCreateSubmitOpen = false"
+            @click.self="if (!batchCreateSubmitSubmitting) batchCreateSubmitOpen = false"
             class="fixed inset-0 z-[1080] flex items-center justify-center bg-black/55 p-4"
             role="dialog"
             aria-modal="true"
@@ -2437,20 +2513,21 @@
                                     x-text="'• ' + batchCreateSubmitSelected().length + ' of ' + batchCreateSubmitItems.length + ' selected'"
                                 ></span>
                             </div>
-                            <p class="mt-0.5 text-xs text-slate-500" x-text="(batchCreateSubmitItems[0]?.request_no ? (batchCreateSubmitItems[0].request_no + ' · ') : '') + 'Choose which RRs to submit or skip'"></p>
+                            <p class="mt-0.5 text-xs text-slate-500" x-text="(batchCreateSubmitItems[0]?.request_no ? (batchCreateSubmitItems[0].request_no + ' · ') : '') + 'Choose which RRs to select'"></p>
                         </div>
                     </div>
                     <button
                         type="button"
-                        @click="batchCreateSubmitOpen = false"
-                        class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+                        @click="if (!batchCreateSubmitSubmitting) batchCreateSubmitOpen = false"
+                        :disabled="batchCreateSubmitSubmitting"
+                        class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 disabled:cursor-not-allowed disabled:opacity-40"
                         aria-label="Close"
                     >
                         <i data-lucide="x" class="h-4 w-4"></i>
                     </button>
                 </div>
 
-                {{-- STEP 1: Submit / Skip per RR --}}
+                {{-- STEP 1: Select / Unselect per RR --}}
                 <div x-show="batchCreateSubmitStep === 'select'" class="px-6 py-5">
                     <div class="max-h-[300px] divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200 bg-white">
                         <template x-for="item in batchCreateSubmitItems" :key="'bcs-' + item.rfc_id">
@@ -2487,12 +2564,12 @@
                                     <button
                                         type="button"
                                         :disabled="!item.can_submit"
-                                        :title="!item.can_submit ? ('Complete required fields first: ' + (item.missing_reasons || []).join(', ')) : 'Submit this RR'"
+                                        :title="!item.can_submit ? ('Complete required fields first: ' + (item.missing_reasons || []).join(', ')) : 'Select this RR'"
                                         @click="if (item.can_submit) item.selected = true"
                                         class="rounded-md px-3 py-1 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-40"
                                         :class="item.selected && item.can_submit ? 'bg-white text-[#0025cc] shadow-sm' : 'text-slate-500 hover:text-slate-800'"
                                     >
-                                        Submit
+                                        Select
                                     </button>
                                     <button
                                         type="button"
@@ -2500,7 +2577,7 @@
                                         class="rounded-md px-3 py-1 text-xs font-semibold transition"
                                         :class="(!item.selected || !item.can_submit) ? 'bg-white text-slate-700 shadow-sm' : 'text-slate-500 hover:text-slate-800'"
                                     >
-                                        Skip
+                                        Unselect
                                     </button>
                                 </div>
                             </div>
@@ -2515,19 +2592,19 @@
                                 :disabled="batchCreateSubmitReadyCount() === 0"
                                 @click="batchCreateSubmitSelectAll(true)"
                                 class="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
-                                x-text="'Submit all ready (' + batchCreateSubmitReadyCount() + ')'"
+                                x-text="'Select all ready (' + batchCreateSubmitReadyCount() + ')'"
                             ></button>
                             <button
                                 type="button"
                                 @click="batchCreateSubmitSelectAll(false)"
                                 class="px-1.5 py-1 font-medium text-slate-500 transition hover:text-slate-900"
                             >
-                                Reset
+                                Unselect all
                             </button>
                         </div>
                         <span
                             class="inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-bold text-[#0025cc]"
-                            x-text="batchCreateSubmitSelected().length + ' to submit'"
+                            x-text="batchCreateSubmitSelected().length + ' selected'"
                         ></span>
                     </div>
                 </div>
@@ -2553,7 +2630,7 @@
                                         class="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-700"
                                         x-text="item.condition_label"
                                     ></span>
-                                    <span class="rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-[11px] font-semibold text-[#0025cc]">Submit</span>
+                                    <span class="rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-[11px] font-semibold text-[#0025cc]">Selected</span>
                                 </div>
                             </div>
                         </template>
@@ -2566,8 +2643,9 @@
                             type="button"
                             x-show="batchCreateSubmitStep === 'confirm'"
                             x-cloak
-                            @click="batchCreateSubmitStep = 'select'"
-                            class="px-2 py-2 text-sm font-medium text-slate-600 transition hover:text-slate-950"
+                            :disabled="batchCreateSubmitSubmitting"
+                            @click="if (!batchCreateSubmitSubmitting) batchCreateSubmitStep = 'select'"
+                            class="px-2 py-2 text-sm font-medium text-slate-600 transition hover:text-slate-950 disabled:cursor-not-allowed disabled:opacity-40"
                         >
                             Back
                         </button>
@@ -2575,8 +2653,9 @@
                     <div class="flex items-center gap-2.5">
                         <button
                             type="button"
-                            @click="batchCreateSubmitOpen = false"
-                            class="rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+                            :disabled="batchCreateSubmitSubmitting"
+                            @click="if (!batchCreateSubmitSubmitting) batchCreateSubmitOpen = false"
+                            class="rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
                         >
                             Cancel
                         </button>
@@ -2586,7 +2665,7 @@
                             :disabled="batchCreateSubmitSelected().length === 0"
                             @click="batchCreateSubmitStep = 'confirm'"
                             class="rounded-xl bg-[#0025cc] px-5 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-40"
-                            x-text="'Review & Confirm (' + batchCreateSubmitSelected().length + '/' + batchCreateSubmitItems.length + ')'"
+                            x-text="'Review (' + batchCreateSubmitSelected().length + '/' + batchCreateSubmitItems.length + ')'"
                         ></button>
                         <button
                             type="button"
@@ -2594,8 +2673,8 @@
                             x-cloak
                             :disabled="batchCreateSubmitSubmitting || batchCreateSubmitSelected().length === 0"
                             @click="confirmBatchCreateSubmit()"
-                            class="rounded-xl bg-[#0025cc] px-5 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50"
-                            x-text="batchCreateSubmitSubmitting ? 'Submitting...' : ('Confirm & Submit (' + batchCreateSubmitSelected().length + ')')"
+                            class="rounded-xl bg-[#0025cc] px-5 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800 disabled:cursor-wait disabled:opacity-90"
+                            x-text="batchCreateSubmitSubmitting ? 'Submitting...' : ('Submit (' + batchCreateSubmitSelected().length + ')')"
                         ></button>
                     </div>
                 </div>

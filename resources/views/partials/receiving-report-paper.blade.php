@@ -776,6 +776,7 @@
                                 x-text="orFiles.length ? '+ Add file' : 'Attach OR'"
                             ></button>
                         </div>
+                        <p data-rr-err="or_file" class="mt-1 hidden w-full text-[11px] font-medium text-rose-600"></p>
                     @endif
                 </div>
             @elseif($isCashAdvanceRr)
@@ -820,6 +821,7 @@
                                 x-text="orFiles.length ? '+ Add file' : 'Attach OR'"
                             ></button>
                         </div>
+                        <p data-rr-err="or_file" class="mt-1 hidden w-full text-[11px] font-medium text-rose-600"></p>
                     @elseif(count($orAttachmentList) > 0)
                         <div class="flex flex-wrap items-center gap-1.5">
                             @foreach($orAttachmentList as $roAtt)
@@ -852,22 +854,30 @@
                     @endphp
                     @if($roHasOrDetails)
                         <div class="grid grid-cols-2 gap-3 border-t border-slate-200/80 bg-white/70 px-3.5 py-2.5 text-left sm:grid-cols-4">
-                            <div>
-                                <div class="text-[10px] font-semibold uppercase tracking-wide text-slate-400">OR Number</div>
-                                <div class="mt-0.5 font-mono text-xs font-semibold text-slate-900">{{ filled($orNumberValue) ? $orNumberValue : '—' }}</div>
-                            </div>
-                            <div>
-                                <div class="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Check / Funds Amount</div>
-                                <div class="mt-0.5 text-xs font-semibold tabular-nums text-slate-800">{{ $roCheckNum !== null ? '₱'.number_format($roCheckNum, 2) : '—' }}</div>
-                            </div>
-                            <div>
-                                <div class="text-[10px] font-semibold uppercase tracking-wide text-slate-400">OR Amount (Actual Spend)</div>
-                                <div class="mt-0.5 text-xs font-semibold tabular-nums text-slate-900">{{ $roOrNum !== null ? '₱'.number_format($roOrNum, 2) : '—' }}</div>
-                            </div>
-                            <div>
-                                <div class="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Change (Return to Cashier)</div>
-                                <div class="mt-0.5 text-xs font-bold tabular-nums {{ ($roChangeNum ?? 0) > 0 ? 'text-amber-700' : 'text-emerald-700' }}">{{ $roChangeNum !== null ? '₱'.number_format($roChangeNum, 2) : '—' }}</div>
-                            </div>
+                            @if(filled($orNumberValue))
+                                <div>
+                                    <div class="text-[10px] font-semibold uppercase tracking-wide text-slate-400">OR Number</div>
+                                    <div class="mt-0.5 font-mono text-xs font-semibold text-slate-900">{{ $orNumberValue }}</div>
+                                </div>
+                            @endif
+                            @if($roCheckNum !== null)
+                                <div>
+                                    <div class="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Check / Funds Amount</div>
+                                    <div class="mt-0.5 text-xs font-semibold tabular-nums text-slate-800">₱{{ number_format($roCheckNum, 2) }}</div>
+                                </div>
+                            @endif
+                            @if($roOrNum !== null)
+                                <div>
+                                    <div class="text-[10px] font-semibold uppercase tracking-wide text-slate-400">OR Amount (Actual Spend)</div>
+                                    <div class="mt-0.5 text-xs font-semibold tabular-nums text-slate-900">₱{{ number_format($roOrNum, 2) }}</div>
+                                </div>
+                            @endif
+                            @if($roChangeNum !== null && $roOrNum !== null)
+                                <div>
+                                    <div class="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Change (Return to Cashier)</div>
+                                    <div class="mt-0.5 text-xs font-bold tabular-nums {{ $roChangeNum > 0 ? 'text-amber-700' : 'text-emerald-700' }}">₱{{ number_format($roChangeNum, 2) }}</div>
+                                </div>
+                            @endif
                         </div>
                     @endif
                 @endif
@@ -1054,6 +1064,9 @@
     @endif
 
     <p class="mt-6">Received the following items:</p>
+    @if($editable)
+        <p data-rr-err="items" class="mt-1 hidden text-[11px] font-medium text-rose-600"></p>
+    @endif
 
     @if($editable)
     <div data-doc-rows data-doc-rows-name="items" data-doc-rows-min="1" data-doc-rows-max="{{ $rrMaxRows }}" data-doc-rows-default="{{ $rrDefaultRows }}" class="mt-2">
@@ -1432,6 +1445,90 @@
 @pushOnce('scripts')
 <script>
 (function () {
+    window.reviewRrItemPhoto = function (src, name) {
+        if (!src) return;
+        if (typeof window.openRisRevisionImage === 'function') {
+            var trigger = document.createElement('a');
+            trigger.setAttribute('href', src);
+            trigger.setAttribute('data-name', name || 'Item photo');
+            window.openRisRevisionImage(trigger);
+            return;
+        }
+        window.open(src, '_blank', 'noopener,noreferrer');
+    };
+
+    window.rrBindItemPhoto = function (state, file, input) {
+        if (!state) return;
+        if (state.previewUrl && String(state.previewUrl).indexOf('blob:') === 0) {
+            try { URL.revokeObjectURL(state.previewUrl); } catch (e) {}
+        }
+        state.previewUrl = '';
+        state.fileName = '';
+        state.clear = false;
+        if (input) input.value = '';
+        if (!file) return;
+        state.fileName = file.name || 'Photo';
+        try { state.previewUrl = URL.createObjectURL(file); } catch (e) {}
+        if (input && typeof DataTransfer !== 'undefined') {
+            try {
+                var transfer = new DataTransfer();
+                transfer.items.add(file);
+                input.files = transfer.files;
+            } catch (e) {}
+        }
+    };
+
+    window.rrSnapshotItemPhotos = function (form) {
+        var photos = [];
+        if (!form) return photos;
+        form.querySelectorAll('[data-rr-photo-slot]').forEach(function (slot) {
+            var idx = Number(slot.getAttribute('data-rr-photo-index'));
+            if (!isFinite(idx) || idx < 0) return;
+            var bulkInput = slot.querySelector('[data-rr-bulk-photo] input[type="file"]');
+            var units = {};
+            slot.querySelectorAll('[data-rr-unit-slot]').forEach(function (unit) {
+                var unitIndex = Number(unit.getAttribute('data-rr-unit-index'));
+                var input = unit.querySelector('input[type="file"]');
+                if (isFinite(unitIndex) && unitIndex >= 0 && input && input.files && input.files[0]) {
+                    units[unitIndex] = input.files[0];
+                }
+            });
+            photos[idx] = {
+                bulk: bulkInput && bulkInput.files && bulkInput.files[0] ? bulkInput.files[0] : null,
+                units: units,
+            };
+        });
+        return photos;
+    };
+
+    window.rrApplyItemPhotos = function (form, photos) {
+        if (!form || !window.Alpine || typeof window.Alpine.$data !== 'function') return;
+        var saved = Array.isArray(photos) ? photos : [];
+        form.querySelectorAll('[data-rr-photo-slot]').forEach(function (slot) {
+            var idx = Number(slot.getAttribute('data-rr-photo-index'));
+            var pack = saved[idx] || null;
+            var bulkEl = slot.querySelector('[data-rr-bulk-photo] [data-rr-photo-state]');
+            if (bulkEl) {
+                try {
+                    window.rrBindItemPhoto(
+                        window.Alpine.$data(bulkEl),
+                        pack && pack.bulk ? pack.bulk : null,
+                        bulkEl.querySelector('input[type="file"]')
+                    );
+                } catch (e) {}
+            }
+            slot.querySelectorAll('[data-rr-unit-slot]').forEach(function (unit) {
+                var unitIndex = Number(unit.getAttribute('data-rr-unit-index'));
+                var el = unit.querySelector('[data-rr-photo-state]');
+                if (!el) return;
+                var file = pack && pack.units && pack.units[unitIndex] ? pack.units[unitIndex] : null;
+                try {
+                    window.rrBindItemPhoto(window.Alpine.$data(el), file, el.querySelector('input[type="file"]'));
+                } catch (e) {}
+            });
+        });
+    };
+
     var pendingPhotoRemoveIndex = null;
 
     function num(row, field) {
@@ -3930,7 +4027,21 @@
         Object.keys(errors || {}).forEach(function (key) {
             var msg = errors[key];
             if (!msg) return;
-            var el = scope.querySelector('[data-rr-err="' + key + '"]');
+            var nodes = scope.querySelectorAll('[data-rr-err="' + key + '"]');
+            var el = null;
+            var hostVisible = function (node) {
+                var parent = node.parentElement;
+                while (parent && parent !== document.documentElement) {
+                    var style = window.getComputedStyle(parent);
+                    if (style.display === 'none' || style.visibility === 'hidden') return false;
+                    parent = parent.parentElement;
+                }
+                return true;
+            };
+            nodes.forEach(function (node) {
+                if (!el && hostVisible(node)) el = node;
+            });
+            if (!el && nodes.length) el = nodes[0];
             if (el) {
                 el.textContent = msg;
                 el.classList.remove('hidden');
@@ -3969,11 +4080,15 @@
                 receiving_report_or_number: 'or_number',
                 receiving_report_or_amount: 'or_amount',
                 or_attachment: 'or_file',
+                'or_attachments[]': 'or_file',
             };
             var k = errMap[t.name];
+            if (!k && /\[(article|unit|quantity|damaged_qty|serial_number)\]$/.test(t.name)) k = 'items';
             if (k) {
-                var eEl = sheet.querySelector('[data-rr-err="' + k + '"]');
-                if (eEl) { eEl.textContent = ''; eEl.classList.add('hidden'); }
+                sheet.querySelectorAll('[data-rr-err="' + k + '"]').forEach(function (eEl) {
+                    eEl.textContent = '';
+                    eEl.classList.add('hidden');
+                });
                 if (k === 'or_file' || k === 'or_number' || k === 'or_amount') {
                     var oc = sheet.querySelector('.rr-or-card');
                     if (oc) oc.classList.remove('ring-2', 'ring-rose-400');

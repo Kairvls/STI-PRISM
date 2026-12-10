@@ -223,6 +223,10 @@ class ReceivingController extends Controller
             }
         }
 
+        if ($filter === 'queue' && $focusKey === '' && $recordRrId === 0) {
+            $reports->setCollection($this->withQueuePrSiblings($reports->getCollection()));
+        }
+
         $ids = $reports->getCollection()->pluck('receiving_report_id');
         $items = collect();
         if ($ids->isNotEmpty() && Schema::hasTable('receiving_report_items_table')) {
@@ -371,6 +375,59 @@ class ReceivingController extends Controller
     private function applyRrActiveScope($query): void
     {
         ReceivingAttentionSummary::scopeActive($query);
+    }
+
+    /**
+     * Keep a purchase-request collapse on For Second Count while any report in it
+     * still needs a second count. Finished siblings stay inside that collapse.
+     */
+    private function withQueuePrSiblings($rows)
+    {
+        $requestNos = $rows->map(function ($row) {
+            return trim((string) ($row->receiving_report_request_no ?? $row->request_check_request_no ?? ''));
+        })->filter(fn ($no) => $no !== '')->unique()->values();
+
+        if ($requestNos->isEmpty()) {
+            return $rows;
+        }
+
+        $existingIds = $rows->pluck('receiving_report_id')->map(fn ($id) => (int) $id)->all();
+        $query = $this->receivingReviewQuery();
+        $this->applyRrActiveScope($query);
+        $query->where(function ($inner) use ($requestNos) {
+            $nos = $requestNos->all();
+            $matched = false;
+            if (Schema::hasColumn('receiving_reports_table', 'receiving_report_request_no')) {
+                $inner->whereIn('receiving_reports_table.receiving_report_request_no', $nos);
+                $matched = true;
+            }
+            if (
+                Schema::hasTable('request_check_table')
+                && Schema::hasColumn('request_check_table', 'request_check_request_no')
+            ) {
+                if ($matched) {
+                    $inner->orWhereIn('request_check_table.request_check_request_no', $nos);
+                } else {
+                    $inner->whereIn('request_check_table.request_check_request_no', $nos);
+                }
+            }
+        });
+        if ($existingIds !== []) {
+            $query->whereNotIn('receiving_reports_table.receiving_report_id', $existingIds);
+        }
+
+        try {
+            DocumentUrgency::select($query, 'RR');
+            $siblings = $query->get();
+        } catch (\Throwable $e) {
+            return $rows;
+        }
+
+        if ($siblings->isEmpty()) {
+            return $rows;
+        }
+
+        return $rows->concat($siblings)->values();
     }
 
     private function applyRrStatusFilter($query, string $filter): void

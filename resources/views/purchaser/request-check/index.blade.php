@@ -2002,7 +2002,7 @@
                     </button>
                 </div>
 
-                {{-- STEP 1: Select / Skip per RFC --}}
+                {{-- STEP 1: Select / Unselect per RFC --}}
                 <div x-show="batchRrPickerStep === 'select'" class="px-6 py-5">
                     <div class="max-h-[300px] divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200 bg-white">
                         <template x-for="item in batchRrPickerItems" :key="item.id">
@@ -2027,7 +2027,7 @@
                                         class="rounded-md px-3 py-1 text-xs font-semibold transition"
                                         :class="item.selected ? 'bg-white text-[#0025cc] shadow-sm' : 'text-slate-500 hover:text-slate-800'"
                                     >
-                                        Create RR
+                                        Select
                                     </button>
                                     <button
                                         type="button"
@@ -2035,7 +2035,7 @@
                                         class="rounded-md px-3 py-1 text-xs font-semibold transition"
                                         :class="!item.selected ? 'bg-white text-slate-700 shadow-sm' : 'text-slate-500 hover:text-slate-800'"
                                     >
-                                        Skip
+                                        Unselect
                                     </button>
                                 </div>
                             </div>
@@ -2056,12 +2056,12 @@
                                 @click="batchRrSelectAll(false)"
                                 class="px-1.5 py-1 font-medium text-slate-500 transition hover:text-slate-900"
                             >
-                                Reset
+                                Unselect all
                             </button>
                         </div>
                         <span
                             class="inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-bold text-[#0025cc]"
-                            x-text="batchRrSelectedItems().length + ' to create'"
+                            x-text="batchRrSelectedItems().length + ' selected'"
                         ></span>
                     </div>
                 </div>
@@ -2081,7 +2081,7 @@
                                         <p class="text-[11px] text-slate-500" x-text="[item.atp, item.payment].filter(Boolean).join(' · ')"></p>
                                     </div>
                                 </div>
-                                <span class="shrink-0 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">Create RR</span>
+                                <span class="shrink-0 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">Selected</span>
                             </div>
                         </template>
                     </div>
@@ -2113,7 +2113,7 @@
                             :disabled="batchRrSelectedItems().length === 0"
                             @click="batchRrPickerStep = 'confirm'"
                             class="rounded-xl bg-[#0025cc] px-5 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-40"
-                            x-text="'Review & Confirm (' + batchRrSelectedItems().length + '/' + batchRrPickerItems.length + ')'"
+                            x-text="'Review (' + batchRrSelectedItems().length + '/' + batchRrPickerItems.length + ')'"
                         ></button>
                         <button
                             type="button"
@@ -2121,7 +2121,7 @@
                             x-cloak
                             @click="proceedBatchRrPicker()"
                             class="rounded-xl bg-[#0025cc] px-5 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800"
-                            x-text="'Confirm & Open (' + batchRrSelectedItems().length + ')'"
+                            x-text="'Continue (' + batchRrSelectedItems().length + ')'"
                         ></button>
                     </div>
                 </div>

@@ -508,6 +508,11 @@ class ReceivingReportController extends Controller
                         if ($tItems === []) {
                             continue;
                         }
+                        $tInv = trim((string) ($tDraft['receiving_report_invoice_no'] ?? ''));
+                        $tDr = trim((string) ($tDraft['receiving_report_dr_no'] ?? ''));
+                        if ($tInv === '' && $tDr === '') {
+                            continue;
+                        }
                         if ($this->rrItemRowsError($tItems, $tAtpId, null, $batchUsedSerials)) {
                             continue;
                         }
@@ -543,21 +548,26 @@ class ReceivingReportController extends Controller
                             $tPayload['receiving_report_or_attachment_name'] = $tOrFile->getClientOriginalName();
                             $tPayload['receiving_report_or_attachment_mime'] = $tOrFile->getClientMimeType();
                         }
-                        if ($tIsCashAdvance && Schema::hasColumn('receiving_reports_table', 'receiving_report_or_number')) {
-                            $tPayload['receiving_report_or_number'] = $tOrNo !== '' ? mb_substr($tOrNo, 0, 100) : null;
-                            $tOrAmtVal = is_numeric(str_replace(',', '', (string) $tOrAmtRaw)) ? round((float) str_replace(',', '', (string) $tOrAmtRaw), 2) : null;
-                            $tChkAmtVal = isset($tPrefill['check_amount']) ? round((float) $tPrefill['check_amount'], 2) : null;
-                            if (Schema::hasColumn('receiving_reports_table', 'receiving_report_or_amount')) {
-                                $tPayload['receiving_report_or_amount'] = $tOrAmtVal;
-                            }
-                            if (Schema::hasColumn('receiving_reports_table', 'receiving_report_check_amount')) {
-                                $tPayload['receiving_report_check_amount'] = $tChkAmtVal;
-                            }
-                            if (Schema::hasColumn('receiving_reports_table', 'receiving_report_change_amount')) {
-                                $tPayload['receiving_report_change_amount'] = ($tChkAmtVal !== null && $tOrAmtVal !== null)
-                                    ? max(0.0, round($tChkAmtVal - $tOrAmtVal, 2))
-                                    : null;
-                            }
+                        $tOrAmtVal = ($tOrAmtRaw !== null && trim((string) $tOrAmtRaw) !== '' && is_numeric(str_replace(',', '', (string) $tOrAmtRaw)))
+                            ? round((float) str_replace(',', '', (string) $tOrAmtRaw), 2)
+                            : null;
+                        $tChkAmtVal = (isset($tPrefill['check_amount']) && $tPrefill['check_amount'] !== null && $tPrefill['check_amount'] !== '')
+                            ? round((float) $tPrefill['check_amount'], 2)
+                            : null;
+                        $tChangeVal = ($tChkAmtVal !== null && $tOrAmtVal !== null)
+                            ? max(0.0, round($tChkAmtVal - $tOrAmtVal, 2))
+                            : null;
+                        if (Schema::hasColumn('receiving_reports_table', 'receiving_report_or_number') && $tOrNo !== '') {
+                            $tPayload['receiving_report_or_number'] = mb_substr($tOrNo, 0, 100);
+                        }
+                        if (Schema::hasColumn('receiving_reports_table', 'receiving_report_or_amount')) {
+                            $tPayload['receiving_report_or_amount'] = $tOrAmtVal;
+                        }
+                        if (Schema::hasColumn('receiving_reports_table', 'receiving_report_check_amount')) {
+                            $tPayload['receiving_report_check_amount'] = $tChkAmtVal;
+                        }
+                        if (Schema::hasColumn('receiving_reports_table', 'receiving_report_change_amount')) {
+                            $tPayload['receiving_report_change_amount'] = $tChangeVal;
                         }
                         if (Schema::hasColumn('receiving_reports_table', 'receiving_report_received_by_name')) {
                             $tPayload['receiving_report_received_by_name'] = $payload['receiving_report_received_by_name'] ?? null;
@@ -577,11 +587,12 @@ class ReceivingReportController extends Controller
 
                         $tId = DB::table('receiving_reports_table')->insertGetId($tPayload);
                         $this->replaceItems($tId, $tItems, null);
+                        $this->storeBatchItemPhotos($request, (int) $tId, $tFk);
                         $this->linkRfc($tRfcId, $tId);
                         $this->attachRelatedDocuments($tId, $tRfcId, $tAtpId);
                         $this->notifyReceiving($tId, $reviewerId);
-                        if (isset($tOrMoney['orAmount']) && $tOrMoney['orAmount'] !== null) {
-                            $this->syncOrAmountToDv((int) $tId, $tRfcId, $tOrMoney['orAmount'], $tOrMoney['changeAmount'] ?? null);
+                        if ($tOrAmtVal !== null) {
+                            $this->syncOrAmountToDv((int) $tId, $tRfcId, $tOrAmtVal, $tChangeVal);
                         }
                         foreach ($this->extractNormalizedSerials($tItems) as $normSn => $origSn) {
                             $batchUsedSerials[$normSn] = $origSn;
@@ -806,11 +817,8 @@ class ReceivingReportController extends Controller
             if (blank($rr->receiving_report_date)) {
                 return back()->with('error', 'Date is required before submitting.');
             }
-            if (blank($rr->receiving_report_invoice_no ?? null)) {
-                return back()->with('error', 'Refer Invoice No. is required before submitting. Open Edit to enter it.');
-            }
-            if (blank($rr->receiving_report_dr_no ?? null)) {
-                return back()->with('error', 'D.R. No. is required before submitting. Open Edit to enter it.');
+            if (blank($rr->receiving_report_invoice_no ?? null) && blank($rr->receiving_report_dr_no ?? null)) {
+                return back()->with('error', 'Enter at least a Refer Invoice No. or a D.R. No. before submitting. Open Edit to enter it.');
             }
 
             $rfcIdForOr = (int) ($rr->receiving_report_request_check_id ?? $rfcId ?? 0) ?: null;
@@ -922,8 +930,8 @@ class ReceivingReportController extends Controller
                     $skipped[] = $label.': missing date';
                     continue;
                 }
-                if (blank($rr->receiving_report_invoice_no ?? null) || blank($rr->receiving_report_dr_no ?? null)) {
-                    $skipped[] = $label.': missing Refer Invoice No. or D.R. No.';
+                if (blank($rr->receiving_report_invoice_no ?? null) && blank($rr->receiving_report_dr_no ?? null)) {
+                    $skipped[] = $label.': missing Refer Invoice No. and D.R. No.';
                     continue;
                 }
 
@@ -1196,6 +1204,12 @@ class ReceivingReportController extends Controller
             'items.*.damaged_qty' => ['nullable', 'integer', 'min:0', 'max:9999999', 'lte:items.*.quantity'],
             'items.*.damage_remarks' => ['nullable', 'string', 'max:500'],
             'items.*.photo' => ['nullable', 'image', 'max:5120', 'mimes:jpg,jpeg,png,webp'],
+            'batch_item_photos' => ['nullable', 'array'],
+            'batch_item_photos.*' => ['nullable', 'array'],
+            'batch_item_photos.*.*' => ['nullable', 'array'],
+            'batch_item_photos.*.*.photo' => ['nullable', 'image', 'max:5120', 'mimes:jpg,jpeg,png,webp'],
+            'batch_item_photos.*.*.unit_photos' => ['nullable', 'array', 'max:50'],
+            'batch_item_photos.*.*.unit_photos.*' => ['nullable', 'image', 'max:5120', 'mimes:jpg,jpeg,png,webp'],
             'items.*.clear_photo' => ['nullable', 'boolean'],
             'items.*.unit_photos' => ['nullable', 'array', 'max:50'],
             'items.*.unit_photos.*' => ['nullable', 'image', 'max:5120', 'mimes:jpg,jpeg,png,webp'],
@@ -1585,6 +1599,83 @@ class ReceivingReportController extends Controller
             'regex:'.RrFormNumber::FORM_NUMBER_REGEX,
             $unique,
         ];
+    }
+
+    /**
+     * Save item photos uploaded for a supplier that was not the form on screen.
+     * Each funding key keeps its own bulk and per-unit files.
+     */
+    private function storeBatchItemPhotos(Request $request, int $rrId, string $fundingKey): void
+    {
+        $all = $request->file('batch_item_photos');
+        $packs = is_array($all) ? ($all[$fundingKey] ?? []) : [];
+        if (! is_array($packs) || $packs === []) {
+            return;
+        }
+
+        $table = 'receiving_report_items_table';
+        $hasPhoto = Schema::hasColumn($table, 'receiving_report_item_photo_path');
+        $hasPhotoName = Schema::hasColumn($table, 'receiving_report_item_photo_name');
+        $hasUnits = Schema::hasColumn($table, 'receiving_report_item_unit_photos');
+        if (! $hasPhoto && ! $hasUnits) {
+            return;
+        }
+
+        $rows = DB::table($table)
+            ->where('receiving_report_id', $rrId)
+            ->orderBy('receiving_report_item_id')
+            ->get()
+            ->values();
+
+        foreach ($rows as $index => $row) {
+            $pack = $packs[$index] ?? $packs[(string) $index] ?? null;
+            if (! is_array($pack)) {
+                continue;
+            }
+
+            $update = [];
+            $photo = $pack['photo'] ?? null;
+            if ($hasPhoto && $photo instanceof \Illuminate\Http\UploadedFile && $photo->isValid()) {
+                $stored = $photo->store('receiving-reports/items', 'public');
+                if ($stored) {
+                    $update['receiving_report_item_photo_path'] = $stored;
+                    if ($hasPhotoName) {
+                        $update['receiving_report_item_photo_name'] = $photo->getClientOriginalName();
+                    }
+                }
+            }
+
+            if ($hasUnits) {
+                $unitFiles = $pack['unit_photos'] ?? [];
+                if (! is_array($unitFiles)) {
+                    $unitFiles = [];
+                }
+                $limit = min(50, max(0, (int) ($row->receiving_report_item_quantity ?? 0)));
+                $encoded = [];
+                for ($u = 0; $u < $limit; $u++) {
+                    $unitFile = $unitFiles[$u] ?? $unitFiles[(string) $u] ?? null;
+                    if (! $unitFile instanceof \Illuminate\Http\UploadedFile || ! $unitFile->isValid()) {
+                        continue;
+                    }
+                    $stored = $unitFile->store('receiving-reports/items/units', 'public');
+                    if (! $stored) {
+                        continue;
+                    }
+                    $encoded[] = [
+                        'index' => $u,
+                        'path' => $stored,
+                        'name' => $unitFile->getClientOriginalName(),
+                    ];
+                }
+                if ($encoded !== []) {
+                    $update['receiving_report_item_unit_photos'] = json_encode($encoded);
+                }
+            }
+
+            if ($update !== []) {
+                DB::table($table)->where('receiving_report_item_id', $row->receiving_report_item_id)->update($update);
+            }
+        }
     }
 
     /**
