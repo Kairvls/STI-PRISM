@@ -1265,9 +1265,9 @@
 
             if (batchConfirmTitle) {
                 if (batchState.step === 1) {
-                    batchConfirmTitle.textContent = isReleasedMode ? 'Mark Checks as Released' : 'Release Checks';
+                    batchConfirmTitle.textContent = isReleasedMode ? 'Mark Checks Released' : 'Prepare Checks for Pickup';
                 } else {
-                    batchConfirmTitle.textContent = isReleasedMode ? 'Confirm Checks Released' : 'Confirm Check Release';
+                    batchConfirmTitle.textContent = isReleasedMode ? 'Confirm Checks Released' : 'Confirm Ready for Pickup';
                 }
             }
             if (batchConfirmIcon) {
@@ -1277,7 +1277,7 @@
             }
             if (batchGroupLabel) {
                 batchGroupLabel.textContent = batchState.label + ' · ' + (batchState.step === 1
-                    ? 'Choose individual checks or release all'
+                    ? (isReleasedMode ? 'Select checks collected by Purchaser' : 'Select checks ready for pickup')
                     : selectedCount + ' of ' + total + ' selected');
             }
             if (batchCountPill && batchCountPillText) {
@@ -1302,7 +1302,7 @@
                     batchSearchWrap.classList.toggle('hidden', total < 6);
                 }
                 if (batchSelectAllBtn) {
-                    batchSelectAllBtn.textContent = (isReleasedMode ? 'Select all (' : 'Release all (') + total + ')';
+                    batchSelectAllBtn.textContent = 'Select all (' + total + ')';
                 }
                 if (batchSelectList) {
                     batchSelectList.innerHTML = '';
@@ -1363,7 +1363,7 @@
                             var btnOn = document.createElement('button');
                             btnOn.type = 'button';
                             btnOn.className = 'rounded-md px-2.5 py-1 text-[11px] font-semibold transition';
-                            btnOn.textContent = isReleasedMode ? 'Mark Released' : 'Release';
+                            btnOn.textContent = 'Include';
                             if (isOn) {
                                 btnOn.setAttribute('style', 'background:#ffffff;color:' + accentText + ';box-shadow:0 1px 2px rgba(15,23,42,0.08);');
                             } else {
@@ -1377,7 +1377,7 @@
                             var btnOff = document.createElement('button');
                             btnOff.type = 'button';
                             btnOff.className = 'rounded-md px-2.5 py-1 text-[11px] font-semibold transition';
-                            btnOff.textContent = 'Skip';
+                            btnOff.textContent = 'Hold';
                             if (!isOn) {
                                 btnOff.setAttribute('style', 'background:#ffffff;color:#475569;box-shadow:0 1px 2px rgba(15,23,42,0.08);');
                             } else {
@@ -1403,19 +1403,19 @@
                     var selChip = document.createElement('span');
                     selChip.className = 'inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold';
                     selChip.setAttribute('style', 'background:' + accentSoftBg + ';color:' + accentText + ';border-color:' + accentBorder + ';');
-                    selChip.textContent = selectedCount + (isReleasedMode ? ' to mark released' : ' to release');
+                    selChip.textContent = selectedCount + (isReleasedMode ? ' to release' : ' ready for pickup');
                     batchSummaryChips.appendChild(selChip);
                     if (skippedCount > 0) {
                         var skipChip = document.createElement('span');
                         skipChip.className = 'inline-flex items-center rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600';
-                        skipChip.textContent = skippedCount + ' skipped';
+                        skipChip.textContent = skippedCount + ' on hold';
                         batchSummaryChips.appendChild(skipChip);
                     }
                 }
 
                 if (batchNextBtn) {
                     batchNextBtn.disabled = selectedCount === 0;
-                    batchNextBtn.textContent = 'Review & Confirm (' + selectedCount + '/' + total + ')';
+                    batchNextBtn.textContent = 'Continue (' + selectedCount + '/' + total + ')';
                     batchNextBtn.style.background = accentBg;
                     batchNextBtn.style.color = '#ffffff';
                 }
@@ -1463,7 +1463,7 @@
                 batchConfirmProceed.disabled = selectedCount === 0;
                 batchConfirmProceed.textContent = isReleasedMode
                     ? 'Confirm Released (' + selectedCount + ')'
-                    : 'Confirm Release (' + selectedCount + ')';
+                    : 'Mark Ready for Pickup (' + selectedCount + ')';
                 batchConfirmProceed.style.background = accentBg;
                 batchConfirmProceed.style.color = '#ffffff';
             }

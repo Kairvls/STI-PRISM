@@ -561,3 +561,10 @@ Just confirm one detail before I implement:
 
 Option A (Recommended): Group all units of the same item name across rooms under one collapsible row (e.g., ▸ CPU · 2 units · 1 In Storage, 1 Deployed), expanding to show each unique unit's Asset Tag, Serial Number, Brand, Location, Condition, Status, and its own 👁 + ... action buttons.
 Option B: Keep separate rows per room/status/condition, and only make same-room piles (like Mouse · Qty 3) collapsible.
+
+'installment-terms' => [
+	'title' => 'Payment intervals',
+	'icon' => 'calendar-range',
+	'route' => 'purchaser.installment-terms.index',
+	'params' => [],
+],

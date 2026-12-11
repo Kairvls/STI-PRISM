@@ -31,12 +31,12 @@ class ReportSubmissionService
             'report_reporter_employee_id' => 'required|string',
             'report_room_id' => 'required|integer',
             'report_equipment_id' => 'nullable|integer',
-            'report_equipment_ids' => 'nullable|array',
+            'report_equipment_ids' => 'nullable|array|max:'.\App\Support\RisWorkflow::MAX_ITEMS,
             'report_equipment_ids.*' => 'integer',
             'report_equipment_issues' => 'nullable|array',
             'report_equipment_issues.*' => 'nullable|string|max:255',
             'report_equipment_manual' => 'nullable|string|max:255',
-            'report_equipment_manuals' => 'nullable|array',
+            'report_equipment_manuals' => 'nullable|array|max:'.\App\Support\RisWorkflow::MAX_ITEMS,
             'report_equipment_manuals.*' => 'nullable|string|max:255',
             'report_equipment_manual_issues' => 'nullable|array',
             'report_equipment_manual_issues.*' => 'nullable|string|max:255',
@@ -45,11 +45,11 @@ class ReportSubmissionService
             'report_equipment_details' => 'nullable|array',
             'report_equipment_details.*' => 'nullable|string|max:2000',
             // Quick-check answers (JSON), parallel to report_equipment_ids.
-            'report_equipment_checks' => 'nullable|array',
+            'report_equipment_checks' => 'nullable|array|max:'.\App\Support\RisWorkflow::MAX_ITEMS,
             'report_equipment_checks.*' => 'nullable|string|max:5000',
             'report_equipment_manual_details' => 'nullable|array',
             'report_equipment_manual_details.*' => 'nullable|string|max:2000',
-            'report_problem_description' => 'nullable|string',
+            'report_problem_description' => 'nullable|string|max:2000',
             'report_suggested_issue' => 'nullable|string|max:255',
             'report_preferred_action_date' => ReportGrouping::preferredActionDateRules(),
             'report_uploaded_image' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:10240',
@@ -235,7 +235,7 @@ class ReportSubmissionService
                 $eqRow = $validEquipment->get($equipmentId);
                 $name = $eqRow->equipment_name ?? ('#'.$equipmentId);
                 $invStatus = (string) ($eqRow->equipment_inventory_status ?? '');
-                if (in_array($invStatus, ['Pending Disposal', 'Missing', 'Under Maintenance'], true)) {
+                if (in_array($invStatus, ['Replaced', 'Disposed', 'Pending Disposal', 'Missing', 'Under Maintenance'], true)) {
                     $msg = $name.' is currently '.$invStatus.' and cannot be reported right now.';
 
                     return $this->fail($msg, ['report_equipment_id' => $msg]);

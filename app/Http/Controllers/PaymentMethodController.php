@@ -148,6 +148,14 @@ class PaymentMethodController extends Controller
         $method = DB::table('payment_methods_table')->where('payment_method_id', $id)->first();
         abort_if(! $method, 404);
 
+        $usedCount = $this->usageCountForCode((string) $method->payment_method_code);
+        if ($usedCount > 0) {
+            return back()->with(
+                'error',
+                '"'.$method->payment_method_name.'" is already used by '.$usedCount.' existing '.($usedCount === 1 ? 'record' : 'records').' and cannot be edited. Deactivate it and add a new payment method if you need a different policy.'
+            );
+        }
+
         $validated = $this->validateMethod($request, $id);
 
         DB::table('payment_methods_table')
@@ -215,17 +223,7 @@ class PaymentMethodController extends Controller
         }
 
         $code = (string) $method->payment_method_code;
-        $inUseAtp = Schema::hasTable('authority_to_purchase_table')
-            && Schema::hasColumn('authority_to_purchase_table', 'authority_purchase_payment_path')
-            && DB::table('authority_to_purchase_table')->where('authority_purchase_payment_path', $code)->exists();
-        $inUseRfc = Schema::hasTable('request_check_table')
-            && Schema::hasColumn('request_check_table', 'request_check_funding_type')
-            && DB::table('request_check_table')->where('request_check_funding_type', $code)->exists();
-        $inUseCanvass = Schema::hasTable('canvass_suppliers_table')
-            && Schema::hasColumn('canvass_suppliers_table', 'canvass_supplier_payment_method')
-            && DB::table('canvass_suppliers_table')->where('canvass_supplier_payment_method', $code)->exists();
-
-        if ($inUseAtp || $inUseRfc || $inUseCanvass) {
+        if ($this->usageCountForCode($code) > 0) {
             return back()->with('error', '"'.$method->payment_method_name.'" is already used by existing Canvass, ATP, or RFC records. Deactivate it instead so historical records stay intact.');
         }
 
@@ -235,6 +233,56 @@ class PaymentMethodController extends Controller
         return redirect()
             ->route('purchaser.payment-methods.index')
             ->with('success', 'Payment method "'.$method->payment_method_name.'" deleted.');
+    }
+
+    private function usageCountForCode(string $code): int
+    {
+        $target = ProcurementPaymentPath::normalize($code) ?? $code;
+        $total = 0;
+
+        if (Schema::hasTable('authority_to_purchase_table') && Schema::hasColumn('authority_to_purchase_table', 'authority_purchase_payment_path')) {
+            $rows = DB::table('authority_to_purchase_table')
+                ->select('authority_purchase_payment_path as code', DB::raw('COUNT(*) as cnt'))
+                ->whereNotNull('authority_purchase_payment_path')
+                ->groupBy('authority_purchase_payment_path')
+                ->pluck('cnt', 'code')
+                ->all();
+            foreach ($rows as $rowCode => $cnt) {
+                if ((ProcurementPaymentPath::normalize($rowCode) ?? $rowCode) === $target) {
+                    $total += (int) $cnt;
+                }
+            }
+        }
+
+        if (Schema::hasTable('request_check_table') && Schema::hasColumn('request_check_table', 'request_check_funding_type')) {
+            $rows = DB::table('request_check_table')
+                ->select('request_check_funding_type as code', DB::raw('COUNT(*) as cnt'))
+                ->whereNotNull('request_check_funding_type')
+                ->groupBy('request_check_funding_type')
+                ->pluck('cnt', 'code')
+                ->all();
+            foreach ($rows as $rowCode => $cnt) {
+                if ((ProcurementPaymentPath::normalize($rowCode) ?? $rowCode) === $target) {
+                    $total += (int) $cnt;
+                }
+            }
+        }
+
+        if (Schema::hasTable('canvass_suppliers_table') && Schema::hasColumn('canvass_suppliers_table', 'canvass_supplier_payment_method')) {
+            $rows = DB::table('canvass_suppliers_table')
+                ->select('canvass_supplier_payment_method as code', DB::raw('COUNT(*) as cnt'))
+                ->whereNotNull('canvass_supplier_payment_method')
+                ->groupBy('canvass_supplier_payment_method')
+                ->pluck('cnt', 'code')
+                ->all();
+            foreach ($rows as $rowCode => $cnt) {
+                if ((ProcurementPaymentPath::normalize($rowCode) ?? $rowCode) === $target) {
+                    $total += (int) $cnt;
+                }
+            }
+        }
+
+        return $total;
     }
 
     private function validateMethod(Request $request, ?int $ignoreId = null): array

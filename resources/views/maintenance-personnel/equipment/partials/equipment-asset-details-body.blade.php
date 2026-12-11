@@ -302,7 +302,7 @@
                     aria-controls="eqAssetModal_unit_chooser_list"
                 >
                     <i data-lucide="list" class="h-4 w-4"></i>
-                    <span>Choose a unit</span>
+                    <span>Open Unit Profile</span>
                     <i data-lucide="chevron-down" class="h-4 w-4 transition" data-unit-chevron></i>
                 </button>
                 <ul

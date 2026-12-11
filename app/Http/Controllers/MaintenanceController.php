@@ -19,6 +19,7 @@ use App\Support\MaintenanceAttentionSummary;
 use App\Support\ReportGrouping;
 use App\Support\ReplacementRequestBasket;
 use App\Support\ReplacementStock;
+use App\Support\BorrowReportConflicts;
 use App\Support\ReportItems;
 use App\Support\PersonNames;
 use App\Support\ReporterApprovals;
@@ -9168,7 +9169,6 @@ class MaintenanceController extends Controller
             ],
 
             'equipment_warranty_expiration' => [
-                \Illuminate\Validation\Rule::requiredIf(fn () => blank($request->input('items'))),
                 'nullable',
                 'date',
             ],
@@ -9210,7 +9210,7 @@ class MaintenanceController extends Controller
 
             'items.*.equipment_useful_life_years' => 'required|integer|min:1|max:'.\App\Support\EquipmentLifecycle::MAX_USEFUL_LIFE_YEARS,
 
-            'items.*.equipment_warranty_expiration' => 'required|date',
+            'items.*.equipment_warranty_expiration' => 'nullable|date',
 
             'equipment_image' => 'nullable|image|mimes:jpeg,jpg,png,webp,gif|max:5120',
 
@@ -13796,6 +13796,108 @@ class MaintenanceController extends Controller
         } catch (\Illuminate\Validation\ValidationException $e) {
             throw $e;
         } catch (\RuntimeException $e) {
+            return back()->with('error', $e->getMessage())->withInput();
+        }
+
+        $lineCount = (int) ($result['line_count'] ?? 0);
+        if (! empty($result['slip_no']) && class_exists(\App\Support\BorrowingDecisionMail::class)) {
+            \App\Support\BorrowingDecisionMail::sendLogged((string) $result['slip_no']);
+        }
+
+        return back()->with(
+            'success',
+            $lineCount > 1
+                ? "Borrowed {$lineCount} equipment lines successfully."
+                : 'Equipment borrowed successfully.'
+        );
+    }
+
+    public function acceptOnlineBorrowing(Request $request, \App\Services\BorrowingSubmissionService $borrowing)
+    {
+        $validated = $request->validate([
+            'slip' => 'required|string|max:40',
+        ]);
+
+        try {
+            $result = $borrowing->acceptPendingSlip(
+                $validated['slip'],
+                Auth::id(),
+                (string) $request->ip()
+            );
+        } catch (\RuntimeException $e) {
+            return back()->with('error', $e->getMessage());
+        }
+
+        return back()->with(
+            'success',
+            'Approved online borrow slip '.$result['slip_no']
+            .' for '.$result['borrower_name'].' — Ready for Pickup.'
+        );
+    }
+
+    public function releaseReadyBorrowing(Request $request, \App\Services\BorrowingSubmissionService $borrowing)
+    {
+        $validated = $request->validate([
+            'slip' => 'required|string|max:40',
+        ]);
+
+        try {
+            $result = $borrowing->releaseReadySlip(
+                $validated['slip'],
+                Auth::id(),
+                (string) $request->ip()
+            );
+        } catch (\RuntimeException $e) {
+            return back()->with('error', $e->getMessage());
+        }
+
+        return back()->with(
+            'success',
+            'Released borrow slip '.$result['slip_no']
+            .' to '.$result['borrower_name'].'. Status is now Borrowed.'
+        );
+    }
+
+    public function cancelReadyBorrowing(Request $request, \App\Services\BorrowingSubmissionService $borrowing)
+    {
+        $validated = $request->validate([
+            'slip' => 'required|string|max:40',
+            'reason' => 'nullable|string|max:500',
+        ]);
+
+        try {
+            $result = $borrowing->cancelReadySlip(
+                $validated['slip'],
+                $validated['reason'] ?? null,
+                Auth::id(),
+                (string) $request->ip()
+            );
+        } catch (\RuntimeException $e) {
+            return back()->with('error', $e->getMessage());
+        }
+
+        return back()->with(
+            'success',
+            'Cancelled Ready for Pickup slip '.$result['slip_no']
+            .' for '.$result['borrower_name'].'.'
+        );
+    }
+
+    public function denyOnlineBorrowing(Request $request, \App\Services\BorrowingSubmissionService $borrowing)
+    {
+        $validated = $request->validate([
+            'slip' => 'required|string|max:40',
+            'reason' => 'nullable|string|max:500',
+        ]);
+
+        try {
+            $result = $borrowing->denyPendingSlip(
+                $validated['slip'],
+                $validated['reason'] ?? null,
+                Auth::id(),
+                (string) $request->ip()
+            );
+        } catch (\RuntimeException $e) {
             return back()->with('error', $e->getMessage());
         }
 
@@ -13951,6 +14053,12 @@ class MaintenanceController extends Controller
 
     public function returnEquipment(Request $request)
     {
+        if ($request->filled('late_fee_override')) {
+            $request->merge([
+                'late_fee_override' => str_replace(',', '', trim((string) $request->input('late_fee_override'))),
+            ]);
+        }
+
         $request->validate([
             'borrowing_record_id' => 'required|integer',
             'return_quantity' => 'required|integer|min:1|max:5000',
@@ -13966,6 +14074,8 @@ class MaintenanceController extends Controller
             'unit_return_rooms.*' => 'nullable|integer',
             'remarks' => 'nullable|string|max:1000',
             'return_room_id' => 'nullable|integer',
+            'late_fee_override' => 'nullable|numeric|min:0|max:1000000',
+            'late_fee_override_reason' => 'nullable|string|max:500',
         ]);
 
         $record = DB::table('borrowing_records_table')
@@ -14141,12 +14251,46 @@ class MaintenanceController extends Controller
             $rates = BorrowingFees::rates();
             $lateDays = BorrowingFees::daysLate($record->borrowing_expected_return_date ?? null);
             $latePerUnit = round($lateDays * $rates['late_fee_per_day'], 2);
+            $defaultLateFeeTotal = round($latePerUnit * $returnQty, 2);
+            $lateFeeOverridden = false;
+            $lateFeeOverrideReason = '';
+            $effectiveLateFeeTotal = $defaultLateFeeTotal;
+            $lateFeeRemainder = 0.0;
+
+            if (
+                RoleAccess::isAdmin(Auth::user())
+                && $lateDays > 0
+                && $request->filled('late_fee_override')
+            ) {
+                $requestedLateFee = round(max(0.0, (float) $request->input('late_fee_override')), 2);
+                if (abs($requestedLateFee - $defaultLateFeeTotal) >= 0.01) {
+                    $lateFeeOverrideReason = trim((string) $request->input('late_fee_override_reason', ''));
+                    if ($lateFeeOverrideReason === '') {
+                        $quantityError = 'Please enter a reason for adjusting the late fee.';
+
+                        return;
+                    }
+                    $lateFeeOverridden = true;
+                    $effectiveLateFeeTotal = $requestedLateFee;
+                    $latePerUnit = $returnQty > 0 ? round($requestedLateFee / $returnQty, 2) : 0.0;
+                    $lateFeeRemainder = round($requestedLateFee - ($latePerUnit * $returnQty), 2);
+                    $existingRemarks = trim((string) $request->input('remarks', ''));
+                    $overrideNote = '[Late fee adjusted from '.BorrowingFees::money($defaultLateFeeTotal)
+                        .' to '.BorrowingFees::money($requestedLateFee)
+                        .' — '.$lateFeeOverrideReason.']';
+                    $request->merge([
+                        'remarks' => implode(' · ', array_filter([$existingRemarks, $overrideNote])),
+                    ]);
+                }
+            }
+
             $damagePerUnit = $rates['damage_fee'];
             $missingPerUnit = $rates['missing_fee'];
             $remainingToReturn = $returnQty;
             $remainingDamaged = $damagedQty;
             $remainingMissing = $missingQty;
             $returnedUnits = 0;
+            $lateFeeRecordedTotal = 0.0;
             $damagedTotalCount = 0;
             $damageFineTotal = 0.0;
             $missingTotalCount = 0;
@@ -14222,6 +14366,11 @@ class MaintenanceController extends Controller
                 $goodTargetRoom = $this->borrowReturnTargetRoom($pickedGoodRoomId, $originRoomId);
                 $damagedTargetRoom = $this->borrowReturnTargetRoom($pickedDamagedRoomId, $originRoomId);
                 $singleConditionCount = ($goodTake > 0 ? 1 : 0) + ($damageTake > 0 ? 1 : 0) + ($missingTake > 0 ? 1 : 0);
+                $isLastLine = ($remainingToReturn - $take) <= 0;
+                $lineLateFee = round(($latePerUnit * $take) + ($isLastLine ? $lateFeeRemainder : 0.0), 2);
+                if ($lineLateFee < 0) {
+                    $lineLateFee = 0.0;
+                }
                 if ($take === $lineQty && $singleConditionCount === 1) {
                     $cond = $missingTake > 0 ? 'Missing' : ($damageTake > 0 ? 'Damaged' : 'Good');
                     $lineTargetRoom = $cond === 'Missing'
@@ -14229,7 +14378,7 @@ class MaintenanceController extends Controller
                         : ($cond === 'Damaged' ? $damagedTargetRoom : $goodTargetRoom);
                     $lineFees = [
                         'days' => $lateDays,
-                        'late_fee' => round($latePerUnit * $take, 2),
+                        'late_fee' => $lineLateFee,
                         'damage_fee' => $missingTake > 0
                             ? $lineMissingFine
                             : $lineDamageFine,
@@ -14247,6 +14396,7 @@ class MaintenanceController extends Controller
                         $cond
                     );
                 } else {
+                    $lineLatePerUnit = $take > 0 ? round($lineLateFee / $take, 2) : $latePerUnit;
                     $this->returnPartialQuantity(
                         $request,
                         $line,
@@ -14258,10 +14408,11 @@ class MaintenanceController extends Controller
                         $missingTake,
                         $lineMissingPerUnit,
                         $lateDays,
-                        $latePerUnit,
+                        $lineLatePerUnit,
                         $lineDamagePerUnit
                     );
                 }
+                $lateFeeRecordedTotal = round($lateFeeRecordedTotal + $lineLateFee, 2);
 
                 if ($returnedUnits === 0) {
                     $primaryName = $equipment?->equipment_name ?? 'Equipment';
@@ -14279,10 +14430,15 @@ class MaintenanceController extends Controller
                 $missingFineTotal = round($missingFineTotal + $lineMissingFine, 2);
             }
 
-            $feeTotal = round(($latePerUnit * $returnedUnits) + $damageFineTotal + $missingFineTotal, 2);
+            $finalLateFeeTotal = $lateFeeOverridden ? $effectiveLateFeeTotal : $lateFeeRecordedTotal;
+            $feeTotal = round($finalLateFeeTotal + $damageFineTotal + $missingFineTotal, 2);
             $returnMessage = 'Processed '.$returnedUnits.' of '.$outstanding.' '
                 .($outstanding === 1 ? 'item' : 'items')
                 .'.';
+            if ($lateFeeOverridden) {
+                $returnMessage .= ' Late fee adjusted from '.BorrowingFees::money($defaultLateFeeTotal)
+                    .' to '.BorrowingFees::money($finalLateFeeTotal).'.';
+            }
             if ($damagedTotalCount > 0) {
                 $returnMessage .= ' '.$damagedTotalCount.' marked damaged'
                     .($damageFineTotal > 0 ? ' (fine: '.BorrowingFees::money($damageFineTotal).')' : '')
@@ -14294,8 +14450,8 @@ class MaintenanceController extends Controller
             if ($feeTotal > 0) {
                 $returnMessage .= ' Total amount due: '.BorrowingFees::money($feeTotal).'.';
                 $fineParts = [];
-                if ($latePerUnit > 0) {
-                    $fineParts[] = 'late fee';
+                if ($finalLateFeeTotal > 0) {
+                    $fineParts[] = $lateFeeOverridden ? 'adjusted late fee' : 'late fee';
                 }
                 if ($damagedTotalCount > 0 && $damageFineTotal > 0) {
                     $fineParts[] = $damagedTotalCount.' damaged';
@@ -14345,6 +14501,7 @@ class MaintenanceController extends Controller
                     .$primaryName
                     .' from '
                     .$borrowerName
+                    .($lateFeeOverridden ? ' (late fee adjusted from '.BorrowingFees::money($defaultLateFeeTotal).' to '.BorrowingFees::money($finalLateFeeTotal).': '.$lateFeeOverrideReason.')' : '')
                     .($damagedTotalCount > 0 ? ' ('.$damagedTotalCount.' damaged)' : '')
                     .($missingTotalCount > 0 ? ' ('.$missingTotalCount.' missing · fine '.BorrowingFees::money($missingFineTotal).')' : '')
                     .'.',
@@ -14355,7 +14512,7 @@ class MaintenanceController extends Controller
                 'damaged_count' => $damagedTotalCount,
                 'missing_count' => $missingTotalCount,
                 'late_days' => $lateDays,
-                'late_fee_total' => round($latePerUnit * $returnedUnits, 2),
+                'late_fee_total' => round($finalLateFeeTotal, 2),
                 'damage_fine_total' => round($damageFineTotal, 2),
                 'missing_fine_total' => round($missingFineTotal, 2),
                 'fee_total' => round($feeTotal, 2),

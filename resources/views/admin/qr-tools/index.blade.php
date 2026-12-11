@@ -452,6 +452,26 @@
                     {{-- TABLE BODY --}}
                     {{-- ================================================= --}}
 
+                    @php
+                        $qrVisibleIds = collect($equipment instanceof \Illuminate\Pagination\AbstractPaginator ? $equipment->items() : $equipment)
+                            ->pluck('equipment_id')
+                            ->map(fn ($id) => (int) $id)
+                            ->filter(fn ($id) => $id > 0)
+                            ->unique()
+                            ->values()
+                            ->all();
+                        $qrHoldersByEq = \App\Support\PropertyAssignments::activeByEquipment($qrVisibleIds);
+                        $qrBorrowersByEq = ($qrVisibleIds !== [] && \Illuminate\Support\Facades\Schema::hasTable('borrowing_records_table'))
+                            ? \Illuminate\Support\Facades\DB::table('borrowing_records_table')
+                                ->whereIn('borrowing_equipment_id', $qrVisibleIds)
+                                ->where('borrowing_status', 'Borrowed')
+                                ->orderByDesc('borrowing_record_id')
+                                ->get(['borrowing_equipment_id', 'borrowing_borrower_name'])
+                                ->unique('borrowing_equipment_id')
+                                ->mapWithKeys(fn ($r) => [(int) $r->borrowing_equipment_id => trim((string) ($r->borrowing_borrower_name ?? ''))])
+                                ->all()
+                            : [];
+                    @endphp
                     <tbody class="divide-y divide-slate-100">
 
                         @forelse ($equipment as $item)
@@ -530,13 +550,34 @@
                                         {{-- EQUIPMENT NAME --}}
                                         <div class="min-w-0">
 
-                                            <p
-                                                class="max-w-[260px] truncate
-                                                    text-sm font-semibold
-                                                    text-slate-800"
-                                            >
-                                                {{ $item->equipment_name }}
-                                            </p>
+                                            @php
+                                                $isInStorage = !empty($item->room_name) && \App\Support\RoomCategories::isStorageType($item->room_type ?? null);
+                                                $isDeployed = !empty($item->room_name) && !$isInStorage;
+                                                $isBorrowable = !empty($item->equipment_is_borrowable) && empty($item->workstation_id);
+                                            @endphp
+                                            <div class="flex flex-wrap items-center gap-1.5">
+                                                <p
+                                                    class="max-w-[220px] truncate
+                                                        text-sm font-semibold
+                                                        text-slate-800"
+                                                >
+                                                    {{ $item->equipment_name }}
+                                                </p>
+                                                @if ($isInStorage)
+                                                    <span class="inline-flex items-center rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700 ring-1 ring-amber-200/70">
+                                                        In Storage
+                                                    </span>
+                                                @elseif ($isDeployed)
+                                                    <span class="inline-flex items-center rounded-full bg-sky-50 px-2 py-0.5 text-[10px] font-semibold text-sky-700 ring-1 ring-sky-200/70">
+                                                        Deployed
+                                                    </span>
+                                                @endif
+                                                @if ($isBorrowable)
+                                                    <span class="inline-flex items-center rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700 ring-1 ring-indigo-200/70">
+                                                        Borrowable
+                                                    </span>
+                                                @endif
+                                            </div>
 
 
                                             <p
@@ -559,17 +600,29 @@
                                 {{-- ===================================== --}}
 
                                 <td class="px-5 py-4">
+                                    @php
+                                        $catLabel = trim((string) ($item->equipment_category_name ?? '')) ?: 'Uncategorized';
+                                        $catLower = strtolower($catLabel);
+                                        $catBadgeClass = match (true) {
+                                            str_contains($catLower, 'computer') || str_contains($catLower, 'ict') || in_array($catLower, ['ce', 'ceq'], true)
+                                                => 'bg-blue-50 text-blue-700 ring-1 ring-blue-200/70',
+                                            str_contains($catLower, 'audio') || str_contains($catLower, 'visual') || in_array($catLower, ['ave', 'av'], true)
+                                                => 'bg-violet-50 text-violet-700 ring-1 ring-violet-200/70',
+                                            str_contains($catLower, 'office') || $catLower === 'oe'
+                                                => 'bg-teal-50 text-teal-700 ring-1 ring-teal-200/70',
+                                            str_contains($catLower, 'furniture') || str_contains($catLower, 'fixture') || $catLower === 'ff'
+                                                => 'bg-amber-50 text-amber-700 ring-1 ring-amber-200/70',
+                                            str_contains($catLower, 'lab') || str_contains($catLower, 'aircon') || str_contains($catLower, 'hvac') || str_contains($catLower, 'appliance') || str_contains($catLower, 'electrical')
+                                                => 'bg-cyan-50 text-cyan-700 ring-1 ring-cyan-200/70',
+                                            default
+                                                => 'bg-slate-100 text-slate-600 ring-1 ring-slate-200/70',
+                                        };
+                                    @endphp
 
                                     <span
-                                        class="inline-flex rounded-md
-                                            bg-slate-100 px-2 py-1
-                                            text-[11px] font-medium
-                                            text-slate-600"
+                                        class="inline-flex items-center rounded-md px-2.5 py-1 text-[11px] font-semibold {{ $catBadgeClass }}"
                                     >
-                                        {{
-                                            $item->equipment_category_name
-                                                ?? "Uncategorized"
-                                        }}
+                                        {{ $catLabel }}
                                     </span>
 
                                 </td>
@@ -581,6 +634,11 @@
                                 {{-- ===================================== --}}
 
                                 <td class="px-5 py-4">
+                                    @php
+                                        $eqIdForHolder = (int) ($item->equipment_id ?? 0);
+                                        $activeBorrower = $qrBorrowersByEq[$eqIdForHolder] ?? '';
+                                        $activeHolder = $qrHoldersByEq[$eqIdForHolder] ?? null;
+                                    @endphp
                                     @if ($item->room_name)
                                         <p class="text-sm font-medium text-slate-800">
                                             {{ $item->room_name }}
@@ -590,6 +648,17 @@
                                         </p>
                                     @else
                                         <span class="text-sm text-slate-400">Unassigned</span>
+                                    @endif
+                                    @if ($activeBorrower !== '')
+                                        <span class="mt-1 inline-flex max-w-[190px] items-center gap-1 truncate rounded-full bg-sky-50 px-2 py-0.5 text-[10px] font-semibold text-sky-700 ring-1 ring-sky-200/70" title="Borrowed by {{ $activeBorrower }}">
+                                            <i data-lucide="user" class="h-3 w-3 shrink-0"></i>
+                                            <span class="truncate">Borrowed: {{ $activeBorrower }}</span>
+                                        </span>
+                                    @elseif (!empty($activeHolder['name']))
+                                        <span class="mt-1 inline-flex max-w-[190px] items-center gap-1 truncate rounded-full bg-teal-50 px-2 py-0.5 text-[10px] font-semibold text-teal-700 ring-1 ring-teal-200/70" title="Assigned to {{ $activeHolder['name'] }}">
+                                            <i data-lucide="user-check" class="h-3 w-3 shrink-0"></i>
+                                            <span class="truncate">Assigned: {{ $activeHolder['name'] }}</span>
+                                        </span>
                                     @endif
                                 </td>
 

@@ -894,7 +894,7 @@ class MobileReportController extends Controller
 
             'manual_equipment_name' => 'nullable|string|max:255',
 
-            'manual_equipment_names' => 'nullable|array',
+            'manual_equipment_names' => 'nullable|array|max:50',
 
             'manual_equipment_names.*' => 'nullable|string|max:255',
 
@@ -1220,7 +1220,7 @@ class MobileReportController extends Controller
             $manualRoomIds[$position] = $roomId > 0 ? $roomId : (int) $request->room_id;
         }
 
-        $roomIdsToCheck = $manualRoomIds->unique()->values();
+        $roomIdsToCheck = $manualRoomIds->concat([(int) $request->room_id])->filter(fn ($v) => $v > 0)->unique()->values();
         if ($roomIdsToCheck->isNotEmpty()) {
             $existingRooms = DB::table('rooms_table')
                 ->whereIn('room_id', $roomIdsToCheck->all())
@@ -1366,6 +1366,8 @@ class MobileReportController extends Controller
             'report_uploaded_image' => $photoPath,
 
             'report_is_archived' => false,
+
+            'report_is_overdue' => false,
 
             'report_submitted_at' => now(),
 

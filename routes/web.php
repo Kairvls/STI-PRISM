@@ -1593,7 +1593,7 @@ Route::get(
 Route::post(
     '/store-report',
     [ReporterController::class, 'storeReport']
-)->name('reports.store');
+)->middleware('throttle:20,1')->name('reports.store');
 
 Route::post(
     '/reporter/verify',

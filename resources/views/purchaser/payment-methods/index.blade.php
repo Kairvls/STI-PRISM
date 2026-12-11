@@ -227,15 +227,25 @@
                             </td>
                             <td class="px-6 py-4">
                                 <div class="flex items-center justify-end gap-1.5">
-                                    <button
-                                        type="button"
-                                        @click='openEdit(@json($method))'
-                                        class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 hover:text-[#0025cc]"
-                                        data-tip="Edit policy"
-                                        aria-label="Edit {{ $method->payment_method_name }}"
-                                    >
-                                        <i data-lucide="pencil" class="h-3.5 w-3.5"></i>
-                                    </button>
+                                    @if($used > 0)
+                                        <span
+                                            class="inline-flex h-8 w-8 cursor-not-allowed items-center justify-center rounded-lg border border-slate-200/80 bg-slate-50 text-slate-300"
+                                            data-tip="Locked — already used by {{ $used }} {{ $used === 1 ? 'record' : 'records' }}. Deactivate and add a new payment method if you need a different policy."
+                                            aria-label="Edit locked for {{ $method->payment_method_name }}"
+                                        >
+                                            <i data-lucide="lock" class="h-3.5 w-3.5"></i>
+                                        </span>
+                                    @else
+                                        <button
+                                            type="button"
+                                            @click='openEdit(@json($method))'
+                                            class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 hover:text-[#0025cc]"
+                                            data-tip="Edit policy"
+                                            aria-label="Edit {{ $method->payment_method_name }}"
+                                        >
+                                            <i data-lucide="pencil" class="h-3.5 w-3.5"></i>
+                                        </button>
+                                    @endif
                                     <form
                                         method="POST"
                                         action="{{ route('purchaser.payment-methods.toggle', $method->payment_method_id) }}"

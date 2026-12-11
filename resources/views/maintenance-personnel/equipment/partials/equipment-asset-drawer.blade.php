@@ -468,9 +468,14 @@
         function openEquipmentModal(asset) {
             if (!asset || typeof asset !== 'object') return;
 
-            const unitTags = Array.isArray(asset.unit_tags)
-                ? asset.unit_tags.map((tag) => String(tag || '').trim()).filter(Boolean)
+            const unitItems = Array.isArray(asset.unit_items) && asset.unit_items.length > 1
+                ? asset.unit_items
                 : [];
+            const unitTags = unitItems.length > 1
+                ? unitItems.map((u) => String(u.asset_tag || '').trim()).filter(Boolean)
+                : (Array.isArray(asset.unit_tags)
+                    ? asset.unit_tags.map((tag) => String(tag || '').trim()).filter(Boolean)
+                    : []);
             equipmentModalCurrentAssetTag = unitTags.length > 1 ? unitTags.join('\n') : (asset.asset_tag || '');
             const displayName = asset.name || 'Equipment';
 
@@ -481,18 +486,60 @@
             const tagList = document.getElementById('eqAssetModal_tag_list');
             const tagSummary = document.getElementById('eqAssetModal_tag_summary');
             const metaTagEl = document.getElementById('eqAssetModal_meta_tag');
-            if (unitTags.length > 1 && tagDetails && tagList && tagSummary && metaTagEl) {
+            if ((unitItems.length > 1 || unitTags.length > 1) && tagDetails && tagList && tagSummary && metaTagEl) {
                 metaTagEl.classList.add('hidden');
                 tagDetails.classList.remove('hidden');
                 tagDetails.open = false;
-                tagSummary.textContent = unitTags.length + ' unique IDs';
+                const totalUnits = unitItems.length > 1 ? unitItems.length : unitTags.length;
+                const activeIdx = unitItems.length > 1
+                    ? unitItems.findIndex((u) => String(u.id) === String(asset.id))
+                    : -1;
+                tagSummary.textContent = assetTag
+                    ? (activeIdx >= 0
+                        ? `${assetTag} (${activeIdx + 1} of ${totalUnits} units)`
+                        : `${assetTag} (${totalUnits} units)`)
+                    : `${totalUnits} units`;
                 tagList.replaceChildren();
-                unitTags.forEach((tag) => {
-                    const item = document.createElement('li');
-                    item.className = 'break-words';
-                    item.textContent = tag;
-                    tagList.appendChild(item);
-                });
+                if (unitItems.length > 1) {
+                    unitItems.forEach((unit) => {
+                        const isActiveUnit = String(unit.id) === String(asset.id);
+                        const item = document.createElement('li');
+                        const btn = document.createElement('button');
+                        btn.type = 'button';
+                        btn.className = 'flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-xs transition '
+                            + (isActiveUnit
+                                ? 'bg-[#0025cc]/10 font-semibold text-[#0025cc]'
+                                : 'text-slate-700 hover:bg-slate-100 hover:text-slate-950');
+                        const leftSpan = document.createElement('span');
+                        leftSpan.className = 'min-w-0 truncate font-mono';
+                        leftSpan.textContent = String(unit.asset_tag || ('Unit #' + unit.id));
+                        const rightSpan = document.createElement('span');
+                        rightSpan.className = 'shrink-0 text-[10px] font-normal ' + (isActiveUnit ? 'text-[#0025cc]/80' : 'text-slate-400');
+                        rightSpan.textContent = [unit.serial_number, unit.room_name].filter(Boolean).join(' · ');
+                        btn.appendChild(leftSpan);
+                        if (rightSpan.textContent) btn.appendChild(rightSpan);
+                        btn.addEventListener('click', () => {
+                            const activeTabBtn = document.querySelector('#viewEquipmentModal [data-eq-tab][aria-selected="true"]');
+                            const preserveTab = activeTabBtn ? activeTabBtn.getAttribute('data-eq-tab') : 'overview';
+                            openEquipmentModal({
+                                ...unit,
+                                unit_items: unitItems,
+                                unit_tags: unitTags,
+                                unit_profiles: asset.unit_profiles,
+                                _preserveTab: preserveTab,
+                            });
+                        });
+                        item.appendChild(btn);
+                        tagList.appendChild(item);
+                    });
+                } else {
+                    unitTags.forEach((tag) => {
+                        const item = document.createElement('li');
+                        item.className = 'break-words';
+                        item.textContent = tag;
+                        tagList.appendChild(item);
+                    });
+                }
             } else if (metaTagEl) {
                 metaTagEl.classList.remove('hidden');
                 tagDetails?.classList.add('hidden');
@@ -578,7 +625,7 @@
                 }
             }
 
-            switchEquipmentModalTab('overview');
+            switchEquipmentModalTab(asset._preserveTab || 'overview');
 
             const profileLink = document.getElementById('eqAssetModal_profile_link');
             const unitChooser = document.getElementById('eqAssetModal_unit_chooser');

@@ -65,16 +65,20 @@
             </div>
             <div>
                 <label class="mb-1 block text-xs font-medium text-slate-700">Cash Advance Amount <span class="text-rose-500">*</span></label>
-                <input
-                    type="text"
-                    inputmode="decimal"
-                    data-money
-                    name="liquidation_report_amount_advance"
-                    value="{{ old('liquidation_report_amount_advance', $liq?->liquidation_report_amount_advance ?? '') }}"
-                    required
-                    placeholder="0.00"
-                    class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-right text-xs font-semibold tabular-nums text-slate-900 focus:border-[#0025cc] focus:outline-none"
-                >
+                <div class="flex w-full items-stretch overflow-hidden rounded-lg border border-slate-200 bg-white focus-within:border-[#0025cc]">
+                    <span class="flex shrink-0 items-center border-r border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-500">₱</span>
+                    <input
+                        type="text"
+                        inputmode="decimal"
+                        data-money
+                        data-no-peso-prefix
+                        name="liquidation_report_amount_advance"
+                        value="{{ old('liquidation_report_amount_advance', $liq?->liquidation_report_amount_advance ?? '') }}"
+                        required
+                        placeholder="0.00"
+                        class="w-full min-w-0 border-0 bg-transparent px-3 py-2 text-xs font-semibold tabular-nums text-slate-900 focus:outline-none"
+                    >
+                </div>
             </div>
             <div class="sm:col-span-2 lg:col-span-3">
                 <label class="mb-1 block text-xs font-medium text-slate-700">Purpose <span class="text-rose-500">*</span></label>

@@ -23,6 +23,18 @@
         'items', 'receiving_report_item_id', 'intake_reason', 'equipment_acquisition_source',
         'deploy_room_id', 'custodian_id', 'replaces_equipment_id',
     ];
+    $existingSerialNumbers = \Illuminate\Support\Facades\Schema::hasTable('equipment_table')
+        ? \Illuminate\Support\Facades\DB::table('equipment_table')
+            ->whereNotNull('equipment_serial_number')
+            ->where('equipment_serial_number', '!=', '')
+            ->whereNotIn('equipment_inventory_status', ['Disposed'])
+            ->pluck('equipment_serial_number')
+            ->map(fn ($s) => mb_strtolower(trim((string) $s)))
+            ->filter()
+            ->unique()
+            ->values()
+            ->all()
+        : [];
 @endphp
 
     <div
@@ -843,10 +855,10 @@
                                         maxlength="{{ \App\Support\InputLimits::SERIAL }}"
                                         placeholder="e.g. SN-ABC/12+34"
                                         @input="serial = String(serial || '').slice(0, {{ \App\Support\InputLimits::SERIAL }}); clearError('serial')"
-                                        :class="errors.serial ? 'bg-rose-50/50 ring-rose-300 focus:ring-rose-200' : ''"
+                                        :class="topSerialError() ? 'bg-rose-50/50 ring-rose-400 focus:ring-rose-200' : ''"
                                         class="{{ $eqField }}"
                                     />
-                                    <p x-show="errors.serial" x-cloak class="mt-1.5 text-xs font-medium text-rose-600" x-text="errors.serial"></p>
+                                    <p x-show="topSerialError()" x-cloak class="mt-1.5 text-xs font-medium text-rose-600" x-text="topSerialError()"></p>
                                 </div>
                             </div>
                             <div class="grid grid-cols-2 gap-3" x-show="!needsItemStep()" x-cloak>
@@ -918,7 +930,7 @@
                             <div class="grid grid-cols-1 items-end gap-3 sm:grid-cols-2">
                                 <div>
                                     <label for="add_warranty_expiration" class="{{ $eqLabel }} whitespace-nowrap">
-                                        <span>Warranty expiration</span> <span class="text-red-500">*</span>
+                                        <span>Warranty expiration</span>
                                     </label>
                                     <input
                                         id="add_warranty_expiration"
@@ -1394,14 +1406,16 @@
                                                 maxlength="{{ \App\Support\InputLimits::SERIAL }}"
                                                 placeholder="Enter serial number"
                                                 @input="item.equipment_serial_number = String(item.equipment_serial_number || '').slice(0, {{ \App\Support\InputLimits::SERIAL }})"
+                                                :class="singleItemSerialError(index) ? 'bg-rose-50/50 ring-rose-400 focus:ring-rose-200' : ''"
                                                 class="{{ $eqField }}"
                                             />
+                                            <p x-show="singleItemSerialError(index)" x-cloak class="mt-1 text-[11px] font-medium text-rose-600" x-text="singleItemSerialError(index)"></p>
                                         </div>
                                     </div>
 
                                     <div class="grid grid-cols-2 items-end gap-3">
                                         <div>
-                                            <label class="{{ $eqLabel }} whitespace-nowrap" :for="'carousel_unit_warranty_' + index">Warranty expiration <span class="text-rose-500">*</span></label>
+                                            <label class="{{ $eqLabel }} whitespace-nowrap" :for="'carousel_unit_warranty_' + index">Warranty expiration</label>
                                             <input
                                                 :id="'carousel_unit_warranty_' + index"
                                                 type="date"
@@ -2097,7 +2111,7 @@
                                         />
                                     </div>
                                     <div>
-                                        <label class="{{ $eqLabel }}" :for="'multi_warranty_' + row.id">Warranty expiration <span class="text-rose-500">*</span></label>
+                                        <label class="{{ $eqLabel }}" :for="'multi_warranty_' + row.id">Warranty expiration</label>
                                         <input
                                             :id="'multi_warranty_' + row.id"
                                             type="date"
@@ -2315,8 +2329,10 @@
                                                 maxlength="{{ \App\Support\InputLimits::SERIAL }}"
                                                 placeholder="Enter serial number"
                                                 @input="item.equipment_serial_number = String(item.equipment_serial_number || '').slice(0, {{ \App\Support\InputLimits::SERIAL }})"
-                                                class="h-8 w-full min-w-0 truncate rounded-lg border border-slate-200 px-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#0025cc] focus:outline-none focus:ring-2 focus:ring-[#0025cc]/15"
+                                                :class="singleItemSerialError(index) ? 'border-rose-400 bg-rose-50/60 focus:border-rose-500 focus:ring-rose-200' : 'border-slate-200 focus:border-[#0025cc] focus:ring-[#0025cc]/15'"
+                                                class="h-8 w-full min-w-0 truncate rounded-lg border px-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2"
                                             />
+                                            <p x-show="singleItemSerialError(index)" x-cloak class="mt-1 text-[10px] font-medium leading-tight text-rose-600" x-text="singleItemSerialError(index)"></p>
                                             <div
                                                 x-show="String(item.equipment_serial_number || '').trim()"
                                                 x-cloak
@@ -2624,8 +2640,16 @@
                                                     x-text="pieceBrandModel(row, unitIndex)"
                                                 ></p>
                                             </td>
-                                            <td class="px-2.5 py-2">
-                                                <input type="text" x-model="unit.serial" placeholder="Enter serial number" class="h-8 w-full min-w-0 truncate rounded-lg border border-slate-200 px-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#0025cc] focus:outline-none focus:ring-2 focus:ring-[#0025cc]/15" />
+                                            <td class="px-2.5 py-2 align-top">
+                                                <input
+                                                    type="text"
+                                                    x-model="unit.serial"
+                                                    maxlength="{{ \App\Support\InputLimits::SERIAL }}"
+                                                    placeholder="Enter serial number"
+                                                    :class="multiUnitSerialError(uRowIdx, unitIndex) ? 'border-rose-400 bg-rose-50/60 focus:border-rose-500 focus:ring-rose-200' : 'border-slate-200 focus:border-[#0025cc] focus:ring-[#0025cc]/15'"
+                                                    class="h-8 w-full min-w-0 truncate rounded-lg border px-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2"
+                                                />
+                                                <p x-show="multiUnitSerialError(uRowIdx, unitIndex)" x-cloak class="mt-1 text-[10px] font-medium leading-tight text-rose-600" x-text="multiUnitSerialError(uRowIdx, unitIndex)"></p>
                                             </td>
                                             <td x-show="deploying()" class="px-2.5 py-2">
                                                 <select
@@ -4241,10 +4265,6 @@
                                 this.formError = 'Brand name is required for ' + label + '.';
                                 return false;
                             }
-                            if (!warranty) {
-                                this.formError = 'Warranty expiration is required for ' + label + '.';
-                                return false;
-                            }
                             if (!Number.isInteger(life) || life < 1 || life > this.maxUsefulLife()) {
                                 this.formError = 'Useful lifespan for ' + label + ' must be a whole number from 1 to ' + this.maxUsefulLife() + ' years.';
                                 return false;
@@ -4261,7 +4281,15 @@
                             }
                             tags[tagKey] = label;
                             if (serial) {
+                                if (this.serialExistsInDb(serial)) {
+                                    const rowIdx = this.multiLines.indexOf(row);
+                                    if (rowIdx >= 0) this.activeMultiIndex = rowIdx;
+                                    this.formError = 'Serial number "' + serial + '" on ' + label + ' already exists in Equipment Inventory.';
+                                    return false;
+                                }
                                 if (serials[serialKey]) {
+                                    const rowIdx = this.multiLines.indexOf(row);
+                                    if (rowIdx >= 0) this.activeMultiIndex = rowIdx;
                                     this.formError = 'Serial number "' + serial + '" is used by both ' + serials[serialKey] + ' and ' + label + '.';
                                     return false;
                                 }
@@ -4550,8 +4578,11 @@
                                 if (!String(this.assetTag || '').trim()) {
                                     next.asset_tag = 'Asset tag is required.';
                                 }
-                                if (this.serialRequiredForCategory(this.category) && !String(this.serial || '').trim()) {
+                                const trimmedSerial = String(this.serial || '').trim();
+                                if (this.serialRequiredForCategory(this.category) && !trimmedSerial) {
                                     next.serial = 'Serial number is required.';
+                                } else if (trimmedSerial && this.serialExistsInDb(trimmedSerial)) {
+                                    next.serial = 'Serial number "' + trimmedSerial + '" already exists in Equipment Inventory.';
                                 }
                             }
                             const qty = Number(this.quantity);
@@ -4578,10 +4609,6 @@
                         }
                         const lifeMax = this.maxUsefulLife();
                         if (this.isMulti()) {
-                            const missingWarranty = this.multiLines.find((line) => !String(line.warranty || '').trim());
-                            if (missingWarranty) {
-                                next.warranty = 'Warranty expiration is required for ' + (missingWarranty.name || missingWarranty.article || 'each item') + '.';
-                            }
                             const badLife = this.multiLines.find((line) => {
                                 if (line.useful_life_years === '' || line.useful_life_years === null || line.useful_life_years === undefined) return true;
                                 const years = Number(line.useful_life_years);
@@ -4591,9 +4618,6 @@
                                 next.useful_life = 'Lifespan for ' + (badLife.name || badLife.article || 'each item') + ' must be a whole number from 1 to ' + lifeMax + ' years.';
                             }
                         } else if (!this.needsItemStep()) {
-                            if (!String(this.warranty || '').trim()) {
-                                next.warranty = 'Warranty expiration is required.';
-                            }
                             const lifeMissing = this.usefulLifeYears === '' || this.usefulLifeYears === null || this.usefulLifeYears === undefined;
                             const life = Number(this.usefulLifeYears);
                             if (lifeMissing || !Number.isInteger(life) || life < 1 || life > lifeMax) {
@@ -4697,12 +4721,6 @@
                             this.$nextTick(() => { if (window.lucide) window.lucide.createIcons(); });
                             return false;
                         }
-                        if (!warranty) {
-                            this.activeUnitIndex = i;
-                            this.formError = `Warranty expiration is required on Unit ${row}.`;
-                            this.$nextTick(() => { if (window.lucide) window.lucide.createIcons(); });
-                            return false;
-                        }
                         if (item.placement === 'deploy' && !String(item.deploy_room_id || '').trim()) {
                             this.activeUnitIndex = i;
                             this.formError = `Choose a room to deploy to on Unit ${row}.`;
@@ -4728,7 +4746,14 @@
                         }
                         tags[tagKey] = i;
                         if (serial) {
+                            if (this.serialExistsInDb(serial)) {
+                                this.activeUnitIndex = i;
+                                this.formError = `Serial number "${serial}" on Unit ${row} already exists in Equipment Inventory.`;
+                                this.$nextTick(() => { if (window.lucide) window.lucide.createIcons(); });
+                                return false;
+                            }
                             if (serials[serialKey] !== undefined) {
+                                this.activeUnitIndex = i;
                                 this.formError = `Duplicate serial number on rows ${serials[serialKey] + 1} and ${row}.`;
                                 this.$nextTick(() => { if (window.lucide) window.lucide.createIcons(); });
                                 return false;
@@ -5010,6 +5035,55 @@
                     return /^(ave|ce|ceq)$/i.test(name)
                         || /audio[\s-]*visual|audiovisual|\bav\b/i.test(name)
                         || /computer|\bict\b|\bit\s+equip/i.test(name);
+                },
+                _existingSerialSet: new Set(@json($existingSerialNumbers)),
+                serialExistsInDb(value) {
+                    const key = String(value || '').trim().toLowerCase();
+                    return key !== '' && this._existingSerialSet.has(key);
+                },
+                topSerialError() {
+                    if (this.errors && this.errors.serial) return this.errors.serial;
+                    const trimmed = String(this.serial || '').trim();
+                    if (trimmed && this.serialExistsInDb(trimmed)) {
+                        return 'Serial number "' + trimmed + '" already exists in Equipment Inventory.';
+                    }
+                    return '';
+                },
+                singleItemSerialError(index) {
+                    const cur = this.items && this.items[index];
+                    const trimmed = String(cur?.equipment_serial_number || '').trim();
+                    if (!trimmed) return '';
+                    const key = trimmed.toLowerCase();
+                    if (this.serialExistsInDb(key)) {
+                        return 'Already exists in inventory.';
+                    }
+                    for (let i = 0; i < (this.items || []).length; i++) {
+                        if (i === index) continue;
+                        if (String(this.items[i]?.equipment_serial_number || '').trim().toLowerCase() === key) {
+                            return 'Duplicate serial in this batch.';
+                        }
+                    }
+                    return '';
+                },
+                multiUnitSerialError(rowIdx, unitIdx) {
+                    const row = this.multiLines && this.multiLines[rowIdx];
+                    const unit = row && row.units && row.units[unitIdx];
+                    const trimmed = String(unit?.serial || '').trim();
+                    if (!trimmed) return '';
+                    const key = trimmed.toLowerCase();
+                    if (this.serialExistsInDb(key)) {
+                        return 'Already exists in inventory.';
+                    }
+                    for (let r = 0; r < (this.multiLines || []).length; r++) {
+                        const units = (this.multiLines[r] && this.multiLines[r].units) || [];
+                        for (let u = 0; u < units.length; u++) {
+                            if (r === rowIdx && u === unitIdx) continue;
+                            if (String(units[u]?.serial || '').trim().toLowerCase() === key) {
+                                return 'Duplicate serial in this batch.';
+                            }
+                        }
+                    }
+                    return '';
                 },
                 reviewIdentity() {
                     if (this.isMulti()) {

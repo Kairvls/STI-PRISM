@@ -21,7 +21,7 @@ class RrLineIntake
         return Validator::make($input, [
             'storage_room_id' => 'required|integer|min:1',
             'deploy_room_id' => 'nullable|integer|min:0',
-            'warranty' => 'required|date|after:today',
+            'warranty' => 'nullable|date|after:today',
             'useful_life_years' => 'required|integer|min:1|max:'.EquipmentLifecycle::MAX_USEFUL_LIFE_YEARS,
             'lines' => 'required|array|min:1|max:'.self::MAX_LINES,
             'lines.*.receiving_report_item_id' => 'required|integer|min:1|distinct',
@@ -36,7 +36,7 @@ class RrLineIntake
             'lines.*.useful_life_years' => 'nullable|integer|min:1|max:'.EquipmentLifecycle::MAX_USEFUL_LIFE_YEARS,
             'lines.*.storage_room_id' => 'nullable|integer|min:1',
             'lines.*.replaces_equipment_id' => 'nullable|integer|min:1',
-            'lines.*.units.*.warranty' => 'required|date|after:today',
+            'lines.*.units.*.warranty' => 'nullable|date|after:today',
             'lines.*.units.*.purchase_date' => 'nullable|date|before_or_equal:today',
             'lines.*.units.*.cost' => 'required|numeric|min:0|max:'.InputLimits::COST,
             'lines.*.units.*.useful_life_years' => 'required|integer|min:1|max:'.EquipmentLifecycle::MAX_USEFUL_LIFE_YEARS,
@@ -350,17 +350,11 @@ class RrLineIntake
                         $logUpdate = [
                             'replacement_log_replacement_equipment_id' => $createdIds[0],
                         ];
-                        if (Schema::hasColumn('equipment_replacement_logs_table', 'replacement_log_replacement_equipment_label')) {
-                            $logUpdate['replacement_log_replacement_equipment_label'] = (string) ($newEq->equipment_name ?? $name);
-                        }
-                        if (Schema::hasColumn('equipment_replacement_logs_table', 'replacement_log_replacement_asset_tag')) {
-                            $logUpdate['replacement_log_replacement_asset_tag'] = $newEq->equipment_asset_tag ?? null;
-                        }
-                        if (Schema::hasColumn('equipment_replacement_logs_table', 'replacement_log_updated_at')) {
-                            $logUpdate['replacement_log_updated_at'] = now();
+                        if (Schema::hasColumn('equipment_replacement_logs_table', 'replacement_log_replacement_label')) {
+                            $logUpdate['replacement_log_replacement_label'] = (string) ($newEq->equipment_name ?? 'Replacement unit');
                         }
                         DB::table('equipment_replacement_logs_table')
-                            ->where('replacement_log_original_equipment_id', $replacesId)
+                            ->where('replacement_log_replaced_equipment_id', $replacesId)
                             ->whereNull('replacement_log_replacement_equipment_id')
                             ->update($logUpdate);
                     }

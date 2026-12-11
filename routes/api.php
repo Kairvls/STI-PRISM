@@ -3,6 +3,7 @@
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
+use App\Http\Controllers\Api\MobileAdminBorrowController;
 use App\Http\Controllers\Api\MobileBorrowController;
 use App\Http\Controllers\Api\MobileReportController;
 use App\Http\Controllers\Api\MobileMaintenanceController;
@@ -100,6 +101,16 @@ Route::post(
     '/reporter/borrow/urgent-request',
     [MobileBorrowController::class, 'storeUrgentRequest']
 )->middleware('throttle:10,1');
+
+Route::put(
+    '/reporter/borrow/{slipNo}',
+    [MobileBorrowController::class, 'update']
+)->middleware('throttle:15,1');
+
+Route::post(
+    '/reporter/borrow/{slipNo}/cancel',
+    [MobileBorrowController::class, 'cancel']
+)->middleware('throttle:15,1');
 
 Route::get(
 
@@ -250,5 +261,13 @@ Route::prefix('maintenance')->group(function () {
 
     });
 
+});
+
+Route::prefix('admin/borrowing')->middleware(['auth:sanctum'])->group(function () {
+    Route::get('/queue', [MobileAdminBorrowController::class, 'queue']);
+    Route::post('/{slipNo}/release/scan', [MobileAdminBorrowController::class, 'verifyReleaseQr']);
+    Route::post('/{slipNo}/release/complete', [MobileAdminBorrowController::class, 'completeRelease']);
+    Route::post('/{slipNo}/return/scan', [MobileAdminBorrowController::class, 'verifyReturnQr']);
+    Route::post('/{slipNo}/return/complete', [MobileAdminBorrowController::class, 'completeBulkReturn']);
 });
 

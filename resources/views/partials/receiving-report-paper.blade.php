@@ -339,7 +339,7 @@
                 @endif
             </div>
             @if($editable)
-                <p class="!mt-1 text-[10px] text-slate-400">Enter Refer Invoice No., D.R. No., or both.</p>
+                <p class="!mt-1 text-[10px] text-slate-400">Enter Refer Invoice No., D.R. No., or both. <span class="text-rose-600">*</span></p>
                 <p data-rr-err="doc_ref" class="!mt-0.5 hidden text-[11px] font-medium text-rose-600"></p>
             @endif
             <div class="flex items-end gap-2">

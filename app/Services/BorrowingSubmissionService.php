@@ -24,8 +24,8 @@ class BorrowingSubmissionService
     /** Statuses that actually hold stock (approved & out). Pending requests do not block stock until approved. */
     public const RESERVED_STATUSES = ['Ready for Pickup', 'Borrowed', 'Overdue'];
 
-    /** Minimum hours between claim and return for online (landing / mobile) requests. */
-    public const MIN_ONLINE_BORROW_HOURS = 5;
+    /** Minimum minutes between claim and return for online (landing / mobile) requests. */
+    public const MIN_ONLINE_BORROW_MINUTES = 30;
 
     /**
      * Upcoming active/approved/pending borrow windows for schedule preview (shared by Web & Mobile).
@@ -457,6 +457,15 @@ class BorrowingSubmissionService
             }
 
             $units = $this->lockedIndividualPool($seed, $claimed);
+            $seedId = (int) $seed->equipment_id;
+            usort($units, function (array $a, array $b) use ($seedId): int {
+                $aIsSeed = ((int) $a['id'] === $seedId) ? 0 : 1;
+                $bIsSeed = ((int) $b['id'] === $seedId) ? 0 : 1;
+
+                return $aIsSeed !== $bIsSeed
+                    ? ($aIsSeed <=> $bIsSeed)
+                    : ((int) $a['id'] <=> (int) $b['id']);
+            });
             $total = array_sum(array_column($units, 'available'));
 
             if ($requested > $total) {
@@ -790,15 +799,15 @@ class BorrowingSubmissionService
                         return;
                     }
 
-                    // Online requests: at least 5 hours between claim and return.
+                    // Online requests: at least 30 minutes between claim and return.
                     $rawBorrow = trim((string) ($input['borrowing_date'] ?? ''));
                     if (
                         $source === 'online'
                         && preg_match('/[T\s]\d{1,2}:\d{2}/', $rawBorrow)
                         && preg_match('/[T\s]\d{1,2}:\d{2}/', $rawReturn)
-                        && $returnAt->lt($borrowAt->copy()->addHours(self::MIN_ONLINE_BORROW_HOURS))
+                        && $returnAt->lt($borrowAt->copy()->addMinutes(self::MIN_ONLINE_BORROW_MINUTES))
                     ) {
-                        $fail('Return must be at least '.self::MIN_ONLINE_BORROW_HOURS.' hours after the claim time.');
+                        $fail('Return must be at least '.self::MIN_ONLINE_BORROW_MINUTES.' minutes after the claim time.');
 
                         return;
                     }
@@ -997,8 +1006,11 @@ class BorrowingSubmissionService
                         })
                         ->exists();
                     if ($duplicate) {
+                        $tag = trim((string) ($equipment->equipment_asset_tag ?? ''));
+                        $label = ($equipment->equipment_name ?? 'Equipment').($tag !== '' ? " ({$tag})" : '');
+
                         throw new RuntimeException(
-                            ($equipment->equipment_name ?? 'Equipment')
+                            $label
                             .' already has a pending request from you. Wait for it to be reviewed, or check your borrow status.'
                         );
                     }
@@ -1888,12 +1900,17 @@ class BorrowingSubmissionService
 
         $select = [
             'borrowing_records_table.borrowing_transaction_no',
+            'borrowing_records_table.borrowing_equipment_id',
             'borrowing_records_table.borrowing_status',
             'borrowing_records_table.borrowing_date',
             'borrowing_records_table.borrowing_expected_return_date',
             'borrowing_records_table.borrowing_quantity',
+            'borrowing_records_table.borrowing_purpose',
             'equipment_table.equipment_name',
         ];
+        if (Schema::hasColumn('borrowing_records_table', 'borrowing_event_location')) {
+            $select[] = 'borrowing_records_table.borrowing_event_location';
+        }
         if (Schema::hasColumn('equipment_table', 'equipment_asset_tag')) {
             $select[] = 'equipment_table.equipment_asset_tag';
         }
@@ -1922,6 +1939,7 @@ class BorrowingSubmissionService
             'Pending' => 3,
             'Returned' => 2,
             'Denied' => 1,
+            'Cancelled' => 1,
         ];
         $grouped = [];
         foreach ($lines as $row) {
@@ -1931,12 +1949,36 @@ class BorrowingSubmissionService
             }
             $rowStatus = (string) ($row->borrowing_status ?? 'Pending');
             if (! isset($grouped[$slip])) {
+                $fromIso = null;
+                if (! empty($row->borrowing_date)) {
+                    try {
+                        $fromIso = Carbon::parse($row->borrowing_date)->format('Y-m-d\TH:i:s');
+                    } catch (\Throwable) {
+                        $fromIso = null;
+                    }
+                }
+                $returnIso = null;
+                if (! empty($row->borrowing_expected_return_date)) {
+                    try {
+                        $returnIso = Carbon::parse($row->borrowing_expected_return_date)->format('Y-m-d\TH:i:s');
+                    } catch (\Throwable) {
+                        $returnIso = null;
+                    }
+                }
+                $isPending = $rowStatus === 'Pending';
+
                 $grouped[$slip] = [
                     'slip_no' => $slip,
                     'status' => $rowStatus,
                     'status_label' => self::teacherStatusLabel($rowStatus),
+                    'can_edit' => $isPending,
+                    'can_cancel' => $isPending,
                     'borrow_from' => self::formatPublicDateTime($row->borrowing_date ?? null),
+                    'borrow_from_iso' => $fromIso,
                     'expected_return' => self::formatPublicDateTime($row->borrowing_expected_return_date ?? null),
+                    'expected_return_iso' => $returnIso,
+                    'location' => trim((string) ($row->borrowing_event_location ?? '')),
+                    'purpose' => trim((string) ($row->borrowing_purpose ?? '')),
                     'decided_at' => self::formatPublicDateTime($row->borrowing_decided_at ?? null),
                     'denial_reason' => $rowStatus === 'Denied'
                         ? (trim((string) ($row->borrowing_rejection_reason ?? '')) ?: null)
@@ -1944,9 +1986,15 @@ class BorrowingSubmissionService
                     'item_count' => 0,
                     'items' => [],
                 ];
-            } elseif (($statusPriority[$rowStatus] ?? 0) > ($statusPriority[$grouped[$slip]['status']] ?? 0)) {
-                $grouped[$slip]['status'] = $rowStatus;
-                $grouped[$slip]['status_label'] = self::teacherStatusLabel($rowStatus);
+            } else {
+                if (($statusPriority[$rowStatus] ?? 0) > ($statusPriority[$grouped[$slip]['status']] ?? 0)) {
+                    $grouped[$slip]['status'] = $rowStatus;
+                    $grouped[$slip]['status_label'] = self::teacherStatusLabel($rowStatus);
+                }
+                if ($rowStatus !== 'Pending') {
+                    $grouped[$slip]['can_edit'] = false;
+                    $grouped[$slip]['can_cancel'] = false;
+                }
             }
 
             $assetTag = trim((string) ($row->equipment_asset_tag ?? ''));
@@ -1954,6 +2002,7 @@ class BorrowingSubmissionService
             $room = trim((string) ($row->room_name ?? ''));
 
             $grouped[$slip]['items'][] = [
+                'equipment_id' => (int) ($row->borrowing_equipment_id ?? 0),
                 'name' => (string) ($row->equipment_name ?: 'Equipment'),
                 'qty' => (int) ($row->borrowing_quantity ?? 1),
                 'asset_tag' => $assetTag !== '' ? $assetTag : null,
@@ -1966,6 +2015,392 @@ class BorrowingSubmissionService
         return array_values($grouped);
     }
 
+    /**
+     * Allow a PIN-verified borrower to edit a slip while every line is still Pending.
+     *
+     * @param  array<string, mixed>  $input
+     * @return array{slip_no:string,line_count:int,status:string,borrow_from:?string,expected_return:?string}
+     */
+    public function updatePendingOnlineSlip(
+        string $slipNo,
+        object $reporter,
+        array $input,
+        ?string $ip = null
+    ): array {
+        $slipNo = trim($slipNo);
+        if ($slipNo === '' || ! Schema::hasTable('borrowing_records_table')) {
+            throw new RuntimeException('Borrow slip not found.', 404);
+        }
+
+        $borrower = $this->borrowerFromReporter($reporter);
+        $borrowerName = trim((string) ($borrower['name'] ?? ''));
+        $borrowerDept = $borrower['department'] ?? null;
+        $borrowerCustodianId = (int) ($borrower['custodian_id'] ?? 0);
+
+        foreach (['borrowing_date', 'borrowing_expected_return_date'] as $scheduleKey) {
+            if (! empty($input[$scheduleKey]) && is_string($input[$scheduleKey])) {
+                $input[$scheduleKey] = self::normalizeScheduleDate($input[$scheduleKey]);
+            }
+        }
+
+        $validated = validator($input, [
+            'borrowing_date' => [
+                'required',
+                'date',
+                function (string $attribute, mixed $value, \Closure $fail) {
+                    try {
+                        $borrowDay = Carbon::parse((string) $value)->startOfDay();
+                    } catch (\Throwable) {
+                        $fail('Enter a valid borrow date.');
+
+                        return;
+                    }
+                    if ($borrowDay->lt(now()->startOfDay())) {
+                        $fail('Borrow date cannot be in the past.');
+
+                        return;
+                    }
+                    $raw = trim((string) $value);
+                    if (preg_match('/[T\s]\d{1,2}:\d{2}/', $raw)) {
+                        $at = Carbon::parse($raw);
+                        $hm = $at->format('H:i');
+                        if ($hm < '09:00' || $hm > '17:00') {
+                            $fail('Claim / borrow time must be between 9:00 AM and 5:00 PM.');
+                        }
+                    }
+                },
+            ],
+            'borrowing_expected_return_date' => [
+                'required',
+                'date',
+                'after_or_equal:borrowing_date',
+                function (string $attribute, mixed $value, \Closure $fail) use ($input) {
+                    try {
+                        $borrowAt = Carbon::parse((string) ($input['borrowing_date'] ?? ''));
+                        $returnAt = Carbon::parse((string) $value);
+                    } catch (\Throwable) {
+                        $fail('Enter a valid expected return date and time.');
+
+                        return;
+                    }
+                    $rawReturn = trim((string) $value);
+                    if (preg_match('/[T\s]\d{1,2}:\d{2}/', $rawReturn)) {
+                        $hm = $returnAt->format('H:i');
+                        if ($hm < '09:00' || $hm > '17:00') {
+                            $fail('Expected return time must be between 9:00 AM and 5:00 PM.');
+
+                            return;
+                        }
+                    }
+                    if ($returnAt->lt($borrowAt)) {
+                        $fail('Expected return must be on or after the claim / borrow date and time.');
+
+                        return;
+                    }
+                    $rawBorrow = trim((string) ($input['borrowing_date'] ?? ''));
+                    if (
+                        preg_match('/[T\s]\d{1,2}:\d{2}/', $rawBorrow)
+                        && preg_match('/[T\s]\d{1,2}:\d{2}/', $rawReturn)
+                        && $returnAt->lt($borrowAt->copy()->addMinutes(self::MIN_ONLINE_BORROW_MINUTES))
+                    ) {
+                        $fail('Return must be at least '.self::MIN_ONLINE_BORROW_MINUTES.' minutes after the claim time.');
+
+                        return;
+                    }
+                    if ($returnAt->gt($borrowAt->copy()->addDays(30))) {
+                        $fail('Expected return cannot be more than 30 days after the borrow date.');
+                    }
+                },
+            ],
+            'borrowing_purpose' => 'required|string|max:2000',
+            'borrowing_event_location' => 'required|string|max:150',
+            'items' => 'required|array|min:1|max:100',
+            'items.*.equipment_id' => 'required|integer',
+            'items.*.quantity' => 'required|integer|min:1|max:5000',
+        ], [
+            'borrowing_date.required' => 'Enter the borrow date.',
+            'borrowing_expected_return_date.required' => 'Enter the expected return date.',
+            'borrowing_purpose.required' => 'Enter the purpose of this borrow.',
+            'borrowing_event_location.required' => 'Enter where the equipment will be used.',
+        ])->validate();
+
+        $rawBorrowDate = trim((string) $validated['borrowing_date']);
+        $rawReturnDate = trim((string) $validated['borrowing_expected_return_date']);
+        $hasBorrowTime = (bool) preg_match('/[T\s]\d{1,2}:\d{2}/', $rawBorrowDate);
+        $hasReturnTime = (bool) preg_match('/[T\s]\d{1,2}:\d{2}/', $rawReturnDate);
+
+        $borrowAtSql = $hasBorrowTime
+            ? Carbon::parse($rawBorrowDate)->format('Y-m-d H:i:s')
+            : Carbon::parse($rawBorrowDate)->setTime(9, 0, 0)->format('Y-m-d H:i:s');
+        $returnAtSql = $hasReturnTime
+            ? Carbon::parse($rawReturnDate)->format('Y-m-d H:i:s')
+            : Carbon::parse($rawReturnDate)->setTime(17, 0, 0)->format('Y-m-d H:i:s');
+
+        $merged = [];
+        foreach (array_values($validated['items']) as $line) {
+            $id = (int) $line['equipment_id'];
+            if (! isset($merged[$id])) {
+                $merged[$id] = [
+                    'equipment_id' => $id,
+                    'quantity' => 0,
+                    'condition' => null,
+                ];
+            }
+            $merged[$id]['quantity'] += (int) $line['quantity'];
+        }
+        $lines = array_values($merged);
+
+        $insertedCount = 0;
+
+        DB::transaction(function () use (
+            $slipNo,
+            $borrowerName,
+            $borrowerDept,
+            $borrowerCustodianId,
+            $validated,
+            $borrowAtSql,
+            $returnAtSql,
+            $lines,
+            $ip,
+            &$insertedCount
+        ) {
+            $existing = DB::table('borrowing_records_table')
+                ->where('borrowing_transaction_no', $slipNo)
+                ->when(
+                    Schema::hasColumn('borrowing_records_table', 'borrowing_source'),
+                    fn ($q) => $q->where('borrowing_source', 'online')
+                )
+                ->where(function ($q) use ($borrowerName, $borrowerCustodianId) {
+                    if ($borrowerCustodianId > 0 && Schema::hasColumn('borrowing_records_table', 'borrowing_borrower_custodian_id')) {
+                        $q->where('borrowing_borrower_custodian_id', $borrowerCustodianId);
+                    }
+                    if ($borrowerName !== '') {
+                        $method = ($borrowerCustodianId > 0 && Schema::hasColumn('borrowing_records_table', 'borrowing_borrower_custodian_id'))
+                            ? 'orWhereRaw'
+                            : 'whereRaw';
+                        $q->{$method}('LOWER(TRIM(borrowing_borrower_name)) = ?', [mb_strtolower($borrowerName)]);
+                    }
+                })
+                ->lockForUpdate()
+                ->get();
+
+            if ($existing->isEmpty()) {
+                throw new RuntimeException('Borrow slip not found.', 404);
+            }
+
+            if ($existing->contains(fn ($row) => (string) ($row->borrowing_status ?? '') !== 'Pending')) {
+                throw new RuntimeException('This request can no longer be edited because it was already reviewed.', 409);
+            }
+
+            $firstExisting = $existing->first();
+            $wasWatched = Schema::hasColumn('borrowing_records_table', 'borrowing_is_watched')
+                ? (bool) ($firstExisting->borrowing_is_watched ?? false)
+                : false;
+            $overrideRequestId = Schema::hasColumn('borrowing_records_table', 'borrowing_override_request_id')
+                ? ($firstExisting->borrowing_override_request_id ?? null)
+                : null;
+            $eventName = Schema::hasColumn('borrowing_records_table', 'borrowing_event_name')
+                ? ($firstExisting->borrowing_event_name ?? null)
+                : null;
+            $eventType = Schema::hasColumn('borrowing_records_table', 'borrowing_event_type')
+                ? ($firstExisting->borrowing_event_type ?? null)
+                : null;
+
+            // Remove old pending lines for this slip before inserting the updated lines.
+            DB::table('borrowing_records_table')
+                ->whereIn('borrowing_record_id', $existing->pluck('borrowing_record_id')->all())
+                ->delete();
+
+            $expandedLines = $this->spreadIndividualQuantity($lines);
+            $firstNewId = 0;
+
+            foreach ($expandedLines as $line) {
+                $equipment = DB::table('equipment_table')
+                    ->where('equipment_id', $line['equipment_id'])
+                    ->lockForUpdate()
+                    ->first();
+
+                if (! $equipment) {
+                    throw new RuntimeException('One or more selected equipment items are not available.', 422);
+                }
+
+                $this->assertBorrowableCondition($equipment);
+
+                if (($equipment->equipment_inventory_status ?? '') !== EquipmentInventoryStatuses::ACTIVE) {
+                    throw new RuntimeException(($equipment->equipment_name ?? 'Equipment').' is not available to borrow.', 422);
+                }
+
+                $stock = max(1, (int) ($equipment->equipment_quantity ?? 1));
+                $onLoan = (int) DB::table('borrowing_records_table')
+                    ->where('borrowing_equipment_id', $equipment->equipment_id)
+                    ->whereIn('borrowing_status', self::RESERVED_STATUSES)
+                    ->sum('borrowing_quantity');
+                $available = max(0, $stock - $onLoan);
+
+                if ((int) $line['quantity'] > $available) {
+                    throw new RuntimeException(
+                        ($equipment->equipment_name ?? 'Equipment').' only has '.$available.' available to borrow.',
+                        422
+                    );
+                }
+
+                $insert = [
+                    'borrowing_equipment_id' => $equipment->equipment_id,
+                    'borrowing_from_room_id' => $equipment->equipment_room_id,
+                    'borrowing_borrower_name' => $borrowerName ?: (string) ($firstExisting->borrowing_borrower_name ?? ''),
+                    'borrowing_borrower_department' => $borrowerDept ?? ($firstExisting->borrowing_borrower_department ?? null),
+                    'borrowing_quantity' => (int) $line['quantity'],
+                    'borrowing_equipment_condition' => $line['condition'] ?? null,
+                    'borrowing_date' => $borrowAtSql,
+                    'borrowing_expected_return_date' => $returnAtSql,
+                    'borrowing_purpose' => trim((string) $validated['borrowing_purpose']),
+                    'borrowing_destination_location' => null,
+                    'borrowing_authorized_by' => null,
+                    'borrowing_remarks' => null,
+                    'borrowing_status' => 'Pending',
+                    'borrowing_created_at' => $firstExisting->borrowing_created_at ?? now(),
+                ];
+                if (Schema::hasColumn('borrowing_records_table', 'borrowing_source')) {
+                    $insert['borrowing_source'] = 'online';
+                }
+                if (Schema::hasColumn('borrowing_records_table', 'borrowing_transaction_no')) {
+                    $insert['borrowing_transaction_no'] = $slipNo;
+                }
+                if ($borrowerCustodianId > 0 && Schema::hasColumn('borrowing_records_table', 'borrowing_borrower_custodian_id')) {
+                    $insert['borrowing_borrower_custodian_id'] = $borrowerCustodianId;
+                }
+                if (Schema::hasColumn('borrowing_records_table', 'borrowing_event_location')) {
+                    $insert['borrowing_event_location'] = trim((string) $validated['borrowing_event_location']);
+                }
+                if (Schema::hasColumn('borrowing_records_table', 'borrowing_event_name')) {
+                    $insert['borrowing_event_name'] = $eventName;
+                }
+                if (Schema::hasColumn('borrowing_records_table', 'borrowing_event_type')) {
+                    $insert['borrowing_event_type'] = $eventType;
+                }
+                if (Schema::hasColumn('borrowing_records_table', 'borrowing_is_watched') && $wasWatched) {
+                    $insert['borrowing_is_watched'] = true;
+                    $insert['borrowing_override_request_id'] = $overrideRequestId;
+                }
+
+                $newId = (int) DB::table('borrowing_records_table')->insertGetId($insert);
+                if ($firstNewId === 0) {
+                    $firstNewId = $newId;
+                }
+                $insertedCount++;
+            }
+
+            if ($firstNewId > 0 && Schema::hasTable('audit_logs_table')) {
+                DB::table('audit_logs_table')->insert([
+                    'audit_log_user_id' => null,
+                    'audit_log_action' => 'Updated pending borrow slip',
+                    'audit_log_module' => 'Borrowing',
+                    'audit_log_table_name' => 'borrowing_records_table',
+                    'audit_log_reference_id' => $firstNewId,
+                    'audit_log_description' => 'Borrower updated pending online borrow slip '.$slipNo.' ('.$insertedCount.' item line(s)).',
+                    'audit_log_ip_address' => $ip,
+                    'audit_log_created_at' => now(),
+                ]);
+            }
+        });
+
+        return [
+            'slip_no' => $slipNo,
+            'line_count' => $insertedCount,
+            'status' => 'Pending',
+            'borrow_from' => self::formatPublicDateTime($borrowAtSql),
+            'expected_return' => self::formatPublicDateTime($returnAtSql),
+        ];
+    }
+
+    /**
+     * Allow a PIN-verified borrower to cancel a slip while every line is still Pending.
+     *
+     * @return array{slip_no:string,cancelled_count:int,status:string}
+     */
+    public function cancelPendingOnlineSlip(
+        string $slipNo,
+        object $reporter,
+        ?string $ip = null
+    ): array {
+        $slipNo = trim($slipNo);
+        if ($slipNo === '' || ! Schema::hasTable('borrowing_records_table')) {
+            throw new RuntimeException('Borrow slip not found.', 404);
+        }
+
+        $borrower = $this->borrowerFromReporter($reporter);
+        $borrowerName = trim((string) ($borrower['name'] ?? ''));
+        $borrowerCustodianId = (int) ($borrower['custodian_id'] ?? 0);
+        $cancelledCount = 0;
+
+        DB::transaction(function () use (
+            $slipNo,
+            $borrowerName,
+            $borrowerCustodianId,
+            $ip,
+            &$cancelledCount
+        ) {
+            $existing = DB::table('borrowing_records_table')
+                ->where('borrowing_transaction_no', $slipNo)
+                ->when(
+                    Schema::hasColumn('borrowing_records_table', 'borrowing_source'),
+                    fn ($q) => $q->where('borrowing_source', 'online')
+                )
+                ->where(function ($q) use ($borrowerName, $borrowerCustodianId) {
+                    if ($borrowerCustodianId > 0 && Schema::hasColumn('borrowing_records_table', 'borrowing_borrower_custodian_id')) {
+                        $q->where('borrowing_borrower_custodian_id', $borrowerCustodianId);
+                    }
+                    if ($borrowerName !== '') {
+                        $method = ($borrowerCustodianId > 0 && Schema::hasColumn('borrowing_records_table', 'borrowing_borrower_custodian_id'))
+                            ? 'orWhereRaw'
+                            : 'whereRaw';
+                        $q->{$method}('LOWER(TRIM(borrowing_borrower_name)) = ?', [mb_strtolower($borrowerName)]);
+                    }
+                })
+                ->lockForUpdate()
+                ->get();
+
+            if ($existing->isEmpty()) {
+                throw new RuntimeException('Borrow slip not found.', 404);
+            }
+
+            if ($existing->contains(fn ($row) => (string) ($row->borrowing_status ?? '') !== 'Pending')) {
+                throw new RuntimeException('This request can no longer be cancelled because it was already reviewed.', 409);
+            }
+
+            $patch = ['borrowing_status' => 'Cancelled'];
+            if (Schema::hasColumn('borrowing_records_table', 'borrowing_rejection_reason')) {
+                $patch['borrowing_rejection_reason'] = 'Cancelled by borrower';
+            }
+            if (Schema::hasColumn('borrowing_records_table', 'borrowing_decided_at')) {
+                $patch['borrowing_decided_at'] = now();
+            }
+
+            $cancelledCount = DB::table('borrowing_records_table')
+                ->whereIn('borrowing_record_id', $existing->pluck('borrowing_record_id')->all())
+                ->update($patch);
+
+            if (Schema::hasTable('audit_logs_table')) {
+                DB::table('audit_logs_table')->insert([
+                    'audit_log_user_id' => null,
+                    'audit_log_action' => 'Cancelled pending borrow slip',
+                    'audit_log_module' => 'Borrowing',
+                    'audit_log_table_name' => 'borrowing_records_table',
+                    'audit_log_reference_id' => (int) $existing->first()->borrowing_record_id,
+                    'audit_log_description' => 'Borrower cancelled pending online borrow slip '.$slipNo.'.',
+                    'audit_log_ip_address' => $ip,
+                    'audit_log_created_at' => now(),
+                ]);
+            }
+        });
+
+        return [
+            'slip_no' => $slipNo,
+            'cancelled_count' => $cancelledCount,
+            'status' => 'Cancelled',
+        ];
+    }
+
     public static function teacherStatusLabel(string $status): string
     {
         return match ($status) {
@@ -1974,6 +2409,7 @@ class BorrowingSubmissionService
             'Borrowed' => 'Borrowed (out)',
             'Overdue' => 'Overdue — return ASAP',
             'Denied' => 'Denied',
+            'Cancelled' => 'Cancelled',
             'Returned' => 'Returned',
             default => $status !== '' ? $status : 'Unknown',
         };
@@ -1986,7 +2422,11 @@ class BorrowingSubmissionService
         }
 
         try {
-            return Carbon::parse($value)->format('M j, Y');
+            $dt = Carbon::parse($value);
+            $raw = trim((string) $value);
+            $hasTime = (bool) preg_match('/[T\s]\d{1,2}:\d{2}/', $raw);
+
+            return $hasTime ? $dt->format('M j, Y g:i A') : $dt->format('M j, Y');
         } catch (\Throwable $e) {
             return (string) $value;
         }

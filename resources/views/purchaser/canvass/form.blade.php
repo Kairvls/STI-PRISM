@@ -2159,7 +2159,7 @@
                         @click="confirmFinalSubmit()"
                         class="inline-flex items-center gap-2 rounded-lg bg-[#0025cc] px-4 py-2 text-xs font-semibold text-white transition hover:bg-blue-800 disabled:opacity-60"
                     >
-                        <span x-text="isSubmitting ? 'Submitting...' : 'Confirm & Send'"></span>
+                        <span x-text="isSubmitting ? 'Submitting...' : 'Confirm & Submit'"></span>
                     </button>
                 </div>
             </div>

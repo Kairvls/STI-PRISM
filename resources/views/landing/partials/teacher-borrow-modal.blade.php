@@ -181,7 +181,7 @@
                 <div class="space-y-3 rounded-2xl bg-slate-50/80 p-4 ring-1 ring-slate-200/80">
                     <div>
                         <p class="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Schedule</p>
-                        <p class="mt-1 text-sm text-slate-600">Equipment claiming and returns are available from <span class="font-semibold text-slate-800">9:00 AM to 5:00 PM</span>.</p>
+                        <p class="mt-1 text-sm text-slate-600">Equipment claiming and returns are available from <span class="font-semibold text-slate-800">9:00 AM to 5:00 PM</span> (30-min slots). Return at least 30 minutes after claim.</p>
                     </div>
                     <div class="grid gap-4 sm:grid-cols-2">
                         <div>
@@ -677,7 +677,7 @@
                 unretWrap.classList.remove('hidden');
                 unretList.innerHTML = openItems.slice(0, 6).map((it) => {
                     const name = String(it.name || it.equipment || 'Equipment').replace(/[<>&"]/g, '');
-                    const due = String(it.expected_return_label || it.expected_return || '').replace(/[<>&"]/g, '');
+                    const due = String(it.expected_return_label || it.expected_return || it.days_label || '').replace(/[<>&"]/g, '');
                     const late = it.overdue ? '<span class="ml-1.5 rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700">Overdue</span>' : '';
                     return '<div class="flex items-center justify-between gap-2 rounded-lg bg-white px-3 py-1.5 ring-1 ring-slate-200/70"><span class="font-medium text-slate-800">' + name + late + '</span><span class="text-[11px] text-slate-400">' + due + '</span></div>';
                 }).join('');
@@ -1641,17 +1641,32 @@
     }
 
     function syncReturnMin() {
-        const borrowDate = dateInput.value || '';
-        if (!borrowDate) {
+        const borrowIso = combinedBorrowFrom();
+        if (!borrowIso) {
             returnInput.removeAttribute('min');
             return;
         }
-        returnInput.min = borrowDate;
-        if (returnInput.value && returnInput.value < borrowDate) {
-            returnInput.value = borrowDate;
+        const borrowAt = new Date(borrowIso);
+        if (Number.isNaN(borrowAt.getTime())) {
+            returnInput.min = dateInput.value;
+            return;
         }
-        if (returnInput.value === borrowDate && timeInput?.value && returnTimeInput?.value && returnTimeInput.value < timeInput.value) {
-            returnTimeInput.value = timeInput.value;
+        const minReturn = new Date(borrowAt.getTime() + (30 * 60 * 1000));
+        const minMins = (minReturn.getHours() * 60) + minReturn.getMinutes();
+        if (minMins > 17 * 60) {
+            minReturn.setDate(minReturn.getDate() + 1);
+            minReturn.setHours(9, 0, 0, 0);
+        } else if (minMins < 9 * 60) {
+            minReturn.setHours(9, 0, 0, 0);
+        }
+        const minDateStr = toLocalDateValue(minReturn);
+        returnInput.min = minDateStr;
+
+        const returnIso = combinedReturnBy();
+        const returnAt = returnIso ? new Date(returnIso) : null;
+        if (!returnAt || Number.isNaN(returnAt.getTime()) || returnAt < minReturn) {
+            returnInput.value = minDateStr;
+            if (returnTimeInput) returnTimeInput.value = toLocalTimeValue(minReturn);
         }
     }
 
@@ -2070,6 +2085,11 @@
         if (returnAt < borrowAt) {
             showText(formError, 'Expected return must be on or after the borrow date and time.', true);
             returnInput.focus();
+            return;
+        }
+        if (returnAt.getTime() < borrowAt.getTime() + (30 * 60 * 1000)) {
+            showText(formError, 'Return must be at least 30 minutes after the claim time.', true);
+            (returnTimeInput || returnInput).focus();
             return;
         }
         const maxReturn = new Date(borrowAt.getTime() + (30 * 24 * 60 * 60 * 1000));

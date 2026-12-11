@@ -548,7 +548,11 @@ class BorrowingDecisionMail
         }
 
         try {
-            return Carbon::parse($value)->format('M j, Y');
+            $dt = Carbon::parse($value);
+            $raw = trim((string) $value);
+            $hasTime = (bool) preg_match('/[T\s]\d{1,2}:\d{2}/', $raw);
+
+            return $hasTime ? $dt->format('M j, Y g:i A') : $dt->format('M j, Y');
         } catch (Throwable $e) {
             return (string) $value;
         }

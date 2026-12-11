@@ -30,7 +30,7 @@ class TransferLocks
 
         return DB::table('borrowing_records_table')
             ->whereIn('borrowing_equipment_id', $ids)
-            ->whereIn('borrowing_status', ['Borrowed', 'Overdue'])
+            ->whereIn('borrowing_status', ['Ready for Pickup', 'Borrowed', 'Overdue'])
             ->orderBy('borrowing_expected_return_date')
             ->get([
                 'borrowing_equipment_id',

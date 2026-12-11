@@ -930,6 +930,33 @@
                         </tr>
                     </thead>
 
+                    @php
+                        $invVisibleIds = collect();
+                        foreach (($equipment instanceof \Illuminate\Pagination\AbstractPaginator ? $equipment->items() : $equipment) as $visItem) {
+                            if (!empty($visItem->equipment_id)) {
+                                $invVisibleIds->push((int) $visItem->equipment_id);
+                            }
+                            if (!empty($visItem->grouped_members) && is_iterable($visItem->grouped_members)) {
+                                foreach ($visItem->grouped_members as $visChild) {
+                                    if (!empty($visChild->equipment_id)) {
+                                        $invVisibleIds->push((int) $visChild->equipment_id);
+                                    }
+                                }
+                            }
+                        }
+                        $invVisibleIds = $invVisibleIds->filter(fn ($id) => $id > 0)->unique()->values()->all();
+                        $invHoldersByEq = \App\Support\PropertyAssignments::activeByEquipment($invVisibleIds);
+                        $invBorrowersByEq = ($invVisibleIds !== [] && \Illuminate\Support\Facades\Schema::hasTable('borrowing_records_table'))
+                            ? \Illuminate\Support\Facades\DB::table('borrowing_records_table')
+                                ->whereIn('borrowing_equipment_id', $invVisibleIds)
+                                ->where('borrowing_status', 'Borrowed')
+                                ->orderByDesc('borrowing_record_id')
+                                ->get(['borrowing_equipment_id', 'borrowing_borrower_name'])
+                                ->unique('borrowing_equipment_id')
+                                ->mapWithKeys(fn ($r) => [(int) $r->borrowing_equipment_id => trim((string) ($r->borrowing_borrower_name ?? ''))])
+                                ->all()
+                            : [];
+                    @endphp
                     <tbody class="divide-y divide-slate-100">
                         @forelse ($equipment as $item)
                             @php
@@ -1149,6 +1176,23 @@
                                 </td>
 
                                 <td class="px-3 py-3 align-middle">
+                                    @php
+                                        $itemEqId = (int) ($item->equipment_id ?? 0);
+                                        $itemBorrower = $invBorrowersByEq[$itemEqId] ?? '';
+                                        $itemHolder = $invHoldersByEq[$itemEqId] ?? null;
+                                        $groupAssignedCnt = 0;
+                                        $groupBorrowedCnt = 0;
+                                        if ($isGroupedParent && !empty($groupedMembers)) {
+                                            foreach ($groupedMembers as $gc) {
+                                                $gcId = (int) ($gc->equipment_id ?? 0);
+                                                if (!empty($invBorrowersByEq[$gcId])) {
+                                                    $groupBorrowedCnt++;
+                                                } elseif (!empty($invHoldersByEq[$gcId]['name'])) {
+                                                    $groupAssignedCnt++;
+                                                }
+                                            }
+                                        }
+                                    @endphp
                                     @if ($isGroupedParent && is_array($item->grouped_rooms ?? null) && count($item->grouped_rooms) > 1)
                                         <p class="text-sm font-medium leading-tight text-slate-700">{{ count($item->grouped_rooms) }} locations</p>
                                         <p class="mt-0.5 truncate text-xs leading-tight text-slate-400" title="{{ implode(', ', $item->grouped_rooms) }}">
@@ -1159,6 +1203,34 @@
                                         @if ($placementZone !== '' && strcasecmp($placementZone, 'Holding') !== 0)
                                             <p class="mt-0.5 text-xs leading-tight text-slate-400">{{ $placementZone }}</p>
                                         @endif
+                                    @endif
+                                    @if ($isGroupedParent)
+                                        @if ($groupBorrowedCnt > 0 || $groupAssignedCnt > 0)
+                                            <div class="mt-1 flex flex-wrap items-center gap-1">
+                                                @if ($groupBorrowedCnt > 0)
+                                                    <span class="inline-flex items-center gap-1 rounded-full bg-sky-50 px-2 py-0.5 text-[10px] font-semibold text-sky-700 ring-1 ring-sky-200/70">
+                                                        <i data-lucide="user" class="h-3 w-3 shrink-0"></i>
+                                                        <span>{{ $groupBorrowedCnt }} borrowed</span>
+                                                    </span>
+                                                @endif
+                                                @if ($groupAssignedCnt > 0)
+                                                    <span class="inline-flex items-center gap-1 rounded-full bg-teal-50 px-2 py-0.5 text-[10px] font-semibold text-teal-700 ring-1 ring-teal-200/70">
+                                                        <i data-lucide="user-check" class="h-3 w-3 shrink-0"></i>
+                                                        <span>{{ $groupAssignedCnt }} assigned</span>
+                                                    </span>
+                                                @endif
+                                            </div>
+                                        @endif
+                                    @elseif ($itemBorrower !== '')
+                                        <span class="mt-1 inline-flex max-w-[180px] items-center gap-1 truncate rounded-full bg-sky-50 px-2 py-0.5 text-[10px] font-semibold text-sky-700 ring-1 ring-sky-200/70" title="Borrowed by {{ $itemBorrower }}">
+                                            <i data-lucide="user" class="h-3 w-3 shrink-0"></i>
+                                            <span class="truncate">Borrowed: {{ $itemBorrower }}</span>
+                                        </span>
+                                    @elseif (!empty($itemHolder['name']))
+                                        <span class="mt-1 inline-flex max-w-[180px] items-center gap-1 truncate rounded-full bg-teal-50 px-2 py-0.5 text-[10px] font-semibold text-teal-700 ring-1 ring-teal-200/70" title="Assigned to {{ $itemHolder['name'] }}">
+                                            <i data-lucide="user-check" class="h-3 w-3 shrink-0"></i>
+                                            <span class="truncate">Assigned: {{ $itemHolder['name'] }}</span>
+                                        </span>
                                     @endif
                                 </td>
 
@@ -1219,16 +1291,25 @@
                                             @endif
                                         </div>
                                     @else
-                                        <span class="text-[13px] text-slate-400">Not scheduled</span>
+                                        <span class="text-[13px] text-slate-400">No schedule</span>
                                     @endif
                                 </td>
 
                                 <td class="px-3 py-3 text-left align-middle">
                                     <div class="flex items-center justify-start gap-1">
                                         {{-- PRIMARY ROW ACTION --}}
+                                        @php
+                                            $parentModalPayload = \App\Support\LayoutEquipmentPayload::fromRow($item, $eqImageUrl($item->equipment_image));
+                                            if ($isGroupedParent && !empty($groupedMembers)) {
+                                                $parentModalPayload['unit_items'] = collect($groupedMembers)
+                                                    ->map(fn ($gc) => \App\Support\LayoutEquipmentPayload::fromRow($gc, $eqImageUrl($gc->equipment_image ?? null)))
+                                                    ->values()
+                                                    ->all();
+                                            }
+                                        @endphp
                                         <button
                                             type="button"
-                                            onclick='openEquipmentModal(@json(\App\Support\LayoutEquipmentPayload::fromRow($item, $eqImageUrl($item->equipment_image))))'
+                                            onclick='openEquipmentModal(@json($parentModalPayload))'
                                             class="inline-flex h-8 w-8 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-600 transition hover:border-slate-300 hover:bg-slate-50 hover:text-slate-950"
                                             aria-label="View {{ $item->equipment_name }}"
                                             title="View details"
@@ -1498,7 +1579,23 @@
                                             </div>
                                         </td>
                                         <td class="px-3 py-2.5 align-middle text-xs font-medium text-slate-700">
-                                            {{ ! empty($child->room_name) ? $child->room_name : 'Unassigned' }}
+                                            @php
+                                                $childEqId = (int) ($child->equipment_id ?? 0);
+                                                $childBorrower = $invBorrowersByEq[$childEqId] ?? '';
+                                                $childHolder = $invHoldersByEq[$childEqId] ?? null;
+                                            @endphp
+                                            <div>{{ ! empty($child->room_name) ? $child->room_name : 'Unassigned' }}</div>
+                                            @if ($childBorrower !== '')
+                                                <span class="mt-1 inline-flex max-w-[170px] items-center gap-1 truncate rounded-full bg-sky-50 px-2 py-0.5 text-[10px] font-semibold text-sky-700 ring-1 ring-sky-200/70" title="Borrowed by {{ $childBorrower }}">
+                                                    <i data-lucide="user" class="h-3 w-3 shrink-0"></i>
+                                                    <span class="truncate">Borrowed: {{ $childBorrower }}</span>
+                                                </span>
+                                            @elseif (!empty($childHolder['name']))
+                                                <span class="mt-1 inline-flex max-w-[170px] items-center gap-1 truncate rounded-full bg-teal-50 px-2 py-0.5 text-[10px] font-semibold text-teal-700 ring-1 ring-teal-200/70" title="Assigned to {{ $childHolder['name'] }}">
+                                                    <i data-lucide="user-check" class="h-3 w-3 shrink-0"></i>
+                                                    <span class="truncate">Assigned: {{ $childHolder['name'] }}</span>
+                                                </span>
+                                            @endif
                                         </td>
                                         <td class="px-3 py-2.5 text-center align-middle">
                                             <span class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold {{ $childCondClass }}">
@@ -1513,7 +1610,7 @@
                                             </span>
                                         </td>
                                         <td class="whitespace-nowrap px-3 py-2.5 text-xs text-slate-400">
-                                            {{ filled($child->next_maintenance_date ?? null) ? \Carbon\Carbon::parse($child->next_maintenance_date)->format('M j, Y') : 'Not scheduled' }}
+                                            {{ filled($child->next_maintenance_date ?? null) ? \Carbon\Carbon::parse($child->next_maintenance_date)->format('M j, Y') : 'No schedule' }}
                                         </td>
                                         <td class="px-3 py-2.5 align-middle">
                                             <div class="flex items-center gap-1">

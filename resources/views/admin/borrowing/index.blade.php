@@ -1760,12 +1760,101 @@
                         </div>
 
                         <div class="divide-y divide-slate-100 text-sm">
-                            <div class="flex items-start justify-between gap-4 py-2">
-                                <div class="min-w-0">
-                                    <p class="text-[13px] font-medium text-slate-700">Late fee</p>
-                                    <p id="returnLateDetail" class="mt-0.5 text-[11px] text-slate-400">Returned on time</p>
+                            <div class="py-2">
+                                <div class="flex items-start justify-between gap-4">
+                                    <div class="min-w-0">
+                                        <div class="flex items-center gap-1.5">
+                                            <p class="text-[13px] font-medium text-slate-700">Late fee</p>
+                                            <span id="returnLateFeeAdjustedBadge" class="hidden rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">Adjusted</span>
+                                        </div>
+                                        <p id="returnLateDetail" class="mt-0.5 text-[11px] text-slate-400">Returned on time</p>
+                                    </div>
+                                    <div class="flex shrink-0 items-center gap-2">
+                                        <span id="returnLateFeeOriginal" class="hidden text-[12px] tabular-nums text-slate-400 line-through">₱0.00</span>
+                                        <span id="returnLateFee" class="text-[13px] font-semibold tabular-nums text-slate-900">₱0.00</span>
+                                        @if (\App\Support\RoleAccess::isAdmin(auth()->user()))
+                                            <button
+                                                type="button"
+                                                id="returnLateFeeAdjustBtn"
+                                                onclick="toggleLateFeeOverride()"
+                                                class="hidden rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-700 transition hover:bg-slate-50 hover:text-slate-950"
+                                                title="Override or waive late fee (System Administrator)"
+                                            >
+                                                Adjust
+                                            </button>
+                                        @endif
+                                    </div>
                                 </div>
-                                <span id="returnLateFee" class="shrink-0 text-[13px] font-semibold tabular-nums text-slate-900">₱0.00</span>
+
+                                @if (\App\Support\RoleAccess::isAdmin(auth()->user()))
+                                    <div id="returnLateFeeOverridePanel" class="mt-2.5 hidden rounded-lg border border-amber-200/80 bg-amber-50/50 p-3">
+                                        <div class="flex items-center justify-between gap-2">
+                                            <span class="text-[11px] font-semibold uppercase tracking-wide text-amber-900">Admin late fee override</span>
+                                            <button
+                                                type="button"
+                                                onclick="resetLateFeeOverride()"
+                                                class="text-[11px] font-semibold text-slate-500 underline-offset-2 hover:text-slate-800 hover:underline"
+                                            >
+                                                Reset to default
+                                            </button>
+                                        </div>
+
+                                        <div class="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                                            <div>
+                                                <label for="returnExcusedDays" class="mb-1 block text-[11px] font-medium text-slate-600">
+                                                    Excused days <span class="text-slate-400">(optional helper)</span>
+                                                </label>
+                                                <input
+                                                    type="number"
+                                                    id="returnExcusedDays"
+                                                    min="0"
+                                                    step="1"
+                                                    value="0"
+                                                    oninput="onExcusedDaysInput()"
+                                                    placeholder="e.g. 2"
+                                                    class="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 outline-none focus:border-amber-400 focus:ring-2 focus:ring-amber-100"
+                                                >
+                                            </div>
+                                            <div>
+                                                <label for="returnLateFeeOverride" class="mb-1 block text-[11px] font-medium text-slate-600">
+                                                    Adjusted late fee
+                                                </label>
+                                                <div class="flex overflow-hidden rounded-lg border border-slate-200 bg-white focus-within:border-amber-400 focus-within:ring-2 focus-within:ring-amber-100">
+                                                    <span class="flex items-center border-r border-slate-200 bg-slate-50 px-2.5 text-xs font-semibold text-slate-600">₱</span>
+                                                    <input
+                                                        type="text"
+                                                        inputmode="decimal"
+                                                        id="returnLateFeeOverride"
+                                                        name="late_fee_override"
+                                                        autocomplete="off"
+                                                        disabled
+                                                        onfocus="onLateFeeOverrideFocus()"
+                                                        oninput="onLateFeeOverrideInput()"
+                                                        onblur="formatLateFeeOverride(true)"
+                                                        placeholder="0.00"
+                                                        class="w-full border-0 bg-white px-2.5 py-1.5 text-xs font-semibold tabular-nums text-slate-900 outline-none"
+                                                    >
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <div class="mt-2">
+                                            <label for="returnLateFeeOverrideReason" class="mb-1 block text-[11px] font-medium text-slate-600">
+                                                Reason for adjustment <span class="text-rose-500">*</span>
+                                            </label>
+                                            <input
+                                                type="text"
+                                                id="returnLateFeeOverrideReason"
+                                                name="late_fee_override_reason"
+                                                maxlength="500"
+                                                disabled
+                                                oninput="refreshReturnFees()"
+                                                placeholder="e.g., Hospitalized for 2 days (medical certificate presented)"
+                                                class="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 outline-none placeholder:text-slate-400 focus:border-amber-400 focus:ring-2 focus:ring-amber-100"
+                                            >
+                                        </div>
+                                    </div>
+                                @endif
                             </div>
 
                             <div class="flex items-start justify-between gap-4 py-2">
@@ -3082,6 +3171,12 @@
                     fineInput.title = unitCost > 0
                         ? ('Damage fine (Procurement price: ' + peso(unitCost) + ')')
                         : 'Damage fine';
+                    fineInput.addEventListener('focus', (e) => {
+                        const parsed = parsePesoString(e.target.value);
+                        if (!Number.isNaN(parsed)) {
+                            e.target.value = String(parsed);
+                        }
+                    });
                     fineInput.addEventListener('input', (e) => setReturnUnitFine(unit, 'damage', e.target.value));
                     fineInput.addEventListener('blur', (e) => {
                         e.target.value = formatFineInputValue(computeUnitDamageFine(unit, returnUnitState[unit.key]));
@@ -3125,6 +3220,12 @@
                     fineInput.title = unitCost > 0
                         ? ('Missing item fine (Procurement price: ' + peso(unitCost) + ')')
                         : 'Missing item fine';
+                    fineInput.addEventListener('focus', (e) => {
+                        const parsed = parsePesoString(e.target.value);
+                        if (!Number.isNaN(parsed)) {
+                            e.target.value = String(parsed);
+                        }
+                    });
                     fineInput.addEventListener('input', (e) => setReturnUnitFine(unit, 'missing', e.target.value));
                     fineInput.addEventListener('blur', (e) => {
                         e.target.value = formatFineInputValue(computeUnitMissingFine(unit, returnUnitState[unit.key]));
@@ -3219,17 +3320,156 @@
             uniquenessList.classList.remove('hidden');
         }
 
-        function refreshReturnFees() {
+        let lateFeeOverrideActive = false;
+
+        function parsePesoString(val) {
+            const raw = String(val ?? '').replace(/,/g, '').trim();
+            if (raw === '') return NaN;
+            const num = Number(raw);
+            return Number.isFinite(num) ? num : NaN;
+        }
+
+        function formatPesoNumber(num) {
+            return Number(num || 0).toLocaleString('en-PH', {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2,
+            });
+        }
+
+        function formatLateFeeOverride(finalize) {
+            const input = document.getElementById('returnLateFeeOverride');
+            if (!input) return;
+            const raw = String(input.value || '').replace(/,/g, '');
+            if (raw.trim() === '') {
+                input.value = '';
+                return;
+            }
+            const cleaned = raw.replace(/[^\d.]/g, '');
+            const dot = cleaned.indexOf('.');
+            let whole = dot === -1 ? cleaned : cleaned.slice(0, dot);
+            const cents = dot === -1 ? null : cleaned.slice(dot + 1).replace(/\./g, '');
+            whole = whole.replace(/^0+(?=\d)/, '').slice(0, 7);
+            if (whole === '') whole = '0';
+            const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+            if (finalize) {
+                input.value = grouped + '.' + (cents || '').slice(0, 2).padEnd(2, '0');
+                return;
+            }
+            if (cents === null) {
+                input.value = grouped;
+                return;
+            }
+            input.value = grouped + '.' + cents.slice(0, 2);
+        }
+
+        function getLateFeeComputation() {
             const days = Number(document.getElementById('returnModal')?.dataset.lateDays || 0);
             const perDay = Number(borrowFeeRates.late_fee_per_day || 0);
+            const units = getSelectedReturnUnits();
+            const qty = units.length;
+            const defaultLateFee = Math.round(days * perDay * qty * 100) / 100;
+            const overrideInput = document.getElementById('returnLateFeeOverride');
+            const reasonInput = document.getElementById('returnLateFeeOverrideReason');
+            const parsedOverride = overrideInput && !overrideInput.disabled ? parsePesoString(overrideInput.value) : NaN;
+            const hasOverride = lateFeeOverrideActive && days > 0 && !Number.isNaN(parsedOverride);
+            const effectiveLateFee = hasOverride ? Math.max(0, Math.round(parsedOverride * 100) / 100) : defaultLateFee;
+            const isAdjusted = hasOverride && Math.abs(effectiveLateFee - defaultLateFee) >= 0.01;
+            const reason = reasonInput && !reasonInput.disabled ? String(reasonInput.value || '').trim() : '';
+            return { days, perDay, qty, defaultLateFee, effectiveLateFee, isAdjusted, reason };
+        }
+
+        function toggleLateFeeOverride(forceOpen) {
+            const panel = document.getElementById('returnLateFeeOverridePanel');
+            const overrideInput = document.getElementById('returnLateFeeOverride');
+            const reasonInput = document.getElementById('returnLateFeeOverrideReason');
+            const excusedInput = document.getElementById('returnExcusedDays');
+            const btn = document.getElementById('returnLateFeeAdjustBtn');
+            if (!panel || !overrideInput || !reasonInput) return;
+
+            const shouldOpen = typeof forceOpen === 'boolean' ? forceOpen : !lateFeeOverrideActive;
+            if (!shouldOpen) {
+                resetLateFeeOverride();
+                return;
+            }
+
+            const { days, defaultLateFee } = getLateFeeComputation();
+            lateFeeOverrideActive = true;
+            panel.classList.remove('hidden');
+            overrideInput.disabled = false;
+            reasonInput.disabled = false;
+            if (excusedInput) {
+                excusedInput.max = String(Math.max(0, days));
+                excusedInput.value = '0';
+            }
+            if (String(overrideInput.value || '').trim() === '') {
+                overrideInput.value = formatPesoNumber(defaultLateFee);
+            }
+            if (btn) btn.textContent = 'Close';
+            refreshReturnFees();
+        }
+
+        function resetLateFeeOverride() {
+            const panel = document.getElementById('returnLateFeeOverridePanel');
+            const overrideInput = document.getElementById('returnLateFeeOverride');
+            const reasonInput = document.getElementById('returnLateFeeOverrideReason');
+            const excusedInput = document.getElementById('returnExcusedDays');
+            const btn = document.getElementById('returnLateFeeAdjustBtn');
+            lateFeeOverrideActive = false;
+            if (panel) panel.classList.add('hidden');
+            if (overrideInput) {
+                overrideInput.value = '';
+                overrideInput.disabled = true;
+            }
+            if (reasonInput) {
+                reasonInput.value = '';
+                reasonInput.disabled = true;
+            }
+            if (excusedInput) excusedInput.value = '0';
+            if (btn) btn.textContent = 'Adjust';
+            refreshReturnFees();
+        }
+
+        function onExcusedDaysInput() {
+            const excusedInput = document.getElementById('returnExcusedDays');
+            const overrideInput = document.getElementById('returnLateFeeOverride');
+            if (!excusedInput || !overrideInput) return;
+            const { days, perDay, qty } = getLateFeeComputation();
+            let excused = Math.floor(Number(excusedInput.value || 0));
+            if (Number.isNaN(excused) || excused < 0) excused = 0;
+            if (excused > days) {
+                excused = days;
+                excusedInput.value = String(days);
+            }
+            const chargeableDays = Math.max(0, days - excused);
+            const adjusted = Math.round(chargeableDays * perDay * qty * 100) / 100;
+            overrideInput.value = formatPesoNumber(adjusted);
+            refreshReturnFees();
+        }
+
+        function onLateFeeOverrideFocus() {
+            const input = document.getElementById('returnLateFeeOverride');
+            if (!input) return;
+            const parsed = parsePesoString(input.value);
+            if (!Number.isNaN(parsed)) {
+                input.value = Number.isInteger(parsed) ? String(parsed) : String(parsed);
+            }
+        }
+
+        function onLateFeeOverrideInput() {
+            const excusedInput = document.getElementById('returnExcusedDays');
+            if (excusedInput) excusedInput.value = '';
+            refreshReturnFees();
+        }
+
+        function refreshReturnFees() {
+            const { days, perDay, qty, defaultLateFee, effectiveLateFee, isAdjusted, reason } = getLateFeeComputation();
             const max = returnOutstanding();
             const units = getSelectedReturnUnits();
             const damagedKeys = getReturnKeysByCondition('Damaged');
             const missingKeys = getReturnKeysByCondition('Missing');
             const damaged = damagedKeys.length;
             const missing = missingKeys.length;
-            const qty = units.length;
-            const lateFee = days * perDay * qty;
+            const lateFee = effectiveLateFee;
             const damageFee = damagedKeys.reduce((sum, key) => {
                 const found = units.find((u) => u.key === key);
                 return sum + computeUnitDamageFine(found, returnUnitState[key]);
@@ -3241,6 +3481,9 @@
 
             const daysEl = document.getElementById('returnLateDays');
             const lateEl = document.getElementById('returnLateFee');
+            const lateOriginalEl = document.getElementById('returnLateFeeOriginal');
+            const lateAdjustedBadge = document.getElementById('returnLateFeeAdjustedBadge');
+            const lateAdjustBtn = document.getElementById('returnLateFeeAdjustBtn');
             const lateDetailEl = document.getElementById('returnLateDetail');
             const damageEl = document.getElementById('returnDamageFee');
             const damageDetailEl = document.getElementById('returnDamageDetail');
@@ -3257,11 +3500,24 @@
                     ? 'text-[11px] font-semibold text-rose-600'
                     : 'text-[11px] font-medium text-emerald-600';
             }
+            if (lateAdjustBtn) {
+                lateAdjustBtn.classList.toggle('hidden', days <= 0);
+            }
+            if (lateOriginalEl) {
+                lateOriginalEl.textContent = peso(defaultLateFee);
+                lateOriginalEl.classList.toggle('hidden', !isAdjusted);
+            }
+            if (lateAdjustedBadge) {
+                lateAdjustedBadge.classList.toggle('hidden', !isAdjusted);
+            }
             if (lateEl) {
                 lateEl.textContent = peso(lateFee);
             }
             if (lateDetailEl) {
-                if (days > 0 && perDay > 0) {
+                if (isAdjusted) {
+                    lateDetailEl.textContent = 'Adjusted from ' + peso(defaultLateFee)
+                        + (reason ? (' · ' + reason) : '');
+                } else if (days > 0 && perDay > 0) {
                     lateDetailEl.textContent = qty + ' ' + (qty === 1 ? 'item' : 'items')
                         + ' × ' + days + ' ' + (days === 1 ? 'day overdue' : 'days overdue')
                         + ' × ' + peso(perDay) + '/day';
@@ -3309,6 +3565,28 @@
             if ((damaged + missing) > qty) {
                 window.alert('Damaged and missing items combined cannot exceed the quantity processed.');
                 return false;
+            }
+            const { isAdjusted, reason } = getLateFeeComputation();
+            const overrideInput = document.getElementById('returnLateFeeOverride');
+            const reasonInput = document.getElementById('returnLateFeeOverrideReason');
+            if (isAdjusted) {
+                const val = parsePesoString(overrideInput?.value);
+                if (Number.isNaN(val) || val < 0) {
+                    window.alert('Enter a valid adjusted late fee (0 or greater).');
+                    overrideInput?.focus();
+                    return false;
+                }
+                if (!reason) {
+                    window.alert('Please enter a reason for adjusting the late fee.');
+                    reasonInput?.focus();
+                    return false;
+                }
+                if (overrideInput) {
+                    overrideInput.value = val.toFixed(2);
+                }
+            } else {
+                if (overrideInput) overrideInput.disabled = true;
+                if (reasonInput) reasonInput.disabled = true;
             }
             return true;
         }
@@ -3397,11 +3675,9 @@
             if (custom && typeof custom === 'object') {
                 slip = custom;
             } else {
-                const days = Number(document.getElementById('returnModal')?.dataset.lateDays || 0);
-                const perDay = Number(borrowFeeRates.late_fee_per_day || 0);
+                const { days, perDay, qty, defaultLateFee, effectiveLateFee, isAdjusted, reason } = getLateFeeComputation();
                 const units = getSelectedReturnUnits();
-                const qty = units.length;
-                const lateFee = days * perDay * qty;
+                const lateFee = effectiveLateFee;
                 let damageFee = 0;
                 let missingFine = 0;
                 const items = units.map((u) => {
@@ -3435,9 +3711,11 @@
                     processedBy: @json(auth()->user()->user_full_name ?? auth()->user()->name ?? 'Property Custodian'),
                     lateDays: days,
                     lateFee,
-                    lateDetail: days > 0 && perDay > 0
-                        ? (qty + ' ' + (qty === 1 ? 'item' : 'items') + ' × ' + days + ' ' + (days === 1 ? 'day' : 'days') + ' × ' + peso(perDay) + '/day')
-                        : (days > 0 ? (days + ' days overdue') : 'Returned on time'),
+                    lateDetail: isAdjusted
+                        ? ('Adjusted from ' + peso(defaultLateFee) + (reason ? (' — ' + reason) : ''))
+                        : (days > 0 && perDay > 0
+                            ? (qty + ' ' + (qty === 1 ? 'item' : 'items') + ' × ' + days + ' ' + (days === 1 ? 'day' : 'days') + ' × ' + peso(perDay) + '/day')
+                            : (days > 0 ? (days + ' days overdue') : 'Returned on time')),
                     damageFee,
                     missingFine,
                     total: lateFee + damageFee + missingFine,
@@ -3665,6 +3943,7 @@
             if (remarks) remarks.value = '';
             const uniquenessDetails = document.getElementById('returnUniquenessDetails');
             if (uniquenessDetails) uniquenessDetails.open = false;
+            resetLateFeeOverride();
             syncReturnQuantities(true);
 
             returnModalInitialSnapshot = captureReturnModalSnapshot();
@@ -3689,7 +3968,9 @@
                 };
             });
             const remarks = String(document.getElementById('returnRemarks')?.value || '').trim();
-            return JSON.stringify({ units, remarks });
+            const overrideVal = lateFeeOverrideActive ? String(document.getElementById('returnLateFeeOverride')?.value || '').trim() : '';
+            const overrideReason = lateFeeOverrideActive ? String(document.getElementById('returnLateFeeOverrideReason')?.value || '').trim() : '';
+            return JSON.stringify({ units, remarks, overrideVal, overrideReason });
         }
 
         function hasReturnModalChanges() {

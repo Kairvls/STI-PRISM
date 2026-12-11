@@ -94,6 +94,8 @@ class QRController extends Controller
 
             'rooms_table.room_name',
 
+            'rooms_table.room_type',
+
             'floors_table.floor_level',
 
             'buildings_table.building_name'

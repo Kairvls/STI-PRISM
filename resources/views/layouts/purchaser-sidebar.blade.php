@@ -197,14 +197,9 @@
                     'route' => 'purchaser.payment-methods.index',
                     'params' => [],
                 ],
-                'installment-terms' => [
-                    'title' => 'Payment intervals',
-                    'icon' => 'calendar-range',
-                    'route' => 'purchaser.installment-terms.index',
-                    'params' => [],
-                ],
-                'brands' => ['title' => 'Brands', 'icon' => 'tag'],
                 'items' => ['title' => 'Items', 'icon' => 'package'],
+                'brands' => ['title' => 'Brands', 'icon' => 'tag'],
+                
                 'uom' => ['title' => 'Unit', 'icon' => 'ruler'],
                 'categories' => ['title' => 'Classifications', 'icon' => 'folders'],
                 'subcategories' => ['title' => 'Sub Categories', 'icon' => 'folder-tree'],
@@ -294,7 +289,7 @@
         {{-- ===================================================== --}}
 
         <div class="menu-title" id="purchasing-workflow-section">
-            PROCUREMENT
+            PROCUREMENT PROCESS
         </div>
 
         {{-- ===================================================== --}}
@@ -308,7 +303,7 @@
             class="menu-item mt-1 {{ request()->routeIs('purchaser.canvass*') ? 'active' : '' }}"
         >
             <i data-lucide="scale" class="h-5 w-5"></i>
-            <span>Canvass</span>
+            <span>Canvass Requests</span>
             @if($canvassAttention > 0)
                 <span class="{{ $navCount }}" title="{{ $canvassAttention }} approved or returned">{{ $canvassAttention }}</span>
             @endif

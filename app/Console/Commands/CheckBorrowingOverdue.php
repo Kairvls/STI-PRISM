@@ -58,11 +58,11 @@ class CheckBorrowingOverdue extends Command
             foreach ($this->groupBySlip($dueTodayRows, $hasSlip) as $group) {
                 if ($group['slip'] !== '' && BorrowingDecisionMail::sendDueToday($group['slip'])) {
                     $dueTodaySent++;
+                    DB::table('borrowing_records_table')
+                        ->whereIn('borrowing_record_id', $group['ids'])
+                        ->whereNull('borrowing_due_today_notified_at')
+                        ->update(['borrowing_due_today_notified_at' => $now]);
                 }
-                DB::table('borrowing_records_table')
-                    ->whereIn('borrowing_record_id', $group['ids'])
-                    ->whereNull('borrowing_due_today_notified_at')
-                    ->update(['borrowing_due_today_notified_at' => $now]);
             }
         }
 
@@ -97,12 +97,12 @@ class CheckBorrowingOverdue extends Command
             if ($needsEmail) {
                 if ($group['slip'] !== '' && BorrowingDecisionMail::sendOverdue($group['slip'])) {
                     $overdue24hSent++;
-                }
-                if ($hasOverdueCol) {
-                    DB::table('borrowing_records_table')
-                        ->whereIn('borrowing_record_id', $group['ids'])
-                        ->whereNull('borrowing_overdue_notified_at')
-                        ->update(['borrowing_overdue_notified_at' => $now]);
+                    if ($hasOverdueCol) {
+                        DB::table('borrowing_records_table')
+                            ->whereIn('borrowing_record_id', $group['ids'])
+                            ->whereNull('borrowing_overdue_notified_at')
+                            ->update(['borrowing_overdue_notified_at' => $now]);
+                    }
                 }
             }
         }
@@ -122,11 +122,11 @@ class CheckBorrowingOverdue extends Command
             foreach ($this->groupBySlip($overdue7dRows, $hasSlip) as $group) {
                 if ($group['slip'] !== '' && BorrowingDecisionMail::sendOverdue7Days($group['slip'])) {
                     $overdue7dSent++;
+                    DB::table('borrowing_records_table')
+                        ->whereIn('borrowing_record_id', $group['ids'])
+                        ->whereNull('borrowing_overdue_7d_notified_at')
+                        ->update(['borrowing_overdue_7d_notified_at' => $now]);
                 }
-                DB::table('borrowing_records_table')
-                    ->whereIn('borrowing_record_id', $group['ids'])
-                    ->whereNull('borrowing_overdue_7d_notified_at')
-                    ->update(['borrowing_overdue_7d_notified_at' => $now]);
             }
         }
 

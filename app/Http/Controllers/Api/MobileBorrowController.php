@@ -90,10 +90,21 @@ class MobileBorrowController extends Controller
             ], (int) ($result['status'] ?? 422));
         }
 
+        $eq = $result['equipment'];
+        $targetName = mb_strtolower(trim((string) ($eq['name'] ?? '')));
+        $targetRoomId = (int) ($eq['roomId'] ?? 0);
+        $siblings = array_values(array_filter(
+            $borrowing->borrowableCatalog(),
+            static fn (array $item) => (int) ($item['roomId'] ?? 0) === $targetRoomId
+                && mb_strtolower(trim((string) ($item['name'] ?? ''))) === $targetName
+                && (int) ($item['available'] ?? 0) > 0
+        ));
+
         return response()->json([
             'success' => true,
             'type' => 'equipment',
-            'equipment' => $result['equipment'],
+            'equipment' => $eq,
+            'siblings' => $siblings,
         ]);
     }
 
@@ -244,6 +255,103 @@ class MobileBorrowController extends Controller
                 'urgent_purpose' => (string) $override->urgent_purpose,
                 'created_at' => now()->format('M j, Y g:i A'),
             ],
+        ]);
+    }
+
+    public function update(
+        Request $request,
+        string $slipNo,
+        BorrowingSubmissionService $borrowing
+    ): JsonResponse {
+        $reporter = ReporterPins::apiReporter($request);
+        if (! $reporter) {
+            return response()->json([
+                'success' => false,
+                'pin_required' => true,
+                'message' => 'Your verification expired. Enter your employee ID and PIN again.',
+            ], 401);
+        }
+
+        $payload = $request->only([
+            'borrowing_date',
+            'borrowing_expected_return_date',
+            'borrowing_purpose',
+            'borrowing_event_location',
+            'items',
+        ]);
+
+        try {
+            $result = $borrowing->updatePendingOnlineSlip(
+                $slipNo,
+                $reporter,
+                $payload,
+                (string) $request->ip()
+            );
+        } catch (ValidationException $e) {
+            $message = collect($e->errors())->flatten()->first() ?: 'Please check the borrow form and try again.';
+
+            return response()->json([
+                'success' => false,
+                'message' => $message,
+                'errors' => $e->errors(),
+            ], 422);
+        } catch (RuntimeException $e) {
+            $code = (int) $e->getCode();
+            $status = in_array($code, [403, 404, 409, 422], true) ? $code : 422;
+
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], $status);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => "Borrow request {$result['slip_no']} updated.",
+            'slip_no' => $result['slip_no'],
+            'line_count' => $result['line_count'],
+            'status' => $result['status'],
+            'borrow_from' => $result['borrow_from'],
+            'expected_return' => $result['expected_return'],
+        ]);
+    }
+
+    public function cancel(
+        Request $request,
+        string $slipNo,
+        BorrowingSubmissionService $borrowing
+    ): JsonResponse {
+        $reporter = ReporterPins::apiReporter($request);
+        if (! $reporter) {
+            return response()->json([
+                'success' => false,
+                'pin_required' => true,
+                'message' => 'Your verification expired. Enter your employee ID and PIN again.',
+            ], 401);
+        }
+
+        try {
+            $result = $borrowing->cancelPendingOnlineSlip(
+                $slipNo,
+                $reporter,
+                (string) $request->ip()
+            );
+        } catch (RuntimeException $e) {
+            $code = (int) $e->getCode();
+            $status = in_array($code, [403, 404, 409, 422], true) ? $code : 422;
+
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], $status);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => "Borrow request {$result['slip_no']} cancelled.",
+            'slip_no' => $result['slip_no'],
+            'status' => $result['status'],
+            'cancelled_count' => $result['cancelled_count'],
         ]);
     }
 

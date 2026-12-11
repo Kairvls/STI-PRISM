@@ -10,6 +10,7 @@ use App\Support\ReportSeverity;
 use App\Support\ReportStatuses;
 use App\Support\RoomCategories;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 class MaintenanceReportService
 {
@@ -421,11 +422,45 @@ class MaintenanceReportService
                             return;
                         }
 
+                        $resolvedEqIds = [];
                         foreach ($targets as $item) {
                             ReportItems::updateItem((int) $item->report_item_id, 'Resolved', [
                                 'report_item_resolution_notes' => $remarks !== '' ? $remarks : null,
                                 'report_item_resolution_image' => $imagePath,
                             ]);
+                            if (! empty($item->report_item_equipment_id)) {
+                                $resolvedEqIds[] = (int) $item->report_item_equipment_id;
+                            }
+                        }
+
+                        $resolvedEqIds = array_values(array_unique(array_filter($resolvedEqIds)));
+                        if ($resolvedEqIds !== [] && Schema::hasTable('equipment_table')) {
+                            $eqRows = DB::table('equipment_table')->whereIn('equipment_id', $resolvedEqIds)->get();
+                            foreach ($eqRows as $eq) {
+                                if ((string) ($eq->equipment_inventory_status ?? '') !== \App\Support\EquipmentInventoryStatuses::UNDER_MAINTENANCE) {
+                                    continue;
+                                }
+                                $hasOtherOpen = DB::table('reports_table')
+                                    ->where('report_equipment_id', $eq->equipment_id)
+                                    ->where('report_id', '!=', (int) $id)
+                                    ->whereIn('report_current_status', ReportGrouping::openStatuses())
+                                    ->exists();
+                                if (! $hasOtherOpen) {
+                                    DB::table('equipment_table')
+                                        ->where('equipment_id', $eq->equipment_id)
+                                        ->update([
+                                            'equipment_inventory_status' => \App\Support\EquipmentInventoryStatuses::ACTIVE,
+                                            'equipment_condition_status' => \App\Support\EquipmentConditions::GOOD,
+                                        ]);
+                                    \App\Support\EquipmentConditionHistory::record(
+                                        (int) $eq->equipment_id,
+                                        $eq->equipment_condition_status ?? null,
+                                        \App\Support\EquipmentConditions::GOOD,
+                                        'maintenance',
+                                        'Ticket #'.$id.' item marked Resolved'
+                                    );
+                                }
+                            }
                         }
 
                         $this->notifyReporterIfParentStatusChanged($id, (string) $report->report_current_status);
