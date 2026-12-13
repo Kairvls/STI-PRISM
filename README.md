@@ -568,3 +568,5 @@ Option B: Keep separate rows per room/status/condition, and only make same-room 
 	'route' => 'purchaser.installment-terms.index',
 	'params' => [],
 ],
+
+is the 1 cycle smoothly working or run through (from procurement to inventory to assigning to rooms to mobile borrowing or web borrowing to mobile reporting to web reporting to maintenance)

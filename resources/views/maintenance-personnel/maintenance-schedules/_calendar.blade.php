@@ -3468,10 +3468,14 @@
                     }
 
                     const iso = toIso(new Date(year, month, date));
+                    const isPast = iso < this.todayIso;
+                    const isTooFar = year > today.getFullYear() + 5;
                     cells.push({
                         d: date,
                         iso,
                         outside,
+                        isPast,
+                        isDisabled: isPast || isTooFar,
                         isToday: iso === this.todayIso,
                         selected: iso === selectedIso,
                     });
@@ -3552,7 +3556,16 @@
                 this.cartError = '';
                 this.copiedNotice = `Applied "${src.title || 'current settings'}" to all ${this.cart.length} equipment.`;
             },
+            get canGoPrevMonth() {
+                return this.viewYear > today.getFullYear()
+                    || (this.viewYear === today.getFullYear() && this.viewMonth > today.getMonth());
+            },
+            get canGoNextMonth() {
+                return this.viewYear < today.getFullYear() + 5
+                    || (this.viewYear === today.getFullYear() + 5 && this.viewMonth < 11);
+            },
             prevMonth() {
+                if (!this.canGoPrevMonth) return;
                 if (this.viewMonth === 0) {
                     this.viewMonth = 11;
                     this.viewYear -= 1;
@@ -3561,6 +3574,7 @@
                 this.viewMonth -= 1;
             },
             nextMonth() {
+                if (!this.canGoNextMonth) return;
                 if (this.viewMonth === 11) {
                     this.viewMonth = 0;
                     this.viewYear += 1;
@@ -3569,7 +3583,7 @@
                 this.viewMonth += 1;
             },
             pickDate(day) {
-                if (!this.activeItem) return;
+                if (!this.activeItem || day.isDisabled) return;
                 this.activeItem.next_date = day.iso;
                 this.cartError = '';
                 if (!day.outside) return;

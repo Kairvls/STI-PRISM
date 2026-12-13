@@ -11,6 +11,7 @@ use App\Support\EquipmentConditions;
 use App\Support\EquipmentInventoryStatuses;
 use App\Support\EventNames;
 use App\Support\EventTypes;
+use App\Support\ReportItems;
 use App\Support\RoomCategories;
 use App\Support\WorkflowNotifier;
 use Carbon\Carbon;
@@ -2458,5 +2459,437 @@ class BorrowingSubmissionService
     public static function normalizeScheduleDateTime(?string $value): ?string
     {
         return self::normalizeScheduleDate($value);
+    }
+
+    public static function normalizeAdminQr(string $rawQr): string
+    {
+        $qr = trim(urldecode($rawQr));
+        if (str_contains($qr, '/')) {
+            $qr = basename(parse_url($qr, PHP_URL_PATH) ?: $qr);
+        }
+
+        return trim($qr);
+    }
+
+    /**
+     * Verify a scanned QR / asset tag against a Ready for Pickup slip (shared by Mobile API & Web Admin).
+     *
+     * @return array{success:bool,status?:int,message?:string,line_id?:int,unit?:array<string,mixed>}
+     */
+    public function verifyAdminReleaseQr(string $slipNo, string $rawQr): array
+    {
+        $qr = self::normalizeAdminQr($rawQr);
+        if ($qr === '') {
+            return [
+                'success' => false,
+                'status' => 422,
+                'message' => 'No QR code detected.',
+            ];
+        }
+
+        $equipment = DB::table('equipment_table as e')
+            ->leftJoin('rooms_table as r', 'e.equipment_room_id', '=', 'r.room_id')
+            ->where(function ($q) use ($qr) {
+                $lower = mb_strtolower($qr);
+                $q->whereRaw('LOWER(e.equipment_qr_code) = ?', [$lower]);
+                if (Schema::hasColumn('equipment_table', 'equipment_asset_tag')) {
+                    $q->orWhereRaw('LOWER(e.equipment_asset_tag) = ?', [$lower]);
+                }
+            })
+            ->first([
+                'e.equipment_id',
+                'e.equipment_name',
+                'e.equipment_asset_tag',
+                'e.equipment_qr_code',
+                'e.equipment_serial_number',
+                'e.equipment_room_id',
+                'e.equipment_inventory_status',
+                'e.equipment_condition_status',
+                'r.room_name',
+            ]);
+
+        if (! $equipment) {
+            return [
+                'success' => false,
+                'status' => 404,
+                'message' => 'No equipment matches this QR code.',
+            ];
+        }
+
+        $inv = (string) ($equipment->equipment_inventory_status ?? '');
+        if (! in_array($inv, [EquipmentInventoryStatuses::ACTIVE, 'Ready for Pickup'], true)) {
+            return [
+                'success' => false,
+                'status' => 422,
+                'message' => ($equipment->equipment_name ?? 'Equipment')." cannot be released (status: {$inv}).",
+            ];
+        }
+
+        try {
+            $this->assertBorrowableCondition($equipment);
+        } catch (RuntimeException $e) {
+            return [
+                'success' => false,
+                'status' => 422,
+                'message' => $e->getMessage(),
+            ];
+        }
+
+        $slipLines = DB::table('borrowing_records_table as b')
+            ->leftJoin('equipment_table as e', 'b.borrowing_equipment_id', '=', 'e.equipment_id')
+            ->where('b.borrowing_transaction_no', trim($slipNo))
+            ->where('b.borrowing_status', 'Ready for Pickup')
+            ->orderBy('b.borrowing_record_id')
+            ->get([
+                'b.borrowing_record_id',
+                'b.borrowing_from_room_id',
+                'e.equipment_name',
+                'e.equipment_room_id',
+            ]);
+
+        if ($slipLines->isEmpty()) {
+            return [
+                'success' => false,
+                'status' => 409,
+                'message' => 'This borrow slip is no longer Ready for Pickup.',
+            ];
+        }
+
+        $eqNameLower = mb_strtolower(trim((string) ($equipment->equipment_name ?? '')));
+        $eqRoomId = (int) ($equipment->equipment_room_id ?? 0);
+
+        $matchedLineId = null;
+        foreach ($slipLines as $line) {
+            $lineName = mb_strtolower(trim((string) ($line->equipment_name ?? '')));
+            $lineRoom = (int) ($line->borrowing_from_room_id ?: ($line->equipment_room_id ?? 0));
+            if ($lineName === $eqNameLower && ($lineRoom === 0 || $lineRoom === $eqRoomId)) {
+                $matchedLineId = (int) $line->borrowing_record_id;
+                break;
+            }
+        }
+
+        if ($matchedLineId === null) {
+            return [
+                'success' => false,
+                'status' => 422,
+                'message' => ($equipment->equipment_name ?? 'This item').' does not match any requested item on '.trim($slipNo).'.',
+            ];
+        }
+
+        return [
+            'success' => true,
+            'line_id' => $matchedLineId,
+            'unit' => [
+                'equipment_id' => (int) $equipment->equipment_id,
+                'asset_tag' => trim((string) ($equipment->equipment_asset_tag ?? '')),
+                'qr_id' => trim((string) ($equipment->equipment_qr_code ?? '')),
+                'name' => trim((string) ($equipment->equipment_name ?? 'Equipment')),
+                'serial' => trim((string) ($equipment->equipment_serial_number ?? '')),
+                'room' => trim((string) ($equipment->room_name ?? '')),
+                'room_id' => $eqRoomId,
+            ],
+        ];
+    }
+
+    /**
+     * Commit scanned individual equipment IDs for a Ready for Pickup slip (full or partial release).
+     * Shared by Mobile API and Web Admin.
+     *
+     * @param  list<int>  $equipmentIds
+     * @return array{slip_no:string,released_count:int,requested_count:int,message:string}
+     */
+    public function completeAdminQrRelease(
+        string $slipNo,
+        array $equipmentIds,
+        ?int $actorId = null,
+        ?string $ip = null,
+        string $channel = 'web'
+    ): array {
+        $slipNo = trim($slipNo);
+        $equipmentIds = array_values(array_unique(array_filter(array_map('intval', $equipmentIds))));
+        if ($equipmentIds === []) {
+            throw new RuntimeException('Scan at least one item QR code before completing release.', 422);
+        }
+
+        $releasedCount = 0;
+        $requestedCount = 0;
+
+        DB::transaction(function () use ($slipNo, $equipmentIds, $actorId, $ip, $channel, &$releasedCount, &$requestedCount) {
+            $lines = DB::table('borrowing_records_table as b')
+                ->leftJoin('equipment_table as e', 'b.borrowing_equipment_id', '=', 'e.equipment_id')
+                ->where('b.borrowing_transaction_no', $slipNo)
+                ->where('b.borrowing_status', 'Ready for Pickup')
+                ->orderBy('b.borrowing_record_id')
+                ->lockForUpdate()
+                ->get([
+                    'b.borrowing_record_id',
+                    'b.borrowing_equipment_id',
+                    'b.borrowing_from_room_id',
+                    'e.equipment_name',
+                    'e.equipment_room_id',
+                ]);
+
+            if ($lines->isEmpty()) {
+                throw new RuntimeException('No Ready for Pickup borrow slip found for '.$slipNo.'.', 409);
+            }
+
+            $requestedCount = $lines->count();
+            $oldReservedIds = $lines->pluck('borrowing_equipment_id')->map(fn ($v) => (int) $v)->all();
+
+            $remainingLines = $lines->values()->all();
+            $usedIds = [];
+
+            foreach ($equipmentIds as $eid) {
+                if (empty($remainingLines)) {
+                    break;
+                }
+                $eq = DB::table('equipment_table')
+                    ->where('equipment_id', $eid)
+                    ->lockForUpdate()
+                    ->first();
+                if (! $eq) {
+                    throw new RuntimeException("Equipment #{$eid} no longer exists.", 422);
+                }
+                $inv = (string) ($eq->equipment_inventory_status ?? '');
+                if (! in_array($inv, [EquipmentInventoryStatuses::ACTIVE, 'Ready for Pickup'], true)) {
+                    throw new RuntimeException(($eq->equipment_name ?? 'Equipment')." cannot be released (status: {$inv}).", 422);
+                }
+
+                $this->assertBorrowableCondition($eq);
+
+                // Prefer matching a line with the same (equipment_name, room_id), then same name, then first remaining.
+                $eqNameLower = mb_strtolower(trim((string) ($eq->equipment_name ?? '')));
+                $eqRoomId = (int) ($eq->equipment_room_id ?? 0);
+                $matchedIdx = null;
+
+                foreach ($remainingLines as $idx => $candidate) {
+                    $cName = mb_strtolower(trim((string) ($candidate->equipment_name ?? '')));
+                    $cRoom = (int) ($candidate->borrowing_from_room_id ?: ($candidate->equipment_room_id ?? 0));
+                    if ($cName === $eqNameLower && ($cRoom === 0 || $cRoom === $eqRoomId)) {
+                        $matchedIdx = $idx;
+                        break;
+                    }
+                }
+                if ($matchedIdx === null) {
+                    foreach ($remainingLines as $idx => $candidate) {
+                        $cName = mb_strtolower(trim((string) ($candidate->equipment_name ?? '')));
+                        if ($cName === $eqNameLower) {
+                            $matchedIdx = $idx;
+                            break;
+                        }
+                    }
+                }
+                if ($matchedIdx === null) {
+                    $matchedIdx = array_key_first($remainingLines);
+                }
+
+                $line = $remainingLines[$matchedIdx];
+                unset($remainingLines[$matchedIdx]);
+                $remainingLines = array_values($remainingLines);
+
+                $patch = [
+                    'borrowing_equipment_id' => $eid,
+                    'borrowing_status' => 'Borrowed',
+                ];
+                if ($eqRoomId > 0 && Schema::hasColumn('borrowing_records_table', 'borrowing_from_room_id')) {
+                    $patch['borrowing_from_room_id'] = $eqRoomId;
+                }
+                if (Schema::hasColumn('borrowing_records_table', 'borrowing_released_at')) {
+                    $patch['borrowing_released_at'] = now();
+                }
+                if (Schema::hasColumn('borrowing_records_table', 'borrowing_released_by')) {
+                    $patch['borrowing_released_by'] = $actorId;
+                }
+
+                DB::table('borrowing_records_table')
+                    ->where('borrowing_record_id', $line->borrowing_record_id)
+                    ->update($patch);
+
+                DB::table('equipment_table')
+                    ->where('equipment_id', $eid)
+                    ->update(['equipment_inventory_status' => 'Borrowed']);
+
+                $usedIds[] = $eid;
+                $releasedCount++;
+            }
+
+            // Partial release: cancel unfilled lines cleanly.
+            if (! empty($remainingLines)) {
+                $unfilledIds = array_map(fn ($l) => (int) $l->borrowing_record_id, $remainingLines);
+                $cancelPatch = ['borrowing_status' => 'Cancelled'];
+                if (Schema::hasColumn('borrowing_records_table', 'borrowing_rejection_reason')) {
+                    $cancelPatch['borrowing_rejection_reason'] = 'Not released (partial release)';
+                }
+                if (Schema::hasColumn('borrowing_records_table', 'borrowing_decided_at')) {
+                    $cancelPatch['borrowing_decided_at'] = now();
+                }
+                DB::table('borrowing_records_table')
+                    ->whereIn('borrowing_record_id', $unfilledIds)
+                    ->update($cancelPatch);
+            }
+
+            // Return any previously reserved Ready-for-Pickup units that weren't actually released back to Active.
+            $unusedReserved = array_values(array_diff($oldReservedIds, $usedIds));
+            if (! empty($unusedReserved)) {
+                DB::table('equipment_table')
+                    ->whereIn('equipment_id', $unusedReserved)
+                    ->where('equipment_inventory_status', 'Ready for Pickup')
+                    ->update(['equipment_inventory_status' => EquipmentInventoryStatuses::ACTIVE]);
+            }
+
+            if (Schema::hasTable('audit_logs_table')) {
+                $via = $channel === 'mobile' ? 'mobile QR scan' : 'web QR scan';
+                DB::table('audit_logs_table')->insert([
+                    'audit_log_user_id' => $actorId,
+                    'audit_log_action' => 'Released borrowed equipment (QR)',
+                    'audit_log_module' => 'Borrowing',
+                    'audit_log_table_name' => 'borrowing_records_table',
+                    'audit_log_reference_id' => (int) $lines->first()->borrowing_record_id,
+                    'audit_log_description' => "Released {$releasedCount} of {$requestedCount} item(s) for {$slipNo} via {$via}.",
+                    'audit_log_ip_address' => (string) ($ip ?? ''),
+                    'audit_log_created_at' => now(),
+                ]);
+            }
+        });
+
+        BorrowingDecisionMail::sendReleased($slipNo);
+
+        $msg = $releasedCount < $requestedCount
+            ? "Partially released {$releasedCount} of {$requestedCount} items for {$slipNo}."
+            : "Released all {$releasedCount} items for {$slipNo}.";
+
+        return [
+            'slip_no' => $slipNo,
+            'released_count' => $releasedCount,
+            'requested_count' => $requestedCount,
+            'message' => $msg,
+        ];
+    }
+
+    /**
+     * Verify a scanned QR / asset tag belongs to an open borrowed unit on the given slip.
+     * Shared by Mobile API and Web Admin.
+     *
+     * @return array{success:bool,status?:int,message?:string,unit?:array<string,mixed>}
+     */
+    public function verifyAdminReturnQr(string $slipNo, string $rawQr): array
+    {
+        $qr = self::normalizeAdminQr($rawQr);
+        if ($qr === '') {
+            return [
+                'success' => false,
+                'status' => 422,
+                'message' => 'No QR code detected.',
+            ];
+        }
+
+        $lower = mb_strtolower($qr);
+        $row = DB::table('borrowing_records_table as b')
+            ->join('equipment_table as e', 'b.borrowing_equipment_id', '=', 'e.equipment_id')
+            ->leftJoin('rooms_table as r', 'e.equipment_room_id', '=', 'r.room_id')
+            ->where('b.borrowing_transaction_no', trim($slipNo))
+            ->whereIn('b.borrowing_status', ['Borrowed', 'Overdue'])
+            ->where(function ($q) use ($lower) {
+                $q->whereRaw('LOWER(e.equipment_qr_code) = ?', [$lower]);
+                if (Schema::hasColumn('equipment_table', 'equipment_asset_tag')) {
+                    $q->orWhereRaw('LOWER(e.equipment_asset_tag) = ?', [$lower]);
+                }
+            })
+            ->first([
+                'b.borrowing_record_id',
+                'e.equipment_id',
+                'e.equipment_name',
+                'e.equipment_asset_tag',
+                'e.equipment_qr_code',
+                'e.equipment_serial_number',
+                'r.room_name',
+            ]);
+
+        if (! $row) {
+            return [
+                'success' => false,
+                'status' => 422,
+                'message' => 'This QR code does not belong to an open borrowed unit on '.trim($slipNo).'.',
+            ];
+        }
+
+        return [
+            'success' => true,
+            'unit' => [
+                'record_id' => (int) $row->borrowing_record_id,
+                'equipment_id' => (int) $row->equipment_id,
+                'asset_tag' => trim((string) ($row->equipment_asset_tag ?? '')),
+                'qr_id' => trim((string) ($row->equipment_qr_code ?? '')),
+                'name' => trim((string) ($row->equipment_name ?? 'Equipment')),
+                'serial' => trim((string) ($row->equipment_serial_number ?? '')),
+                'room' => trim((string) ($row->room_name ?? '')),
+            ],
+        ];
+    }
+
+    /**
+     * Automatically log a Pending Maintenance Report when borrowed equipment is returned Damaged
+     * (shared by Web returnEquipment and Mobile completeBulkReturn).
+     */
+    public function autoCreateDamagedBorrowReport(
+        int $equipmentId,
+        int $roomId,
+        object $record,
+        string $equipmentName,
+        string $borrowerName,
+        ?string $actorEmployeeId = null
+    ): void {
+        if ($equipmentId < 1 || ! Schema::hasTable('reports_table')) {
+            return;
+        }
+
+        $hasOpen = BorrowReportConflicts::hasOpenReport($equipmentId)
+            || DB::table('reports_table')
+                ->where('report_equipment_id', $equipmentId)
+                ->where('report_current_status', 'For Replacement')
+                ->exists();
+        if ($hasOpen) {
+            return;
+        }
+
+        $slipNo = trim((string) ($record->borrowing_transaction_no ?? ('BRW-'.$record->borrowing_record_id)));
+        $desc = 'Returned damaged from borrow slip '.$slipNo.' (borrower: '.$borrowerName.'). Assess for repair or replacement.';
+
+        $payload = [
+            'report_equipment_id' => $equipmentId,
+            'report_room_id' => $roomId > 0 ? $roomId : null,
+            'report_suggested_issue' => 'Damaged on borrow return',
+            'report_problem_description' => $desc,
+            'report_urgency_level' => 'Urgent',
+            'report_current_status' => 'Pending',
+            'report_is_archived' => false,
+            'report_submitted_at' => now(),
+        ];
+        if (Schema::hasColumn('reports_table', 'report_reporter_employee_id')) {
+            $payload['report_reporter_employee_id'] = (string) ($record->borrowing_borrower_employee_id ?? $actorEmployeeId ?? Auth::user()?->user_employee_id ?? 'ADMIN');
+        }
+        $payload = collect($payload)
+            ->filter(fn ($v, $k) => Schema::hasColumn('reports_table', (string) $k))
+            ->all();
+
+        $reportId = (int) DB::table('reports_table')->insertGetId($payload);
+        if ($reportId > 0) {
+            ReportItems::createForReport($reportId, [[
+                'equipment_id' => $equipmentId,
+                'room_id' => $roomId > 0 ? $roomId : null,
+                'suggested_issue' => 'Damaged on borrow return',
+                'problem_description' => $desc,
+            ]]);
+
+            WorkflowNotifier::toRole(
+                WorkflowNotifier::ROLE_MAINTENANCE,
+                'Damaged Borrow Return',
+                $equipmentName.' ('.$slipNo.') was returned damaged by '.$borrowerName.' and queued for inspection.',
+                'damaged_borrow_return',
+                'REPORT',
+                $reportId,
+                '/maintenance/reports/all'
+            );
+        }
     }
 }

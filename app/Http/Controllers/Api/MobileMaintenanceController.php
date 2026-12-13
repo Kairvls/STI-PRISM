@@ -58,10 +58,14 @@ class MobileMaintenanceController extends Controller
                 'equipment_table.equipment_model as model',
                 'equipment_table.equipment_serial_number as serial_number',
                 'rooms_table.room_name as room',
+                'rooms_table.room_type as room_type',
                 'equipment_categories_table.equipment_category_name as category',
                 'equipment_table.equipment_condition_status as condition',
                 'equipment_table.equipment_inventory_status as inventory_status',
-                'equipment_table.equipment_warranty_expiration as warranty_expiration'
+                'equipment_table.equipment_warranty_expiration as warranty_expiration',
+                Schema::hasColumn('equipment_table', 'equipment_is_borrowable')
+                    ? 'equipment_table.equipment_is_borrowable as is_borrowable'
+                    : DB::raw('0 as is_borrowable')
             )
             // Mobile only surfaces QR-tagged equipment: a generated QR code is
             // the enrollment gate for maintenance monitoring/scheduling.
@@ -79,7 +83,14 @@ class MobileMaintenanceController extends Controller
             });
         }
 
-        $equipment = $query->limit($limit)->get();
+        $equipment = $query->limit($limit)->get()->map(function ($row) {
+            $reason = EquipmentSchedules::schedulabilityError($row, $row->room_type ?? null);
+            $row->is_borrowable = (bool) ($row->is_borrowable ?? false);
+            $row->can_schedule = $reason === null;
+            $row->schedule_blocked_reason = $reason;
+
+            return $row;
+        });
 
         return response()->json([
             'success' => true,
@@ -371,10 +382,14 @@ class MobileMaintenanceController extends Controller
                 'equipment_table.equipment_model as model',
                 'equipment_table.equipment_serial_number as serial_number',
                 'rooms_table.room_name as room',
+                'rooms_table.room_type as room_type',
                 'equipment_categories_table.equipment_category_name as category',
                 'equipment_table.equipment_condition_status as condition',
                 'equipment_table.equipment_inventory_status as inventory_status',
-                'equipment_table.equipment_warranty_expiration as warranty_expiration'
+                'equipment_table.equipment_warranty_expiration as warranty_expiration',
+                Schema::hasColumn('equipment_table', 'equipment_is_borrowable')
+                    ? 'equipment_table.equipment_is_borrowable as is_borrowable'
+                    : DB::raw('0 as is_borrowable')
             )
             ->whereIn('equipment_inventory_status', [
                 'Under Maintenance',
@@ -463,7 +478,8 @@ class MobileMaintenanceController extends Controller
             ->select(
                 'equipment_table.*',
                 'equipment_categories_table.equipment_category_name',
-                'rooms_table.room_name'
+                'rooms_table.room_name',
+                'rooms_table.room_type'
             )
 
             ->first();
@@ -541,6 +557,14 @@ class MobileMaintenanceController extends Controller
                 'serial_number' => $equipment->equipment_serial_number,
 
                 'room' => $equipment->room_name,
+
+                'room_type' => $equipment->room_type ?? null,
+
+                'is_borrowable' => (bool) ($equipment->equipment_is_borrowable ?? false),
+
+                'can_schedule' => EquipmentSchedules::schedulabilityError($equipment, $equipment->room_type ?? null) === null,
+
+                'schedule_blocked_reason' => EquipmentSchedules::schedulabilityError($equipment, $equipment->room_type ?? null),
 
                 'category' => $equipment->equipment_category_name,
 
@@ -1009,6 +1033,31 @@ class MobileMaintenanceController extends Controller
                 'string'
             ],
 
+            'parts_used' => [
+                'nullable',
+                'string',
+                'max:1000',
+            ],
+
+            'repair_cost' => [
+                'nullable',
+                'numeric',
+                'min:0',
+                'max:'.\App\Support\InputLimits::COST,
+            ],
+
+            'downtime_hours' => [
+                'nullable',
+                'numeric',
+                'min:0',
+                'max:'.\App\Support\InputLimits::HOURS,
+            ],
+
+            'condition_status' => [
+                'nullable',
+                \Illuminate\Validation\Rule::in(EquipmentConditions::ASSIGNABLE),
+            ],
+
             'status' => [
                 'required',
                 'in:Pending,Processing,Resolved,For Replacement'
@@ -1059,7 +1108,7 @@ class MobileMaintenanceController extends Controller
         $actorId = (int) (Auth::id() ?: 0);
 
         DB::transaction(function () use ($validated, $equipment, $proofImage, $actorId) {
-            DB::table('equipment_maintenance_history_table')->insert([
+            $historyRow = [
                 'equipment_maintenance_equipment_id' => $validated['equipment_id'],
                 'equipment_maintenance_report_id' => $validated['report_id'] ?? null,
                 'equipment_maintenance_personnel_id' => $actorId ?: null,
@@ -1070,24 +1119,53 @@ class MobileMaintenanceController extends Controller
                 'equipment_maintenance_completed_at' => now(),
                 'equipment_maintenance_created_at' => now(),
                 'equipment_maintenance_proof_image' => $proofImage,
-            ]);
+            ];
 
-            $inventoryStatus = match ($validated['status']) {
-                'Resolved' => 'Active',
-                'Processing' => 'Under Maintenance',
-                'For Replacement' => 'For Replacement',
-                default => 'Under Maintenance',
-            };
+            if (Schema::hasColumn('equipment_maintenance_history_table', 'equipment_maintenance_parts_used')) {
+                $historyRow['equipment_maintenance_parts_used'] = isset($validated['parts_used']) && trim((string) $validated['parts_used']) !== ''
+                    ? trim((string) $validated['parts_used'])
+                    : null;
+            }
+            if (Schema::hasColumn('equipment_maintenance_history_table', 'equipment_maintenance_repair_cost')) {
+                $historyRow['equipment_maintenance_repair_cost'] = isset($validated['repair_cost']) && $validated['repair_cost'] !== ''
+                    ? round((float) $validated['repair_cost'], 2)
+                    : null;
+            }
+            if (Schema::hasColumn('equipment_maintenance_history_table', 'equipment_maintenance_downtime_hours')) {
+                $historyRow['equipment_maintenance_downtime_hours'] = isset($validated['downtime_hours']) && $validated['downtime_hours'] !== ''
+                    ? round((float) $validated['downtime_hours'], 2)
+                    : null;
+            }
 
-            $conditionStatus = match ($validated['status']) {
-                'Resolved' => 'Good',
-                'Processing' => 'Under Maintenance',
-                'Pending' => 'Under Maintenance',
-                'For Replacement' => 'Damaged',
-            };
+            DB::table('equipment_maintenance_history_table')->insert($historyRow);
+
+            $conditionStatus = ! empty($validated['condition_status'])
+                ? (string) $validated['condition_status']
+                : match ($validated['status']) {
+                    'Resolved' => 'Good',
+                    'Processing' => 'Under Maintenance',
+                    'Pending' => 'Under Maintenance',
+                    'For Replacement' => 'Damaged',
+                };
+
+            $inventoryStatus = $validated['status'] === 'For Replacement'
+                ? EquipmentInventoryStatuses::FOR_REPLACEMENT
+                : (! empty($validated['condition_status'])
+                    ? EquipmentConditions::syncInventoryStatus($conditionStatus)
+                    : match ($validated['status']) {
+                        'Resolved' => EquipmentInventoryStatuses::ACTIVE,
+                        'Processing' => EquipmentInventoryStatuses::UNDER_MAINTENANCE,
+                        default => EquipmentInventoryStatuses::UNDER_MAINTENANCE,
+                    });
 
             $eqUpdates = ['equipment_condition_status' => $conditionStatus];
-            if ((string) ($equipment->equipment_inventory_status ?? '') !== 'Borrowed') {
+            $currentInventoryStatus = (string) ($equipment->equipment_inventory_status ?? '');
+            if ($currentInventoryStatus !== EquipmentInventoryStatuses::BORROWED
+                && ! ($validated['status'] !== 'For Replacement' && in_array($currentInventoryStatus, [
+                    EquipmentInventoryStatuses::FOR_REPLACEMENT,
+                    EquipmentInventoryStatuses::REPLACED,
+                ], true))
+            ) {
                 $eqUpdates['equipment_inventory_status'] = $inventoryStatus;
             }
 
@@ -1192,8 +1270,27 @@ class MobileMaintenanceController extends Controller
             'next_date' => [
                 'required',
                 'date',
+                'after_or_equal:today',
             ],
+        ], [
+            'next_date.after_or_equal' => 'Next maintenance date cannot be in the past.',
         ]);
+
+        $targetEquipment = DB::table('equipment_table')
+            ->leftJoin('rooms_table', 'equipment_table.equipment_room_id', '=', 'rooms_table.room_id')
+            ->where('equipment_table.equipment_id', (int) $validated['equipment_id'])
+            ->select('equipment_table.*', 'rooms_table.room_type')
+            ->first();
+
+        $schedError = $targetEquipment
+            ? EquipmentSchedules::schedulabilityError($targetEquipment, $targetEquipment->room_type ?? null)
+            : 'Equipment not found.';
+        if ($schedError !== null) {
+            return response()->json([
+                'success' => false,
+                'message' => $schedError,
+            ], 422);
+        }
 
         $scheduleId = DB::table('maintenance_schedules_table')->insertGetId([
             'maintenance_schedule_equipment_id' => $validated['equipment_id'],
@@ -1265,25 +1362,41 @@ class MobileMaintenanceController extends Controller
         // CHECK IF SCHEDULE EXISTS
         // =====================================================
 
-        $exists = DB::table('maintenance_schedules_table')
+        $schedule = DB::table('maintenance_schedules_table')
+            ->where('maintenance_schedule_id', $scheduleId)
+            ->first();
 
-            ->where(
-                'maintenance_schedule_id',
-                $scheduleId
-            )
-
-            ->exists();
-
-        if (!$exists) {
-
+        if (! $schedule) {
             return response()->json([
-
                 'success' => false,
-
-                'message' => 'Maintenance schedule not found.'
-
+                'message' => 'Maintenance schedule not found.',
             ], 404);
+        }
 
+        $existingNextDate = $schedule->maintenance_schedule_next_date
+            ? \Carbon\Carbon::parse($schedule->maintenance_schedule_next_date)->toDateString()
+            : null;
+        $newNextDate = \Carbon\Carbon::parse($validated['next_date'])->toDateString();
+
+        if (
+            $newNextDate !== $existingNextDate
+            && \Carbon\Carbon::parse($newNextDate)->startOfDay()->lt(now()->startOfDay())
+        ) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Next maintenance date cannot be in the past.',
+                'errors' => [
+                    'next_date' => ['Next maintenance date cannot be in the past.'],
+                ],
+            ], 422);
+        }
+
+        $nextStatus = (string) $validated['status'];
+        if (
+            in_array($nextStatus, ['Overdue', 'Pending'], true)
+            && \Carbon\Carbon::parse($newNextDate)->startOfDay()->gte(now()->startOfDay())
+        ) {
+            $nextStatus = 'Active';
         }
 
         // =====================================================
@@ -1291,44 +1404,28 @@ class MobileMaintenanceController extends Controller
         // =====================================================
 
         DB::table('maintenance_schedules_table')
-
-            ->where(
-                'maintenance_schedule_id',
-                $scheduleId
-            )
-
+            ->where('maintenance_schedule_id', $scheduleId)
             ->update([
-
-                'maintenance_schedule_title'
-                    => $validated['title'],
-
-                'maintenance_schedule_description'
-                    => $validated['description'],
-
-                'maintenance_schedule_frequency'
-                    => $validated['frequency'],
-
-                'maintenance_schedule_next_date'
-                    => $validated['next_date'],
-
-                'maintenance_schedule_last_date'
-                    => $validated['last_date'],
-
-                'maintenance_schedule_status'
-                    => $validated['status'],
-
+                'maintenance_schedule_title' => $validated['title'],
+                'maintenance_schedule_description' => $validated['description'] ?? null,
+                'maintenance_schedule_frequency' => $validated['frequency'],
+                'maintenance_schedule_next_date' => $newNextDate,
+                'maintenance_schedule_last_date' => $validated['last_date'] ?? null,
+                'maintenance_schedule_status' => $nextStatus,
             ]);
+
+        $updatedSchedule = DB::table('maintenance_schedules_table')
+            ->where('maintenance_schedule_id', $scheduleId)
+            ->first();
 
         // =====================================================
         // RETURN RESPONSE
         // =====================================================
 
         return response()->json([
-
             'success' => true,
-
-            'message' => 'Maintenance schedule updated successfully.'
-
+            'message' => 'Maintenance schedule updated successfully.',
+            'schedule' => $updatedSchedule,
         ]);
     }
 
@@ -1365,6 +1462,32 @@ class MobileMaintenanceController extends Controller
     }
 
     // =====================================================
+    // CHECK REPLACEMENT STOCK CANDIDATES FOR REPORT
+    // =====================================================
+
+    public function replacementStock(Request $request, int $id): JsonResponse
+    {
+        $report = DB::table('reports_table')->where('report_id', $id)->first();
+        if (! $report || $report->report_is_archived) {
+            return response()->json(['message' => 'Report not found.'], 404);
+        }
+
+        \App\Support\ReportItems::ensureLegacyItem($report);
+
+        $selected = collect((array) $request->input('item_ids', []))
+            ->map(fn ($itemId) => (int) $itemId)
+            ->filter()
+            ->all();
+
+        $items = \App\Support\ReportItems::forReport($id)
+            ->filter(fn ($item) => in_array($item->report_item_status, \App\Support\ReportItems::openStatuses(), true))
+            ->when($selected !== [], fn ($items) => $items->whereIn('report_item_id', $selected))
+            ->values();
+
+        return response()->json(\App\Support\ReplacementStock::summary($items));
+    }
+
+    // =====================================================
     // UPDATE MAINTENANCE REPORT STATUS
     // =====================================================
 
@@ -1373,12 +1496,34 @@ class MobileMaintenanceController extends Controller
         int $id,
         MaintenanceReportService $reports
     ): JsonResponse {
+        $rawItemStatuses = collect($request->input('item_statuses', []))
+            ->mapWithKeys(fn ($val, $key) => [(int) $key => trim((string) $val)])
+            ->filter(fn ($val, $key) => $key > 0 && $val !== '');
+        $hasPerItemStatuses = $rawItemStatuses->isNotEmpty();
+
         $validated = $request->validate([
-            'status' => 'required|'.\App\Support\ReportStatuses::updateRuleIn(),
+            'status' => [
+                \Illuminate\Validation\Rule::requiredIf(! $hasPerItemStatuses),
+                'nullable',
+                \App\Support\ReportStatuses::updateRuleIn(),
+            ],
+            'item_statuses' => 'nullable|array',
+            'item_statuses.*' => [
+                'nullable',
+                'string',
+                \Illuminate\Validation\Rule::in([
+                    \App\Support\ReportStatuses::PROCESSING,
+                    \App\Support\ReportStatuses::WAITING_FOR_PARTS,
+                    \App\Support\ReportStatuses::RESOLVED,
+                    \App\Support\ReportStatuses::FOR_REPLACEMENT,
+                ]),
+            ],
             'remarks' => 'nullable|string|'.\App\Support\InputLimits::notes(),
             'proof_image' => 'nullable|image|max:5120',
             'report_item_ids' => 'nullable|array',
             'report_item_ids.*' => 'integer',
+            'replacement_choice' => 'nullable|array',
+            'replacement_choice.*' => 'nullable|string|max:20',
         ]);
 
         $imagePath = null;
@@ -1393,11 +1538,14 @@ class MobileMaintenanceController extends Controller
             $id,
             (int) $request->user()->user_id,
             [
-                'status' => $validated['status'],
+                'status' => $validated['status'] ?? null,
+                'item_statuses' => $rawItemStatuses->all(),
                 'remarks' => $validated['remarks'] ?? null,
                 'report_item_ids' => $validated['report_item_ids'] ?? [],
+                'replacement_choice' => $validated['replacement_choice'] ?? [],
             ],
-            $imagePath
+            $imagePath,
+            \App\Support\RoleAccess::isAdmin($request->user())
         );
 
         $status = ($payload['success'] ?? false) ? 200 : 422;

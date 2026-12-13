@@ -264,9 +264,9 @@
         @include('partials.attention-focus-chip', ['focus' => $attentionFocus ?? null, 'total' => $borrowings->total()])
 
         {{-- BORROWING RECORDS TABLE (matching Equipment Inventory compact table style) --}}
-        <section class="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+        <section class="rounded-2xl border border-slate-200 bg-white">
             {{-- CONSOLIDATED FILTER BAR + COLLAPSIBLE SECONDARY PANEL --}}
-            <div class="border-b border-slate-200 bg-white px-4 py-2.5">
+            <div class="rounded-t-2xl border-b border-slate-200 bg-white px-4 py-2.5">
                 <form
                     id="borrowingFilterForm"
                     method="GET"
@@ -306,6 +306,7 @@
                                 <option value="Returned" @selected(request('status') === 'Returned')>Returned</option>
                                 <option value="Overdue" @selected($isOverdueOnly)>Overdue</option>
                                 <option value="Denied" @selected(request('status') === 'Denied')>Denied</option>
+                                <option value="Cancelled" @selected(request('status') === 'Cancelled')>Cancelled</option>
                             </select>
                             <i data-lucide="chevron-down" class="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"></i>
                         </div>
@@ -447,6 +448,11 @@
 
                         @php
                             $renderedBorrowSlips = [];
+                            $availByPool = [];
+                            foreach (($borrowableEquipmentJson ?? collect()) as $catItem) {
+                                $pKey = mb_strtolower(trim((string) ($catItem['name'] ?? ''))).'|'.((int) ($catItem['roomId'] ?? 0));
+                                $availByPool[$pKey] = ($availByPool[$pKey] ?? 0) + max(0, (int) ($catItem['available'] ?? 0));
+                            }
                         @endphp
 
                         @forelse ($borrowings as $record)
@@ -486,6 +492,8 @@
                                     $borrowingStatus = 'Ready for Pickup';
                                 } elseif ($statuses->contains('Denied')) {
                                     $borrowingStatus = 'Denied';
+                                } elseif ($statuses->contains('Cancelled')) {
+                                    $borrowingStatus = 'Cancelled';
                                 } elseif ($statuses->contains('Returned')) {
                                     $borrowingStatus = 'Returned';
                                 } else {
@@ -499,6 +507,7 @@
                                     "Returned" => "bg-emerald-50 text-emerald-700",
                                     "Overdue" => "bg-rose-50 text-rose-700",
                                     "Denied" => "bg-slate-200 text-slate-700",
+                                    "Cancelled" => "bg-slate-100 text-slate-600",
                                     default => "bg-slate-100 text-slate-600",
                                 };
 
@@ -906,6 +915,26 @@
                                         'damageFee' => $slipDamageFineTotal,
                                         'missingFine' => $slipMissingFineTotal,
                                         'fineItems' => $slipFineItems,
+                                        'slipItems' => $slipItems->map(fn ($item) => [
+                                            'id' => (int) ($item->borrowing_record_id ?? 0),
+                                            'equipmentId' => (int) ($item->borrowing_equipment_id ?? 0),
+                                            'equipment' => trim((string) ($item->equipment_name ?? 'Equipment')) ?: 'Equipment',
+                                            'assetTag' => trim((string) ($item->equipment_asset_tag ?? '')),
+                                            'tracking' => (string) ($item->equipment_tracking_mode ?? 'Individual'),
+                                            'quantity' => max(1, (int) ($item->borrowing_quantity ?? 1)),
+                                            'status' => (string) ($item->borrowing_status ?? $borrowingStatus),
+                                            'rejectionReason' => $item->borrowing_rejection_reason ?? null,
+                                            'borrowDate' => $item->borrowing_date ?? null,
+                                            'expectedReturn' => $item->borrowing_expected_return_date ?? null,
+                                            'actualReturn' => $item->borrowing_actual_return_date ?? null,
+                                            'conditionOut' => $item->borrowing_equipment_condition ?? null,
+                                            'returnCondition' => $item->borrowing_return_condition ?? null,
+                                            'fromRoom' => $item->borrowed_from_room_name ?? null,
+                                            'returnedTo' => $item->returned_to_room_name ?? null,
+                                            'returnedBy' => $item->returned_by_name ?? null,
+                                            'purpose' => $item->borrowing_purpose ?? null,
+                                            'returnRemarks' => $item->borrowing_return_remarks ?? null,
+                                        ])->values()->all(),
                                     ];
                                 @endphp
 
@@ -970,27 +999,41 @@
                                         @endif
 
                                         @if ($canReleaseReady && ! $isArchivedRecord)
-                                            <form
-                                                method="POST"
-                                                action="{{ route('admin.borrowing.release') }}"
-                                                class="inline"
-                                                data-pur-confirm="Confirm the borrower has picked up the equipment? Status will change from Ready for Pickup to Borrowed."
-                                                data-pur-confirm-title="Release equipment?"
-                                                data-pur-confirm-ok="Release"
+                                            @php
+                                                $releaseModalLines = $slipItems
+                                                    ->where('borrowing_status', 'Ready for Pickup')
+                                                    ->groupBy(fn ($it) => mb_strtolower(trim((string) ($it->equipment_name ?? 'Equipment'))).'|'.((int) ($it->borrowing_from_room_id ?? 0)))
+                                                    ->map(function ($group, $poolKey) use ($availByPool) {
+                                                        $first = $group->first();
+                                                        $reqQty = (int) $group->sum(fn ($x) => max(1, (int) ($x->borrowing_quantity ?? 1)));
+                                                        return [
+                                                            'line_id' => (int) ($first->borrowing_record_id ?? 0),
+                                                            'equipment_name' => trim((string) ($first->equipment_name ?? 'Equipment')) ?: 'Equipment',
+                                                            'room_id' => (int) ($first->borrowing_from_room_id ?? 0),
+                                                            'room_name' => trim((string) ($first->borrowed_from_room_name ?? '')),
+                                                            'requested_qty' => $reqQty,
+                                                            'available_units' => (int) ($availByPool[$poolKey] ?? 0) + $reqQty,
+                                                        ];
+                                                    })
+                                                    ->values()
+                                                    ->all();
+                                                $releaseModalPayload = [
+                                                    'slipNo' => $slipNo,
+                                                    'borrower' => trim((string) ($record->borrowing_borrower_name ?? 'Borrower')),
+                                                    'lines' => $releaseModalLines,
+                                                ];
+                                            @endphp
+                                            <button
+                                                type="button"
+                                                onclick="openQrReleaseModal(@js($releaseModalPayload))"
+                                                class="inline-flex h-8 items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100"
+                                                data-tooltip="Release equipment (QR scan or full release)"
+                                                aria-label="Release equipment"
+                                                title="Release equipment (QR scan or full release)"
                                             >
-                                                @csrf
-                                                <input type="hidden" name="slip" value="{{ $slipNo }}">
-                                                <button
-                                                    type="submit"
-                                                    class="inline-flex h-8 items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100"
-                                                    data-tooltip="Release equipment (mark as Borrowed)"
-                                                    aria-label="Release equipment"
-                                                    title="Release equipment (mark as Borrowed)"
-                                                >
-                                                    <i data-lucide="package-check" class="h-3.5 w-3.5"></i>
-                                                    <span>Release</span>
-                                                </button>
-                                            </form>
+                                                <i data-lucide="qr-code" class="h-3.5 w-3.5"></i>
+                                                <span>Release</span>
+                                            </button>
                                             <form
                                                 method="POST"
                                                 action="{{ route('admin.borrowing.cancel-pickup') }}"
@@ -1173,8 +1216,8 @@
             @if ($borrowings->hasPages())
 
                 <div
-                    class="flex flex-col gap-3 border-t border-slate-200
-                        px-5 py-4
+                    class="flex flex-col gap-3 rounded-b-2xl border-t border-slate-200
+                        bg-white px-5 py-4
                         sm:flex-row sm:items-center sm:justify-between"
                 >
 
@@ -1728,6 +1771,49 @@
                     <div id="returnHiddenUnitInputs" class="hidden"></div>
 
                     <div>
+                        {{-- QR-First Return Scanner Bar (parity with PaAyo_mobile BorrowReturnScanScreen) --}}
+                        <div class="mb-2.5 rounded-xl border border-indigo-100 bg-indigo-50/60 p-2.5">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <div class="flex items-center gap-1.5 text-xs font-semibold text-indigo-900">
+                                    <i data-lucide="qr-code" class="h-3.5 w-3.5 text-indigo-600"></i>
+                                    <span>QR Scan Return</span>
+                                    <span id="returnQrProgressPill" class="rounded-full bg-white px-2 py-0.5 text-[11px] font-bold text-indigo-700 ring-1 ring-indigo-200">0 scanned</span>
+                                </div>
+                                <div class="flex items-center gap-1.5">
+                                    <button type="button"
+                                            id="returnQrCameraToggleBtn"
+                                            onclick="toggleReturnQrCamera()"
+                                            class="inline-flex h-7 items-center gap-1 rounded-lg border border-indigo-200 bg-white px-2.5 text-[11px] font-semibold text-indigo-700 transition hover:bg-indigo-50">
+                                        <i data-lucide="camera" class="h-3 w-3"></i>
+                                        <span>Camera</span>
+                                    </button>
+                                    <button type="button"
+                                            onclick="markUnscannedReturnUnitsMissing()"
+                                            class="inline-flex h-7 items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 text-[11px] font-semibold text-rose-700 transition hover:bg-rose-50"
+                                            title="Flag all unscanned units as Missing">
+                                        <span>Mark unscanned Missing</span>
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="mt-2 flex items-center gap-1.5">
+                                <input type="text"
+                                       id="returnQrManualInput"
+                                       placeholder="Scan or type QR code / asset tag and press Enter…"
+                                       autocomplete="off"
+                                       onkeydown="if (event.key === 'Enter') { event.preventDefault(); submitReturnQrScan(); }"
+                                       class="h-8 flex-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-800 outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100">
+                                <button type="button"
+                                        onclick="submitReturnQrScan()"
+                                        class="inline-flex h-8 items-center rounded-lg bg-[#0025cc] px-3 text-xs font-semibold text-white transition hover:bg-blue-800">
+                                    Verify
+                                </button>
+                            </div>
+                            <div id="returnQrCameraWrap" class="mt-2 hidden overflow-hidden rounded-lg bg-slate-900">
+                                <div id="returnQrReader"></div>
+                            </div>
+                            <p id="returnQrStatusBanner" onclick="setReturnQrBanner('', false)" title="Click to dismiss" class="mt-1.5 hidden cursor-pointer rounded-lg px-2.5 py-1 text-[11px] font-semibold"></p>
+                        </div>
+
                         <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
                             <div>
                                 <div class="flex items-center gap-2">
@@ -3927,6 +4013,8 @@
             if (missingInput) missingInput.value = '0';
 
             returnUnitState = {};
+            returnScannedEquipmentIds = new Set();
+            resetReturnQrUi();
             effectiveReturnUnits().forEach((unit) => {
                 const uFromId = Number(unit.from_room_id || fromRoomId || 0);
                 returnUnitState[unit.key] = {
@@ -4449,6 +4537,744 @@
             const isPaid = action === 'paid';
             wrap.classList.toggle('hidden', !isPaid);
             orInp.required = isPaid;
+        }
+    </script>
+
+    {{-- QR Release / Partial Release Modal (parity with PaAyo_mobile BorrowReleaseScanScreen) --}}
+    <style>
+        .swal2-container { z-index: 100000 !important; }
+        .brw-min-swal { border-radius: 16px !important; padding: 0 !important; border: 1px solid #e2e8f0 !important; box-shadow: 0 24px 60px rgba(15, 23, 42, 0.22) !important; overflow: hidden !important; }
+        .brw-min-swal .swal2-html-container { margin: 0 !important; padding: 20px 22px 16px !important; text-align: left !important; }
+        .brw-min-swal .swal2-actions { margin: 0 !important; padding: 12px 22px 16px !important; background: #f8fafc !important; border-top: 1px solid #f1f5f9 !important; width: 100% !important; justify-content: flex-end !important; gap: 8px !important; }
+        .brw-min-btn { display: inline-flex; align-items: center; justify-content: center; height: 36px; padding: 0 14px; border-radius: 10px; font-size: 12.5px; font-weight: 600; cursor: pointer; transition: background .15s, border-color .15s; border: 1px solid transparent; }
+        .brw-min-btn--ghost { background: #ffffff; border-color: #e2e8f0; color: #334155; }
+        .brw-min-btn--ghost:hover { background: #f1f5f9; color: #0f172a; }
+        .brw-min-btn--primary { background: #0025cc; color: #ffffff; }
+        .brw-min-btn--primary:hover { background: #001fa8; }
+        .brw-min-btn--danger { background: #dc2626; color: #ffffff; }
+        .brw-min-btn--danger:hover { background: #b91c1c; }
+        .brw-min-btn--success { background: #047857; color: #ffffff; }
+        .brw-min-btn--success:hover { background: #065f46; }
+    </style>
+    <div id="qrReleaseModal"
+         data-no-backdrop-close
+         class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm"
+         role="dialog"
+         aria-modal="true"
+         aria-labelledby="qrReleaseModalTitle">
+        <div class="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-white shadow-2xl ring-1 ring-slate-200">
+            <div class="flex items-start justify-between gap-3 border-b border-slate-100 px-5 py-4">
+                <div class="min-w-0">
+                    <p class="text-[11px] font-semibold uppercase tracking-wide text-indigo-600">Release Equipment</p>
+                    <h3 id="qrReleaseModalTitle" class="mt-0.5 truncate text-base font-bold text-slate-900">Release Slip</h3>
+                    <p id="qrReleaseModalSub" class="mt-0.5 truncate text-xs text-slate-500"></p>
+                </div>
+                <button type="button" onclick="requestCloseQrReleaseModal()" class="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label="Close">
+                    <i data-lucide="x" class="h-4 w-4"></i>
+                </button>
+            </div>
+
+            <div class="min-h-0 flex-1 space-y-3 overflow-y-auto px-5 py-4">
+                <div class="rounded-xl border border-indigo-100 bg-indigo-50/60 p-3">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <span class="text-xs font-semibold text-indigo-950">Scan individual unit QRs</span>
+                        <div class="flex items-center gap-2">
+                            <span id="qrReleaseCounter" class="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-bold text-indigo-700 ring-1 ring-indigo-200">0 / 0 scanned</span>
+                            <button type="button"
+                                    id="qrReleaseCameraToggleBtn"
+                                    onclick="toggleReleaseQrCamera()"
+                                    class="inline-flex h-7 items-center gap-1 rounded-lg border border-indigo-200 bg-white px-2.5 text-[11px] font-semibold text-indigo-700 transition hover:bg-indigo-50">
+                                <i data-lucide="camera" class="h-3 w-3"></i>
+                                <span>Camera</span>
+                            </button>
+                        </div>
+                    </div>
+                    <div class="mt-2 flex items-center gap-1.5">
+                        <input type="text"
+                               id="qrReleaseManualInput"
+                               placeholder="Scan or type QR code / asset tag and press Enter…"
+                               autocomplete="off"
+                               onkeydown="if (event.key === 'Enter') { event.preventDefault(); submitReleaseQrScan(); }"
+                               class="h-9 flex-1 rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-800 outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100">
+                        <button type="button"
+                                onclick="submitReleaseQrScan()"
+                                class="inline-flex h-9 items-center rounded-lg bg-[#0025cc] px-3.5 text-xs font-semibold text-white transition hover:bg-blue-800">
+                            Add
+                        </button>
+                    </div>
+                    <div id="qrReleaseCameraWrap" class="mt-2 hidden overflow-hidden rounded-lg bg-slate-900">
+                        <div id="qrReleaseReader"></div>
+                    </div>
+                    <p id="qrReleaseBanner" onclick="setQrReleaseBanner('', false)" title="Click to dismiss" class="mt-2 hidden cursor-pointer rounded-lg px-2.5 py-1.5 text-xs font-semibold"></p>
+                </div>
+
+                <div id="qrReleaseLinesList" class="space-y-2.5"></div>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-slate-50/70 px-5 py-3.5">
+                <form id="qrReleaseQuickAllForm"
+                      method="POST"
+                      action="{{ route('admin.borrowing.release') }}"
+                      class="inline"
+                      data-pur-confirm="Release all originally reserved units on this slip without scanning individual QRs?"
+                      data-pur-confirm-title="Release all reserved units?"
+                      data-pur-confirm-ok="Release all">
+                    @csrf
+                    <input type="hidden" id="qrReleaseQuickSlipInput" name="slip" value="">
+                    <button type="submit"
+                            class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition hover:bg-slate-100">
+                        <i data-lucide="package-check" class="h-3.5 w-3.5 text-slate-500"></i>
+                        <span>Release all reserved</span>
+                    </button>
+                </form>
+
+                <div class="flex items-center gap-2">
+                    <button type="button"
+                            onclick="requestCloseQrReleaseModal()"
+                            class="inline-flex h-9 items-center rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-50">
+                        Cancel
+                    </button>
+                    <button type="button"
+                            id="qrReleaseCompleteBtn"
+                            onclick="completeQrReleaseSubmit()"
+                            disabled
+                            class="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#0025cc] px-4 text-xs font-semibold text-white shadow-sm transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50">
+                        <span>Confirm release</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let adminQrLibPromise = null;
+        function ensureAdminQrLib() {
+            if (window.Html5Qrcode) return Promise.resolve();
+            if (!adminQrLibPromise) {
+                adminQrLibPromise = new Promise((resolve, reject) => {
+                    const s = document.createElement('script');
+                    s.src = 'https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js';
+                    s.onload = resolve;
+                    s.onerror = () => { adminQrLibPromise = null; reject(new Error('Could not load QR camera library.')); };
+                    document.head.appendChild(s);
+                });
+            }
+            return adminQrLibPromise;
+        }
+
+        function adminCsrfToken() {
+            return document.querySelector('meta[name="csrf-token"]')?.getAttribute('content')
+                || document.querySelector('input[name="_token"]')?.value
+                || '';
+        }
+
+        // ── QR Release Modal State ──
+        let qrReleaseState = { slipNo: '', borrower: '', lines: [], scannedIds: new Set() };
+        let qrReleaseScanner = null;
+        let qrReleaseScanBusy = false;
+        let qrReleaseBannerTimer = null;
+
+        function setQrReleaseBanner(msg, isError) {
+            const el = document.getElementById('qrReleaseBanner');
+            if (qrReleaseBannerTimer) {
+                clearTimeout(qrReleaseBannerTimer);
+                qrReleaseBannerTimer = null;
+            }
+            if (!el) return;
+            if (!msg) {
+                el.classList.add('hidden');
+                el.textContent = '';
+                return;
+            }
+            el.textContent = msg;
+            el.className = 'mt-2 cursor-pointer rounded-lg px-2.5 py-1.5 text-xs font-semibold ' + (isError
+                ? 'bg-rose-100 text-rose-800'
+                : 'bg-emerald-100 text-emerald-800');
+            el.classList.remove('hidden');
+            qrReleaseBannerTimer = setTimeout(() => {
+                qrReleaseBannerTimer = null;
+                el.classList.add('hidden');
+                el.textContent = '';
+            }, 8000);
+        }
+
+        function renderQrReleaseLines() {
+            const wrap = document.getElementById('qrReleaseLinesList');
+            const counter = document.getElementById('qrReleaseCounter');
+            const completeBtn = document.getElementById('qrReleaseCompleteBtn');
+            const totalReq = qrReleaseState.lines.reduce((s, l) => s + Number(l.requested_qty || 1), 0);
+            const totalScanned = qrReleaseState.scannedIds.size;
+
+            if (counter) counter.textContent = totalScanned + ' / ' + totalReq + ' scanned';
+            if (completeBtn) {
+                completeBtn.disabled = totalScanned === 0;
+                const isPartial = totalScanned > 0 && totalScanned < totalReq;
+                completeBtn.textContent = isPartial
+                    ? ('Partial release (' + totalScanned + '/' + totalReq + ')')
+                    : (totalScanned > 0 ? ('Confirm release (' + totalScanned + ')') : 'Confirm release');
+            }
+            if (!wrap) return;
+
+            wrap.innerHTML = qrReleaseState.lines.map((line, idx) => {
+                const filled = line.scannedUnits.length >= line.requested_qty;
+                const unitsHtml = line.scannedUnits.length
+                    ? '<div class="mt-2 flex flex-wrap gap-1.5">' + line.scannedUnits.map((u) => `
+                        <span class="inline-flex items-center gap-1 rounded-lg bg-indigo-50 px-2 py-1 text-[11px] font-semibold text-indigo-800 ring-1 ring-indigo-200">
+                            <span>${escapeHtmlSafe(u.asset_tag || ('#' + u.equipment_id))}</span>
+                            <button type="button" onclick="removeScannedReleaseUnit(${idx}, ${u.equipment_id})" class="ml-0.5 text-indigo-500 hover:text-rose-600" aria-label="Remove">&times;</button>
+                        </span>
+                    `).join('') + '</div>'
+                    : '<p class="mt-1.5 text-[11px] text-slate-400">No units scanned yet.</p>';
+
+                const subBits = [
+                    line.room_name || '',
+                    line.available_units > 0 ? (line.available_units + ' available in room') : '',
+                ].filter(Boolean).join(' · ');
+
+                return `
+                    <div class="rounded-xl border ${filled ? 'border-emerald-200 bg-emerald-50/40' : 'border-slate-200 bg-white'} p-3">
+                        <div class="flex items-center justify-between gap-2">
+                            <div class="min-w-0">
+                                <p class="truncate text-xs font-bold text-slate-900">${escapeHtmlSafe(line.equipment_name)}</p>
+                                ${subBits ? `<p class="text-[11px] text-slate-500">${escapeHtmlSafe(subBits)}</p>` : ''}
+                            </div>
+                            <span class="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold ${filled ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-600'}">${line.scannedUnits.length} / ${line.requested_qty}</span>
+                        </div>
+                        ${unitsHtml}
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function escapeHtmlSafe(v) {
+            return String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        }
+
+        function openQrReleaseModal(payload) {
+            qrReleaseState = {
+                slipNo: String(payload?.slipNo || ''),
+                borrower: String(payload?.borrower || ''),
+                lines: (Array.isArray(payload?.lines) ? payload.lines : []).map((l) => ({
+                    line_id: Number(l.line_id || 0),
+                    equipment_name: String(l.equipment_name || 'Equipment'),
+                    room_id: Number(l.room_id || 0),
+                    room_name: String(l.room_name || ''),
+                    requested_qty: Math.max(1, Number(l.requested_qty || 1)),
+                    available_units: Number(l.available_units || 0),
+                    scannedUnits: [],
+                })),
+                scannedIds: new Set(),
+            };
+            const title = document.getElementById('qrReleaseModalTitle');
+            const sub = document.getElementById('qrReleaseModalSub');
+            const quickSlip = document.getElementById('qrReleaseQuickSlipInput');
+            const inp = document.getElementById('qrReleaseManualInput');
+            if (title) title.textContent = 'Release · ' + qrReleaseState.slipNo;
+            if (sub) sub.textContent = qrReleaseState.borrower;
+            if (quickSlip) quickSlip.value = qrReleaseState.slipNo;
+            if (inp) inp.value = '';
+            setQrReleaseBanner('', false);
+            renderQrReleaseLines();
+
+            const modal = document.getElementById('qrReleaseModal');
+            if (modal) {
+                modal.classList.remove('hidden');
+                modal.classList.add('flex');
+                if (window.lucide) window.lucide.createIcons();
+                if (inp) setTimeout(() => inp.focus(), 60);
+            }
+        }
+
+        async function stopReleaseQrCamera() {
+            if (qrReleaseScanner) {
+                try { if (qrReleaseScanner.isScanning && qrReleaseScanner.isScanning()) await qrReleaseScanner.stop(); } catch (_) {}
+                try { await qrReleaseScanner.clear(); } catch (_) {}
+                qrReleaseScanner = null;
+            }
+            const wrap = document.getElementById('qrReleaseCameraWrap');
+            if (wrap) wrap.classList.add('hidden');
+        }
+
+        function brwMinimalDialog({ tone = 'info', title, body, confirmText = 'Confirm', cancelText = 'Cancel', denyText = null, confirmStyle = 'primary', denyStyle = 'danger' }) {
+            const palette = {
+                warn: { bg: '#fffbeb', border: '#fde68a', color: '#d97706', svg: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/>' },
+                info: { bg: '#eef2ff', border: '#c7d2fe', color: '#0025cc', svg: '<path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/>' },
+                scan: { bg: '#ecfdf5', border: '#a7f3d0', color: '#047857', svg: '<rect width="5" height="5" x="3" y="3" rx="1"/><rect width="5" height="5" x="16" y="3" rx="1"/><rect width="5" height="5" x="3" y="16" rx="1"/><path d="M21 16h-3a2 2 0 0 0-2 2v3"/><path d="M21 21v.01"/><path d="M12 7v3a2 2 0 0 1-2 2H7"/>' },
+            }[tone] || { bg: '#eef2ff', border: '#c7d2fe', color: '#0025cc', svg: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>' };
+
+            return Swal.fire({
+                html: `
+                    <div style="display:flex;align-items:flex-start;gap:13px;">
+                        <div style="flex-shrink:0;width:36px;height:36px;border-radius:10px;background:${palette.bg};border:1px solid ${palette.border};color:${palette.color};display:flex;align-items:center;justify-content:center;margin-top:1px;">
+                            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${palette.svg}</svg>
+                        </div>
+                        <div style="min-width:0;flex:1;">
+                            <h3 style="margin:0;font-size:15px;font-weight:700;color:#0f172a;letter-spacing:-0.01em;line-height:1.3;">${escapeHtmlSafe(title)}</h3>
+                            <p style="margin:5px 0 0;font-size:13px;line-height:1.5;color:#64748b;">${escapeHtmlSafe(body)}</p>
+                        </div>
+                    </div>
+                `,
+                width: 400,
+                showCancelButton: true,
+                showDenyButton: Boolean(denyText),
+                reverseButtons: true,
+                confirmButtonText: confirmText,
+                cancelButtonText: cancelText,
+                denyButtonText: denyText || undefined,
+                buttonsStyling: false,
+                backdrop: 'rgba(15, 23, 42, 0.45)',
+                customClass: {
+                    popup: 'brw-min-swal',
+                    confirmButton: 'brw-min-btn brw-min-btn--' + confirmStyle,
+                    denyButton: 'brw-min-btn brw-min-btn--' + denyStyle,
+                    cancelButton: 'brw-min-btn brw-min-btn--ghost',
+                },
+            });
+        }
+
+        async function requestCloseQrReleaseModal() {
+            const count = qrReleaseState.scannedIds ? qrReleaseState.scannedIds.size : 0;
+            if (count > 0) {
+                const msg = 'You have already scanned ' + count + ' ' + (count === 1 ? 'item' : 'items')
+                    + ' for ' + (qrReleaseState.slipNo || 'this slip')
+                    + '. Closing now will clear your scanned list.';
+                let ok = false;
+                if (window.Swal) {
+                    const sw = await brwMinimalDialog({
+                        tone: 'warn',
+                        title: 'Discard scanned items?',
+                        body: msg,
+                        confirmText: 'Discard',
+                        cancelText: 'Keep scanning',
+                        confirmStyle: 'danger',
+                    });
+                    ok = Boolean(sw.isConfirmed);
+                } else {
+                    ok = window.confirm(msg);
+                }
+                if (!ok) return;
+            }
+            await closeQrReleaseModal();
+        }
+
+        async function closeQrReleaseModal() {
+            setQrReleaseBanner('', false);
+            await stopReleaseQrCamera();
+            const modal = document.getElementById('qrReleaseModal');
+            if (modal) {
+                modal.classList.add('hidden');
+                modal.classList.remove('flex');
+            }
+        }
+
+        async function toggleReleaseQrCamera() {
+            const wrap = document.getElementById('qrReleaseCameraWrap');
+            if (!wrap) return;
+            if (!wrap.classList.contains('hidden')) {
+                await stopReleaseQrCamera();
+                return;
+            }
+            wrap.classList.remove('hidden');
+            try {
+                await ensureAdminQrLib();
+                qrReleaseScanner = new Html5Qrcode('qrReleaseReader');
+                await qrReleaseScanner.start(
+                    { facingMode: 'environment' },
+                    { fps: 8, qrbox: { width: 200, height: 200 } },
+                    async (decoded) => {
+                        if (qrReleaseScanBusy) return;
+                        qrReleaseScanBusy = true;
+                        await verifyReleaseQrCode(String(decoded || '').trim());
+                        setTimeout(() => { qrReleaseScanBusy = false; }, 900);
+                    },
+                    () => {}
+                );
+            } catch (err) {
+                setQrReleaseBanner(err?.message || 'Camera unavailable. Type or use a USB scanner instead.', true);
+                await stopReleaseQrCamera();
+            }
+        }
+
+        async function submitReleaseQrScan() {
+            const inp = document.getElementById('qrReleaseManualInput');
+            if (!inp) return;
+            const code = String(inp.value || '').trim();
+            if (!code) return;
+            inp.value = '';
+            await verifyReleaseQrCode(code);
+            inp.focus();
+        }
+
+        async function verifyReleaseQrCode(qr) {
+            const totalReq = qrReleaseState.lines.reduce((s, l) => s + Number(l.requested_qty || 1), 0);
+            if (qrReleaseState.scannedIds.size >= totalReq && totalReq > 0) {
+                setQrReleaseBanner('Requested quantity (' + totalReq + ') is already filled.', true);
+                return;
+            }
+            try {
+                const res = await fetch('/admin/borrowing/' + encodeURIComponent(qrReleaseState.slipNo) + '/release/scan', {
+                    method: 'POST',
+                    headers: {
+                        Accept: 'application/json',
+                        'Content-Type': 'application/json',
+                        'X-Requested-With': 'XMLHttpRequest',
+                        'X-CSRF-TOKEN': adminCsrfToken(),
+                    },
+                    credentials: 'same-origin',
+                    body: JSON.stringify({ qr }),
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok || !data.success || !data.unit) {
+                    setQrReleaseBanner(data.message || 'QR code does not match this borrow slip.', true);
+                    return;
+                }
+                const unit = data.unit;
+                if (qrReleaseState.scannedIds.has(Number(unit.equipment_id))) {
+                    setQrReleaseBanner((unit.asset_tag || unit.name) + ' was already scanned.', true);
+                    return;
+                }
+                let target = qrReleaseState.lines.find((l) => l.scannedUnits.length < l.requested_qty && l.line_id === Number(data.line_id));
+                if (!target) {
+                    target = qrReleaseState.lines.find((l) => l.scannedUnits.length < l.requested_qty && l.equipment_name.toLowerCase() === String(unit.name || '').toLowerCase());
+                }
+                if (!target) {
+                    target = qrReleaseState.lines.find((l) => l.scannedUnits.length < l.requested_qty);
+                }
+                if (!target) {
+                    setQrReleaseBanner('All requested quantities are already filled.', true);
+                    return;
+                }
+                target.scannedUnits.push(unit);
+                qrReleaseState.scannedIds.add(Number(unit.equipment_id));
+                setQrReleaseBanner('Added ' + (unit.asset_tag || ('#' + unit.equipment_id)) + ' (' + target.scannedUnits.length + '/' + target.requested_qty + ')', false);
+                renderQrReleaseLines();
+            } catch (_) {
+                setQrReleaseBanner('Could not verify QR code. Check your connection.', true);
+            }
+        }
+
+        function removeScannedReleaseUnit(lineIdx, equipmentId) {
+            const line = qrReleaseState.lines[lineIdx];
+            if (!line) return;
+            line.scannedUnits = line.scannedUnits.filter((u) => Number(u.equipment_id) !== Number(equipmentId));
+            qrReleaseState.scannedIds.delete(Number(equipmentId));
+            setQrReleaseBanner('Removed unit #' + equipmentId, false);
+            renderQrReleaseLines();
+        }
+
+        async function completeQrReleaseSubmit() {
+            const ids = Array.from(qrReleaseState.scannedIds);
+            if (!ids.length) return;
+            const totalReq = qrReleaseState.lines.reduce((s, l) => s + Number(l.requested_qty || 1), 0);
+            const isPartial = ids.length < totalReq;
+            const promptText = isPartial
+                ? ('Release ' + ids.length + ' of ' + totalReq + ' requested items for ' + qrReleaseState.slipNo + '? The remaining ' + (totalReq - ids.length) + ' unfilled item(s) will be cancelled.')
+                : ('Release all ' + ids.length + ' scanned item(s) for ' + qrReleaseState.slipNo + '?');
+
+            let ok = false;
+            if (window.Swal) {
+                const sw = await brwMinimalDialog({
+                    tone: isPartial ? 'warn' : 'info',
+                    title: isPartial ? 'Complete partial release?' : 'Complete release?',
+                    body: promptText,
+                    confirmText: isPartial ? ('Release ' + ids.length) : 'Confirm release',
+                    cancelText: 'Keep scanning',
+                    confirmStyle: 'primary',
+                });
+                ok = Boolean(sw.isConfirmed);
+            } else {
+                ok = window.confirm(promptText);
+            }
+            if (!ok) return;
+
+            const btn = document.getElementById('qrReleaseCompleteBtn');
+            if (btn) { btn.disabled = true; btn.textContent = 'Releasing…'; }
+            try {
+                const res = await fetch('/admin/borrowing/' + encodeURIComponent(qrReleaseState.slipNo) + '/release/complete', {
+                    method: 'POST',
+                    headers: {
+                        Accept: 'application/json',
+                        'Content-Type': 'application/json',
+                        'X-Requested-With': 'XMLHttpRequest',
+                        'X-CSRF-TOKEN': adminCsrfToken(),
+                    },
+                    credentials: 'same-origin',
+                    body: JSON.stringify({ equipment_ids: ids }),
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok || !data.success) {
+                    setQrReleaseBanner(data.message || 'Could not complete release.', true);
+                    renderQrReleaseLines();
+                    return;
+                }
+                await closeQrReleaseModal();
+                window.location.reload();
+            } catch (_) {
+                setQrReleaseBanner('Network error while releasing equipment.', true);
+                renderQrReleaseLines();
+            }
+        }
+
+        // ── QR Return Scanner inside #returnModal ──
+        let returnScannedEquipmentIds = new Set();
+        let returnQrScanner = null;
+        let returnQrScanBusy = false;
+        let returnQrBannerTimer = null;
+
+        function setReturnQrBanner(msg, isError) {
+            const el = document.getElementById('returnQrStatusBanner');
+            if (returnQrBannerTimer) {
+                clearTimeout(returnQrBannerTimer);
+                returnQrBannerTimer = null;
+            }
+            if (!el) return;
+            if (!msg) {
+                el.classList.add('hidden');
+                el.textContent = '';
+                return;
+            }
+            el.textContent = msg;
+            el.className = 'mt-1.5 cursor-pointer rounded-lg px-2.5 py-1 text-[11px] font-semibold ' + (isError
+                ? 'bg-rose-100 text-rose-800'
+                : 'bg-emerald-100 text-emerald-800');
+            el.classList.remove('hidden');
+            returnQrBannerTimer = setTimeout(() => {
+                returnQrBannerTimer = null;
+                el.classList.add('hidden');
+                el.textContent = '';
+            }, 8000);
+        }
+
+        function updateReturnQrProgress() {
+            const pill = document.getElementById('returnQrProgressPill');
+            if (!pill) return;
+            const total = effectiveReturnUnits().length;
+            pill.textContent = returnScannedEquipmentIds.size + ' / ' + total + ' scanned';
+        }
+
+        async function stopReturnQrCamera() {
+            if (returnQrScanner) {
+                try { if (returnQrScanner.isScanning && returnQrScanner.isScanning()) await returnQrScanner.stop(); } catch (_) {}
+                try { await returnQrScanner.clear(); } catch (_) {}
+                returnQrScanner = null;
+            }
+            const wrap = document.getElementById('returnQrCameraWrap');
+            if (wrap) wrap.classList.add('hidden');
+        }
+
+        function resetReturnQrUi() {
+            stopReturnQrCamera();
+            const inp = document.getElementById('returnQrManualInput');
+            if (inp) inp.value = '';
+            setReturnQrBanner('', false);
+            updateReturnQrProgress();
+        }
+
+        async function toggleReturnQrCamera() {
+            const wrap = document.getElementById('returnQrCameraWrap');
+            if (!wrap) return;
+            if (!wrap.classList.contains('hidden')) {
+                await stopReturnQrCamera();
+                return;
+            }
+            wrap.classList.remove('hidden');
+            try {
+                await ensureAdminQrLib();
+                returnQrScanner = new Html5Qrcode('returnQrReader');
+                await returnQrScanner.start(
+                    { facingMode: 'environment' },
+                    { fps: 8, qrbox: { width: 200, height: 200 } },
+                    async (decoded) => {
+                        if (returnQrScanBusy) return;
+                        returnQrScanBusy = true;
+                        await verifyReturnQrCode(String(decoded || '').trim());
+                        setTimeout(() => { returnQrScanBusy = false; }, 1000);
+                    },
+                    () => {}
+                );
+            } catch (err) {
+                setReturnQrBanner(err?.message || 'Camera unavailable. Type or use a USB scanner instead.', true);
+                await stopReturnQrCamera();
+            }
+        }
+
+        async function submitReturnQrScan() {
+            const inp = document.getElementById('returnQrManualInput');
+            if (!inp) return;
+            const code = String(inp.value || '').trim();
+            if (!code) return;
+            inp.value = '';
+            await verifyReturnQrCode(code);
+            inp.focus();
+        }
+
+        async function verifyReturnQrCode(qr) {
+            const slipNo = (document.getElementById('returnSlipNo')?.textContent || '').trim();
+            if (!slipNo || slipNo === '—') {
+                setReturnQrBanner('Slip number is unavailable for QR verification.', true);
+                return;
+            }
+            try {
+                const res = await fetch('/admin/borrowing/' + encodeURIComponent(slipNo) + '/return/scan', {
+                    method: 'POST',
+                    headers: {
+                        Accept: 'application/json',
+                        'Content-Type': 'application/json',
+                        'X-Requested-With': 'XMLHttpRequest',
+                        'X-CSRF-TOKEN': adminCsrfToken(),
+                    },
+                    credentials: 'same-origin',
+                    body: JSON.stringify({ qr }),
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok || !data.success || !data.unit) {
+                    setReturnQrBanner(data.message || 'QR code does not belong to this borrowed slip.', true);
+                    return;
+                }
+                const scanned = data.unit;
+                const units = effectiveReturnUnits();
+                const matched = units.find((u) => Number(u.record_id) === Number(scanned.record_id))
+                    || units.find((u) => Number(u.equipment_id) === Number(scanned.equipment_id))
+                    || units.find((u) => scanned.asset_tag && String(u.label || '').toLowerCase().includes(String(scanned.asset_tag).toLowerCase()));
+
+                if (!matched) {
+                    setReturnQrBanner('Matched equipment was not found in the open return list.', true);
+                    return;
+                }
+
+                let chosenCondition = 'Good';
+                let damageNote = '';
+                if (window.Swal) {
+                    const sw = await brwMinimalDialog({
+                        tone: 'scan',
+                        title: scanned.name || 'Mark return condition',
+                        body: scanned.asset_tag ? ('Asset tag: ' + scanned.asset_tag + '. Select the physical condition of this returned unit.') : 'Select the physical condition of this returned unit.',
+                        confirmText: 'Good',
+                        denyText: 'Damaged',
+                        cancelText: 'Cancel',
+                        confirmStyle: 'success',
+                        denyStyle: 'danger',
+                    });
+                    if (sw.isDismissed) return;
+                    chosenCondition = sw.isDenied ? 'Damaged' : 'Good';
+
+                    if (chosenCondition === 'Damaged') {
+                        const noteSw = await Swal.fire({
+                            html: `
+                                <div style="text-align:left;">
+                                    <h3 style="margin:0;font-size:15px;font-weight:700;color:#0f172a;">Describe damage (optional)</h3>
+                                    <p style="margin:4px 0 10px;font-size:12.5px;color:#64748b;">${escapeHtmlSafe(scanned.name || 'Equipment')}${scanned.asset_tag ? ' · ' + escapeHtmlSafe(scanned.asset_tag) : ''}</p>
+                                    <textarea id="brwScanDamageNoteInput" rows="2" placeholder="e.g. Cracked screen, loose hinge…" style="width:100%;border:1px solid #e2e8f0;border-radius:10px;padding:8px 10px;font-size:13px;color:#0f172a;outline:none;resize:none;"></textarea>
+                                </div>
+                            `,
+                            width: 400,
+                            showCancelButton: true,
+                            reverseButtons: true,
+                            confirmButtonText: 'Confirm Damaged',
+                            cancelButtonText: 'Skip note',
+                            buttonsStyling: false,
+                            backdrop: 'rgba(15, 23, 42, 0.45)',
+                            customClass: {
+                                popup: 'brw-min-swal',
+                                confirmButton: 'brw-min-btn brw-min-btn--danger',
+                                cancelButton: 'brw-min-btn brw-min-btn--ghost',
+                            },
+                            didOpen: () => {
+                                const ta = document.getElementById('brwScanDamageNoteInput');
+                                if (ta) ta.focus();
+                            },
+                            preConfirm: () => {
+                                const ta = document.getElementById('brwScanDamageNoteInput');
+                                return ta ? String(ta.value || '').trim() : '';
+                            },
+                        });
+                        if (noteSw.isConfirmed && noteSw.value) {
+                            damageNote = String(noteSw.value).trim();
+                        }
+                    }
+                }
+
+                if (returnUnitState[matched.key]) {
+                    returnUnitState[matched.key].selected = true;
+                    returnUnitState[matched.key].condition = chosenCondition;
+                }
+                if (damageNote) {
+                    const remarksEl = document.getElementById('returnRemarks');
+                    if (remarksEl) {
+                        const prefix = '[' + (scanned.asset_tag || scanned.name || 'Damaged') + '] ';
+                        const existing = String(remarksEl.value || '').trim();
+                        remarksEl.value = existing ? (existing + '\n' + prefix + damageNote) : (prefix + damageNote);
+                    }
+                }
+                returnScannedEquipmentIds.add(matched.key);
+                renderReturnUnitCards();
+                syncReturnQuantities(false);
+                updateReturnQrProgress();
+                setReturnQrBanner((scanned.asset_tag || scanned.name) + ' verified & marked ' + chosenCondition.toUpperCase() + '.', false);
+            } catch (_) {
+                setReturnQrBanner('Could not verify return QR. Check your connection.', true);
+            }
+        }
+
+        async function markUnscannedReturnUnitsMissing() {
+            const units = effectiveReturnUnits();
+            const unscanned = units.filter((u) => !returnScannedEquipmentIds.has(u.key) && returnUnitState[u.key]);
+            if (!unscanned.length) {
+                setReturnQrBanner('All units have already been scanned.', false);
+                return;
+            }
+
+            let goodCount = 0;
+            let damagedCount = 0;
+            units.forEach((u) => {
+                if (!returnScannedEquipmentIds.has(u.key)) return;
+                const cond = returnUnitState[u.key]?.condition || 'Good';
+                if (cond === 'Damaged') damagedCount++;
+                else goodCount++;
+            });
+
+            if (window.Swal) {
+                const missingListHtml = unscanned.map((u) => `
+                    <li style="font-size:12.5px;font-weight:600;color:#991b1b;padding:2px 0;">• ${escapeHtmlSafe(u.name || 'Equipment')} ${u.label ? '<span style="font-family:monospace;font-weight:500;color:#b91c1c;">(' + escapeHtmlSafe(u.label) + ')</span>' : ''}</li>
+                `).join('');
+                const sw = await Swal.fire({
+                    html: `
+                        <div style="text-align:left;">
+                            <h3 style="margin:0;font-size:15px;font-weight:700;color:#0f172a;">Return summary</h3>
+                            <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;">
+                                <span style="padding:3px 9px;border-radius:999px;background:#ecfdf5;color:#047857;font-size:11.5px;font-weight:700;">Good: ${goodCount}</span>
+                                <span style="padding:3px 9px;border-radius:999px;background:#fffbeb;color:#b45309;font-size:11.5px;font-weight:700;">Damaged: ${damagedCount}</span>
+                                <span style="padding:3px 9px;border-radius:999px;background:#fef2f2;color:#dc2626;font-size:11.5px;font-weight:700;">Missing: ${unscanned.length}</span>
+                            </div>
+                            <div style="margin-top:12px;padding:10px 12px;border-radius:12px;background:#fef2f2;border:1px solid #fecaca;">
+                                <p style="margin:0 0 6px;font-size:12px;font-weight:700;color:#b91c1c;">Unscanned items will be marked MISSING:</p>
+                                <ul style="margin:0;padding:0;list-style:none;max-height:140px;overflow-y:auto;">${missingListHtml}</ul>
+                            </div>
+                        </div>
+                    `,
+                    width: 420,
+                    showCancelButton: true,
+                    reverseButtons: true,
+                    confirmButtonText: 'Mark ' + unscanned.length + ' Missing',
+                    cancelButtonText: 'Keep scanning',
+                    buttonsStyling: false,
+                    backdrop: 'rgba(15, 23, 42, 0.45)',
+                    customClass: {
+                        popup: 'brw-min-swal',
+                        confirmButton: 'brw-min-btn brw-min-btn--danger',
+                        cancelButton: 'brw-min-btn brw-min-btn--ghost',
+                    },
+                });
+                if (!sw.isConfirmed) return;
+            }
+
+            unscanned.forEach((u) => {
+                returnUnitState[u.key].selected = true;
+                returnUnitState[u.key].condition = 'Missing';
+            });
+            renderReturnUnitCards();
+            syncReturnQuantities(false);
+            setReturnQrBanner('Marked ' + unscanned.length + ' unscanned unit' + (unscanned.length === 1 ? '' : 's') + ' as MISSING.', true);
         }
     </script>
 

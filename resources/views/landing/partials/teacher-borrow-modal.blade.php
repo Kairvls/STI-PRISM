@@ -50,6 +50,14 @@
                     </button>
                 </div>
                 <button type="button"
+                        onclick="returnToEmployeePortalFromBorrow(event)"
+                        class="inline-flex h-9 shrink-0 items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 hover:text-slate-900"
+                        title="Back to Employee Portal"
+                        aria-label="Back to Employee Portal">
+                    <i data-lucide="arrow-left" class="h-3.5 w-3.5"></i>
+                    <span class="hidden sm:inline">Portal</span>
+                </button>
+                <button type="button"
                         onclick="requestCloseTeacherBorrowModal()"
                         class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-50 hover:text-slate-900"
                         aria-label="Close">
@@ -74,6 +82,26 @@
                             </div>
                             <p id="teacherBorrowPassText" class="mt-0.5 leading-relaxed text-emerald-800"></p>
                         </div>
+                    </div>
+                </div>
+
+                {{-- Editing Pending Slip Banner --}}
+                <div id="teacherBorrowEditBanner" class="hidden rounded-2xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-xs text-indigo-950">
+                    <div class="flex items-center justify-between gap-3">
+                        <div class="flex min-w-0 items-center gap-2.5">
+                            <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-indigo-100 text-indigo-700">
+                                <i data-lucide="pencil" class="h-3.5 w-3.5"></i>
+                            </span>
+                            <div class="min-w-0">
+                                <p class="font-semibold text-indigo-950">Editing pending request <span id="teacherBorrowEditSlipNo" class="font-mono"></span></p>
+                                <p class="text-indigo-800/90">Update items, schedule, location, or purpose while it is still pending.</p>
+                            </div>
+                        </div>
+                        <button type="button"
+                                id="teacherBorrowCancelEditBtn"
+                                class="shrink-0 rounded-lg border border-indigo-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100/60">
+                            Cancel edit
+                        </button>
                     </div>
                 </div>
 
@@ -550,8 +578,26 @@
     const urgentCheckStatusBtn = document.getElementById('tbUrgentCheckStatusBtn');
     const cautionBadge = document.getElementById('teacherBorrowCautionBadge');
     const statusCautionBanner = document.getElementById('tbStatusCautionBanner');
+    const editBanner = document.getElementById('teacherBorrowEditBanner');
+    const editSlipNoEl = document.getElementById('teacherBorrowEditSlipNo');
+    const cancelEditBtn = document.getElementById('teacherBorrowCancelEditBtn');
     let passTimerHandle = null;
     let passEndsAtMs = 0;
+    let editingSlipNo = null;
+    let lastSlips = [];
+    let borrowModalSessionSeq = 0;
+    let activeSubmissionId = null;
+    let activeSubmissionSig = null;
+
+    function submissionIdFor(sig) {
+        if (!activeSubmissionId || activeSubmissionSig !== sig) {
+            activeSubmissionId = (window.crypto && typeof window.crypto.randomUUID === 'function')
+                ? window.crypto.randomUUID()
+                : ('web-' + Date.now() + '-' + Math.random().toString(36).slice(2, 10));
+            activeSubmissionSig = sig;
+        }
+        return activeSubmissionId;
+    }
 
     function stopPassTimer() {
         if (passTimerHandle) {
@@ -877,20 +923,87 @@
         });
     }
 
+    function groupKeyFor(item) {
+        const roomId = Number(item.roomId ?? item.room_id ?? 0);
+        const name = String(item.name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+        if (String(item.tracking || '') === 'Bulk') {
+            return 'bulk_' + Number(item.id || 0);
+        }
+        return roomId + '_' + name;
+    }
+
+    function poolForItem(item, extraSiblings) {
+        const key = groupKeyFor(item);
+        const seen = new Map();
+        const addUnit = (u) => {
+            if (!u || !u.id) return;
+            const id = Number(u.id);
+            if (!seen.has(id)) seen.set(id, u);
+        };
+        addUnit(item);
+        if (Array.isArray(extraSiblings)) {
+            extraSiblings.forEach(addUnit);
+        }
+        catalog.forEach((u) => {
+            if (Number(u.available || 0) > 0 && groupKeyFor(u) === key) {
+                addUnit(u);
+            }
+        });
+        return Array.from(seen.values());
+    }
+
+    function groupedCatalog() {
+        const groups = new Map();
+        catalog.forEach((item) => {
+            if (Number(item.available || 0) <= 0) return;
+            const key = groupKeyFor(item);
+            if (!groups.has(key)) {
+                groups.set(key, {
+                    ...item,
+                    groupKey: key,
+                    units: [item],
+                    available: Number(item.available || 0),
+                    stock: Number(item.stock || item.available || 0),
+                    pending: Number(item.pending || 0),
+                });
+            } else {
+                const g = groups.get(key);
+                g.units.push(item);
+                g.available += Number(item.available || 0);
+                g.stock += Number(item.stock || item.available || 0);
+                g.pending = Math.max(g.pending, Number(item.pending || 0));
+            }
+        });
+        return Array.from(groups.values()).map((g) => {
+            if (g.units.length > 1) {
+                const tags = g.units.map((u) => String(u.assetTag || '').trim()).filter(Boolean);
+                g.assetTag = tags.length > 1 ? (tags[0] + ' – ' + tags[tags.length - 1]) : (tags[0] || '');
+                g.serial = '';
+            }
+            return g;
+        });
+    }
+
     function filtered() {
         const q = String(searchInput.value || '').trim().toLowerCase();
         const roomVal = roomFilterSelect ? String(roomFilterSelect.value || '').trim() : '';
-        return catalog
-            .filter((item) => item.available > 0)
-            .filter((item) => !cart.some((line) => line.id === item.id))
-            .filter((item) => !roomVal || String(item.room || '').trim() === roomVal)
-            .filter((item) => {
+        return groupedCatalog()
+            .filter((group) => group.available > 0)
+            .filter((group) => !roomVal || String(group.room || '').trim() === roomVal)
+            .filter((group) => {
                 if (!q) return true;
-                return [item.name, item.room, item.assetTag, item.serial, item.brand, item.model]
+                const haystack = [
+                    group.name,
+                    group.room,
+                    group.assetTag,
+                    group.brand,
+                    group.model,
+                    ...group.units.flatMap((u) => [u.assetTag, u.serial]),
+                ]
                     .filter(Boolean)
                     .join(' ')
-                    .toLowerCase()
-                    .includes(q);
+                    .toLowerCase();
+                return haystack.includes(q);
             })
             .slice(0, 40);
     }
@@ -910,7 +1023,11 @@
     function updateCartBadge() {
         const totalQty = cart.reduce((sum, line) => sum + (Number(line.quantity) || 0), 0);
         if (submitBtn && !submitBtn.disabled) {
-            submitBtn.textContent = cart.length ? ('Submit borrow request (' + cart.length + ')') : 'Submit borrow request';
+            if (editingSlipNo) {
+                submitBtn.textContent = cart.length ? ('Save changes (' + totalQty + ')') : 'Save changes';
+            } else {
+                submitBtn.textContent = cart.length ? ('Submit borrow request (' + totalQty + ')') : 'Submit borrow request';
+            }
         }
         if (!cart.length) {
             cartBadge.textContent = 'No items selected';
@@ -933,7 +1050,7 @@
         if (highlight >= rows.length) highlight = 0;
 
         resultsList.innerHTML = rows.map((item, index) => {
-            const inCart = cart.find((line) => line.id === item.id);
+            const inCart = cart.find((line) => (line.groupKey || groupKeyFor(line)) === item.groupKey);
             const atMax = !!(inCart && inCart.quantity >= item.available);
             const active = index === highlight;
             const optId = 'teacherBorrowOpt-' + index;
@@ -972,15 +1089,33 @@
         refreshIcons();
     }
 
-    function addItem(item) {
+    function addItem(item, extraSiblings) {
         showText(pickerError, '', false);
         showText(qrCardError, '', false);
-        if (!item || item.available < 1) {
+        if (!item || Number(item.available || 0) < 1) {
             showText(pickerError, 'This item is not available right now.', true);
             return false;
         }
-        const existing = cart.find((line) => Number(line.id) === Number(item.id));
+        // Keep catalog in sync with resolved QR item and its siblings.
+        const incoming = [item, ...(Array.isArray(extraSiblings) ? extraSiblings : [])];
+        let addedToCatalog = false;
+        incoming.forEach((u) => {
+            if (u && u.id && !catalog.some((row) => Number(row.id) === Number(u.id))) {
+                catalog.push(u);
+                addedToCatalog = true;
+            }
+        });
+        if (addedToCatalog) {
+            populateRoomFilter();
+        }
+
+        const key = item.groupKey || groupKeyFor(item);
+        const pool = poolForItem(item, extraSiblings);
+        const totalAvail = pool.reduce((sum, u) => sum + Math.max(0, Number(u.available || 0)), 0) || Number(item.available || 1);
+
+        const existing = cart.find((line) => (line.groupKey || groupKeyFor(line)) === key);
         if (existing) {
+            existing.available = Math.max(Number(existing.available || 1), totalAvail);
             if (existing.quantity >= existing.available) {
                 showText(pickerError, 'All available units of ' + existing.name + ' (' + existing.available + ') are already added.', true);
                 closeResults();
@@ -990,24 +1125,21 @@
             announce('Increased ' + existing.name + ' to ' + existing.quantity + ' of ' + existing.available + '.');
         } else {
             cart.push({
-                id: item.id,
+                id: Number(item.id),
+                groupKey: key,
                 name: item.name,
-                room: item.room,
-                assetTag: item.assetTag,
-                serial: item.serial || '',
+                room: item.room || '',
+                roomId: Number(item.roomId ?? item.room_id ?? 0),
+                assetTag: pool.length > 1 ? (pool.length + ' units in room') : (item.assetTag || ''),
+                serial: pool.length > 1 ? '' : (item.serial || ''),
                 brand: item.brand || '',
                 model: item.model || '',
-                tracking: item.tracking,
-                available: item.available,
+                tracking: pool.length > 1 ? 'Set' : (item.tracking || 'Individual'),
+                available: totalAvail,
                 pending: Number(item.pending || 0),
                 quantity: 1,
             });
             announce('Added ' + item.name + ' to your request.');
-        }
-        // Keep catalog in sync if QR resolved a row not yet loaded.
-        if (!catalog.some((row) => Number(row.id) === Number(item.id))) {
-            catalog.push(item);
-            populateRoomFilter();
         }
         searchInput.value = '';
         highlight = 0;
@@ -1132,7 +1264,7 @@
                         if (!response.ok || !data.success || !data.equipment) {
                             throw new Error(data.message || 'Could not resolve this QR code.');
                         }
-                        const ok = addItem(data.equipment);
+                        const ok = addItem(data.equipment, data.siblings || []);
                         await closeQrOverlay();
                         if (ok) {
                             notifyQrAdded(data.equipment);
@@ -1213,7 +1345,7 @@
                 if (!response.ok || !data.success || !data.equipment) {
                     throw new Error(data.message || 'Could not resolve this QR code.');
                 }
-                const ok = addItem(data.equipment);
+                const ok = addItem(data.equipment, data.siblings || []);
                 await closeQrOverlay();
                 if (ok) {
                     notifyQrAdded(data.equipment);
@@ -1386,20 +1518,173 @@
             case 'Borrowed': return 'bg-emerald-50 text-emerald-800 ring-emerald-100';
             case 'Overdue': return 'bg-orange-50 text-orange-800 ring-orange-100';
             case 'Denied': return 'bg-red-50 text-red-700 ring-red-100';
+            case 'Cancelled': return 'bg-slate-100 text-slate-600 ring-slate-200';
             case 'Returned': return 'bg-slate-100 text-slate-700 ring-slate-200';
             default: return 'bg-slate-50 text-slate-700 ring-slate-200';
         }
     }
 
+    function setEditingMode(slipNo) {
+        editingSlipNo = slipNo ? String(slipNo).trim() : null;
+        if (editBanner) {
+            editBanner.classList.toggle('hidden', !editingSlipNo);
+        }
+        if (editSlipNoEl) {
+            editSlipNoEl.textContent = editingSlipNo || '';
+        }
+        if (titleEl && viewMode === 'form') {
+            titleEl.textContent = editingSlipNo ? ('Edit request ' + editingSlipNo) : 'Request equipment';
+        }
+        updateCartBadge();
+    }
+
+    function splitIsoToInputs(iso) {
+        const raw = String(iso || '').trim();
+        if (!raw) return null;
+        const m = raw.match(/^(\d{4}-\d{2}-\d{2})[T\s](\d{2}:\d{2})/);
+        if (m) return { date: m[1], time: clampOfficeTime(m[2]) };
+        const dOnly = raw.match(/^(\d{4}-\d{2}-\d{2})$/);
+        if (dOnly) return { date: dOnly[1], time: null };
+        return null;
+    }
+
+    function startEditSlip(slip) {
+        if (!slip || !slip.slip_no) return;
+        cart = [];
+        const groupedItems = new Map();
+        (Array.isArray(slip.items) ? slip.items : []).forEach((it) => {
+            const catMatch = catalog.find((c) => Number(c.id) === Number(it.equipment_id));
+            const roomId = Number(catMatch?.roomId ?? 0);
+            const room = String(it.room || catMatch?.room || '');
+            const name = String(it.name || catMatch?.name || 'Equipment');
+            const gKey = catMatch ? groupKeyFor(catMatch) : (roomId + '_' + name.trim().toLowerCase().replace(/\s+/g, ' '));
+            const qty = Math.max(1, Number(it.qty || 1));
+            if (groupedItems.has(gKey)) {
+                groupedItems.get(gKey).quantity += qty;
+            } else {
+                const pool = catMatch ? poolForItem(catMatch) : [];
+                const poolAvail = pool.reduce((s, u) => s + Math.max(0, Number(u.available || 0)), 0);
+                groupedItems.set(gKey, {
+                    id: Number(it.equipment_id || catMatch?.id || 0),
+                    groupKey: gKey,
+                    name,
+                    room,
+                    roomId,
+                    assetTag: it.asset_tag || catMatch?.assetTag || '',
+                    serial: it.serial || catMatch?.serial || '',
+                    brand: catMatch?.brand || '',
+                    model: catMatch?.model || '',
+                    tracking: pool.length > 1 ? 'Set' : (catMatch?.tracking || 'Individual'),
+                    available: Math.max(poolAvail, qty),
+                    pending: Number(catMatch?.pending || 0),
+                    quantity: qty,
+                });
+            }
+        });
+        cart = Array.from(groupedItems.values()).filter((l) => l.id > 0);
+        cart.forEach((l) => {
+            if (l.quantity > l.available) l.available = l.quantity;
+        });
+
+        const fromParts = splitIsoToInputs(slip.borrow_from_iso);
+        if (fromParts) {
+            dateInput.value = fromParts.date;
+            if (timeInput && fromParts.time) timeInput.value = fromParts.time;
+        }
+        const retParts = splitIsoToInputs(slip.expected_return_iso);
+        if (retParts) {
+            returnInput.value = retParts.date;
+            if (returnTimeInput && retParts.time) returnTimeInput.value = retParts.time;
+        }
+        syncReturnMin();
+
+        if (locationInput) locationInput.value = String(slip.location || '');
+        if (purposeInput) purposeInput.value = String(slip.purpose || '');
+        showText(formError, '', false);
+        showText(cartError, '', false);
+        renderCart();
+        setEditingMode(slip.slip_no);
+        showBorrowView('form');
+    }
+
+    async function cancelPendingSlip(slipNo) {
+        if (!slipNo) return;
+        let confirmed = false;
+        if (window.Swal) {
+            const res = await Swal.fire({
+                title: 'Cancel borrow request?',
+                text: 'Cancel pending request ' + slipNo + '? This cannot be undone.',
+                icon: 'warning',
+                showCancelButton: true,
+                reverseButtons: true,
+                confirmButtonText: 'Yes, cancel request',
+                cancelButtonText: 'Keep request',
+                confirmButtonColor: '#dc2626',
+            });
+            confirmed = Boolean(res.isConfirmed);
+        } else {
+            confirmed = window.confirm('Cancel pending request ' + slipNo + '?');
+        }
+        if (!confirmed) return;
+
+        showText(statusError, '', false);
+        try {
+            const response = await fetch('/reporter/borrow/' + encodeURIComponent(slipNo) + '/cancel', {
+                method: 'POST',
+                headers: {
+                    Accept: 'application/json',
+                    'Content-Type': 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'X-CSRF-TOKEN': csrf(),
+                },
+                credentials: 'same-origin',
+                body: '{}',
+            });
+            const data = await response.json().catch(() => ({}));
+            if (response.status === 401 || data.pin_required) {
+                window.closeTeacherBorrowModal({ keepSession: true });
+                if (typeof window.openBorrowModal === 'function') window.openBorrowModal();
+                return;
+            }
+            if (!response.ok || !data.success) {
+                throw new Error(data.message || 'Could not cancel this request.');
+            }
+            if (editingSlipNo === slipNo) {
+                setEditingMode(null);
+            }
+            if (window.Swal) {
+                Swal.fire({
+                    icon: 'success',
+                    title: 'Request cancelled',
+                    text: data.message || ('Borrow request ' + slipNo + ' cancelled.'),
+                    timer: 1800,
+                    showConfirmButton: false,
+                });
+            }
+            await loadStatus();
+        } catch (err) {
+            showText(statusError, err.message || 'Could not cancel this request.', true);
+        }
+    }
+
+    if (cancelEditBtn) {
+        cancelEditBtn.addEventListener('click', () => {
+            setEditingMode(null);
+            resetFormFields();
+            loadBootstrap().catch(() => {});
+        });
+    }
+
     function renderStatusSlips(slips) {
+        lastSlips = Array.isArray(slips) ? slips : [];
         statusList.innerHTML = '';
-        if (!Array.isArray(slips) || !slips.length) {
+        if (!lastSlips.length) {
             statusEmpty.classList.remove('hidden');
             return;
         }
         statusEmpty.classList.add('hidden');
 
-        slips.forEach((slip) => {
+        lastSlips.forEach((slip, slipIdx) => {
             const card = document.createElement('article');
             card.className = 'rounded-2xl bg-slate-50/80 p-4 ring-1 ring-slate-200/80';
             const items = Array.isArray(slip.items) ? slip.items : [];
@@ -1408,7 +1693,7 @@
                 if (item.asset_tag) bits.push(String(item.asset_tag));
                 if (item.serial) bits.push('SN ' + String(item.serial));
                 if (item.room) bits.push(String(item.room));
-                const meta = bits.length
+                const metaText = bits.length
                     ? `<p class="mt-0.5 text-xs text-slate-500">${escapeHtml(bits.join(' · '))}</p>`
                     : '';
                 const qty = Number(item.qty) || 1;
@@ -1416,13 +1701,25 @@
                 <li class="flex items-start justify-between gap-3 text-sm text-slate-700">
                     <span class="min-w-0">
                         <span class="font-medium text-slate-800">${escapeHtml(item.name)}</span>
-                        ${meta}
+                        ${metaText}
                     </span>
                     <span class="shrink-0 text-slate-500">×${qty}</span>
                 </li>`;
             }).join('');
             const denial = slip.status === 'Denied' && slip.denial_reason
                 ? `<p class="mt-2 text-sm text-red-700"><span class="font-medium">Reason:</span> ${escapeHtml(slip.denial_reason)}</p>`
+                : '';
+            const extraMeta = [
+                slip.location ? `<p><span class="font-medium text-slate-800">Location:</span> ${escapeHtml(slip.location)}</p>` : '',
+                slip.purpose ? `<p><span class="font-medium text-slate-800">Purpose:</span> ${escapeHtml(slip.purpose)}</p>` : '',
+            ].filter(Boolean).join('');
+            const canEdit = Boolean(slip.can_edit);
+            const canCancel = Boolean(slip.can_cancel);
+            const actionsHtml = (canEdit || canCancel)
+                ? `<div class="mt-3 flex flex-wrap items-center justify-end gap-2 border-t border-slate-200/80 pt-3">
+                    ${canEdit ? `<button type="button" data-tb-edit-slip="${slipIdx}" class="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 hover:text-[#0025cc]"><i data-lucide="pencil" class="h-3.5 w-3.5"></i><span>Edit request</span></button>` : ''}
+                    ${canCancel ? `<button type="button" data-tb-cancel-slip="${escapeHtml(slip.slip_no)}" class="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-100"><i data-lucide="x-circle" class="h-3.5 w-3.5"></i><span>Cancel request</span></button>` : ''}
+                </div>`
                 : '';
 
             card.innerHTML = `
@@ -1438,16 +1735,34 @@
                 <div class="mt-3 grid gap-1.5 text-sm text-slate-600 sm:grid-cols-2">
                     <p><span class="font-medium text-slate-800">Borrow from:</span> ${escapeHtml(slip.borrow_from || '—')}</p>
                     <p><span class="font-medium text-slate-800">Return by:</span> ${escapeHtml(slip.expected_return || '—')}</p>
+                    ${extraMeta}
                 </div>
                 ${denial}
                 <ul class="mt-3 space-y-1.5 border-t border-slate-200/80 pt-3">${itemHtml}</ul>
+                ${actionsHtml}
             `;
             statusList.appendChild(card);
         });
+        refreshIcons();
     }
+
+    statusList.addEventListener('click', (e) => {
+        const editBtn = e.target.closest('[data-tb-edit-slip]');
+        if (editBtn) {
+            const idx = Number(editBtn.getAttribute('data-tb-edit-slip'));
+            if (lastSlips[idx]) startEditSlip(lastSlips[idx]);
+            return;
+        }
+        const cancelBtn = e.target.closest('[data-tb-cancel-slip]');
+        if (cancelBtn) {
+            const slipNo = cancelBtn.getAttribute('data-tb-cancel-slip');
+            if (slipNo) cancelPendingSlip(slipNo);
+        }
+    });
 
     async function loadStatus() {
         if (statusLoadingFlag) return;
+        const seq = borrowModalSessionSeq;
         statusLoadingFlag = true;
         showText(statusError, '', false);
         statusEmpty.classList.add('hidden');
@@ -1463,6 +1778,9 @@
                 credentials: 'same-origin',
             });
             const data = await response.json().catch(() => ({}));
+            if (seq !== borrowModalSessionSeq || modal.classList.contains('hidden')) {
+                return;
+            }
             if (response.status === 401 || data.pin_required) {
                 window.closeTeacherBorrowModal({ keepSession: true });
                 if (typeof window.openBorrowModal === 'function') window.openBorrowModal();
@@ -1597,6 +1915,7 @@
         catalog = [];
         cart = [];
         highlight = 0;
+        setEditingMode(null);
         searchInput.value = '';
         if (roomFilterSelect) roomFilterSelect.value = '';
         purposeInput.value = '';
@@ -1671,6 +1990,7 @@
     }
 
     async function loadBootstrap() {
+        const seq = borrowModalSessionSeq;
         loading = true;
         submitBtn.disabled = true;
         identityEl.textContent = 'Loading your borrow form…';
@@ -1683,6 +2003,9 @@
                 credentials: 'same-origin',
             });
             const data = await response.json().catch(() => ({}));
+            if (seq !== borrowModalSessionSeq || modal.classList.contains('hidden')) {
+                return;
+            }
             if (response.status === 401 || data.pin_required) {
                 window.closeTeacherBorrowModal({ keepSession: true });
                 if (typeof window.openBorrowModal === 'function') window.openBorrowModal();
@@ -1747,6 +2070,7 @@
     }
 
     window.openTeacherBorrowForm = async function () {
+        borrowModalSessionSeq += 1;
         resetFormFields();
         if (typeof window.showModal === 'function') {
             window.showModal(modal);
@@ -1822,6 +2146,7 @@
     };
 
     window.closeTeacherBorrowModal = function (options) {
+        borrowModalSessionSeq += 1;
         options = options || {};
         stopPassTimer();
         if (typeof window.stopTeacherBorrowIdleWatch === 'function') {
@@ -1871,6 +2196,25 @@
             window.reporterGateResetSilent();
         }
         window.openTeacherBorrowForm();
+    };
+
+    window.returnToEmployeePortalFromBorrow = async function (event) {
+        if (event) {
+            event.preventDefault();
+            event.stopPropagation();
+        }
+        if (formHasInput()) {
+            const discard = await confirmDiscardTeacherBorrow();
+            if (!discard) return;
+        }
+        const info = {
+            reporter_employee_id: (borrower && borrower.employee_id) || (window.__verifiedPortalReporter && window.__verifiedPortalReporter.reporter_employee_id) || '',
+            reporter_full_name: (borrower && borrower.name) || (window.__verifiedPortalReporter && window.__verifiedPortalReporter.reporter_full_name) || '',
+        };
+        window.closeTeacherBorrowModal({ keepSession: true });
+        if (typeof window.openEmployeePortalChooser === 'function') {
+            window.openEmployeePortalChooser(info);
+        }
     };
 
     window.handoffBorrowToReport = function () {
@@ -2164,16 +2508,26 @@
             if (stockRes.ok && stockData.success && Array.isArray(stockData.equipment)) {
                 catalog = stockData.equipment;
                 populateRoomFilter();
+                const grouped = groupedCatalog();
+                const byGroup = new Map(grouped.map((g) => [g.groupKey, g]));
                 const byId = new Map(catalog.map((it) => [Number(it.id), it]));
                 const removed = [];
                 cart = cart.filter((line) => {
-                    const fresh = byId.get(Number(line.id));
-                    if (!fresh || Number(fresh.available) <= 0) {
+                    const key = line.groupKey || groupKeyFor(line);
+                    const freshGroup = byGroup.get(key);
+                    const freshUnit = byId.get(Number(line.id));
+                    const freshAvail = freshGroup ? Number(freshGroup.available) : (freshUnit ? Number(freshUnit.available) : 0);
+                    if (freshAvail <= 0 && !editingSlipNo) {
                         removed.push(line.name);
                         return false;
                     }
-                    line.available = Number(fresh.available);
-                    if (line.quantity > line.available) line.quantity = line.available;
+                    if (freshGroup) {
+                        line.id = Number(freshUnit ? freshUnit.id : freshGroup.id);
+                        line.available = editingSlipNo ? Math.max(freshAvail, Number(line.quantity || 1)) : freshAvail;
+                    } else if (freshUnit) {
+                        line.available = editingSlipNo ? Math.max(freshAvail, Number(line.quantity || 1)) : freshAvail;
+                    }
+                    if (!editingSlipNo && line.quantity > line.available) line.quantity = line.available;
                     return true;
                 });
                 if (removed.length > 0) {
@@ -2183,9 +2537,45 @@
                 }
             }
 
-            submitBtn.textContent = 'Submitting…';
-            const response = await fetch('/reporter/borrow', {
-                method: 'POST',
+            const isEdit = Boolean(editingSlipNo);
+            const targetSlip = editingSlipNo;
+            const submittedLocation = locationInput ? String(locationInput.value || '').trim() : '';
+            const submittedPurpose = String(purposeInput.value || '').trim();
+            const submittedItems = cart.map((line) => ({
+                name: line.name,
+                room: line.room || '',
+                qty: Number(line.quantity) || 1,
+            }));
+
+            submitBtn.textContent = isEdit ? 'Saving changes…' : 'Submitting…';
+            const endpoint = isEdit
+                ? ('/reporter/borrow/' + encodeURIComponent(targetSlip))
+                : '/reporter/borrow';
+            const itemsPayload = cart.map((line) => ({
+                equipment_id: line.id,
+                quantity: line.quantity,
+            }));
+            const reqBody = {
+                borrowing_date: borrowIso,
+                borrowing_expected_return_date: returnIso,
+                borrowing_event_location: submittedLocation,
+                borrowing_event_type: eventTypeSelect ? String(eventTypeSelect.value || '').trim() : '',
+                borrowing_event_name: eventNameInput ? String(eventNameInput.value || '').trim() : '',
+                borrowing_purpose: submittedPurpose,
+                items: itemsPayload,
+            };
+            if (!isEdit) {
+                const sig = [
+                    borrowIso,
+                    returnIso,
+                    submittedLocation,
+                    submittedPurpose,
+                    itemsPayload.map((i) => i.equipment_id + ':' + i.quantity).join(','),
+                ].join('|');
+                reqBody.submission_id = submissionIdFor(sig);
+            }
+            const response = await fetch(endpoint, {
+                method: isEdit ? 'PUT' : 'POST',
                 headers: {
                     Accept: 'application/json',
                     'Content-Type': 'application/json',
@@ -2193,21 +2583,25 @@
                     'X-CSRF-TOKEN': csrf(),
                 },
                 credentials: 'same-origin',
-                body: JSON.stringify({
-                    borrowing_date: borrowIso,
-                    borrowing_expected_return_date: returnIso,
-                    borrowing_event_location: locationInput ? String(locationInput.value || '').trim() : '',
-                    borrowing_event_type: eventTypeSelect ? String(eventTypeSelect.value || '').trim() : '',
-                    borrowing_event_name: eventNameInput ? String(eventNameInput.value || '').trim() : '',
-                    borrowing_purpose: String(purposeInput.value || '').trim(),
-                    items: cart.map((line) => ({
-                        equipment_id: line.id,
-                        quantity: line.quantity,
-                    })),
-                }),
+                body: JSON.stringify(reqBody),
             });
             const data = await response.json().catch(() => ({}));
             if (!response.ok || !data.success) {
+                if (isEdit && response.status === 409) {
+                    setEditingMode(null);
+                    cart = [];
+                    renderCart();
+                    if (window.Swal) {
+                        await Swal.fire({
+                            icon: 'info',
+                            title: 'Request already reviewed',
+                            text: data.message || 'This request can no longer be edited because it was already reviewed.',
+                            confirmButtonColor: '#0025cc',
+                        });
+                    }
+                    showBorrowView('status');
+                    return;
+                }
                 if (data.blocked && data.block_status) {
                     lastBlockStatus = data.block_status;
                     applyBlockStatus(data.block_status, lastCaution);
@@ -2219,7 +2613,26 @@
                         window.openBorrowModal();
                     }
                 }
-                throw new Error(data.message || 'Could not submit the borrow request.');
+                throw new Error(data.message || (isEdit ? 'Could not update the borrow request.' : 'Could not submit the borrow request.'));
+            }
+
+            activeSubmissionId = null;
+            activeSubmissionSig = null;
+
+            if (isEdit) {
+                setEditingMode(null);
+                cart = [];
+                renderCart();
+                if (window.Swal) {
+                    await Swal.fire({
+                        icon: 'success',
+                        title: 'Request updated',
+                        text: data.message || ('Borrow request ' + targetSlip + ' updated.'),
+                        confirmButtonColor: '#0025cc',
+                    });
+                }
+                showBorrowView('status');
+                return;
             }
 
             window.closeTeacherBorrowModal({ keepSession: true });
@@ -2245,6 +2658,14 @@
                 : '<span style="display:inline-block;padding:3px 10px;border-radius:999px;background:#ecfdf5;color:#065f46;border:1px solid #a7f3d0;font-size:12px;font-weight:600">Recorded</span>';
             const nextStep = data.next_step
                 || 'A confirmation was sent to your email. Wait for the property custodian to review your request — you’ll be notified by email once it’s approved for pickup.';
+            const itemsSummaryHtml = submittedItems.length
+                ? `<div style="margin:10px 0 0;padding-top:10px;border-top:1px solid #e2e8f0">
+                        <span style="display:block;font-size:11px;font-weight:600;color:#64748b;margin-bottom:4px">Requested items</span>
+                        <ul style="margin:0;padding-left:16px;font-size:13px;color:#0f172a">
+                            ${submittedItems.map((it) => `<li><strong>${escapeHtml(it.name)}</strong> ×${it.qty}${it.room ? ' <span style="color:#64748b">(' + escapeHtml(it.room) + ')</span>' : ''}</li>`).join('')}
+                        </ul>
+                    </div>`
+                : '';
             const html = `
                 <div style="text-align:left;font-size:14px;line-height:1.55;color:#334155">
                     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:0 0 12px">
@@ -2257,6 +2678,9 @@
                             <p style="margin:0"><span style="display:block;font-size:11px;font-weight:600;color:#64748b">Borrow from</span><strong style="color:#0f172a;font-weight:600">${escapeHtml(formatWhen(data.borrow_from))}</strong></p>
                             <p style="margin:0"><span style="display:block;font-size:11px;font-weight:600;color:#64748b">Return by</span><strong style="color:#0f172a;font-weight:600">${escapeHtml(formatWhen(data.expected_return))}</strong></p>
                         </div>
+                        ${submittedLocation ? `<p style="margin:8px 0 0;font-size:13px"><span style="color:#64748b;font-weight:600">Location:</span> <strong style="color:#0f172a;font-weight:600">${escapeHtml(submittedLocation)}</strong></p>` : ''}
+                        ${submittedPurpose ? `<p style="margin:4px 0 0;font-size:13px"><span style="color:#64748b;font-weight:600">Purpose:</span> ${escapeHtml(submittedPurpose)}</p>` : ''}
+                        ${itemsSummaryHtml}
                     </div>
                     <p style="margin:0;padding:10px 12px;border-radius:12px;background:#ffffff;border:1px solid #e2e8f0;color:#475569;font-size:13px">
                         <strong style="color:#0f172a">Next step:</strong> ${escapeHtml(nextStep)}

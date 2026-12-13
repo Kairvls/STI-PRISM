@@ -1871,6 +1871,23 @@ class ReceivingController extends Controller
         $qty = max(1, (int) ($item->receiving_report_item_quantity ?? $item->atp_quantity ?? 1));
         $firstId = null;
 
+        $resolvedRoomId = ! empty($source->equipment_room_id)
+            ? (int) $source->equipment_room_id
+            : null;
+        if (! $resolvedRoomId && Schema::hasTable('rooms_table')) {
+            $storageRoomQuery = DB::table('rooms_table')
+                ->where('room_type', \App\Support\RoomCategories::STORAGE_TYPE);
+            if (Schema::hasColumn('rooms_table', 'room_is_archived')) {
+                $storageRoomQuery->where(function ($q) {
+                    $q->whereNull('room_is_archived')->orWhere('room_is_archived', false);
+                });
+            }
+            $fallbackRoomId = $storageRoomQuery->orderBy('room_id')->value('room_id');
+            if ($fallbackRoomId) {
+                $resolvedRoomId = (int) $fallbackRoomId;
+            }
+        }
+
         for ($i = 0; $i < $qty; $i++) {
             $equipment = [
                 'equipment_name' => $name,
@@ -1889,7 +1906,7 @@ class ReceivingController extends Controller
                     ?? $now->toDateString(),
                 'equipment_purchase_cost' => $item->receiving_report_item_amount ?? $item->atp_amount ?? null,
                 'equipment_acquired_date' => $now->toDateString(),
-                'equipment_room_id' => $source->equipment_room_id ?? null,
+                'equipment_room_id' => $resolvedRoomId,
                 'equipment_created_at' => $now,
             ] as $column => $value) {
                 if ($column === 'equipment_room_id' && empty($value)) {

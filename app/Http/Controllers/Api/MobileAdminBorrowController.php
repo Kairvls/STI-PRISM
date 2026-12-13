@@ -5,8 +5,10 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Services\BorrowingSubmissionService;
 use App\Support\BorrowingDecisionMail;
+use App\Support\BorrowingFees;
 use App\Support\EquipmentInventoryStatuses;
 use App\Support\RoleAccess;
+use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -73,37 +75,48 @@ class MobileAdminBorrowController extends Controller
             $availByPool[$poolKey] = ($availByPool[$poolKey] ?? 0) + max(0, (int) ($c['available'] ?? 0));
         }
 
-        $rows = DB::table('borrowing_records_table as b')
+        $hasCustodians = Schema::hasTable('custodians_table')
+            && Schema::hasColumn('borrowing_records_table', 'borrowing_borrower_custodian_id')
+            && Schema::hasColumn('custodians_table', 'custodian_employee_id');
+
+        $rowsQuery = DB::table('borrowing_records_table as b')
             ->leftJoin('equipment_table as e', 'b.borrowing_equipment_id', '=', 'e.equipment_id')
             ->leftJoin('rooms_table as r', function ($join) {
                 $join->on('r.room_id', '=', DB::raw('COALESCE(b.borrowing_from_room_id, e.equipment_room_id)'));
+            })
+            ->when($hasCustodians, function ($q) {
+                $q->leftJoin('custodians_table as c', 'c.custodian_id', '=', 'b.borrowing_borrower_custodian_id');
             })
             ->whereIn('b.borrowing_status', ['Ready for Pickup', 'Borrowed', 'Overdue'])
             ->whereNotNull('b.borrowing_transaction_no')
             ->where('b.borrowing_transaction_no', '<>', '')
             ->orderBy('b.borrowing_date')
-            ->orderBy('b.borrowing_record_id')
-            ->get([
-                'b.borrowing_record_id',
-                'b.borrowing_transaction_no',
-                'b.borrowing_equipment_id',
-                'b.borrowing_from_room_id',
-                'b.borrowing_borrower_name',
-                'b.borrowing_quantity',
-                'b.borrowing_status',
-                'b.borrowing_date',
-                'b.borrowing_expected_return_date',
-                'b.borrowing_purpose',
-                Schema::hasColumn('borrowing_records_table', 'borrowing_event_location')
-                    ? 'b.borrowing_event_location'
-                    : DB::raw("'' as borrowing_event_location"),
-                'e.equipment_name',
-                'e.equipment_asset_tag',
-                'e.equipment_qr_code',
-                'e.equipment_serial_number',
-                'e.equipment_room_id',
-                'r.room_name',
-            ]);
+            ->orderBy('b.borrowing_record_id');
+
+        $rows = $rowsQuery->get([
+            'b.borrowing_record_id',
+            'b.borrowing_transaction_no',
+            'b.borrowing_equipment_id',
+            'b.borrowing_from_room_id',
+            'b.borrowing_borrower_name',
+            'b.borrowing_quantity',
+            'b.borrowing_status',
+            'b.borrowing_date',
+            'b.borrowing_expected_return_date',
+            'b.borrowing_purpose',
+            Schema::hasColumn('borrowing_records_table', 'borrowing_event_location')
+                ? 'b.borrowing_event_location'
+                : DB::raw("'' as borrowing_event_location"),
+            $hasCustodians
+                ? 'c.custodian_employee_id as borrower_employee_id'
+                : DB::raw("'' as borrower_employee_id"),
+            'e.equipment_name',
+            'e.equipment_asset_tag',
+            'e.equipment_qr_code',
+            'e.equipment_serial_number',
+            'e.equipment_room_id',
+            'r.room_name',
+        ]);
 
         $releaseSlips = [];
         $returnSlips = [];
@@ -121,14 +134,32 @@ class MobileAdminBorrowController extends Controller
 
             if ($status === 'Ready for Pickup') {
                 if (! isset($releaseSlips[$slipNo])) {
+                    $fromIso = null;
+                    if (! empty($row->borrowing_date)) {
+                        try {
+                            $fromIso = Carbon::parse($row->borrowing_date)->format('Y-m-d\TH:i:s');
+                        } catch (\Throwable) {
+                            $fromIso = null;
+                        }
+                    }
+                    $retIso = null;
+                    if (! empty($row->borrowing_expected_return_date)) {
+                        try {
+                            $retIso = Carbon::parse($row->borrowing_expected_return_date)->format('Y-m-d\TH:i:s');
+                        } catch (\Throwable) {
+                            $retIso = null;
+                        }
+                    }
                     $releaseSlips[$slipNo] = [
                         'slip_no' => $slipNo,
                         'status' => $status,
                         'status_label' => BorrowingSubmissionService::teacherStatusLabel($status),
                         'borrower_name' => trim((string) ($row->borrowing_borrower_name ?? '')),
-                        'borrower_employee_id' => '',
+                        'borrower_employee_id' => trim((string) ($row->borrower_employee_id ?? '')),
                         'borrow_from' => BorrowingSubmissionService::formatPublicDateTime($row->borrowing_date ?? null),
+                        'borrow_from_iso' => $fromIso,
                         'expected_return' => BorrowingSubmissionService::formatPublicDateTime($row->borrowing_expected_return_date ?? null),
+                        'expected_return_iso' => $retIso,
                         'location' => trim((string) ($row->borrowing_event_location ?? '')),
                         'purpose' => trim((string) ($row->borrowing_purpose ?? '')),
                         'lines' => [],
@@ -153,14 +184,32 @@ class MobileAdminBorrowController extends Controller
                 $releaseSlips[$slipNo]['lines'][$lineKey]['available_units'] += $qty;
             } else {
                 if (! isset($returnSlips[$slipNo])) {
+                    $fromIso = null;
+                    if (! empty($row->borrowing_date)) {
+                        try {
+                            $fromIso = Carbon::parse($row->borrowing_date)->format('Y-m-d\TH:i:s');
+                        } catch (\Throwable) {
+                            $fromIso = null;
+                        }
+                    }
+                    $retIso = null;
+                    if (! empty($row->borrowing_expected_return_date)) {
+                        try {
+                            $retIso = Carbon::parse($row->borrowing_expected_return_date)->format('Y-m-d\TH:i:s');
+                        } catch (\Throwable) {
+                            $retIso = null;
+                        }
+                    }
                     $returnSlips[$slipNo] = [
                         'slip_no' => $slipNo,
                         'status' => $status,
                         'status_label' => BorrowingSubmissionService::teacherStatusLabel($status),
                         'borrower_name' => trim((string) ($row->borrowing_borrower_name ?? '')),
-                        'borrower_employee_id' => '',
+                        'borrower_employee_id' => trim((string) ($row->borrower_employee_id ?? '')),
                         'borrow_from' => BorrowingSubmissionService::formatPublicDateTime($row->borrowing_date ?? null),
+                        'borrow_from_iso' => $fromIso,
                         'expected_return' => BorrowingSubmissionService::formatPublicDateTime($row->borrowing_expected_return_date ?? null),
+                        'expected_return_iso' => $retIso,
                         'location' => trim((string) ($row->borrowing_event_location ?? '')),
                         'purpose' => trim((string) ($row->borrowing_purpose ?? '')),
                         'lines' => [],
@@ -206,116 +255,55 @@ class MobileAdminBorrowController extends Controller
             return $out;
         };
 
+        $toRelease = $formatSlips($releaseSlips);
+        usort($toRelease, static function (array $a, array $b): int {
+            $ta = (string) ($a['borrow_from_iso'] ?? '');
+            $tb = (string) ($b['borrow_from_iso'] ?? '');
+
+            return $ta !== $tb ? strcmp($ta, $tb) : strcmp((string) $a['slip_no'], (string) $b['slip_no']);
+        });
+
+        $toReturn = $formatSlips($returnSlips);
+        usort($toReturn, static function (array $a, array $b): int {
+            $oa = (($a['status'] ?? '') === 'Overdue') ? 0 : 1;
+            $ob = (($b['status'] ?? '') === 'Overdue') ? 0 : 1;
+            if ($oa !== $ob) {
+                return $oa <=> $ob;
+            }
+            $ta = (string) ($a['expected_return_iso'] ?? '');
+            $tb = (string) ($b['expected_return_iso'] ?? '');
+
+            return $ta !== $tb ? strcmp($ta, $tb) : strcmp((string) $a['slip_no'], (string) $b['slip_no']);
+        });
+
         return response()->json([
             'success' => true,
-            'to_release' => $formatSlips($releaseSlips),
-            'to_return' => $formatSlips($returnSlips),
+            'to_release' => $toRelease,
+            'to_return' => $toReturn,
         ]);
     }
 
     /**
      * POST /api/admin/borrowing/{slipNo}/release/scan
      */
-    public function verifyReleaseQr(Request $request, string $slipNo): JsonResponse
+    public function verifyReleaseQr(Request $request, string $slipNo, BorrowingSubmissionService $borrowing): JsonResponse
     {
         if ($denied = $this->ensureAdmin($request)) {
             return $denied;
         }
 
-        $qr = $this->normalizeQr((string) $request->input('qr', ''));
-        if ($qr === '') {
+        $result = $borrowing->verifyAdminReleaseQr($slipNo, (string) $request->input('qr', ''));
+        if (! ($result['success'] ?? false)) {
             return response()->json([
                 'success' => false,
-                'message' => 'No QR code detected.',
-            ], 422);
-        }
-
-        $equipment = DB::table('equipment_table as e')
-            ->leftJoin('rooms_table as r', 'e.equipment_room_id', '=', 'r.room_id')
-            ->where(function ($q) use ($qr) {
-                $lower = mb_strtolower($qr);
-                $q->whereRaw('LOWER(e.equipment_qr_code) = ?', [$lower]);
-                if (Schema::hasColumn('equipment_table', 'equipment_asset_tag')) {
-                    $q->orWhereRaw('LOWER(e.equipment_asset_tag) = ?', [$lower]);
-                }
-            })
-            ->first([
-                'e.equipment_id',
-                'e.equipment_name',
-                'e.equipment_asset_tag',
-                'e.equipment_qr_code',
-                'e.equipment_serial_number',
-                'e.equipment_room_id',
-                'e.equipment_inventory_status',
-                'e.equipment_condition_status',
-                'r.room_name',
-            ]);
-
-        if (! $equipment) {
-            return response()->json([
-                'success' => false,
-                'message' => 'No equipment matches this QR code.',
-            ], 404);
-        }
-
-        $inv = (string) ($equipment->equipment_inventory_status ?? '');
-        if (! in_array($inv, [EquipmentInventoryStatuses::ACTIVE, 'Ready for Pickup'], true)) {
-            return response()->json([
-                'success' => false,
-                'message' => ($equipment->equipment_name ?? 'Equipment')." cannot be released (status: {$inv}).",
-            ], 422);
-        }
-
-        $slipLines = DB::table('borrowing_records_table as b')
-            ->leftJoin('equipment_table as e', 'b.borrowing_equipment_id', '=', 'e.equipment_id')
-            ->where('b.borrowing_transaction_no', trim($slipNo))
-            ->where('b.borrowing_status', 'Ready for Pickup')
-            ->orderBy('b.borrowing_record_id')
-            ->get([
-                'b.borrowing_record_id',
-                'b.borrowing_from_room_id',
-                'e.equipment_name',
-                'e.equipment_room_id',
-            ]);
-
-        if ($slipLines->isEmpty()) {
-            return response()->json([
-                'success' => false,
-                'message' => 'This borrow slip is no longer Ready for Pickup.',
-            ], 409);
-        }
-
-        $eqNameLower = mb_strtolower(trim((string) ($equipment->equipment_name ?? '')));
-        $eqRoomId = (int) ($equipment->equipment_room_id ?? 0);
-
-        $matchedLineId = null;
-        foreach ($slipLines as $line) {
-            $lineName = mb_strtolower(trim((string) ($line->equipment_name ?? '')));
-            $lineRoom = (int) ($line->borrowing_from_room_id ?: ($line->equipment_room_id ?? 0));
-            if ($lineName === $eqNameLower && ($lineRoom === 0 || $lineRoom === $eqRoomId)) {
-                $matchedLineId = (int) $line->borrowing_record_id;
-                break;
-            }
-        }
-
-        if ($matchedLineId === null) {
-            return response()->json([
-                'success' => false,
-                'message' => ($equipment->equipment_name ?? 'This item').' does not match any requested item on '.$slipNo.'.',
-            ], 422);
+                'message' => $result['message'] ?? 'Could not verify QR code.',
+            ], (int) ($result['status'] ?? 422));
         }
 
         return response()->json([
             'success' => true,
-            'line_id' => $matchedLineId,
-            'unit' => [
-                'equipment_id' => (int) $equipment->equipment_id,
-                'asset_tag' => trim((string) ($equipment->equipment_asset_tag ?? '')),
-                'qr_id' => trim((string) ($equipment->equipment_qr_code ?? '')),
-                'name' => trim((string) ($equipment->equipment_name ?? 'Equipment')),
-                'serial' => trim((string) ($equipment->equipment_serial_number ?? '')),
-                'room' => trim((string) ($equipment->room_name ?? '')),
-            ],
+            'line_id' => $result['line_id'] ?? null,
+            'unit' => $result['unit'] ?? null,
         ]);
     }
 
@@ -323,123 +311,23 @@ class MobileAdminBorrowController extends Controller
      * POST /api/admin/borrowing/{slipNo}/release/complete
      * Supports full and partial release of scanned individual equipment IDs.
      */
-    public function completeRelease(Request $request, string $slipNo): JsonResponse
+    public function completeRelease(Request $request, string $slipNo, BorrowingSubmissionService $borrowing): JsonResponse
     {
         if ($denied = $this->ensureAdmin($request)) {
             return $denied;
         }
 
-        $slipNo = trim($slipNo);
         $rawIds = $request->input('equipment_ids', []);
-        $equipmentIds = array_values(array_unique(array_filter(array_map('intval', is_array($rawIds) ? $rawIds : []))));
-        if ($equipmentIds === []) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Scan at least one item QR code before completing release.',
-            ], 422);
-        }
-
-        $actorId = $request->user()?->getKey();
-        $releasedCount = 0;
-        $requestedCount = 0;
+        $equipmentIds = is_array($rawIds) ? $rawIds : [];
 
         try {
-            DB::transaction(function () use ($slipNo, $equipmentIds, $actorId, $request, &$releasedCount, &$requestedCount) {
-                $lines = DB::table('borrowing_records_table')
-                    ->where('borrowing_transaction_no', $slipNo)
-                    ->where('borrowing_status', 'Ready for Pickup')
-                    ->orderBy('borrowing_record_id')
-                    ->lockForUpdate()
-                    ->get();
-
-                if ($lines->isEmpty()) {
-                    throw new RuntimeException('No Ready for Pickup borrow slip found for '.$slipNo.'.', 409);
-                }
-
-                $requestedCount = $lines->count();
-                $oldReservedIds = $lines->pluck('borrowing_equipment_id')->map(fn ($v) => (int) $v)->all();
-
-                // Assign scanned individual equipment IDs to the slip's lines (up to available lines).
-                $remainingLines = $lines->values()->all();
-                $usedIds = [];
-
-                foreach ($equipmentIds as $eid) {
-                    if (empty($remainingLines)) {
-                        break;
-                    }
-                    $eq = DB::table('equipment_table')
-                        ->where('equipment_id', $eid)
-                        ->lockForUpdate()
-                        ->first();
-                    if (! $eq) {
-                        throw new RuntimeException("Equipment #{$eid} no longer exists.", 422);
-                    }
-                    $inv = (string) ($eq->equipment_inventory_status ?? '');
-                    if (! in_array($inv, [EquipmentInventoryStatuses::ACTIVE, 'Ready for Pickup'], true)) {
-                        throw new RuntimeException(($eq->equipment_name ?? 'Equipment')." cannot be released (status: {$inv}).", 422);
-                    }
-
-                    $line = array_shift($remainingLines);
-                    $patch = [
-                        'borrowing_equipment_id' => $eid,
-                        'borrowing_status' => 'Borrowed',
-                    ];
-                    if (Schema::hasColumn('borrowing_records_table', 'borrowing_released_at')) {
-                        $patch['borrowing_released_at'] = now();
-                    }
-                    if (Schema::hasColumn('borrowing_records_table', 'borrowing_released_by')) {
-                        $patch['borrowing_released_by'] = $actorId;
-                    }
-
-                    DB::table('borrowing_records_table')
-                        ->where('borrowing_record_id', $line->borrowing_record_id)
-                        ->update($patch);
-
-                    DB::table('equipment_table')
-                        ->where('equipment_id', $eid)
-                        ->update(['equipment_inventory_status' => 'Borrowed']);
-
-                    $usedIds[] = $eid;
-                    $releasedCount++;
-                }
-
-                // Partial release: cancel unfilled lines cleanly.
-                if (! empty($remainingLines)) {
-                    $unfilledIds = array_map(fn ($l) => (int) $l->borrowing_record_id, $remainingLines);
-                    $cancelPatch = ['borrowing_status' => 'Cancelled'];
-                    if (Schema::hasColumn('borrowing_records_table', 'borrowing_rejection_reason')) {
-                        $cancelPatch['borrowing_rejection_reason'] = 'Not released (partial release)';
-                    }
-                    if (Schema::hasColumn('borrowing_records_table', 'borrowing_decided_at')) {
-                        $cancelPatch['borrowing_decided_at'] = now();
-                    }
-                    DB::table('borrowing_records_table')
-                        ->whereIn('borrowing_record_id', $unfilledIds)
-                        ->update($cancelPatch);
-                }
-
-                // Return any previously reserved Ready-for-Pickup units that weren't actually released back to Active.
-                $unusedReserved = array_values(array_diff($oldReservedIds, $usedIds));
-                if (! empty($unusedReserved)) {
-                    DB::table('equipment_table')
-                        ->whereIn('equipment_id', $unusedReserved)
-                        ->where('equipment_inventory_status', 'Ready for Pickup')
-                        ->update(['equipment_inventory_status' => EquipmentInventoryStatuses::ACTIVE]);
-                }
-
-                if (Schema::hasTable('audit_logs_table')) {
-                    DB::table('audit_logs_table')->insert([
-                        'audit_log_user_id' => $actorId,
-                        'audit_log_action' => 'Released borrowed equipment (QR)',
-                        'audit_log_module' => 'Borrowing',
-                        'audit_log_table_name' => 'borrowing_records_table',
-                        'audit_log_reference_id' => (int) $lines->first()->borrowing_record_id,
-                        'audit_log_description' => "Released {$releasedCount} of {$requestedCount} item(s) for {$slipNo} via mobile QR scan.",
-                        'audit_log_ip_address' => (string) $request->ip(),
-                        'audit_log_created_at' => now(),
-                    ]);
-                }
-            });
+            $result = $borrowing->completeAdminQrRelease(
+                $slipNo,
+                $equipmentIds,
+                $request->user()?->getKey(),
+                (string) $request->ip(),
+                'mobile'
+            );
         } catch (RuntimeException $e) {
             $code = (int) $e->getCode();
 
@@ -449,75 +337,34 @@ class MobileAdminBorrowController extends Controller
             ], in_array($code, [404, 409, 422], true) ? $code : 422);
         }
 
-        BorrowingDecisionMail::sendReleased($slipNo);
-
-        $msg = $releasedCount < $requestedCount
-            ? "Partially released {$releasedCount} of {$requestedCount} items for {$slipNo}."
-            : "Released all {$releasedCount} items for {$slipNo}.";
-
         return response()->json([
             'success' => true,
-            'message' => $msg,
-            'released_count' => $releasedCount,
-            'requested_count' => $requestedCount,
+            'message' => $result['message'],
+            'released_count' => $result['released_count'],
+            'requested_count' => $result['requested_count'],
         ]);
     }
 
     /**
      * POST /api/admin/borrowing/{slipNo}/return/scan
      */
-    public function verifyReturnQr(Request $request, string $slipNo): JsonResponse
+    public function verifyReturnQr(Request $request, string $slipNo, BorrowingSubmissionService $borrowing): JsonResponse
     {
         if ($denied = $this->ensureAdmin($request)) {
             return $denied;
         }
 
-        $qr = $this->normalizeQr((string) $request->input('qr', ''));
-        if ($qr === '') {
+        $result = $borrowing->verifyAdminReturnQr($slipNo, (string) $request->input('qr', ''));
+        if (! ($result['success'] ?? false)) {
             return response()->json([
                 'success' => false,
-                'message' => 'No QR code detected.',
-            ], 422);
-        }
-
-        $lower = mb_strtolower($qr);
-        $row = DB::table('borrowing_records_table as b')
-            ->join('equipment_table as e', 'b.borrowing_equipment_id', '=', 'e.equipment_id')
-            ->leftJoin('rooms_table as r', 'e.equipment_room_id', '=', 'r.room_id')
-            ->where('b.borrowing_transaction_no', trim($slipNo))
-            ->whereIn('b.borrowing_status', ['Borrowed', 'Overdue'])
-            ->where(function ($q) use ($lower) {
-                $q->whereRaw('LOWER(e.equipment_qr_code) = ?', [$lower]);
-                if (Schema::hasColumn('equipment_table', 'equipment_asset_tag')) {
-                    $q->orWhereRaw('LOWER(e.equipment_asset_tag) = ?', [$lower]);
-                }
-            })
-            ->first([
-                'e.equipment_id',
-                'e.equipment_name',
-                'e.equipment_asset_tag',
-                'e.equipment_qr_code',
-                'e.equipment_serial_number',
-                'r.room_name',
-            ]);
-
-        if (! $row) {
-            return response()->json([
-                'success' => false,
-                'message' => 'This QR code does not belong to an open borrowed unit on '.$slipNo.'.',
-            ], 422);
+                'message' => $result['message'] ?? 'Could not verify return QR.',
+            ], (int) ($result['status'] ?? 422));
         }
 
         return response()->json([
             'success' => true,
-            'unit' => [
-                'equipment_id' => (int) $row->equipment_id,
-                'asset_tag' => trim((string) ($row->equipment_asset_tag ?? '')),
-                'qr_id' => trim((string) ($row->equipment_qr_code ?? '')),
-                'name' => trim((string) ($row->equipment_name ?? 'Equipment')),
-                'serial' => trim((string) ($row->equipment_serial_number ?? '')),
-                'room' => trim((string) ($row->room_name ?? '')),
-            ],
+            'unit' => $result['unit'] ?? null,
         ]);
     }
 
@@ -525,7 +372,7 @@ class MobileAdminBorrowController extends Controller
      * POST /api/admin/borrowing/{slipNo}/return/complete
      * Processes per-unit return statuses: good, damaged, missing.
      */
-    public function completeBulkReturn(Request $request, string $slipNo): JsonResponse
+    public function completeBulkReturn(Request $request, string $slipNo, BorrowingSubmissionService $borrowing): JsonResponse
     {
         if ($denied = $this->ensureAdmin($request)) {
             return $denied;
@@ -561,9 +408,16 @@ class MobileAdminBorrowController extends Controller
         }
 
         $actorId = $request->user()?->getKey();
+        $actorEmployeeId = $request->user()?->user_employee_id ?? null;
         $goodCount = 0;
         $damagedCount = 0;
         $missingCount = 0;
+        $damagedReportsToCreate = [];
+
+        $feeRates = BorrowingFees::rates();
+        $hasLateFeeCol = Schema::hasColumn('borrowing_records_table', 'borrowing_late_fee');
+        $hasDamageFeeCol = Schema::hasColumn('borrowing_records_table', 'borrowing_damage_fee');
+        $hasFeeStatusCol = Schema::hasColumn('borrowing_records_table', 'borrowing_fee_status');
 
         try {
             DB::transaction(function () use (
@@ -571,26 +425,49 @@ class MobileAdminBorrowController extends Controller
                 $statusById,
                 $actorId,
                 $request,
+                $feeRates,
+                $hasLateFeeCol,
+                $hasDamageFeeCol,
+                $hasFeeStatusCol,
                 &$goodCount,
                 &$damagedCount,
-                &$missingCount
+                &$missingCount,
+                &$damagedReportsToCreate
             ) {
-                $lines = DB::table('borrowing_records_table')
-                    ->where('borrowing_transaction_no', $slipNo)
-                    ->whereIn('borrowing_status', ['Borrowed', 'Overdue'])
-                    ->orderBy('borrowing_record_id')
+                $lines = DB::table('borrowing_records_table as b')
+                    ->leftJoin('equipment_table as e', 'b.borrowing_equipment_id', '=', 'e.equipment_id')
+                    ->where('b.borrowing_transaction_no', $slipNo)
+                    ->whereIn('b.borrowing_status', ['Borrowed', 'Overdue'])
+                    ->orderBy('b.borrowing_record_id')
                     ->lockForUpdate()
-                    ->get();
+                    ->get([
+                        'b.*',
+                        'e.equipment_name',
+                        'e.equipment_room_id',
+                        'e.equipment_purchase_cost',
+                    ]);
 
                 if ($lines->isEmpty()) {
                     throw new RuntimeException('No open borrowed items found for '.$slipNo.'.', 409);
                 }
+
+                $lateFeeAssigned = false;
 
                 foreach ($lines as $line) {
                     $eid = (int) $line->borrowing_equipment_id;
                     $rec = $statusById[$eid] ?? ['status' => 'missing', 'remarks' => null];
                     $st = $rec['status'];
                     $remarks = $rec['remarks'];
+
+                    // Assess slip-level late fee once on the first line (consistent with Web returnEquipment).
+                    $lateFee = 0.0;
+                    if (! $lateFeeAssigned) {
+                        $daysLate = BorrowingFees::daysLate($line->borrowing_expected_return_date ?? null);
+                        $lateFee = round($daysLate * $feeRates['late_fee_per_day'], 2);
+                        $lateFeeAssigned = true;
+                    }
+
+                    $damageOrMissingFee = 0.0;
 
                     if ($st === 'good') {
                         $goodCount++;
@@ -602,13 +479,23 @@ class MobileAdminBorrowController extends Controller
                     } elseif ($st === 'damaged') {
                         $damagedCount++;
                         $conditionLabel = 'Damaged';
+                        $damageOrMissingFee = $feeRates['damage_fee'];
                         $eqPatch = [
                             'equipment_inventory_status' => 'Under Maintenance',
                             'equipment_condition_status' => 'Damaged',
                         ];
+                        $damagedReportsToCreate[] = [
+                            'equipment_id' => $eid,
+                            'room_id' => (int) ($line->borrowing_from_room_id ?: ($line->equipment_room_id ?? 0)),
+                            'record' => $line,
+                            'equipment_name' => trim((string) ($line->equipment_name ?? 'Equipment')) ?: 'Equipment',
+                            'borrower_name' => trim((string) ($line->borrowing_borrower_name ?? 'Borrower')) ?: 'Borrower',
+                        ];
                     } else {
                         $missingCount++;
                         $conditionLabel = 'Missing';
+                        $unitCost = (float) ($line->equipment_purchase_cost ?? 0);
+                        $damageOrMissingFee = $unitCost > 0 ? round($unitCost, 2) : $feeRates['missing_fee'];
                         $eqPatch = [
                             'equipment_inventory_status' => 'Missing',
                             'equipment_condition_status' => 'Missing',
@@ -630,8 +517,21 @@ class MobileAdminBorrowController extends Controller
                     if (Schema::hasColumn('borrowing_records_table', 'borrowing_returned_by')) {
                         $borrowPatch['borrowing_returned_by'] = $actorId;
                     }
-                    if (Schema::hasColumn('borrowing_records_table', 'borrowing_returned_to_room_id') && ! empty($line->borrowing_from_room_id)) {
+                    if (
+                        $st !== 'missing'
+                        && Schema::hasColumn('borrowing_records_table', 'borrowing_returned_to_room_id')
+                        && ! empty($line->borrowing_from_room_id)
+                    ) {
                         $borrowPatch['borrowing_returned_to_room_id'] = (int) $line->borrowing_from_room_id;
+                    }
+                    if ($hasLateFeeCol) {
+                        $borrowPatch['borrowing_late_fee'] = $lateFee;
+                    }
+                    if ($hasDamageFeeCol) {
+                        $borrowPatch['borrowing_damage_fee'] = $damageOrMissingFee;
+                    }
+                    if ($hasFeeStatusCol && ($lateFee + $damageOrMissingFee) > 0) {
+                        $borrowPatch['borrowing_fee_status'] = 'Unpaid';
                     }
 
                     DB::table('borrowing_records_table')
@@ -663,6 +563,21 @@ class MobileAdminBorrowController extends Controller
                 'success' => false,
                 'message' => $e->getMessage(),
             ], in_array($code, [404, 409, 422], true) ? $code : 422);
+        }
+
+        foreach ($damagedReportsToCreate as $dmg) {
+            try {
+                $borrowing->autoCreateDamagedBorrowReport(
+                    $dmg['equipment_id'],
+                    $dmg['room_id'],
+                    $dmg['record'],
+                    $dmg['equipment_name'],
+                    $dmg['borrower_name'],
+                    $actorEmployeeId ? (string) $actorEmployeeId : null
+                );
+            } catch (\Throwable) {
+                // Non-fatal: return already committed.
+            }
         }
 
         $summaryText = "Processed return for {$slipNo}: {$goodCount} good, {$damagedCount} damaged, {$missingCount} missing.";

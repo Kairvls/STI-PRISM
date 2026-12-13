@@ -3642,6 +3642,7 @@
         {{-- VERIFY --}}
         <form id="reporterGateForm" novalidate>
             <h2 class="rf-gate-title">Verify it's you</h2>
+            <p class="mt-1.5 text-xs leading-relaxed text-slate-500">Sign in once with your Employee ID &amp; PIN to report a problem or borrow equipment.</p>
 
             <div class="mt-6">
                 <label class="rf-label" for="gateEmployeeId">Employee ID</label>
@@ -3667,6 +3668,14 @@
                         required
                     />
                 </div>
+                <label class="mt-2.5 inline-flex cursor-pointer select-none items-center gap-2 text-xs font-medium text-slate-600">
+                    <input
+                        type="checkbox"
+                        id="gateRememberEmployeeId"
+                        class="h-4 w-4 rounded border-slate-300 text-[#0025cc] focus:ring-[#0025cc]/30"
+                    />
+                    <span>Remember Employee ID</span>
+                </label>
             </div>
 
             <div class="mt-4">
@@ -3800,7 +3809,15 @@
                         </div>
 
                         <div class="flex-1">
-                            <div class="rf-kicker">Campus report</div>
+                            <div class="flex items-center justify-between gap-2">
+                                <div class="rf-kicker">Campus report</div>
+                                <button type="button"
+                                        onclick="returnToEmployeePortalFromReport(event)"
+                                        class="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 transition hover:bg-slate-50 hover:text-slate-900">
+                                    <i data-lucide="arrow-left" class="h-3 w-3"></i>
+                                    <span>Portal</span>
+                                </button>
+                            </div>
                             <h2
                                 style="
                                     font-family: &quot;Outfit&quot;, sans-serif;
@@ -9670,6 +9687,37 @@ toggleRoomBtn.addEventListener('click', function () {
             verifyForm.hidden = false;
         }
 
+        const REMEMBER_EMP_KEY = "paayo_remembered_employee_id";
+        const gateRememberCb = document.getElementById("gateRememberEmployeeId");
+
+        function readRememberedEmployeeId() {
+            try {
+                return String(localStorage.getItem(REMEMBER_EMP_KEY) || "").trim();
+            } catch (_) {
+                return "";
+            }
+        }
+
+        function syncRememberedEmployeeId() {
+            try {
+                if (gateRememberCb && gateRememberCb.checked) {
+                    const val = gateId.value.trim();
+                    if (val) localStorage.setItem(REMEMBER_EMP_KEY, val);
+                } else {
+                    localStorage.removeItem(REMEMBER_EMP_KEY);
+                }
+            } catch (_) {}
+        }
+
+        if (gateRememberCb) {
+            const savedId = readRememberedEmployeeId();
+            if (savedId) {
+                gateRememberCb.checked = true;
+                if (!gateId.value.trim()) gateId.value = savedId;
+            }
+            gateRememberCb.addEventListener("change", syncRememberedEmployeeId);
+        }
+
         function showPhase1(clearId) {
             clearPhase2Resume();
             reportForm.hidden = true;
@@ -9680,7 +9728,11 @@ toggleRoomBtn.addEventListener('click', function () {
             setPinVisible(false);
             setMessage(gateMessage, "");
             setMessage(forgotMessage, "");
-            if (clearId) gateId.value = "";
+            if (clearId) {
+                const remembered = readRememberedEmployeeId();
+                gateId.value = remembered;
+                if (gateRememberCb) gateRememberCb.checked = Boolean(remembered);
+            }
             if (employeeInput && employeeInput.value !== "") {
                 employeeInput.value = "";
                 employeeInput.dispatchEvent(new Event("input", { bubbles: true }));
@@ -9695,6 +9747,26 @@ toggleRoomBtn.addEventListener('click', function () {
             gatePin.value = "";
             setPinVisible(false);
             setMessage(gateMessage, "");
+
+            const prevPortal = window.__verifiedPortalReporter || {};
+            const portalInfo = {
+                reporter_employee_id: (payload && (payload.reporter_employee_id || (payload.reporter && payload.reporter.reporter_employee_id))) || employeeId || prevPortal.reporter_employee_id || "",
+                reporter_full_name: (payload && (payload.reporter_full_name || payload.full_name || (payload.reporter && payload.reporter.reporter_full_name))) || prevPortal.reporter_full_name || "",
+            };
+            if (portalInfo.reporter_employee_id) {
+                window.__verifiedPortalReporter = portalInfo;
+            }
+
+            if (intent === "portal") {
+                gate.hidden = true;
+                reportForm.hidden = true;
+                clearPhase2Resume();
+                refreshIcons();
+                if (typeof window.openEmployeePortalChooser === "function") {
+                    window.openEmployeePortalChooser(portalInfo);
+                }
+                return;
+            }
 
             if (intent === "borrow") {
                 gate.hidden = true;
@@ -9742,6 +9814,25 @@ toggleRoomBtn.addEventListener('click', function () {
             refreshIcons();
         };
 
+        // Cross-module handoff: verified Report -> Employee Portal without re-entering PIN
+        window.returnToEmployeePortalFromReport = async function (event) {
+            if (event) {
+                event.preventDefault();
+                event.stopPropagation();
+            }
+            const empId = employeeInput ? String(employeeInput.value || "").trim() : "";
+            const prev = window.__verifiedPortalReporter || {};
+            if (typeof window.clearReportPhase2Mark === "function") {
+                window.clearReportPhase2Mark();
+            }
+            if (typeof window.openEmployeePortalChooser === "function") {
+                window.openEmployeePortalChooser({
+                    reporter_employee_id: empId || prev.reporter_employee_id || "",
+                    reporter_full_name: prev.reporter_full_name || "",
+                });
+            }
+        };
+
         // Cross-module handoff: verified Report -> Borrow without re-entering PIN
         window.handoffReportToBorrow = function () {
             const empId = employeeInput ? String(employeeInput.value || "").trim() : "";
@@ -9752,6 +9843,12 @@ toggleRoomBtn.addEventListener('click', function () {
 
         // Cross-module handoff: verified Borrow -> Report without re-entering PIN
         window.openReportFormVerified = function (employeeId) {
+            const prev = window.__verifiedPortalReporter || {};
+            window.__pinGateIntent = "report";
+            enterPhase2(String(employeeId || "").trim(), {
+                reporter_employee_id: employeeId || prev.reporter_employee_id || "",
+                reporter_full_name: prev.reporter_full_name || "",
+            });
             const reportModal = document.getElementById("reportModal");
             if (reportModal) {
                 if (typeof window.showModal === "function") {
@@ -9761,8 +9858,6 @@ toggleRoomBtn.addEventListener('click', function () {
                     reportModal.classList.add("flex");
                 }
             }
-            window.__pinGateIntent = "report";
-            enterPhase2(String(employeeId || "").trim(), { reporter_employee_id: employeeId });
             if (typeof window.startReportModalIdleWatch === "function") {
                 window.startReportModalIdleWatch();
             }
@@ -9823,6 +9918,7 @@ toggleRoomBtn.addEventListener('click', function () {
             try {
                 const result = await postJson("/reporter/verify", { employee_id: employeeId, pin: pin });
                 if (result.ok && result.data.success) {
+                    syncRememberedEmployeeId();
                     enterPhase2(result.data.reporter_employee_id, result.data);
                     return;
                 }

@@ -254,11 +254,25 @@
             submitWith(form, choices);
         }
 
-        async function check(form, reportId) {
-            const params = new URLSearchParams();
-            form.querySelectorAll('input[name="report_item_ids[]"]:checked').forEach((input) => {
-                params.append("item_ids[]", input.value);
+        function perItemReplacementIds(form) {
+            const ids = [];
+            form.querySelectorAll('input[name^="item_statuses["]').forEach((input) => {
+                if ((input.value || "").trim() !== "For Replacement") return;
+                const m = (input.name || "").match(/^item_statuses\[(\d+)\]$/);
+                if (m) ids.push(m[1]);
             });
+            return ids;
+        }
+
+        async function check(form, reportId, perItemIds) {
+            const params = new URLSearchParams();
+            if (Array.isArray(perItemIds) && perItemIds.length > 0) {
+                perItemIds.forEach((id) => params.append("item_ids[]", id));
+            } else {
+                form.querySelectorAll('input[name="report_item_ids[]"]:checked').forEach((input) => {
+                    params.append("item_ids[]", input.value);
+                });
+            }
 
             setChecking(form, true);
             try {
@@ -286,10 +300,15 @@
             if (!(form instanceof HTMLFormElement)) return;
 
             const match = (form.getAttribute("action") || "").match(ACTION_PATTERN);
+            if (!match) return;
+
+            const perItemIds = perItemReplacementIds(form);
             const status =
                 form.querySelector('input[type="radio"][name="status"]:checked') ||
                 form.querySelector('select[name="status"], input[type="hidden"][name="status"]');
-            if (!match || !status || status.value !== "For Replacement") return;
+            const isLegacyReplacement = Boolean(status && status.value === "For Replacement");
+
+            if (!isLegacyReplacement && perItemIds.length === 0) return;
 
             if (form.dataset.stockChecked === "1") {
                 delete form.dataset.stockChecked;
@@ -298,7 +317,7 @@
 
             event.preventDefault();
             event.stopImmediatePropagation();
-            check(form, match[1]);
+            check(form, match[1], perItemIds);
         }, true);
 
         document.addEventListener("keydown", function (event) {

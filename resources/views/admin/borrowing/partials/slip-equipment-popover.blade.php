@@ -13,10 +13,12 @@
     $assetTag = trim((string) ($primary->equipment_asset_tag ?? ''));
     $statusPills = [
         'Pending' => 'bg-amber-50 text-amber-800',
+        'Ready for Pickup' => 'bg-indigo-50 text-indigo-700',
         'Borrowed' => 'bg-sky-50 text-sky-700',
         'Returned' => 'bg-emerald-50 text-emerald-700',
         'Overdue' => 'bg-rose-50 text-rose-700',
         'Denied' => 'bg-slate-200 text-slate-700',
+        'Cancelled' => 'bg-slate-100 text-slate-600',
     ];
 @endphp
 
@@ -46,12 +48,30 @@
         height: 8px;
     }
 
+    .borrow-more-pop.is-up .borrow-more-panel {
+        top: auto;
+        bottom: calc(100% + 6px);
+    }
+
+    .borrow-more-pop.is-up .borrow-more-panel::before {
+        top: auto;
+        bottom: -8px;
+    }
+
     .borrow-more-pop:not(.is-dismissed):hover .borrow-more-panel,
     .borrow-more-pop.is-open .borrow-more-panel {
         display: block;
     }
 </style>
 <script>
+    window.positionBorrowMorePopover = function (wrap) {
+        if (!wrap) return;
+        const rect = wrap.getBoundingClientRect();
+        const spaceBelow = window.innerHeight - rect.bottom;
+        const spaceAbove = rect.top;
+        wrap.classList.toggle('is-up', spaceBelow < 280 && spaceAbove > spaceBelow);
+    };
+
     window.toggleBorrowMorePopover = function (button, event) {
         event.preventDefault();
         event.stopPropagation();
@@ -62,6 +82,9 @@
             other.classList.remove('is-open');
             other.querySelector('[data-borrow-more-btn]')?.setAttribute('aria-expanded', 'false');
         });
+        if (willOpen) {
+            window.positionBorrowMorePopover(wrap);
+        }
         wrap.classList.toggle('is-open', willOpen);
         wrap.classList.toggle('is-dismissed', !willOpen);
         button.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
@@ -70,6 +93,13 @@
             wrap.addEventListener('mouseleave', () => wrap.classList.remove('is-dismissed'));
         }
     };
+
+    document.addEventListener('mouseenter', (event) => {
+        const wrap = event.target?.closest?.('[data-borrow-more]');
+        if (wrap) {
+            window.positionBorrowMorePopover(wrap);
+        }
+    }, true);
 
     document.addEventListener('click', (event) => {
         if (event.target.closest('[data-borrow-more-close]')) {
@@ -143,6 +173,7 @@
                                 <svg class="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
                             </button>
                         </span>
+                        <span class="block max-h-60 overflow-y-auto">
                         @foreach ($slipItems as $item)
                             @php
                                 $itemName = trim((string) ($item->equipment_name ?? 'Equipment'));
@@ -171,6 +202,7 @@
                                 @endif
                             </a>
                         @endforeach
+                        </span>
                         @if ($slipNo !== '')
                             <a
                                 href="{{ route('admin.borrowing.index', ['slip' => $slipNo]) }}"

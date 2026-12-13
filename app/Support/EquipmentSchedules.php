@@ -173,4 +173,36 @@ class EquipmentSchedules
 
         return $payload;
     }
+
+    /**
+     * Hybrid preventive-maintenance schedulability rule:
+     * - Must have a generated QR code.
+     * - Cannot be Disposed, Pending Disposal, or Replaced.
+     * - Equipment in Storage / Stockroom is only schedulable when marked borrowable
+     *   (actively used pool units); idle spare stock must be deployed first.
+     */
+    public static function schedulabilityError(object $equipment, ?string $roomType = null): ?string
+    {
+        $qr = trim((string) ($equipment->equipment_qr_code ?? $equipment->qr_code ?? ''));
+        if ($qr === '') {
+            return 'Only equipment with a generated QR code can be scheduled for maintenance.';
+        }
+
+        $inventoryStatus = trim((string) ($equipment->equipment_inventory_status ?? $equipment->inventory_status ?? ''));
+        if (in_array($inventoryStatus, [
+            EquipmentInventoryStatuses::DISPOSED,
+            EquipmentInventoryStatuses::PENDING_DISPOSAL,
+            EquipmentInventoryStatuses::REPLACED,
+        ], true)) {
+            return 'Cannot schedule maintenance for disposed, pending-disposal, or replaced equipment.';
+        }
+
+        $resolvedRoomType = trim((string) ($roomType ?? $equipment->room_type ?? ''));
+        $isBorrowable = (bool) ($equipment->equipment_is_borrowable ?? $equipment->is_borrowable ?? false);
+        if ($resolvedRoomType !== '' && strcasecmp($resolvedRoomType, RoomCategories::STORAGE_TYPE) === 0 && ! $isBorrowable) {
+            return 'Idle spare stock in Storage cannot be scheduled for maintenance until it is deployed to a room or marked borrowable.';
+        }
+
+        return null;
+    }
 }

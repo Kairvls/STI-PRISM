@@ -18,9 +18,13 @@
     ];
 
     $statusClasses = [
+        'Pending' => 'borrow-status-pending',
+        'Ready for Pickup' => 'borrow-status-ready',
         'Overdue' => 'borrow-status-overdue',
         'Borrowed' => 'borrow-status-borrowed',
         'Returned' => 'borrow-status-returned',
+        'Denied' => 'borrow-status-denied',
+        'Cancelled' => 'borrow-status-cancelled',
     ];
 
     $formatDate = fn ($value) => $value ? \Carbon\Carbon::parse($value)->format('M j, Y') : null;
@@ -29,9 +33,13 @@
 {{-- Plain CSS colors so the admin grayscale theme (which targets Tailwind color utilities) leaves status badges colored. --}}
 <style>
     .borrow-status { background: #f8fafc; color: #475569; }
+    .borrow-status-pending { background: #fffbeb; color: #92400e; }
+    .borrow-status-ready { background: #eef2ff; color: #4338ca; }
     .borrow-status-overdue { background: #fff1f2; color: #be123c; }
     .borrow-status-borrowed { background: #f0f9ff; color: #0369a1; }
     .borrow-status-returned { background: #ecfdf5; color: #047857; }
+    .borrow-status-denied { background: #fef2f2; color: #b91c1c; }
+    .borrow-status-cancelled { background: #f1f5f9; color: #475569; }
 </style>
 
 <div class="admin-page space-y-6">

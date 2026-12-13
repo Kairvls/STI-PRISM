@@ -3906,14 +3906,37 @@ class MaintenanceController extends Controller
         // VALIDATE REQUEST HERE
         // =====================================================
 
+        $rawItemStatuses = collect($request->input('item_statuses', []))
+            ->mapWithKeys(fn ($val, $key) => [(int) $key => trim((string) $val)])
+            ->filter(fn ($val, $key) => $key > 0 && $val !== '');
+
+        $hasPerItemStatuses = $rawItemStatuses->isNotEmpty();
+
         $request->validate([
 
-            'status' =>
-                'required|'.\App\Support\ReportStatuses::updateRuleIn(),
+            'status' => [
+                \Illuminate\Validation\Rule::requiredIf(! $hasPerItemStatuses),
+                'nullable',
+                \App\Support\ReportStatuses::updateRuleIn(),
+            ],
+
+            'item_statuses' =>
+                'nullable|array',
+
+            'item_statuses.*' => [
+                'nullable',
+                'string',
+                \Illuminate\Validation\Rule::in([
+                    'Processing',
+                    \App\Support\ReportStatuses::WAITING_FOR_PARTS,
+                    'Resolved',
+                    'For Replacement',
+                ]),
+            ],
 
             'remarks' => [
                 \Illuminate\Validation\Rule::requiredIf(
-                    in_array(
+                    ! $hasPerItemStatuses && in_array(
                         $request->input('status'),
                         [
                             \App\Support\ReportStatuses::REJECTED,
@@ -3943,6 +3966,7 @@ class MaintenanceController extends Controller
                 'nullable|string|max:20',
 
         ], [
+            'status.required' => 'Please select a status to update.',
             'remarks.required' => 'Please provide a reason when rejecting or closing/cancelling a report.',
         ]);
 
@@ -3999,6 +4023,10 @@ class MaintenanceController extends Controller
 
             $newStatus,
 
+            $rawItemStatuses,
+
+            $hasPerItemStatuses,
+
             $imagePath,
 
             &$equipmentForReplacement
@@ -4050,6 +4078,183 @@ class MaintenanceController extends Controller
                     'Archived reports cannot be updated.'
                 );
 
+            }
+
+
+            // =================================================
+            // PER-ITEM MIXED STATUS UPDATE (MULTI-ITEM REPORTS)
+            // =================================================
+
+            if ($hasPerItemStatuses) {
+                if (! in_array($report->report_current_status, ['Processing', \App\Support\ReportStatuses::WAITING_FOR_PARTS], true)) {
+                    return back()->with('error', 'Per-item status updates are only available while a report is In Progress or Waiting for Parts.');
+                }
+
+                if ($report->report_assigned_purchaser_id !== null) {
+                    return back()->with('error', 'This urgent report is being handled by the Purchaser.');
+                }
+
+                if (
+                    ! \App\Support\RoleAccess::isAdmin()
+                    && (int) $report->report_assigned_personnel_id !== (int) $personnelId
+                ) {
+                    return back()->with('error', 'You are not assigned to this report.');
+                }
+
+                ReportItems::ensureLegacyItem($report);
+                $allItems = ReportItems::forReport((int) $id)->keyBy('report_item_id');
+
+                $changes = collect();
+                foreach ($rawItemStatuses as $itemId => $targetStatus) {
+                    $item = $allItems->get((int) $itemId);
+                    if (! $item) {
+                        continue;
+                    }
+                    if (! in_array((string) $item->report_item_status, ReportItems::openStatuses(), true)) {
+                        continue;
+                    }
+                    if ((string) $item->report_item_status === $targetStatus) {
+                        continue;
+                    }
+                    $changes->push([
+                        'item' => $item,
+                        'status' => $targetStatus,
+                    ]);
+                }
+
+                if ($changes->isEmpty()) {
+                    return back()->with('error', 'Select a new status for at least one open equipment item.');
+                }
+
+                $replaceEntries = $changes->where('status', 'For Replacement')->values();
+                $resolveEntries = $changes->where('status', 'Resolved')->values();
+                $progressEntries = $changes->whereIn('status', ['Processing', \App\Support\ReportStatuses::WAITING_FOR_PARTS])->values();
+
+                $stockStep = ['response' => null, 'swapped' => [], 'procurement' => []];
+                $procurementIds = collect();
+
+                if ($replaceEntries->isNotEmpty()) {
+                    $replaceIds = $replaceEntries->map(fn ($e) => (int) $e['item']->report_item_id)->values();
+                    $stockStep = $this->fulfillReplacementFromStock(
+                        $request,
+                        $report,
+                        $allItems->values(),
+                        $replaceIds,
+                        (int) $personnelId,
+                        $imagePath
+                    );
+
+                    if ($stockStep['response']) {
+                        return $stockStep['response'];
+                    }
+
+                    $procurementIds = $stockStep['swapped'] !== []
+                        ? collect(array_keys($stockStep['procurement']))->map(fn ($v) => (int) $v)->values()
+                        : $replaceIds;
+                }
+
+                $countsByStatus = [];
+
+                foreach ($progressEntries as $entry) {
+                    $item = $entry['item'];
+                    $target = $entry['status'];
+                    $extra = [];
+                    if ($request->filled('remarks')) {
+                        $extra['report_item_resolution_notes'] = $request->remarks;
+                    }
+                    ReportItems::updateItem((int) $item->report_item_id, $target, $extra);
+                    $countsByStatus[$target] = ($countsByStatus[$target] ?? 0) + 1;
+                }
+
+                foreach ($resolveEntries as $entry) {
+                    $item = $entry['item'];
+                    ReportItems::updateItem((int) $item->report_item_id, 'Resolved', [
+                        'report_item_resolution_notes' => $request->remarks,
+                        'report_item_resolution_image' => $imagePath,
+                    ]);
+                    if (! empty($item->report_item_equipment_id) && Schema::hasTable('equipment_table')) {
+                        DB::table('equipment_table')
+                            ->where('equipment_id', (int) $item->report_item_equipment_id)
+                            ->where('equipment_inventory_status', EquipmentInventoryStatuses::UNDER_MAINTENANCE)
+                            ->update([
+                                'equipment_inventory_status' => EquipmentInventoryStatuses::ACTIVE,
+                                'equipment_condition_status' => EquipmentConditions::GOOD,
+                            ]);
+                    }
+                    $countsByStatus['Resolved'] = ($countsByStatus['Resolved'] ?? 0) + 1;
+                }
+
+                if ($procurementIds->isNotEmpty()) {
+                    $procurementTargets = $allItems->only($procurementIds->all())->values();
+                    foreach ($procurementTargets as $item) {
+                        ReportItems::updateItem((int) $item->report_item_id, 'For Replacement', [
+                            'report_item_replacement_notes' => $request->remarks,
+                            'report_item_replacement_image' => $imagePath,
+                        ]);
+                        if (! empty($item->report_item_equipment_id)) {
+                            $equipmentForReplacement[] = (int) $item->report_item_equipment_id;
+                        }
+                        $countsByStatus['For Replacement'] = ($countsByStatus['For Replacement'] ?? 0) + 1;
+                    }
+
+                    DB::table('reports_table')
+                        ->where('report_id', $id)
+                        ->update([
+                            'report_replacement_notes' => $request->remarks,
+                            'report_replacement_image' => $imagePath,
+                            'report_replacement_submitted_to_purchaser' => 1,
+                            'report_updated_at' => now(),
+                        ]);
+
+                    $existingNotification = DB::table('notifications_table')
+                        ->where('notification_type', 'replacement')
+                        ->where('notification_message', 'Report #'.$id.' requires replacement.')
+                        ->exists();
+
+                    if (! $existingNotification) {
+                        \App\Support\WorkflowNotifier::toRole(
+                            \App\Support\WorkflowNotifier::ROLE_PURCHASER,
+                            'Replacement Request',
+                            'Report #'.$id.' requires replacement.',
+                            'replacement',
+                            'REPORT',
+                            (int) $id,
+                            '/purchaser/procurement/replacement-requests'
+                        );
+                    }
+
+                    ReplacementRequestBasket::attachUnlinkedForReplacementItems(
+                        (int) $id,
+                        (int) $personnelId
+                    );
+
+                    $this->logProcurementReplacements((int) $id, $stockStep['procurement'], $request->remarks);
+                }
+
+                if ($stockStep['swapped'] !== []) {
+                    $countsByStatus['Swapped from stock'] = count($stockStep['swapped']);
+                }
+
+                ReportItems::refreshParentStatus((int) $id);
+
+                $summaryParts = [];
+                foreach ($countsByStatus as $label => $cnt) {
+                    $summaryParts[] = $cnt.' '.$label;
+                }
+                $summaryText = implode(', ', $summaryParts);
+
+                $this->logActivity(
+                    'Updated report item statuses',
+                    'Reports',
+                    'reports_table',
+                    (int) $id,
+                    'Updated '.$changes->count().' equipment item(s) on '.ReportGrouping::ticketCode($report ?? (int) $id).' ('.$summaryText.').'
+                );
+
+                return back()->with(
+                    'success',
+                    'Updated '.$changes->count().' equipment item'.($changes->count() === 1 ? '' : 's').': '.$summaryText.'.'
+                );
             }
 
 
@@ -4251,7 +4456,8 @@ class MaintenanceController extends Controller
                 // =================================================
 
                 if (
-                    (int) $report->report_assigned_personnel_id
+                    ! \App\Support\RoleAccess::isAdmin()
+                    && (int) $report->report_assigned_personnel_id
                     !==
                     (int) $personnelId
                 ) {
@@ -12966,24 +13172,64 @@ class MaintenanceController extends Controller
 
         // =====================================================
         // PAGINATE FILTERED BORROWING RECORDS
+        // Group by slip when viewing the main table so every page
+        // displays 8 distinct slips and multi-item slips never split
+        // across pages.
         // =====================================================
 
-        $borrowings = $query
+        $hasTransactionNoCol = Schema::hasColumn('borrowing_records_table', 'borrowing_transaction_no');
+        $groupBySlip = $hasTransactionNoCol && $recordId === 0 && $slipFilter === '';
 
-            ->orderBy(
-                'borrowing_records_table.borrowing_created_at',
-                'desc'
-            )
+        if ($groupBySlip) {
+            $slipGroupExpr = "COALESCE(NULLIF(TRIM(borrowing_records_table.borrowing_transaction_no), ''), CONCAT('REC#', borrowing_records_table.borrowing_record_id))";
 
-            ->paginate(8)
+            $groupedSub = (clone $query)
+                ->select([
+                    DB::raw("{$slipGroupExpr} as slip_group_key"),
+                    DB::raw('MIN(borrowing_records_table.borrowing_record_id) as primary_record_id'),
+                    DB::raw('MAX(borrowing_records_table.borrowing_created_at) as latest_created_at'),
+                    DB::raw('MAX(borrowing_records_table.borrowing_record_id) as latest_record_id'),
+                ])
+                ->groupBy(DB::raw($slipGroupExpr));
 
-            ->withQueryString();
+            $borrowings = DB::query()
+                ->fromSub($groupedSub, 'grouped_slips')
+                ->orderByDesc('latest_created_at')
+                ->orderByDesc('latest_record_id')
+                ->paginate(8)
+                ->withQueryString();
+
+            $pagePrimaryIds = collect($borrowings->items())
+                ->pluck('primary_record_id')
+                ->map(fn ($id) => (int) $id)
+                ->filter()
+                ->values();
+
+            if ($pagePrimaryIds->isNotEmpty()) {
+                $rowsById = (clone $query)
+                    ->whereIn('borrowing_records_table.borrowing_record_id', $pagePrimaryIds->all())
+                    ->get()
+                    ->keyBy('borrowing_record_id');
+
+                $orderedRows = $pagePrimaryIds
+                    ->map(fn (int $id) => $rowsById->get($id))
+                    ->filter()
+                    ->values();
+
+                $borrowings->setCollection($orderedRows);
+            } else {
+                $borrowings->setCollection(collect());
+            }
+        } else {
+            $borrowings = $query
+                ->orderBy('borrowing_records_table.borrowing_created_at', 'desc')
+                ->orderBy('borrowing_records_table.borrowing_record_id', 'desc')
+                ->paginate(8)
+                ->withQueryString();
+        }
 
         // Attach sibling equipment for multi-item slips shown on this page.
-        if (
-            Schema::hasColumn('borrowing_records_table', 'borrowing_transaction_no')
-            && $recordId === 0
-        ) {
+        if ($hasTransactionNoCol && $recordId === 0) {
             $pageSlipNos = collect($borrowings->items())
                 ->map(fn ($row) => trim((string) ($row->borrowing_transaction_no ?? '')))
                 ->filter()
@@ -13856,6 +14102,99 @@ class MaintenanceController extends Controller
             'Released borrow slip '.$result['slip_no']
             .' to '.$result['borrower_name'].'. Status is now Borrowed.'
         );
+    }
+
+    public function verifyBorrowReleaseQr(
+        Request $request,
+        string $slipNo,
+        \App\Services\BorrowingSubmissionService $borrowing
+    ) {
+        if (! RoleAccess::isAdmin(Auth::user())) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Only System Administrators can release borrowed equipment.',
+            ], 403);
+        }
+
+        $result = $borrowing->verifyAdminReleaseQr($slipNo, (string) $request->input('qr', ''));
+        if (! ($result['success'] ?? false)) {
+            return response()->json([
+                'success' => false,
+                'message' => $result['message'] ?? 'Could not verify QR code.',
+            ], (int) ($result['status'] ?? 422));
+        }
+
+        return response()->json([
+            'success' => true,
+            'line_id' => $result['line_id'] ?? null,
+            'unit' => $result['unit'] ?? null,
+        ]);
+    }
+
+    public function completeBorrowRelease(
+        Request $request,
+        string $slipNo,
+        \App\Services\BorrowingSubmissionService $borrowing
+    ) {
+        if (! RoleAccess::isAdmin(Auth::user())) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Only System Administrators can release borrowed equipment.',
+            ], 403);
+        }
+
+        $rawIds = $request->input('equipment_ids', []);
+        $equipmentIds = is_array($rawIds) ? $rawIds : [];
+
+        try {
+            $result = $borrowing->completeAdminQrRelease(
+                $slipNo,
+                $equipmentIds,
+                Auth::id(),
+                (string) $request->ip(),
+                'web'
+            );
+        } catch (\RuntimeException $e) {
+            $code = (int) $e->getCode();
+
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], in_array($code, [404, 409, 422], true) ? $code : 422);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => $result['message'],
+            'released_count' => $result['released_count'],
+            'requested_count' => $result['requested_count'],
+        ]);
+    }
+
+    public function verifyBorrowReturnQr(
+        Request $request,
+        string $slipNo,
+        \App\Services\BorrowingSubmissionService $borrowing
+    ) {
+        if (! RoleAccess::isAdmin(Auth::user())) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Only System Administrators can return borrowed equipment.',
+            ], 403);
+        }
+
+        $result = $borrowing->verifyAdminReturnQr($slipNo, (string) $request->input('qr', ''));
+        if (! ($result['success'] ?? false)) {
+            return response()->json([
+                'success' => false,
+                'message' => $result['message'] ?? 'Could not verify return QR.',
+            ], (int) ($result['status'] ?? 422));
+        }
+
+        return response()->json([
+            'success' => true,
+            'unit' => $result['unit'] ?? null,
+        ]);
     }
 
     public function cancelReadyBorrowing(Request $request, \App\Services\BorrowingSubmissionService $borrowing)
@@ -16510,9 +16849,20 @@ class MaintenanceController extends Controller
 
             ->where('equipment_table.equipment_qr_code', '!=', '')
 
+            // Hybrid rule: exclude idle (non-borrowable) spare stock in Storage;
+            // allow deployed equipment and borrowable Storage pool units.
+            ->where(function ($q) {
+                $q->whereNull('rooms_table.room_type')
+                    ->orWhere('rooms_table.room_type', '!=', RoomCategories::STORAGE_TYPE);
+                if (Schema::hasColumn('equipment_table', 'equipment_is_borrowable')) {
+                    $q->orWhere('equipment_table.equipment_is_borrowable', 1);
+                }
+            })
+
             ->select(
                 'equipment_table.*',
-                'rooms_table.room_name'
+                'rooms_table.room_name',
+                'rooms_table.room_type'
             )
 
             ->orderBy(
@@ -16958,11 +17308,12 @@ class MaintenanceController extends Controller
                 'schedules.*.title' => ['required', 'string', 'max:255'],
                 'schedules.*.description' => ['nullable', 'string'],
                 'schedules.*.frequency' => ['required', 'string', 'max:100'],
-                'schedules.*.next_date' => ['required', 'date'],
+                'schedules.*.next_date' => ['required', 'date', 'after_or_equal:today'],
             ], [
                 'schedules.*.title.required' => 'Each selected equipment must have a schedule name.',
                 'schedules.*.frequency.required' => 'Each selected equipment must have a frequency.',
                 'schedules.*.next_date.required' => 'Each selected equipment must have a next maintenance date.',
+                'schedules.*.next_date.after_or_equal' => 'Maintenance date cannot be in the past. Please choose today or a future date.',
             ]);
 
             $entries = array_values($validated['schedules']);
@@ -16979,7 +17330,9 @@ class MaintenanceController extends Controller
                 'title' => ['required', 'string', 'max:255'],
                 'description' => ['nullable', 'string'],
                 'frequency' => ['required', 'string', 'max:100'],
-                'next_date' => ['required', 'date'],
+                'next_date' => ['required', 'date', 'after_or_equal:today'],
+            ], [
+                'next_date.after_or_equal' => 'Maintenance date cannot be in the past. Please choose today or a future date.',
             ]);
 
             $equipmentIds = $legacySingle
@@ -16996,16 +17349,21 @@ class MaintenanceController extends Controller
         }
 
         $equipmentRows = DB::table('equipment_table')
-            ->whereIn('equipment_id', $equipmentIds)
+            ->leftJoin('rooms_table', 'equipment_table.equipment_room_id', '=', 'rooms_table.room_id')
+            ->whereIn('equipment_table.equipment_id', $equipmentIds)
+            ->select('equipment_table.*', 'rooms_table.room_type')
             ->get()
             ->keyBy('equipment_id');
 
         foreach ($equipmentIds as $equipmentId) {
             $equipment = $equipmentRows->get($equipmentId);
-            if (! $equipment || ! filled($equipment->equipment_qr_code)) {
+            $schedError = $equipment
+                ? EquipmentSchedules::schedulabilityError($equipment, $equipment->room_type ?? null)
+                : 'Selected equipment could not be found.';
+            if ($schedError !== null) {
                 return back()
                     ->withErrors([
-                        'equipment_ids' => 'Only equipment with a generated QR code can be scheduled for maintenance.',
+                        'equipment_ids' => $schedError,
                     ])
                     ->withInput();
             }
@@ -17354,8 +17712,10 @@ class MaintenanceController extends Controller
     {
         $request->validate([
             'schedule_id' => ['required', 'integer', 'exists:maintenance_schedules_table,maintenance_schedule_id'],
-            'new_date' => ['required', 'date'],
+            'new_date' => ['required', 'date', 'after_or_equal:today'],
             'reason' => ['required', 'string'],
+        ], [
+            'new_date.after_or_equal' => 'New maintenance date cannot be in the past. Please choose today or a future date.',
         ]);
 
         $schedule = DB::table(

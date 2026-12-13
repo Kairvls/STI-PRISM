@@ -88,6 +88,43 @@
                             </div>
                         </div>
                     </div>
+
+                    {{-- Multi-item unit switcher (matches Equipment Inventory Asset Details drawer) --}}
+                    <div id="viewUnitSwitcherWrap" class="mt-4 hidden">
+                        <div class="flex items-center gap-2">
+                            <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-slate-100 text-slate-500">
+                                <i data-lucide="tag" class="h-3.5 w-3.5"></i>
+                            </span>
+                            <div class="relative min-w-0 flex-1" id="viewUnitDropdownRoot">
+                                <button
+                                    type="button"
+                                    id="viewUnitDropdownTrigger"
+                                    onclick="toggleBorrowUnitDropdown(event)"
+                                    aria-haspopup="listbox"
+                                    aria-expanded="false"
+                                    class="flex w-full items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-left text-xs font-semibold text-slate-800 shadow-sm transition hover:border-slate-300 focus:border-[#0025cc] focus:outline-none focus:ring-2 focus:ring-blue-100"
+                                >
+                                    <span id="viewUnitDropdownLabel" class="truncate font-mono">—</span>
+                                    <i id="viewUnitDropdownChevron" data-lucide="chevron-down" class="h-4 w-4 shrink-0 text-slate-400 transition-transform"></i>
+                                </button>
+                                <div
+                                    id="viewUnitDropdownMenu"
+                                    role="listbox"
+                                    class="absolute left-0 right-0 top-[calc(100%+0.35rem)] z-40 hidden max-h-56 overflow-y-auto overscroll-contain rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl"
+                                ></div>
+                            </div>
+                            <button
+                                type="button"
+                                id="viewUnitCopyBtn"
+                                onclick="copyBorrowDrawerAssetTag()"
+                                class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+                                title="Copy asset tag"
+                                aria-label="Copy asset tag"
+                            >
+                                <i data-lucide="copy" class="h-3.5 w-3.5"></i>
+                            </button>
+                        </div>
+                    </div>
                 </div>
 
                 {{-- Tabs --}}
@@ -333,6 +370,8 @@
                     return "bg-rose-50 text-rose-700";
                 case "Denied":
                     return "bg-slate-200 text-slate-700";
+                case "Cancelled":
+                    return "bg-slate-100 text-slate-600";
                 default:
                     return "bg-slate-100 text-slate-600";
             }
@@ -372,45 +411,144 @@
             });
         }
 
-        function viewBorrowing(record) {
-            const recordId = record.id;
-            const quantity = record.quantity;
-            const borrowDate = record.borrowDate;
-            const expectedReturn = record.expectedReturn;
-            const actualReturn = record.actualReturn;
+        let borrowDrawerState = {
+            record: null,
+            items: [],
+            activeIndex: 0,
+        };
+
+        function closeBorrowUnitDropdown() {
+            const menu = document.getElementById("viewUnitDropdownMenu");
+            const trigger = document.getElementById("viewUnitDropdownTrigger");
+            const chev = document.getElementById("viewUnitDropdownChevron");
+            if (menu) menu.classList.add("hidden");
+            if (trigger) trigger.setAttribute("aria-expanded", "false");
+            if (chev) chev.classList.remove("rotate-180");
+        }
+
+        function toggleBorrowUnitDropdown(event) {
+            if (event) {
+                event.preventDefault();
+                event.stopPropagation();
+            }
+            const menu = document.getElementById("viewUnitDropdownMenu");
+            const trigger = document.getElementById("viewUnitDropdownTrigger");
+            const chev = document.getElementById("viewUnitDropdownChevron");
+            if (!menu) return;
+            const willOpen = menu.classList.contains("hidden");
+            menu.classList.toggle("hidden", !willOpen);
+            if (trigger) trigger.setAttribute("aria-expanded", willOpen ? "true" : "false");
+            if (chev) chev.classList.toggle("rotate-180", willOpen);
+        }
+
+        document.addEventListener("click", function (e) {
+            const root = document.getElementById("viewUnitDropdownRoot");
+            if (root && !root.contains(e.target)) {
+                closeBorrowUnitDropdown();
+            }
+        });
+
+        function copyBorrowDrawerAssetTag() {
+            const item = borrowDrawerState.items[borrowDrawerState.activeIndex];
+            const tag = String((item && item.assetTag) || (borrowDrawerState.record && borrowDrawerState.record.assetTag) || "").trim();
+            if (!tag) return;
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(tag).catch(() => {});
+            }
+            const btn = document.getElementById("viewUnitCopyBtn");
+            if (btn) {
+                btn.classList.add("text-emerald-600");
+                setTimeout(() => btn.classList.remove("text-emerald-600"), 1200);
+            }
+        }
+
+        function renderBorrowUnitSwitcher() {
+            const wrap = document.getElementById("viewUnitSwitcherWrap");
+            const labelEl = document.getElementById("viewUnitDropdownLabel");
+            const menu = document.getElementById("viewUnitDropdownMenu");
+            const copyBtn = document.getElementById("viewUnitCopyBtn");
+            const items = borrowDrawerState.items;
+            const idx = borrowDrawerState.activeIndex;
+
+            if (!wrap || !labelEl || !menu) return;
+            if (items.length <= 1) {
+                wrap.classList.add("hidden");
+                closeBorrowUnitDropdown();
+                return;
+            }
+
+            wrap.classList.remove("hidden");
+            const active = items[idx] || items[0];
+            const activeLabel = (active.assetTag || active.equipment || "Item") + " (" + (idx + 1) + " of " + items.length + " items)";
+            labelEl.textContent = activeLabel;
+            if (copyBtn) {
+                copyBtn.classList.toggle("hidden", !active.assetTag);
+            }
+
+            menu.innerHTML = items.map(function (it, i) {
+                const isActive = i === idx;
+                const primary = it.assetTag || it.equipment || ("Item #" + (i + 1));
+                const subRight = [
+                    it.returnCondition || it.status || "",
+                    it.fromRoom || "",
+                ].filter(Boolean).join(" · ");
+
+                return `
+                    <button
+                        type="button"
+                        role="option"
+                        aria-selected="${isActive ? "true" : "false"}"
+                        onclick="selectBorrowDrawerUnit(${i})"
+                        class="flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-2 text-left text-xs transition ${isActive ? "bg-blue-50 text-[#0025cc]" : "text-slate-700 hover:bg-slate-50"}"
+                    >
+                        <div class="min-w-0">
+                            <p class="truncate font-mono font-semibold ${isActive ? "text-[#0025cc]" : "text-slate-900"}">${escapeHtml(primary)}</p>
+                            ${it.assetTag && it.equipment ? `<p class="truncate text-[11px] ${isActive ? "text-blue-700/80" : "text-slate-500"}">${escapeHtml(it.equipment)}</p>` : ""}
+                        </div>
+                        <span class="shrink-0 text-right text-[11px] ${isActive ? "font-semibold text-blue-700" : "text-slate-400"}">${escapeHtml(subRight || "—")}</span>
+                    </button>
+                `;
+            }).join("");
+        }
+
+        function renderBorrowDrawerForActiveUnit() {
+            const record = borrowDrawerState.record;
+            if (!record) return;
+
+            const items = borrowDrawerState.items;
+            const unit = items[borrowDrawerState.activeIndex] || null;
+            const isMulti = items.length > 1;
+
             const safeBorrower = record.borrower || "Unknown borrower";
-            const safeEquipment = record.equipment || "—";
             const safeDepartment = record.department || "No department";
-            const safeStatus = record.status || "Unknown";
-            const safeRejection = record.rejectionReason || "";
-            const safePurpose = record.purpose || "—";
             const safeSlip = record.slipNo || "";
             const safeSource = record.source === "online" ? "online" : "admin";
-            const safeEvent = record.eventName || "";
-            const safeEventType = record.eventType || "";
             const safeEventLocation = record.eventLocation || "";
-            const isOut = safeStatus === "Borrowed" || safeStatus === "Overdue";
 
-            document.getElementById("viewSubtitle").textContent = safeEvent
-                ? (safeEvent + (safeSlip ? " · Slip " + safeSlip : ""))
-                : (safeSlip
-                    ? ("Slip " + safeSlip + " · " + safeBorrower)
-                    : ("Review " + safeBorrower + "'s borrowing record."));
-            document.getElementById("viewBorrowerName").textContent = safeBorrower;
-            document.getElementById("viewAvatar").textContent =
-                getBorrowerInitials(safeBorrower);
-            document.getElementById("viewEquipmentMeta").textContent = safeEquipment;
-            document.getElementById("viewDestinationMeta").textContent =
-                safeEventLocation || "—";
+            const unitEquipment = (unit && unit.equipment) || record.equipment || "—";
+            const unitAssetTag = (unit ? unit.assetTag : record.assetTag) || "";
+            const unitQuantity = (unit && unit.quantity) || record.quantity || 1;
+            const unitStatus = (unit && unit.status) || record.status || "Unknown";
+            const unitRejection = (unit ? unit.rejectionReason : record.rejectionReason) || "";
+            const unitBorrowDate = (unit && unit.borrowDate) || record.borrowDate;
+            const unitExpectedReturn = (unit && unit.expectedReturn) || record.expectedReturn;
+            const unitActualReturn = unit ? unit.actualReturn : record.actualReturn;
+            const unitConditionOut = (unit ? unit.conditionOut : record.conditionOut) || "—";
+            const unitReturnCondition = (unit ? unit.returnCondition : record.returnCondition) || "—";
+            const unitReturnedTo = (unit ? unit.returnedTo : record.returnedTo) || "—";
+            const unitReturnedBy = (unit ? unit.returnedBy : record.returnedBy) || "—";
+            const unitPurpose = (unit && unit.purpose) || record.purpose || "—";
+            const unitReturnRemarks = (unit ? unit.returnRemarks : record.returnRemarks) || "—";
+            const unitEquipmentId = (unit && unit.equipmentId) || record.equipmentId;
+
+            document.getElementById("viewEquipmentMeta").textContent = unitEquipment + (unitAssetTag ? " · " + unitAssetTag : "");
+            document.getElementById("viewDestinationMeta").textContent = safeEventLocation || "—";
 
             const statusBadge = document.getElementById("viewStatusBadge");
-            statusBadge.textContent = safeStatus;
+            statusBadge.textContent = unitStatus;
             statusBadge.className =
                 "inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-semibold " +
-                statusBadgeClass(safeStatus);
-
-            document.getElementById("viewDepartmentBadge").textContent =
-                safeDepartment;
+                statusBadgeClass(unitStatus);
 
             document.getElementById("viewOverviewRows").innerHTML = [
                 detailRow(
@@ -426,25 +564,26 @@
                         : '<span class="inline-flex items-center rounded-md bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-600">Desk / admin</span>'
                 ),
                 detailRow("Location", escapeHtml(safeEventLocation || "—")),
-                detailRow("Equipment", escapeHtml(safeEquipment) + (record.assetTag ? '<span class="block text-xs font-normal text-slate-500">' + escapeHtml(record.assetTag) + "</span>" : "")),
+                detailRow("Equipment", escapeHtml(unitEquipment) + (unitAssetTag ? '<span class="block font-mono text-xs font-normal text-slate-500">' + escapeHtml(unitAssetTag) + "</span>" : "")),
                 detailRow("Borrower", escapeHtml(safeBorrower)),
                 detailRow("Department", escapeHtml(safeDepartment)),
                 detailRow(
                     "Quantity",
                     '<span class="inline-flex min-w-8 items-center justify-center rounded-lg bg-slate-100 px-2.5 py-1 text-sm font-semibold text-slate-700">' +
-                        escapeHtml(quantity || "—") +
-                        "</span>"
+                        escapeHtml(unitQuantity || "—") +
+                        "</span>" +
+                        (isMulti ? '<span class="ml-1.5 text-xs font-normal text-slate-400">(of ' + items.length + ' on slip)</span>' : "")
                 ),
                 detailRow(
                     "Status",
                     '<span class="inline-flex items-center rounded-md px-2.5 py-1 text-[11px] font-medium ' +
-                        statusBadgeClass(safeStatus) +
+                        statusBadgeClass(unitStatus) +
                         '">' +
-                        escapeHtml(safeStatus) +
+                        escapeHtml(unitStatus) +
                         "</span>"
                 ),
-                ...(safeStatus === "Denied" && safeRejection
-                    ? [detailRow("Denial reason", escapeHtml(safeRejection))]
+                ...((unitStatus === "Denied" || unitStatus === "Cancelled") && unitRejection
+                    ? [detailRow(unitStatus === "Cancelled" ? "Cancellation reason" : "Denial reason", escapeHtml(unitRejection))]
                     : []),
             ].join("");
 
@@ -452,45 +591,111 @@
                 detailRow(
                     "Borrow date",
                     '<span class="inline-flex items-center gap-1.5"><i data-lucide="calendar" class="h-3.5 w-3.5 text-sky-600"></i>' +
-                        escapeHtml(formatViewDate(borrowDate)) +
+                        escapeHtml(formatViewDate(unitBorrowDate)) +
                         "</span>"
                 ),
                 detailRow(
                     "Expected return",
                     '<span class="inline-flex items-center gap-1.5"><i data-lucide="clock" class="h-3.5 w-3.5 text-amber-600"></i>' +
-                        escapeHtml(formatViewDate(expectedReturn)) +
+                        escapeHtml(formatViewDate(unitExpectedReturn)) +
                         "</span>"
                 ),
                 detailRow(
                     "Actual return",
-                    actualReturn
+                    unitActualReturn
                         ? '<span class="inline-flex items-center gap-1.5"><i data-lucide="check-circle-2" class="h-3.5 w-3.5 text-emerald-600"></i>' +
-                            escapeHtml(formatViewDate(actualReturn)) +
+                            escapeHtml(formatViewDate(unitActualReturn)) +
                             "</span>"
-                        : '<span class="' + (safeStatus === "Overdue" ? "font-semibold text-rose-600" : "text-slate-500") + '">Not returned yet</span>'
+                        : '<span class="' + (unitStatus === "Overdue" ? "font-semibold text-rose-600" : "text-slate-500") + '">Not returned yet</span>'
                 ),
-                detailRow("Condition when lent", escapeHtml(record.conditionOut || "—")),
-                detailRow("Condition on return", escapeHtml(record.returnCondition || "—")),
-                detailRow("Returned to", escapeHtml(record.returnedTo || "—")),
-                detailRow("Received back by", escapeHtml(record.returnedBy || "—")),
+                detailRow("Condition when lent", escapeHtml(unitConditionOut)),
+                detailRow("Condition on return", escapeHtml(unitReturnCondition)),
+                detailRow("Returned to", escapeHtml(unitReturnedTo)),
+                detailRow("Received back by", escapeHtml(unitReturnedBy)),
             ].join("");
 
             document.getElementById("viewNotesRows").innerHTML = [
                 detailRow(
                     "Purpose",
                     '<span class="whitespace-pre-wrap text-slate-700">' +
-                        escapeHtml(safePurpose) +
+                        escapeHtml(unitPurpose) +
                         "</span>"
                 ),
                 detailRow(
                     "Return remarks",
                     '<span class="whitespace-pre-wrap text-slate-700">' +
-                        escapeHtml(record.returnRemarks || "—") +
+                        escapeHtml(unitReturnRemarks) +
                         "</span>"
                 ),
             ].join("");
 
-            loadBorrowEquipment(record.equipmentId);
+            loadBorrowEquipment(unitEquipmentId);
+            if (window.lucide) lucide.createIcons();
+        }
+
+        function selectBorrowDrawerUnit(index) {
+            const items = borrowDrawerState.items;
+            if (!items.length || index < 0 || index >= items.length) return;
+            borrowDrawerState.activeIndex = index;
+            closeBorrowUnitDropdown();
+            renderBorrowUnitSwitcher();
+            renderBorrowDrawerForActiveUnit();
+        }
+
+        function viewBorrowing(record) {
+            const recordId = record.id;
+            const quantity = record.quantity;
+            const safeBorrower = record.borrower || "Unknown borrower";
+            const safeEquipment = record.equipment || "—";
+            const safeDepartment = record.department || "No department";
+            const safeStatus = record.status || "Unknown";
+            const safeSlip = record.slipNo || "";
+            const safeEvent = record.eventName || "";
+            const isOut = safeStatus === "Borrowed" || safeStatus === "Overdue";
+
+            const normalizedItems = Array.isArray(record.slipItems) && record.slipItems.length > 0
+                ? record.slipItems
+                : [{
+                    id: recordId,
+                    equipmentId: record.equipmentId,
+                    equipment: safeEquipment,
+                    assetTag: record.assetTag || "",
+                    tracking: record.tracking || "Individual",
+                    quantity: quantity || 1,
+                    status: safeStatus,
+                    rejectionReason: record.rejectionReason || null,
+                    borrowDate: record.borrowDate,
+                    expectedReturn: record.expectedReturn,
+                    actualReturn: record.actualReturn,
+                    conditionOut: record.conditionOut,
+                    returnCondition: record.returnCondition,
+                    fromRoom: record.fromRoom,
+                    returnedTo: record.returnedTo,
+                    returnedBy: record.returnedBy,
+                    purpose: record.purpose,
+                    returnRemarks: record.returnRemarks,
+                }];
+
+            borrowDrawerState = {
+                record,
+                items: normalizedItems,
+                activeIndex: 0,
+            };
+
+            document.getElementById("viewSubtitle").textContent = safeEvent
+                ? (safeEvent + (safeSlip ? " · Slip " + safeSlip : ""))
+                : (safeSlip
+                    ? ("Slip " + safeSlip + " · " + safeBorrower)
+                    : ("Review " + safeBorrower + "'s borrowing record."));
+            document.getElementById("viewBorrowerName").textContent = safeBorrower;
+            document.getElementById("viewAvatar").textContent =
+                getBorrowerInitials(safeBorrower);
+            document.getElementById("viewDepartmentBadge").textContent =
+                safeDepartment;
+
+            closeBorrowUnitDropdown();
+            renderBorrowUnitSwitcher();
+            renderBorrowDrawerForActiveUnit();
 
             const printFineBtn = document.getElementById("viewPrintFineSlipBtn");
             if (printFineBtn) {
@@ -527,7 +732,7 @@
                             id: recordId,
                             slipNo: record.slipNo || '',
                             borrower: safeBorrower,
-                            department: safeDept,
+                            department: safeDepartment,
                             equipment: safeEquipment,
                             assetTag: record.assetTag || '',
                             uniqueness: Array.isArray(record.uniqueness) ? record.uniqueness : [],

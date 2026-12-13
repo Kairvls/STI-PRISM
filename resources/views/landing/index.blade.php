@@ -1592,10 +1592,10 @@
             <div class="nav-actions">
                 @guest
                     <button type="button"
-                            onclick="openRequestChooser()"
+                            onclick="openEmployeePortalGate()"
                             class="btn-yellow nav-signin border-0 cursor-pointer hidden lg:inline-flex items-center"
                             aria-haspopup="dialog"
-                            aria-controls="requestChooserModal">
+                            aria-controls="reportModal">
                         Report / Borrow
                     </button>
                     <button type="button" onclick="openLoginModal()"
@@ -1626,13 +1626,9 @@
         <a href="#features" class="mobile-nav-link" data-mobile-nav>Features</a>
         @guest
             <div class="mobile-nav-actions">
-                <button type="button" onclick="closeMobileNav(); openBorrowModal();"
-                        class="mobile-nav-cta mobile-nav-cta--ghost">
-                    Borrow equipment
-                </button>
-                <button type="button" onclick="closeMobileNav(); openReportModal();"
+                <button type="button" onclick="closeMobileNav(); openEmployeePortalGate();"
                         class="mobile-nav-cta mobile-nav-cta--primary">
-                    Make Report
+                    Report / Borrow
                 </button>
                 <p class="m-0 text-center text-xs leading-relaxed" style="color:var(--muted);">
                     Staff sign-in is available on desktop.
@@ -1991,26 +1987,86 @@
         </div>
     </div>
 
-    <div id="requestChooserModal"
-         class="hidden fixed inset-0 z-50 flex items-start justify-center px-4 pt-6 sm:pt-10 bg-[#0b1220]/70 p-4"
+    {{-- Post-PIN Employee Portal Chooser (parity with PaAyo_mobile EmployeePortalScreen) --}}
+    <div id="employeePortalModal"
+         data-no-backdrop-close
+         class="hidden fixed inset-0 z-50 flex items-center justify-center bg-[#0b1220]/70 p-4 overscroll-none"
+         style="background: rgba(11, 18, 32, 0.7);"
          role="dialog"
          aria-modal="true"
-         aria-label="Choose a request">
-        <div class="modal-animation modal-panel relative w-full max-w-[400px] rounded-lg px-6 pb-6 pt-12 md:px-7 md:pb-7">
-            <button type="button" onclick="closeRequestChooser()" class="modal-close" aria-label="Close">
-                <i data-lucide="x" class="w-4 h-4"></i>
-            </button>
-            <div class="flex flex-col gap-3">
+         aria-labelledby="employeePortalTitle">
+        <div class="modal-animation relative w-full max-w-[460px] overflow-hidden rounded-2xl bg-white p-6 shadow-[0_24px_80px_rgba(15,23,42,0.28)] sm:p-7">
+            <div class="flex items-center justify-between gap-3">
+                <span class="inline-flex items-center rounded-full bg-[#fff200] px-3 py-1 text-[10px] font-extrabold uppercase tracking-[0.12em] text-slate-950 shadow-sm">
+                    Employee Portal
+                </span>
                 <button type="button"
-                        onclick="closeRequestChooser(); openReportModal();"
-                        class="btn-yellow inline-flex w-full items-center justify-center border-0 cursor-pointer rounded-full px-6 py-3.5 text-sm font-semibold">
-                    Make Report
+                        onclick="signOutEmployeePortal()"
+                        class="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 hover:text-slate-950">
+                    <i data-lucide="log-out" class="h-3.5 w-3.5 text-slate-500"></i>
+                    <span>Sign out</span>
                 </button>
+            </div>
+
+            <h2 id="employeePortalTitle" class="mt-4 text-xl font-extrabold tracking-tight text-slate-950 sm:text-2xl">
+                What would you like to do?
+            </h2>
+
+            {{-- Verified identity card --}}
+            <div class="mt-4 flex items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-slate-50/90 px-4 py-3.5">
+                <div class="flex min-w-0 items-center gap-3">
+                    <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#0025cc] text-white shadow-sm">
+                        <i data-lucide="shield-check" class="h-5 w-5"></i>
+                    </span>
+                    <div class="min-w-0">
+                        <p id="employeePortalName" class="truncate text-sm font-bold text-slate-950">Verified Employee</p>
+                        <p id="employeePortalId" class="truncate text-xs font-medium text-slate-500">ID · —</p>
+                    </div>
+                </div>
+                <span class="shrink-0 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700">
+                    Verified
+                </span>
+            </div>
+
+            <p class="mt-5 text-xs font-semibold text-slate-500">Choose an option</p>
+
+            <div class="mt-2.5 space-y-3">
                 <button type="button"
-                        onclick="closeRequestChooser(); openBorrowModal();"
-                        class="btn-blue inline-flex w-full items-center justify-center border-0 cursor-pointer rounded-full px-6 py-3.5 text-sm font-semibold">
-                    Borrow equipment
+                        onclick="choosePortalAction('report')"
+                        class="group flex w-full items-center gap-4 rounded-2xl border border-slate-200/90 bg-white p-4 text-left shadow-sm transition hover:border-[#0025cc]/40 hover:bg-blue-50/30">
+                    <span class="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#0025cc] text-white shadow-sm">
+                        <i data-lucide="file-warning" class="h-5 w-5"></i>
+                    </span>
+                    <span class="min-w-0 flex-1">
+                        <span class="block text-[10px] font-extrabold uppercase tracking-[0.12em] text-[#0025cc]">Report</span>
+                        <span class="mt-0.5 block text-[15px] font-extrabold tracking-tight text-slate-950">Report Equipment Problem</span>
+                        <span class="mt-0.5 block text-xs leading-relaxed text-slate-500">Report broken classroom gear, scan QR tags, or pick from your held equipment.</span>
+                    </span>
+                    <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-500 transition group-hover:bg-[#0025cc] group-hover:text-white">
+                        <i data-lucide="chevron-right" class="h-4 w-4"></i>
+                    </span>
                 </button>
+
+                <button type="button"
+                        onclick="choosePortalAction('borrow')"
+                        class="group flex w-full items-center gap-4 rounded-2xl border border-slate-200/90 bg-white p-4 text-left shadow-sm transition hover:border-emerald-600/40 hover:bg-emerald-50/30">
+                    <span class="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-emerald-700 text-white shadow-sm">
+                        <i data-lucide="handshake" class="h-5 w-5"></i>
+                    </span>
+                    <span class="min-w-0 flex-1">
+                        <span class="block text-[10px] font-extrabold uppercase tracking-[0.12em] text-emerald-700">Borrow</span>
+                        <span class="mt-0.5 block text-[15px] font-extrabold tracking-tight text-slate-950">Borrow Equipment</span>
+                        <span class="mt-0.5 block text-xs leading-relaxed text-slate-500">Browse available campus equipment, schedule a borrow request, or check your slips.</span>
+                    </span>
+                    <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-500 transition group-hover:bg-emerald-700 group-hover:text-white">
+                        <i data-lucide="chevron-right" class="h-4 w-4"></i>
+                    </span>
+                </button>
+            </div>
+
+            <div class="mt-4 flex items-start gap-2.5 rounded-xl bg-slate-50 px-3.5 py-2.5 text-[11px] leading-relaxed text-slate-500 ring-1 ring-slate-200/70">
+                <i data-lucide="info" class="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400"></i>
+                <span>You can switch between Reporting and Borrowing without re-entering your PIN. Your session ends once you submit or sign out.</span>
             </div>
         </div>
     </div>
@@ -2274,7 +2330,7 @@
         }
 
         const loginChooserModal = document.getElementById('loginChooserModal');
-        const requestChooserModal = document.getElementById('requestChooserModal');
+        const employeePortalModal = document.getElementById('employeePortalModal');
         const reportModal = document.getElementById('reportModal');
         const teacherBorrowModal = document.getElementById('teacherBorrowModal');
 
@@ -2282,8 +2338,8 @@
             if (loginChooserModal && loginChooserModal !== exceptModal) {
                 loginChooserModal.classList.add('hidden');
             }
-            if (requestChooserModal && requestChooserModal !== exceptModal) {
-                requestChooserModal.classList.add('hidden');
+            if (employeePortalModal && employeePortalModal !== exceptModal) {
+                employeePortalModal.classList.add('hidden');
             }
             if (
                 teacherBorrowModal
@@ -2325,7 +2381,7 @@
         function hideModal(modal) {
             if (!modal) return;
             modal.classList.add('hidden');
-            const otherOpen = [loginChooserModal, requestChooserModal, reportModal, teacherBorrowModal].some(function (el) {
+            const otherOpen = [loginChooserModal, employeePortalModal, reportModal, teacherBorrowModal].some(function (el) {
                 return el && el !== modal && !el.classList.contains('hidden');
             });
             if (!otherOpen) {
@@ -2363,11 +2419,95 @@
             syncReportModalExpandUi();
         };
 
+        window.__verifiedPortalReporter = null;
+
         function openLoginModal() { showModal(loginChooserModal); }
-        function openRequestChooser() { showModal(requestChooserModal); }
-        function closeRequestChooser() { hideModal(requestChooserModal); }
+        function openEmployeePortalGate() {
+            openReportModal({ forPortal: true });
+        }
+        window.openEmployeePortalGate = openEmployeePortalGate;
+        function openRequestChooser() { openEmployeePortalGate(); }
+        function closeRequestChooser() { hideModal(employeePortalModal); }
         window.openRequestChooser = openRequestChooser;
         window.closeRequestChooser = closeRequestChooser;
+
+        function openEmployeePortalChooser(payload) {
+            if (payload && typeof payload === 'object') {
+                const prev = window.__verifiedPortalReporter || {};
+                window.__verifiedPortalReporter = {
+                    reporter_employee_id: payload.reporter_employee_id || payload.employee_id || prev.reporter_employee_id || '',
+                    reporter_full_name: payload.reporter_full_name || payload.name || prev.reporter_full_name || '',
+                };
+            }
+            const info = window.__verifiedPortalReporter || {};
+            const nameEl = document.getElementById('employeePortalName');
+            const idEl = document.getElementById('employeePortalId');
+            if (nameEl) nameEl.textContent = info.reporter_full_name || 'Verified Employee';
+            if (idEl) idEl.textContent = info.reporter_employee_id ? ('ID · ' + info.reporter_employee_id) : 'Verified with PIN';
+
+            if (teacherBorrowModal && !teacherBorrowModal.classList.contains('hidden')) {
+                if (typeof window.closeTeacherBorrowModal === 'function') {
+                    window.closeTeacherBorrowModal({ keepSession: true });
+                } else {
+                    hideModal(teacherBorrowModal);
+                }
+            }
+            if (reportModal) {
+                reportModal.classList.remove('is-expanded');
+                hideModal(reportModal);
+            }
+            if (typeof window.reporterGateResetSilent === 'function') {
+                window.reporterGateResetSilent();
+            }
+            showModal(employeePortalModal);
+            if (window.lucide && typeof window.lucide.createIcons === 'function') {
+                window.lucide.createIcons();
+            }
+            if (typeof window.startReportModalIdleWatch === 'function') {
+                window.startReportModalIdleWatch();
+            }
+        }
+        window.openEmployeePortalChooser = openEmployeePortalChooser;
+
+        function choosePortalAction(action) {
+            const info = window.__verifiedPortalReporter || {};
+            const empId = String(info.reporter_employee_id || '').trim();
+            hideModal(employeePortalModal);
+            if (action === 'borrow') {
+                if (typeof window.onTeacherBorrowVerified === 'function') {
+                    window.onTeacherBorrowVerified(info);
+                }
+                return;
+            }
+            if (typeof window.openReportFormVerified === 'function') {
+                window.openReportFormVerified(empId);
+            }
+        }
+        window.choosePortalAction = choosePortalAction;
+
+        function signOutEmployeePortal() {
+            window.__verifiedPortalReporter = null;
+            if (typeof window.stopReportModalIdleWatch === 'function') {
+                window.stopReportModalIdleWatch();
+            }
+            const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content')
+                || document.querySelector('input[name="_token"]')?.value
+                || '';
+            fetch('/reporter/exit', {
+                method: 'POST',
+                headers: {
+                    Accept: 'application/json',
+                    'Content-Type': 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'X-CSRF-TOKEN': csrfToken,
+                },
+                credentials: 'same-origin',
+                body: '{}',
+            }).catch(() => {});
+            hideModal(employeePortalModal);
+        }
+        window.signOutEmployeePortal = signOutEmployeePortal;
+
         function openLoginChooser() { showModal(loginChooserModal); }
         function closeLoginChooser() { hideModal(loginChooserModal); }
         function openBorrowModal() {
@@ -2377,7 +2517,9 @@
         function openReportModal(options) {
             options = options || {};
             if (!options.resume) {
-                window.__pinGateIntent = options.forBorrow ? 'borrow' : 'report';
+                window.__pinGateIntent = options.forPortal
+                    ? 'portal'
+                    : (options.forBorrow ? 'borrow' : 'report');
             }
             if (reportModal) reportModal.classList.remove('is-expanded');
             // Make Report → always phase 1. Refresh resume passes { resume: true }.
@@ -2458,6 +2600,12 @@
 
             function forceCloseReport() {
                 hideWarning();
+                if (employeePortalModal && !employeePortalModal.classList.contains('hidden')) {
+                    signOutEmployeePortal();
+                }
+                if (teacherBorrowModal && !teacherBorrowModal.classList.contains('hidden') && typeof window.closeTeacherBorrowModal === 'function') {
+                    window.closeTeacherBorrowModal();
+                }
                 closeReportModal();
             }
 
@@ -2500,7 +2648,10 @@
                 if (!watching || warningActive) {
                     return;
                 }
-                if (reportModal.classList.contains('hidden')) {
+                const anyPortalVisible = (reportModal && !reportModal.classList.contains('hidden'))
+                    || (employeePortalModal && !employeePortalModal.classList.contains('hidden'))
+                    || (teacherBorrowModal && !teacherBorrowModal.classList.contains('hidden'));
+                if (!anyPortalVisible) {
                     return;
                 }
                 resetIdleTimer();
@@ -2567,14 +2718,12 @@
             });
         }
 
-        if (requestChooserModal) {
-            requestChooserModal.addEventListener('click', (e) => {
-                if (e.target === requestChooserModal) closeRequestChooser();
-            });
-        }
-
         document.addEventListener('keydown', function (e) {
             if (e.key !== 'Escape') return;
+
+            if (employeePortalModal && !employeePortalModal.classList.contains('hidden')) {
+                return;
+            }
 
             if (reportModal && !reportModal.classList.contains('hidden')) {
                 if (typeof requestCloseReportModal === 'function') {

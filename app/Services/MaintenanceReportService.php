@@ -220,6 +220,9 @@ class MaintenanceReportService
             ->filter(fn ($itemId) => $itemId > 0)
             ->unique()
             ->values();
+        $rawItemStatuses = collect($input['item_statuses'] ?? [])
+            ->mapWithKeys(fn ($val, $key) => [(int) $key => trim((string) $val)])
+            ->filter(fn ($val, $key) => $key > 0 && $val !== '');
 
         $equipmentForReplacement = [];
         $result = [
@@ -233,6 +236,7 @@ class MaintenanceReportService
             $newStatus,
             $remarks,
             $selectedItemIds,
+            $rawItemStatuses,
             $imagePath,
             $adminOverride,
             &$equipmentForReplacement,
@@ -256,6 +260,176 @@ class MaintenanceReportService
                 $result = [
                     'success' => false,
                     'message' => 'Archived reports cannot be updated.',
+                ];
+
+                return;
+            }
+
+            // Per-item mixed status decisions (multi-item reports, web parity).
+            if ($rawItemStatuses->isNotEmpty()) {
+                if (! in_array($report->report_current_status, [ReportStatuses::PROCESSING, ReportStatuses::WAITING_FOR_PARTS], true)) {
+                    $result = [
+                        'success' => false,
+                        'message' => 'Per-item status updates are only available while a report is In Progress or Waiting for Parts.',
+                    ];
+
+                    return;
+                }
+
+                if (! $adminOverride && $report->report_assigned_purchaser_id !== null) {
+                    $result = [
+                        'success' => false,
+                        'message' => 'This urgent report is being handled by the Purchaser.',
+                    ];
+
+                    return;
+                }
+
+                if (! $adminOverride && (int) $report->report_assigned_personnel_id !== (int) $personnelId) {
+                    $result = [
+                        'success' => false,
+                        'message' => 'You are not assigned to this report.',
+                    ];
+
+                    return;
+                }
+
+                ReportItems::ensureLegacyItem($report);
+                $allItems = ReportItems::forReport($id)->keyBy('report_item_id');
+
+                $allowedItemTargets = [
+                    ReportStatuses::PROCESSING,
+                    ReportStatuses::WAITING_FOR_PARTS,
+                    ReportStatuses::RESOLVED,
+                    ReportStatuses::FOR_REPLACEMENT,
+                ];
+
+                $changes = collect();
+                foreach ($rawItemStatuses as $itemId => $targetStatus) {
+                    if (! in_array($targetStatus, $allowedItemTargets, true)) {
+                        continue;
+                    }
+                    $item = $allItems->get((int) $itemId);
+                    if (! $item) {
+                        continue;
+                    }
+                    if (! in_array((string) $item->report_item_status, ReportItems::openStatuses(), true)) {
+                        continue;
+                    }
+                    if ((string) $item->report_item_status === $targetStatus) {
+                        continue;
+                    }
+                    $changes->push([
+                        'item' => $item,
+                        'status' => $targetStatus,
+                    ]);
+                }
+
+                if ($changes->isEmpty()) {
+                    $result = [
+                        'success' => false,
+                        'message' => 'Select a new status for at least one open equipment item.',
+                    ];
+
+                    return;
+                }
+
+                $resolvedEqIds = [];
+                $countsByStatus = [];
+                $hasReplacement = false;
+
+                foreach ($changes as $entry) {
+                    $item = $entry['item'];
+                    $target = (string) $entry['status'];
+                    $itemId = (int) $item->report_item_id;
+                    $eqId = (int) ($item->report_item_equipment_id ?? 0);
+
+                    if ($target === ReportStatuses::RESOLVED) {
+                        ReportItems::updateItem($itemId, ReportStatuses::RESOLVED, [
+                            'report_item_resolution_notes' => $remarks !== '' ? $remarks : null,
+                            'report_item_resolution_image' => $imagePath,
+                        ]);
+                        if ($eqId > 0) {
+                            $resolvedEqIds[] = $eqId;
+                        }
+                    } elseif ($target === ReportStatuses::FOR_REPLACEMENT) {
+                        $hasReplacement = true;
+                        ReportItems::updateItem($itemId, ReportStatuses::FOR_REPLACEMENT, [
+                            'report_item_replacement_notes' => $remarks !== '' ? $remarks : null,
+                            'report_item_replacement_image' => $imagePath,
+                        ]);
+                        if ($eqId > 0) {
+                            $equipmentForReplacement[] = $eqId;
+                        }
+                    } else {
+                        $extra = [];
+                        if ($remarks !== '') {
+                            $extra['report_item_resolution_notes'] = $remarks;
+                        }
+                        ReportItems::updateItem($itemId, $target, $extra);
+                    }
+
+                    $label = ReportStatuses::label($target);
+                    $countsByStatus[$label] = ($countsByStatus[$label] ?? 0) + 1;
+                }
+
+                $resolvedEqIds = array_values(array_unique(array_filter($resolvedEqIds)));
+                if ($resolvedEqIds !== [] && Schema::hasTable('equipment_table')) {
+                    $eqRows = DB::table('equipment_table')->whereIn('equipment_id', $resolvedEqIds)->get();
+                    foreach ($eqRows as $eq) {
+                        if ((string) ($eq->equipment_inventory_status ?? '') !== \App\Support\EquipmentInventoryStatuses::UNDER_MAINTENANCE) {
+                            continue;
+                        }
+                        $hasOtherOpen = DB::table('reports_table')
+                            ->where('report_equipment_id', $eq->equipment_id)
+                            ->where('report_id', '!=', (int) $id)
+                            ->whereIn('report_current_status', ReportGrouping::openStatuses())
+                            ->exists();
+                        if (! $hasOtherOpen) {
+                            DB::table('equipment_table')
+                                ->where('equipment_id', $eq->equipment_id)
+                                ->update([
+                                    'equipment_inventory_status' => \App\Support\EquipmentInventoryStatuses::ACTIVE,
+                                    'equipment_condition_status' => \App\Support\EquipmentConditions::GOOD,
+                                ]);
+                            \App\Support\EquipmentConditionHistory::record(
+                                (int) $eq->equipment_id,
+                                $eq->equipment_condition_status ?? null,
+                                \App\Support\EquipmentConditions::GOOD,
+                                'maintenance',
+                                'Ticket #'.$id.' item marked Resolved'
+                            );
+                        }
+                    }
+                }
+
+                if ($hasReplacement) {
+                    DB::table('reports_table')
+                        ->where('report_id', $id)
+                        ->update([
+                            'report_replacement_notes' => $remarks !== '' ? $remarks : null,
+                            'report_replacement_image' => $imagePath,
+                            'report_replacement_submitted_to_purchaser' => 1,
+                            'report_updated_at' => now(),
+                        ]);
+                }
+
+                ReportItems::refreshParentStatus($id);
+                if ($hasReplacement) {
+                    $this->ensureReplacementSideEffects($id, $personnelId);
+                }
+                $this->notifyReporterIfParentStatusChanged($id, (string) $report->report_current_status);
+
+                $parts = [];
+                foreach ($countsByStatus as $label => $cnt) {
+                    $parts[] = "{$cnt} {$label}";
+                }
+
+                $result = [
+                    'success' => true,
+                    'message' => 'Updated '.implode(', ', $parts).'.',
+                    'partial' => true,
+                    'report' => $this->getReportPayload($id),
                 ];
 
                 return;

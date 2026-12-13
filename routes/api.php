@@ -174,6 +174,11 @@ Route::prefix('maintenance')->group(function () {
             [MobileMaintenanceController::class, 'showReport']
         );
 
+        Route::get(
+            '/reports/{id}/replacement-stock',
+            [MobileMaintenanceController::class, 'replacementStock']
+        )->whereNumber('id');
+
         Route::post(
             '/reports/{id}/status',
             [MobileMaintenanceController::class, 'updateReportStatus']

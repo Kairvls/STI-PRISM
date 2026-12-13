@@ -121,20 +121,88 @@
                 <div class="min-h-0 flex-1 overflow-y-auto px-6 py-5">
                     <div id="report-panel-details-{{ $report->report_id }}">
                         @if ($viewItems->count() > 0)
+                            @php
+                                $useItemCarousel = $viewItems->count() > 5;
+                            @endphp
                             <div
                                 id="report-equipment-items-{{ $report->report_id }}"
+                                @if ($useItemCarousel)
+                                    data-rpt-carousel
+                                    data-rpt-carousel-index="0"
+                                    data-rpt-carousel-total="{{ $viewItems->count() }}"
+                                @endif
                                 class="rounded-2xl transition ring-0 ring-transparent"
                             >
-                            <p class="mb-3 text-sm font-medium text-slate-600">
-                                Equipment items{{ $viewItems->count() > 1 ? ' · '.$viewItems->count() : '' }}
-                            </p>
+                            <div class="mb-3 flex items-center justify-between gap-2">
+                                <p class="text-sm font-medium text-slate-600">
+                                    Equipment items{{ $viewItems->count() > 1 ? ' · '.$viewItems->count() : '' }}
+                                </p>
+                                @if ($useItemCarousel)
+                                    <div class="inline-flex items-center gap-1">
+                                        <button
+                                            type="button"
+                                            data-rpt-carousel-prev
+                                            onclick="window.rptCarouselStep(this, -1)"
+                                            class="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-40"
+                                            aria-label="Previous equipment item"
+                                            title="Previous item"
+                                            disabled
+                                        >
+                                            <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
+                                        </button>
+                                        <span
+                                            data-rpt-carousel-counter
+                                            class="min-w-[3.5rem] rounded-lg bg-slate-100 px-2 py-1 text-center text-[11px] font-semibold tabular-nums text-slate-700"
+                                        >
+                                            1 / {{ $viewItems->count() }}
+                                        </span>
+                                        <button
+                                            type="button"
+                                            data-rpt-carousel-next
+                                            onclick="window.rptCarouselStep(this, 1)"
+                                            class="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-40"
+                                            aria-label="Next equipment item"
+                                            title="Next item"
+                                        >
+                                            <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+                                        </button>
+                                    </div>
+                                @endif
+                            </div>
+
+                            @if ($useItemCarousel)
+                                <div class="mb-3">
+                                    <select
+                                        data-rpt-carousel-select
+                                        onchange="window.rptCarouselGo(this, Number(this.value))"
+                                        aria-label="Jump to equipment item"
+                                        class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 outline-none transition focus:border-[#0037C7] focus:ring-2 focus:ring-[#0037C7]/15"
+                                    >
+                                        @foreach ($viewItems as $idx => $optItem)
+                                            @php
+                                                $optTag = trim((string) ($optItem->equipment_asset_tag ?? ''));
+                                                $optStatus = \App\Support\ReportStatuses::label((string) ($optItem->report_item_status ?? 'Pending'));
+                                            @endphp
+                                            <option value="{{ $idx }}">
+                                                {{ $idx + 1 }}. {{ \App\Support\ReportItems::displayName($optItem) }}{{ $optTag !== '' ? ' · '.$optTag : '' }} ({{ $optStatus }})
+                                            </option>
+                                        @endforeach
+                                    </select>
+                                </div>
+                            @endif
+
                             <ul class="mb-5 space-y-3">
-                                @foreach ($viewItems as $item)
+                                @foreach ($viewItems as $idx => $item)
                                     @php
                                         $itemStatus = (string) ($item->report_item_status ?? 'Pending');
                                         $itemStatusPill = \App\Support\ReportStatuses::pillClasses($itemStatus);
                                     @endphp
-                                    <li class="rounded-xl border px-4 py-3 {{ ($item->repeat_state ?? null) === 'not_actioned' ? 'border-rose-300 bg-rose-50/40' : 'border-slate-200 bg-slate-50/80' }}">
+                                    <li
+                                        @if ($useItemCarousel)
+                                            data-rpt-carousel-slide="{{ $idx }}"
+                                        @endif
+                                        class="rounded-xl border px-4 py-3 {{ ($item->repeat_state ?? null) === 'not_actioned' ? 'border-rose-300 bg-rose-50/40' : 'border-slate-200 bg-slate-50/80' }} {{ ($useItemCarousel && $idx > 0) ? 'hidden' : '' }}"
+                                    >
                                         <div class="flex items-start justify-between gap-3">
                                             <div class="min-w-0">
                                                 <p class="truncate text-base font-semibold text-slate-900">
@@ -364,6 +432,51 @@
         window.openReportHistory = function (reportId) {
             window.openReportModal(`view-modal-${reportId}`);
             window.switchReportViewTab(reportId, 'history');
+        };
+    }
+
+    if (typeof window.rptCarouselGo !== 'function') {
+        window.rptCarouselGo = function (triggerEl, targetIndex) {
+            const root = triggerEl?.closest?.('[data-rpt-carousel]');
+            if (!root) return;
+            const total = Number(root.dataset.rptCarouselTotal || 0);
+            if (total <= 0) return;
+            const nextIndex = Math.max(0, Math.min(total - 1, Number(targetIndex) || 0));
+            root.dataset.rptCarouselIndex = String(nextIndex);
+
+            root.querySelectorAll('[data-rpt-carousel-slide]').forEach(function (slide) {
+                const idx = Number(slide.dataset.rptCarouselSlide);
+                slide.classList.toggle('hidden', idx !== nextIndex);
+            });
+
+            const counter = root.querySelector('[data-rpt-carousel-counter]');
+            if (counter) counter.textContent = `${nextIndex + 1} / ${total}`;
+
+            const prevBtn = root.querySelector('[data-rpt-carousel-prev]');
+            if (prevBtn) prevBtn.disabled = nextIndex <= 0;
+
+            const nextBtn = root.querySelector('[data-rpt-carousel-next]');
+            if (nextBtn) nextBtn.disabled = nextIndex >= total - 1;
+
+            const select = root.querySelector('[data-rpt-carousel-select]');
+            if (select && Number(select.value) !== nextIndex) {
+                select.value = String(nextIndex);
+            }
+
+            if (typeof window.initReportEquipmentTabCarousels === 'function') {
+                window.requestAnimationFrame(function () {
+                    window.initReportEquipmentTabCarousels();
+                });
+            }
+        };
+    }
+
+    if (typeof window.rptCarouselStep !== 'function') {
+        window.rptCarouselStep = function (triggerEl, delta) {
+            const root = triggerEl?.closest?.('[data-rpt-carousel]');
+            if (!root) return;
+            const current = Number(root.dataset.rptCarouselIndex || 0);
+            window.rptCarouselGo(root, current + Number(delta || 0));
         };
     }
 

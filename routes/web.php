@@ -841,6 +841,9 @@ Route::middleware(['auth', 'admin'])
         Route::post('/borrowing/store', [MaintenanceController::class, 'storeBorrowing'])->name('borrowing.store');
         Route::post('/borrowing/accept', [MaintenanceController::class, 'acceptOnlineBorrowing'])->name('borrowing.accept');
         Route::post('/borrowing/release', [MaintenanceController::class, 'releaseReadyBorrowing'])->name('borrowing.release');
+        Route::post('/borrowing/{slipNo}/release/scan', [MaintenanceController::class, 'verifyBorrowReleaseQr'])->name('borrowing.release.scan');
+        Route::post('/borrowing/{slipNo}/release/complete', [MaintenanceController::class, 'completeBorrowRelease'])->name('borrowing.release.complete');
+        Route::post('/borrowing/{slipNo}/return/scan', [MaintenanceController::class, 'verifyBorrowReturnQr'])->name('borrowing.return.scan');
         Route::post('/borrowing/cancel-pickup', [MaintenanceController::class, 'cancelReadyBorrowing'])->name('borrowing.cancel-pickup');
         Route::post('/borrowing/deny', [MaintenanceController::class, 'denyOnlineBorrowing'])->name('borrowing.deny');
         Route::post('/borrowing/external-borrowers', [MaintenanceController::class, 'storeExternalBorrower'])->name('borrowing.external-borrowers.store');
@@ -1719,6 +1722,16 @@ Route::post(
     '/reporter/borrow/urgent-request',
     [ReporterController::class, 'storeUrgentBorrowRequest']
 )->middleware('throttle:10,1')->name('reporter.borrow.urgent-request');
+
+Route::put(
+    '/reporter/borrow/{slipNo}',
+    [ReporterController::class, 'updateTeacherBorrowing']
+)->middleware('throttle:15,1')->name('reporter.borrow.update');
+
+Route::post(
+    '/reporter/borrow/{slipNo}/cancel',
+    [ReporterController::class, 'cancelTeacherBorrowing']
+)->middleware('throttle:15,1')->name('reporter.borrow.cancel');
 
 
 /*

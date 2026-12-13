@@ -951,7 +951,7 @@
     {{-- ================================================= --}}
 
     <div
-        class="w-full max-w-lg overflow-hidden rounded-2xl bg-white shadow-2xl"
+        class="flex max-h-[86vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-white shadow-2xl"
         onclick="event.stopPropagation()"
     >
 
@@ -1004,10 +1004,11 @@
                 . $report->report_id
             ) }}"
             method="POST"
+            class="flex min-h-0 flex-1 flex-col"
         >
             @csrf
 
-            <div class="space-y-6 px-6 py-6">
+            <div class="min-h-0 flex-1 space-y-6 overflow-y-auto px-6 py-6">
 
                 {{-- ================================================= --}}
                 {{-- CURRENT STATUS --}}
@@ -1040,44 +1041,69 @@
                 {{-- STATUS SELECTION --}}
                 {{-- ================================================= --}}
 
-                <div>
-                    <p
-                        class="mb-2.5 text-sm font-semibold text-gray-700"
-                    >
-                        New Status <span class="text-red-500">*</span>
-                    </p>
+                @php
+                    $detailModalItems = collect($reportItems ?? ($report->report_items ?? []))->values();
+                    $detailOpenItems = $detailModalItems->filter(
+                        fn ($item) => in_array((string) ($item->report_item_status ?? ''), ['Pending', 'Processing', 'Waiting for Parts'], true)
+                    );
+                    $useDetailPerItemPicker = $detailModalItems->count() > 1
+                        && in_array($report->report_current_status, ['Processing', 'Waiting for Parts'], true)
+                        && $detailOpenItems->isNotEmpty();
+                @endphp
 
-                    @include('maintenance-personnel.reports.partials.status-choice-cards', [
-                        'currentStatus' => $report->report_current_status,
+                @if ($useDetailPerItemPicker)
+                    @include('maintenance-personnel.reports.partials.multi-item-status-picker', [
+                        'items' => $detailModalItems,
+                        'notesTargetId' => 'detailRemarksSection',
+                        'replacementWarnTargetId' => 'detailReplacementWarning',
+                        'submitBtnTargetId' => 'detailUpdateSubmitBtn',
                     ])
-
-                    {{-- ================================================= --}}
-                    {{-- WORKFLOW INFORMATION --}}
-                    {{-- ================================================= --}}
-
-                    @if (
-                        $report->report_current_status ===
-                        "Pending"
-                    )
-
-                        <div
-                            id="detailStartInfo"
-                            class="mt-3 hidden items-start gap-2 rounded-xl bg-gray-50 px-3.5 py-3 text-xs leading-5 text-gray-500"
+                    <p
+                        id="detailReplacementWarning"
+                        class="hidden text-xs leading-5 text-amber-700"
+                    >
+                        The inventory is checked for stock first. If a matching unit is in storage you can swap it in; otherwise this creates a procurement request for the Purchaser Department.
+                    </p>
+                @else
+                    <div>
+                        <p
+                            class="mb-2.5 text-sm font-semibold text-gray-700"
                         >
-                            <i
-                                data-lucide="info"
-                                class="mt-0.5 h-4 w-4 shrink-0"
-                            ></i>
+                            New Status <span class="text-red-500">*</span>
+                        </p>
 
-                            <p>
-                                Starting this report will make you
-                                responsible for handling it.
-                            </p>
-                        </div>
+                        @include('maintenance-personnel.reports.partials.status-choice-cards', [
+                            'currentStatus' => $report->report_current_status,
+                        ])
 
-                    @endif
+                        {{-- ================================================= --}}
+                        {{-- WORKFLOW INFORMATION --}}
+                        {{-- ================================================= --}}
 
-                </div>
+                        @if (
+                            $report->report_current_status ===
+                            "Pending"
+                        )
+
+                            <div
+                                id="detailStartInfo"
+                                class="mt-3 hidden items-start gap-2 rounded-xl bg-gray-50 px-3.5 py-3 text-xs leading-5 text-gray-500"
+                            >
+                                <i
+                                    data-lucide="info"
+                                    class="mt-0.5 h-4 w-4 shrink-0"
+                                ></i>
+
+                                <p>
+                                    Starting this report will make you
+                                    responsible for handling it.
+                                </p>
+                            </div>
+
+                        @endif
+
+                    </div>
+                @endif
 
                 <div id="detailRemarksSection" class="hidden">
                     <label
@@ -1128,6 +1154,7 @@
 
                     <button
                         type="submit"
+                        id="detailUpdateSubmitBtn"
                         class="rounded-xl bg-[#0025cc] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#001fad]"
                     >
                         Update status
@@ -1176,28 +1203,81 @@
     // CLOSE UPDATE STATUS MODAL
     // =====================================================
 
-    function closeUpdateStatusModal() {
+    function updateStatusModalHasChanges(modal) {
+        if (!modal) return false;
+        const hasPerItem = Array.from(modal.querySelectorAll('input[data-mi-input]'))
+            .some((el) => (el.value || '').trim() !== '');
+        if (hasPerItem) return true;
+        if (modal.querySelector('input[type="radio"][name="status"]:checked')) return true;
+        const remarks = modal.querySelector('textarea[name="remarks"]');
+        if (remarks && remarks.value.trim() !== '') return true;
+        return false;
+    }
+
+    function resetDetailUpdateModal(modal) {
+        if (!modal) return;
+        const form = modal.querySelector('form');
+        if (form) form.reset();
+        modal.querySelectorAll('input[data-mi-input]').forEach((el) => { el.value = ''; });
+        const root = modal.querySelector('[data-mi-root]');
+        if (root && typeof window.miSyncPicker === 'function') {
+            window.miSyncPicker(root);
+        }
+        document.getElementById('detailRemarksSection')?.classList.add('hidden');
+        document.getElementById('detailReplacementWarning')?.classList.add('hidden');
+        document.getElementById('detailStartInfo')?.classList.add('hidden');
+    }
+
+    function finalizeCloseUpdateStatusModal(modal) {
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+        modal.setAttribute('aria-hidden', 'true');
+        document.body.classList.remove('overflow-hidden');
+    }
+
+    function closeUpdateStatusModal(force) {
 
         const modal =
             document.getElementById(
                 'updateStatusModal'
             );
 
-        if (!modal) {
+        if (!modal || modal.classList.contains('hidden')) {
             return;
         }
 
-        modal.classList.add('hidden');
-        modal.classList.remove('flex');
+        if (!force && updateStatusModalHasChanges(modal)) {
+            if (typeof Swal !== 'undefined') {
+                Swal.fire({
+                    title: 'Discard unsaved changes?',
+                    text: 'You have unsaved status selections or notes. Closing now will clear them.',
+                    showCancelButton: true,
+                    reverseButtons: true,
+                    confirmButtonText: 'Discard',
+                    cancelButtonText: 'Keep editing',
+                    buttonsStyling: false,
+                    backdrop: 'rgba(15, 23, 42, 0.45)',
+                    customClass: {
+                        popup: 'rounded-2xl p-6 text-left shadow-2xl',
+                        title: 'text-base font-semibold text-slate-900',
+                        htmlContainer: 'text-xs text-slate-500',
+                        actions: 'mt-5 w-full justify-end gap-2',
+                        confirmButton: 'rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-700',
+                        cancelButton: 'rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50',
+                    },
+                }).then((res) => {
+                    if (res.isConfirmed) {
+                        resetDetailUpdateModal(modal);
+                        finalizeCloseUpdateStatusModal(modal);
+                    }
+                });
+                return;
+            }
+            if (!window.confirm('Discard unsaved status selections or notes?')) return;
+            resetDetailUpdateModal(modal);
+        }
 
-        modal.setAttribute(
-            'aria-hidden',
-            'true'
-        );
-
-        document.body.classList.remove(
-            'overflow-hidden'
-        );
+        finalizeCloseUpdateStatusModal(modal);
     }
 
 
@@ -1210,6 +1290,9 @@
         function (event) {
 
             if (event.key === 'Escape') {
+                const stockModal = document.getElementById('replacementStockModal');
+                if (stockModal && !stockModal.classList.contains('hidden')) return;
+                if (typeof Swal !== 'undefined' && Swal.isVisible && Swal.isVisible()) return;
                 closeUpdateStatusModal();
             }
 

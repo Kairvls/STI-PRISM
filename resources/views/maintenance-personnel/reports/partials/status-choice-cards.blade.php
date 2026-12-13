@@ -74,7 +74,7 @@
 @if ($options !== [])
     <div class="space-y-2.5" role="radiogroup" aria-label="New Status">
         @foreach ($options as $opt)
-            <label class="block cursor-pointer">
+            <label class="relative block cursor-pointer">
                 <input
                     type="radio"
                     name="status"

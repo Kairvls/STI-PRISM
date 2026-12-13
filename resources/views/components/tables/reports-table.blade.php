@@ -1104,13 +1104,16 @@
         };
         $updateItems = collect($report->report_items ?? []);
         $openUpdateItems = $updateItems->filter(
-            fn ($item) => in_array($item->report_item_status, ['Pending', 'Processing'], true)
+            fn ($item) => in_array($item->report_item_status, ['Pending', 'Processing', 'Waiting for Parts'], true)
         );
         $isMultiItemUpdate = $updateItems->count() > 1;
+        $usePerItemPicker = $isMultiItemUpdate
+            && in_array($report->report_current_status, ['Processing', 'Waiting for Parts'], true)
+            && $openUpdateItems->isNotEmpty();
     @endphp
-    <div id="update-modal-{{ $report->report_id }}" class="fixed inset-0 z-50 hidden overflow-hidden">
+    <div id="update-modal-{{ $report->report_id }}" class="fixed inset-0 z-50 hidden bg-[#0b1220]/70">
         <div
-            class="flex min-h-screen items-center justify-center bg-[#0b1220]/70 p-4"
+            class="flex h-full w-full items-center justify-center p-4"
             onclick="closeReportModal('update-modal-{{ $report->report_id }}')"
         >
             <div
@@ -1162,78 +1165,37 @@
                             </div>
                         </div>
 
-                        @if ($isMultiItemUpdate && $report->report_current_status == "Processing")
+                        @if ($usePerItemPicker)
+                            @include('maintenance-personnel.reports.partials.multi-item-status-picker', [
+                                'items' => $updateItems,
+                                'notesTargetId' => 'notes-section-'.$report->report_id,
+                                'imageTargetId' => 'image-section-'.$report->report_id,
+                                'replacementWarnTargetId' => 'replacement-warning-'.$report->report_id,
+                                'submitBtnTargetId' => 'update-submit-btn-'.$report->report_id,
+                            ])
+                        @else
+                            {{-- Change status --}}
                             <div>
-                                <p class="mb-2 text-sm font-semibold text-gray-700">
-                                    Equipment items
+                                <p class="mb-2.5 text-sm font-semibold text-gray-700">
+                                    New Status <span class="text-red-500">*</span>
                                 </p>
-                                <p class="mb-3 text-xs leading-5 text-gray-500">
-                                    Select which equipment this decision applies to. Leave unchecked to apply to all open items.
-                                </p>
-                                <div class="space-y-2">
-                                    @foreach ($updateItems as $item)
-                                        @php
-                                            $itemIsOpen = in_array($item->report_item_status, ['Pending', 'Processing'], true);
-                                        @endphp
-                                        <label class="flex items-start gap-3 rounded-xl border border-gray-200 bg-gray-50 px-3.5 py-3 {{ $itemIsOpen ? 'cursor-pointer' : 'opacity-60' }}">
-                                            @if ($itemIsOpen)
-                                                <input
-                                                    type="checkbox"
-                                                    name="report_item_ids[]"
-                                                    value="{{ $item->report_item_id }}"
-                                                    class="mt-1 rounded border-gray-300 text-gray-900 focus:ring-gray-400"
-                                                />
-                                            @else
-                                                <input type="checkbox" disabled class="mt-1 rounded border-gray-300" />
+                                @include('maintenance-personnel.reports.partials.status-choice-cards', [
+                                    'currentStatus' => $report->report_current_status,
+                                ])
+
+                                @if ($report->report_current_status == "Pending")
+                                    <div id="start-info-{{ $report->report_id }}" class="mt-3 hidden items-start gap-2 rounded-xl bg-gray-50 px-3.5 py-3 text-xs leading-5 text-gray-500">
+                                        <i data-lucide="info" class="mt-0.5 h-4 w-4 shrink-0"></i>
+                                        <p>
+                                            Starting this report will make you responsible for handling it.
+                                            @if ($isMultiItemUpdate)
+                                                You can resolve or send individual equipment for replacement after starting.
                                             @endif
-                                            <span class="min-w-0">
-                                                <span class="block text-sm font-semibold text-gray-900">
-                                                    {{ \App\Support\ReportItems::displayName($item) }}
-                                                </span>
-                                                <span class="mt-0.5 block text-xs text-gray-500">
-                                                    Current: {{ $item->report_item_status }}
-                                                    @if (\App\Support\ReportItems::itemIssue($item))
-                                                        · {{ \App\Support\ReportItems::itemIssue($item) }}
-                                                    @endif
-                                                </span>
-                                                @include('components.tables.partials.report-item-equipment-details', [
-                                                    'item' => $item,
-                                                    'compact' => true,
-                                                ])
-                                                @include('components.tables.partials.report-item-repeat-badge', ['item' => $item])
-                                            </span>
-                                        </label>
-                                    @endforeach
-                                </div>
-                                @if ($openUpdateItems->isEmpty())
-                                    <p class="mt-2 text-xs text-amber-700">
-                                        All equipment items on this report already have a final status.
-                                    </p>
+                                        </p>
+                                    </div>
                                 @endif
                             </div>
                         @endif
-
-                        {{-- Change status --}}
-                        <div>
-                            <p class="mb-2.5 text-sm font-semibold text-gray-700">
-                                New Status <span class="text-red-500">*</span>
-                            </p>
-                            @include('maintenance-personnel.reports.partials.status-choice-cards', [
-                                'currentStatus' => $report->report_current_status,
-                            ])
-
-                            @if ($report->report_current_status == "Pending")
-                                <div id="start-info-{{ $report->report_id }}" class="mt-3 hidden items-start gap-2 rounded-xl bg-gray-50 px-3.5 py-3 text-xs leading-5 text-gray-500">
-                                    <i data-lucide="info" class="mt-0.5 h-4 w-4 shrink-0"></i>
-                                    <p>
-                                        Starting this report will make you responsible for handling it.
-                                        @if ($isMultiItemUpdate)
-                                            You can resolve or send individual equipment for replacement after starting.
-                                        @endif
-                                    </p>
-                                </div>
-                            @endif
-                        </div>
 
                         <div id="notes-section-{{ $report->report_id }}" class="hidden">
                             <label for="remarks-{{ $report->report_id }}" class="mb-1.5 block text-sm font-medium text-slate-700">
@@ -1325,6 +1287,7 @@
                         </button>
                         <button
                             type="submit"
+                            id="update-submit-btn-{{ $report->report_id }}"
                             class="rounded-xl bg-[#0025cc] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#001fad]"
                         >
                             Update status
@@ -1344,8 +1307,11 @@
             ?? $report->equipment_name
             ?? ($report->report_unlisted_equipment_name ?? "Equipment Report");
     @endphp
-    <div id="reject-modal-{{ $report->report_id }}" class="fixed inset-0 z-50 hidden overflow-hidden">
-        <div class="flex min-h-screen items-center justify-center bg-[#0b1220]/70 p-3 sm:p-6">
+    <div id="reject-modal-{{ $report->report_id }}" class="fixed inset-0 z-50 hidden bg-[#0b1220]/70">
+        <div
+            class="flex h-full w-full items-center justify-center p-3 sm:p-6"
+            onclick="closeReportModal('reject-modal-{{ $report->report_id }}')"
+        >
             <div
                 class="flex max-h-[86vh] w-full max-w-md flex-col overflow-hidden rounded-2xl bg-white shadow-xl"
                 onclick="event.stopPropagation()"
@@ -1463,7 +1429,108 @@
 
 @include('maintenance-personnel.reports.partials.replacement-stock-picker')
 
+@once
+<style>
+    .swal2-container {
+        z-index: 100000 !important;
+    }
+    .rpt-min-popup {
+        border-radius: 16px !important;
+        padding: 24px 24px 20px !important;
+        width: 390px !important;
+        max-width: calc(100vw - 2rem) !important;
+        box-shadow: 0 20px 50px -12px rgba(15, 23, 42, 0.22), 0 0 0 1px rgba(15, 23, 42, 0.06) !important;
+        text-align: left !important;
+    }
+    .rpt-min-title {
+        font-size: 16px !important;
+        font-weight: 600 !important;
+        color: #0f172a !important;
+        padding: 0 !important;
+        margin: 0 0 6px !important;
+        letter-spacing: -0.01em !important;
+    }
+    .rpt-min-html {
+        font-size: 13px !important;
+        line-height: 1.5 !important;
+        color: #64748b !important;
+        padding: 0 !important;
+        margin: 0 !important;
+    }
+    .rpt-min-actions {
+        margin: 20px 0 0 !important;
+        padding: 0 !important;
+        width: 100% !important;
+        justify-content: flex-end !important;
+        gap: 8px !important;
+    }
+    .rpt-min-btn-cancel {
+        background: #ffffff !important;
+        color: #475569 !important;
+        border: 1px solid #e2e8f0 !important;
+        border-radius: 10px !important;
+        padding: 8px 14px !important;
+        font-size: 13px !important;
+        font-weight: 500 !important;
+        margin: 0 !important;
+        cursor: pointer !important;
+    }
+    .rpt-min-btn-cancel:hover {
+        background: #f8fafc !important;
+        color: #0f172a !important;
+    }
+    .rpt-min-btn-danger {
+        background: #dc2626 !important;
+        color: #ffffff !important;
+        border: none !important;
+        border-radius: 10px !important;
+        padding: 8px 16px !important;
+        font-size: 13px !important;
+        font-weight: 600 !important;
+        margin: 0 !important;
+        cursor: pointer !important;
+    }
+    .rpt-min-btn-danger:hover {
+        background: #b91c1c !important;
+    }
+</style>
+@endonce
+
 <script>
+    function reportUpdateModalHasChanges(modal) {
+        if (!modal) return false;
+        const hasPerItem = Array.from(modal.querySelectorAll('input[data-mi-input]'))
+            .some((el) => (el.value || '').trim() !== '');
+        if (hasPerItem) return true;
+        if (modal.querySelector('input[type="radio"][name="status"]:checked')) return true;
+        const remarks = modal.querySelector('textarea[name="remarks"]');
+        if (remarks && remarks.value.trim() !== '') return true;
+        const file = modal.querySelector('input[type="file"][name="proof_image"]');
+        if (file && file.files && file.files.length > 0) return true;
+        return false;
+    }
+
+    function resetReportUpdateModal(modal) {
+        if (!modal) return;
+        const form = modal.querySelector('form');
+        if (form) form.reset();
+        modal.querySelectorAll('input[data-mi-input]').forEach((el) => { el.value = ''; });
+        const root = modal.querySelector('[data-mi-root]');
+        if (root && typeof window.miSyncPicker === 'function') {
+            window.miSyncPicker(root);
+        }
+        const m = (modal.id || '').match(/^update-modal-(\d+)$/);
+        if (m) {
+            const reportId = m[1];
+            ['notes-section-', 'image-section-', 'replacement-warning-', 'start-info-'].forEach((prefix) => {
+                document.getElementById(prefix + reportId)?.classList.add('hidden');
+            });
+            if (typeof window.removeUploadedImage === 'function') {
+                window.removeUploadedImage(reportId);
+            }
+        }
+    }
+
     function openReportModal(modalId) {
         const modal = document.getElementById(modalId);
         if (modal) modal.classList.remove("hidden");
@@ -1474,10 +1541,54 @@
         }
     }
 
-    function closeReportModal(modalId) {
+    function closeReportModal(modalId, force) {
         const modal = document.getElementById(modalId);
-        if (modal) modal.classList.add("hidden");
+        if (!modal || modal.classList.contains("hidden")) return;
+
+        if (!force && modalId.startsWith("update-modal-") && reportUpdateModalHasChanges(modal)) {
+            if (typeof Swal !== "undefined") {
+                Swal.fire({
+                    title: "Discard unsaved changes?",
+                    text: "You have unsaved status selections or notes. Closing now will clear them.",
+                    showCancelButton: true,
+                    reverseButtons: true,
+                    confirmButtonText: "Discard",
+                    cancelButtonText: "Keep editing",
+                    buttonsStyling: false,
+                    backdrop: "rgba(15, 23, 42, 0.45)",
+                    customClass: {
+                        popup: "rpt-min-popup",
+                        title: "rpt-min-title",
+                        htmlContainer: "rpt-min-html",
+                        actions: "rpt-min-actions",
+                        confirmButton: "rpt-min-btn-danger",
+                        cancelButton: "rpt-min-btn-cancel",
+                    },
+                }).then((res) => {
+                    if (res.isConfirmed) {
+                        resetReportUpdateModal(modal);
+                        modal.classList.add("hidden");
+                    }
+                });
+                return;
+            }
+            if (!window.confirm("Discard unsaved status selections or notes?")) return;
+            resetReportUpdateModal(modal);
+        }
+
+        modal.classList.add("hidden");
     }
+
+    document.addEventListener("keydown", function (event) {
+        if (event.key !== "Escape") return;
+        const stockModal = document.getElementById("replacementStockModal");
+        if (stockModal && !stockModal.classList.contains("hidden")) return;
+        if (typeof Swal !== "undefined" && Swal.isVisible && Swal.isVisible()) return;
+        const openUpdate = document.querySelector('[id^="update-modal-"]:not(.hidden)');
+        if (openUpdate) {
+            closeReportModal(openUpdate.id);
+        }
+    });
 
     function switchReportViewTab(reportId, tab) {
         const detailsPanel = document.getElementById(`report-panel-details-${reportId}`);

@@ -255,7 +255,8 @@
                                     <button
                                         type="button"
                                         @click="prevMonth()"
-                                        class="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
+                                        :disabled="!canGoPrevMonth"
+                                        class="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-slate-500"
                                         aria-label="Previous month"
                                     >
                                         <i data-lucide="chevron-left" class="h-4 w-4"></i>
@@ -264,7 +265,8 @@
                                     <button
                                         type="button"
                                         @click="nextMonth()"
-                                        class="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
+                                        :disabled="!canGoNextMonth"
+                                        class="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-slate-500"
                                         aria-label="Next month"
                                     >
                                         <i data-lucide="chevron-right" class="h-4 w-4"></i>
@@ -282,14 +284,17 @@
                                         <button
                                             type="button"
                                             @click="pickDate(day)"
+                                            :disabled="day.isDisabled"
                                             class="mx-auto flex h-9 w-9 items-center justify-center rounded-full text-sm transition"
-                                            :class="day.selected
-                                                ? 'bg-[#0025cc] font-semibold text-white shadow-sm shadow-[#0025cc]/25'
-                                                : day.isToday
-                                                    ? 'font-semibold text-[#0025cc] ring-1 ring-[#0025cc]/30'
-                                                    : day.outside
-                                                        ? 'text-slate-300 hover:bg-slate-50 hover:text-slate-500'
-                                                        : 'text-slate-700 hover:bg-slate-100'"
+                                            :class="day.isDisabled
+                                                ? 'cursor-not-allowed text-slate-300 opacity-60'
+                                                : day.selected
+                                                    ? 'bg-[#0025cc] font-semibold text-white shadow-sm shadow-[#0025cc]/25'
+                                                    : day.isToday
+                                                        ? 'font-semibold text-[#0025cc] ring-1 ring-[#0025cc]/30'
+                                                        : day.outside
+                                                            ? 'text-slate-300 hover:bg-slate-50 hover:text-slate-500'
+                                                            : 'text-slate-700 hover:bg-slate-100'"
                                             x-text="day.d"
                                         ></button>
                                     </template>
@@ -777,6 +782,8 @@
                         id="rescheduleNewDate"
                         type="date"
                         name="new_date"
+                        min="{{ now()->toDateString() }}"
+                        max="{{ now()->addYears(5)->toDateString() }}"
                         required
                         class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none transition focus:border-slate-400"
                     />
