@@ -255,7 +255,9 @@ class CanvassReviewController extends Controller
             $savedSignatures = $oicSig !== ''
                 ? collect([(object) [
                     'signature_id' => 'oic-'.$activeOic->oic_id,
+                    'user_signature_id' => 'oic-'.$activeOic->oic_id,
                     'label' => $activeOic->oic_full_name.' (OIC)',
+                    'user_signature_label' => $activeOic->oic_full_name.' (OIC)',
                     'preview_url' => $oicSig,
                     'is_default' => true,
                 ]])
@@ -859,6 +861,18 @@ class CanvassReviewController extends Controller
             ->where('canvass_id', $canvassId)
             ->update($forwardUpdate);
 
+        $this->writeCanvassApprovalLog(
+            'Canvass',
+            $canvassId,
+            'School Administrator',
+            $adminId,
+            'Forwarded to President',
+            $note,
+            $now,
+            \App\Support\OicSession::actorNameOrAuth('School Administrator'),
+            \App\Support\OicSession::activeId()
+        );
+
         WorkflowNotifier::toRole(
             WorkflowNotifier::ROLE_PRESIDENT,
             'Canvass forwarded for your decision',
@@ -983,8 +997,8 @@ class CanvassReviewController extends Controller
             $pack = max(0.01, (float) ($offer->offer_units_per_pack ?? 1));
             $unitPrice = max(0.0, (float) ($offer->offer_unit_price ?? 0));
             $direction = \App\Support\UomPack::direction(
-                $item->canvass_item_unit ?? null,
-                $offer->offer_unit ?? null
+                $item->uom_name ?? $item->canvass_item_unit ?? null,
+                $offer->offer_uom_name ?? $offer->offer_unit ?? null
             );
             if ($direction === 'req_to_pack') {
                 $covered = round($offerUnits * $pack, 2);
@@ -1030,6 +1044,15 @@ class CanvassReviewController extends Controller
             ], 422);
         }
 
+        $needsNonLowestReason = $this->requiresNonLowestJustification($item, $cleanAllocs);
+        $nonLowestJustification = trim((string) $request->input('non_lowest_justification', ''));
+        if ($needsNonLowestReason && mb_strlen($nonLowestJustification) < 5) {
+            return response()->json([
+                'ok' => false,
+                'message' => 'Justification is required when selecting a supplier other than the lowest-priced quotation.',
+            ], 422);
+        }
+
         if (! $isPresident) {
             $budgetLimit = \App\Support\RisApprovalBudget::limit();
             $thisItemTotal = 0.0;
@@ -1045,7 +1068,7 @@ class CanvassReviewController extends Controller
             }
         }
 
-        $result = DB::transaction(function () use ($canvassId, $itemId, $canvass, $cleanAllocs, $sig, $isPresident) {
+        $result = DB::transaction(function () use ($canvassId, $itemId, $canvass, $cleanAllocs, $sig, $isPresident, $needsNonLowestReason, $nonLowestJustification) {
             $now = now();
             $adminId = (int) Auth::id();
 
@@ -1062,14 +1085,20 @@ class CanvassReviewController extends Controller
                 DB::table('canvass_item_allocations_table')->insert($insertRows);
             }
 
+            $itemPatch = [
+                'canvass_item_status' => CanvassWorkflow::ITEM_APPROVED,
+                'canvass_item_selected_offer_id' => $cleanAllocs[0]['canvass_offer_id'],
+                'canvass_item_review_note' => null,
+                'canvass_item_updated_at' => $now,
+            ];
+            if (Schema::hasColumn('canvass_items_table', 'canvass_item_non_lowest_justification')) {
+                $itemPatch['canvass_item_non_lowest_justification'] = $needsNonLowestReason ? $nonLowestJustification : null;
+            } elseif ($needsNonLowestReason && $nonLowestJustification !== '') {
+                $itemPatch['canvass_item_review_note'] = 'Non-lowest supplier justification: '.$nonLowestJustification;
+            }
             DB::table('canvass_items_table')
                 ->where('canvass_item_id', $itemId)
-                ->update([
-                    'canvass_item_status' => CanvassWorkflow::ITEM_APPROVED,
-                    'canvass_item_selected_offer_id' => $cleanAllocs[0]['canvass_offer_id'],
-                    'canvass_item_review_note' => null,
-                    'canvass_item_updated_at' => $now,
-                ]);
+                ->update($itemPatch);
 
             $canvassUpdate = [
                 'canvass_status' => $isPresident ? CanvassWorkflow::STATUS_FORWARDED_PRESIDENT : CanvassWorkflow::STATUS_REVIEWING,
@@ -1181,6 +1210,18 @@ class CanvassReviewController extends Controller
                 ->where('canvass_id', $canvassId)
                 ->update($retUpdate);
 
+            $this->writeCanvassApprovalLog(
+                'Canvass',
+                $canvassId,
+                $isPresident ? 'President' : 'School Administrator',
+                (int) Auth::id(),
+                'Returned',
+                $note,
+                $now,
+                \App\Support\OicSession::actorNameOrAuth($isPresident ? 'President' : 'School Administrator'),
+                \App\Support\OicSession::activeId()
+            );
+
             $this->notifyPurchaserReturned($canvass, $canvassId, $note, $isPresident);
         });
 
@@ -1236,6 +1277,18 @@ class CanvassReviewController extends Controller
             DB::table('canvass_table')
                 ->where('canvass_id', $canvassId)
                 ->update($rejUpdate);
+
+            $this->writeCanvassApprovalLog(
+                'Canvass',
+                $canvassId,
+                $isPresident ? 'President' : 'School Administrator',
+                $adminId,
+                'Rejected Item',
+                $note,
+                $now,
+                \App\Support\OicSession::actorNameOrAuth($isPresident ? 'President' : 'School Administrator'),
+                \App\Support\OicSession::activeId()
+            );
 
             return $this->finalizeCanvassIfComplete($canvassId, $canvass, $adminId, $now, $note, $isPresident, $canvass->canvass_admin_signature ?? null);
         });
@@ -1342,8 +1395,8 @@ class CanvassReviewController extends Controller
                 $pack = max(0.01, (float) ($offer->offer_units_per_pack ?? 1));
                 $unitPrice = max(0.0, (float) ($offer->offer_unit_price ?? 0));
                 $direction = \App\Support\UomPack::direction(
-                    $item->canvass_item_unit ?? null,
-                    $offer->offer_unit ?? null
+                    $item->uom_name ?? $item->canvass_item_unit ?? null,
+                    $offer->offer_uom_name ?? $offer->offer_unit ?? null
                 );
                 if ($direction === 'req_to_pack') {
                     $covered = round($offerUnits * $pack, 2);
@@ -1386,9 +1439,20 @@ class CanvassReviewController extends Controller
                 ], 422);
             }
 
+            $needsNonLowestReason = $this->requiresNonLowestJustification($item, $cleanAllocs);
+            $nonLowestJustification = trim((string) ($entry['non_lowest_justification'] ?? $request->input('non_lowest_justification', '')));
+            if ($needsNonLowestReason && mb_strlen($nonLowestJustification) < 5) {
+                return response()->json([
+                    'ok' => false,
+                    'message' => "{$itemName}: Justification is required when selecting a supplier other than the lowest-priced quotation.",
+                ], 422);
+            }
+
             $validatedBatch[] = [
                 'item_id' => $itemId,
                 'allocations' => $cleanAllocs,
+                'needs_non_lowest_reason' => $needsNonLowestReason,
+                'non_lowest_justification' => $nonLowestJustification,
             ];
         }
 
@@ -1437,14 +1501,22 @@ class CanvassReviewController extends Controller
                     DB::table('canvass_item_allocations_table')->insert($insertRows);
                 }
 
+                $itemPatch = [
+                    'canvass_item_status' => CanvassWorkflow::ITEM_APPROVED,
+                    'canvass_item_selected_offer_id' => $cleanAllocs[0]['canvass_offer_id'],
+                    'canvass_item_review_note' => null,
+                    'canvass_item_updated_at' => $now,
+                ];
+                if (Schema::hasColumn('canvass_items_table', 'canvass_item_non_lowest_justification')) {
+                    $itemPatch['canvass_item_non_lowest_justification'] = ! empty($batch['needs_non_lowest_reason'])
+                        ? (string) ($batch['non_lowest_justification'] ?? '')
+                        : null;
+                } elseif (! empty($batch['needs_non_lowest_reason']) && ! empty($batch['non_lowest_justification'])) {
+                    $itemPatch['canvass_item_review_note'] = 'Non-lowest supplier justification: '.$batch['non_lowest_justification'];
+                }
                 DB::table('canvass_items_table')
                     ->where('canvass_item_id', $itemId)
-                    ->update([
-                        'canvass_item_status' => CanvassWorkflow::ITEM_APPROVED,
-                        'canvass_item_selected_offer_id' => $cleanAllocs[0]['canvass_offer_id'],
-                        'canvass_item_review_note' => null,
-                        'canvass_item_updated_at' => $now,
-                    ]);
+                    ->update($itemPatch);
             }
 
             $rejectedIds = [];
@@ -1812,7 +1884,7 @@ class CanvassReviewController extends Controller
                         ->where('ris_id', $risId)
                         ->update($risUpdate);
 
-                    $approvedAtpIds = CanvassWorkflow::approveLinkedAtpsForRis($risId, $sig, $signerName, $adminId);
+                    $approvedAtpIds = CanvassWorkflow::approveLinkedAtpsForRis($risId, $sig, $signerName, $adminId, 'President');
                     $generated['rfc_ids'] = CanvassWorkflow::createAndApproveRfcsForCanvass($canvassId, $risId, $approvedAtpIds, $sig, $signerName, $adminId);
 
                     DB::table('canvass_table')
@@ -1821,6 +1893,10 @@ class CanvassReviewController extends Controller
                             'canvass_status' => CanvassWorkflow::STATUS_APPROVED_PRESIDENT,
                             'canvass_updated_at' => $now,
                         ]);
+
+                    $presRemarks = "Approved by President ({$signerName}) during Canvass Review.";
+                    $this->writeCanvassApprovalLog('RIS', $risId, 'President', $adminId, 'Approved', $presRemarks, $now, $signerName, $oicId);
+                    $this->writeCanvassApprovalLog('Canvass', $canvassId, 'President', $adminId, 'Approved', $presRemarks, $now, $signerName, $oicId);
 
                     WorkflowNotifier::toRole(
                         WorkflowNotifier::ROLE_SCHOOL_ADMIN,
@@ -1902,6 +1978,8 @@ class CanvassReviewController extends Controller
                     } catch (\Throwable $e) {
                         // ignore logging failures
                     }
+
+                    $this->writeCanvassApprovalLog('Canvass', $canvassId, 'School Administrator', $adminId, 'Directly Approved', $directReason, $now, $signerName, $oicId);
 
                     WorkflowNotifier::toRole(
                         WorkflowNotifier::ROLE_PRESIDENT,
@@ -2103,6 +2181,64 @@ class CanvassReviewController extends Controller
         }
 
         return $stored;
+    }
+
+    /**
+     * Check whether any selected offer for an item with multiple competing quotations is not the lowest-priced offer.
+     *
+     * @param  list<array<string, mixed>>  $cleanAllocs
+     */
+    private function requiresNonLowestJustification(object $item, array $cleanAllocs): bool
+    {
+        $offers = $item->comparison_offers ?? collect();
+        if ($offers->count() <= 1 || $cleanAllocs === []) {
+            return false;
+        }
+        $offersById = $offers->keyBy('canvass_offer_id');
+        foreach ($cleanAllocs as $alloc) {
+            $offer = $offersById->get((int) ($alloc['canvass_offer_id'] ?? 0));
+            if ($offer && ! ($offer->is_lowest ?? false)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function writeCanvassApprovalLog(
+        string $refType,
+        int $refId,
+        string $level,
+        int $actorId,
+        string $status,
+        string $remarks,
+        mixed $at,
+        ?string $actorName = null,
+        ?int $oicId = null
+    ): void {
+        if (! Schema::hasTable('approval_logs_table') || $refId <= 0 || $actorId <= 0) {
+            return;
+        }
+        try {
+            $row = [
+                'approval_log_reference_type' => $refType,
+                'approval_log_reference_id' => $refId,
+                'approval_log_level' => $level,
+                'approval_log_approved_by' => $actorId,
+                'approval_log_approval_status' => $status,
+                'approval_log_approval_remarks' => $remarks,
+                'approval_log_approved_at' => $at,
+            ];
+            if ($oicId && Schema::hasColumn('approval_logs_table', 'approval_log_oic_delegation_id')) {
+                $row['approval_log_oic_delegation_id'] = $oicId;
+            }
+            if ($actorName !== null && trim($actorName) !== '' && Schema::hasColumn('approval_logs_table', 'approval_log_actor_name')) {
+                $row['approval_log_actor_name'] = trim($actorName);
+            }
+            DB::table('approval_logs_table')->insert($row);
+        } catch (\Throwable $e) {
+            // ignore logging failures
+        }
     }
 
     public function print(int $canvassId)

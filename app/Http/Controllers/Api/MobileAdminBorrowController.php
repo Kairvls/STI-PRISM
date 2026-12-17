@@ -68,6 +68,10 @@ class MobileAdminBorrowController extends Controller
             ]);
         }
 
+        $borrowing->syncOverdueBorrows();
+        $feeRates = BorrowingFees::rates();
+        $lateFeePerDay = (float) ($feeRates['late_fee_per_day'] ?? 0.0);
+
         $catalog = $borrowing->borrowableCatalog();
         $availByPool = [];
         foreach ($catalog as $c) {
@@ -78,6 +82,10 @@ class MobileAdminBorrowController extends Controller
         $hasCustodians = Schema::hasTable('custodians_table')
             && Schema::hasColumn('borrowing_records_table', 'borrowing_borrower_custodian_id')
             && Schema::hasColumn('custodians_table', 'custodian_employee_id');
+        $hasReleasedBy = Schema::hasTable('users_table')
+            && Schema::hasColumn('borrowing_records_table', 'borrowing_released_by')
+            && Schema::hasColumn('users_table', 'user_full_name');
+        $hasReleasedAt = Schema::hasColumn('borrowing_records_table', 'borrowing_released_at');
 
         $rowsQuery = DB::table('borrowing_records_table as b')
             ->leftJoin('equipment_table as e', 'b.borrowing_equipment_id', '=', 'e.equipment_id')
@@ -86,6 +94,9 @@ class MobileAdminBorrowController extends Controller
             })
             ->when($hasCustodians, function ($q) {
                 $q->leftJoin('custodians_table as c', 'c.custodian_id', '=', 'b.borrowing_borrower_custodian_id');
+            })
+            ->when($hasReleasedBy, function ($q) {
+                $q->leftJoin('users_table as rel_u', 'rel_u.user_id', '=', 'b.borrowing_released_by');
             })
             ->whereIn('b.borrowing_status', ['Ready for Pickup', 'Borrowed', 'Overdue'])
             ->whereNotNull('b.borrowing_transaction_no')
@@ -104,6 +115,8 @@ class MobileAdminBorrowController extends Controller
             'b.borrowing_date',
             'b.borrowing_expected_return_date',
             'b.borrowing_purpose',
+            $hasReleasedAt ? 'b.borrowing_released_at' : DB::raw('NULL as borrowing_released_at'),
+            $hasReleasedBy ? 'rel_u.user_full_name as released_by_name' : DB::raw("'' as released_by_name"),
             Schema::hasColumn('borrowing_records_table', 'borrowing_event_location')
                 ? 'b.borrowing_event_location'
                 : DB::raw("'' as borrowing_event_location"),
@@ -210,6 +223,11 @@ class MobileAdminBorrowController extends Controller
                         'borrow_from_iso' => $fromIso,
                         'expected_return' => BorrowingSubmissionService::formatPublicDateTime($row->borrowing_expected_return_date ?? null),
                         'expected_return_iso' => $retIso,
+                        'released_at' => BorrowingSubmissionService::formatPublicDateTime($row->borrowing_released_at ?? null),
+                        'released_by_name' => trim((string) ($row->released_by_name ?? '')) ?: null,
+                        'days_overdue' => 0,
+                        'estimated_late_fee' => 0.0,
+                        'late_fee_per_day' => $lateFeePerDay,
                         'location' => trim((string) ($row->borrowing_event_location ?? '')),
                         'purpose' => trim((string) ($row->borrowing_purpose ?? '')),
                         'lines' => [],
@@ -218,6 +236,14 @@ class MobileAdminBorrowController extends Controller
                 } elseif ($status === 'Overdue') {
                     $returnSlips[$slipNo]['status'] = 'Overdue';
                     $returnSlips[$slipNo]['status_label'] = BorrowingSubmissionService::teacherStatusLabel('Overdue');
+                }
+                if ($status === 'Overdue') {
+                    $rowDaysLate = BorrowingFees::daysLate($row->borrowing_expected_return_date ?? null);
+                    $returnSlips[$slipNo]['days_overdue'] = max((int) $returnSlips[$slipNo]['days_overdue'], $rowDaysLate);
+                    $returnSlips[$slipNo]['estimated_late_fee'] = round(
+                        ((float) $returnSlips[$slipNo]['estimated_late_fee']) + ($rowDaysLate * $lateFeePerDay * $qty),
+                        2
+                    );
                 }
 
                 $lineKey = mb_strtolower($eqName).'|'.$roomId;
@@ -342,6 +368,9 @@ class MobileAdminBorrowController extends Controller
             'message' => $result['message'],
             'released_count' => $result['released_count'],
             'requested_count' => $result['requested_count'],
+            'released_at' => $result['released_at'] ?? null,
+            'released_by_name' => $result['released_by_name'] ?? null,
+            'released_units' => $result['released_units'] ?? [],
         ]);
     }
 
@@ -409,9 +438,15 @@ class MobileAdminBorrowController extends Controller
 
         $actorId = $request->user()?->getKey();
         $actorEmployeeId = $request->user()?->user_employee_id ?? null;
+        $partialReturn = filter_var($request->input('partial_return', false), FILTER_VALIDATE_BOOL);
         $goodCount = 0;
         $damagedCount = 0;
         $missingCount = 0;
+        $remainingOutCount = 0;
+        $maxLateDays = 0;
+        $totalLateFee = 0.0;
+        $totalDamageFee = 0.0;
+        $totalMissingFee = 0.0;
         $damagedReportsToCreate = [];
 
         $feeRates = BorrowingFees::rates();
@@ -424,6 +459,7 @@ class MobileAdminBorrowController extends Controller
                 $slipNo,
                 $statusById,
                 $actorId,
+                $partialReturn,
                 $request,
                 $feeRates,
                 $hasLateFeeCol,
@@ -432,6 +468,11 @@ class MobileAdminBorrowController extends Controller
                 &$goodCount,
                 &$damagedCount,
                 &$missingCount,
+                &$remainingOutCount,
+                &$maxLateDays,
+                &$totalLateFee,
+                &$totalDamageFee,
+                &$totalMissingFee,
                 &$damagedReportsToCreate
             ) {
                 $lines = DB::table('borrowing_records_table as b')
@@ -451,21 +492,24 @@ class MobileAdminBorrowController extends Controller
                     throw new RuntimeException('No open borrowed items found for '.$slipNo.'.', 409);
                 }
 
-                $lateFeeAssigned = false;
+                $hasLateDaysCol = Schema::hasColumn('borrowing_records_table', 'borrowing_late_days');
 
                 foreach ($lines as $line) {
                     $eid = (int) $line->borrowing_equipment_id;
+                    if ($partialReturn && ! isset($statusById[$eid])) {
+                        $remainingOutCount++;
+                        continue;
+                    }
                     $rec = $statusById[$eid] ?? ['status' => 'missing', 'remarks' => null];
                     $st = $rec['status'];
                     $remarks = $rec['remarks'];
 
-                    // Assess slip-level late fee once on the first line (consistent with Web returnEquipment).
-                    $lateFee = 0.0;
-                    if (! $lateFeeAssigned) {
-                        $daysLate = BorrowingFees::daysLate($line->borrowing_expected_return_date ?? null);
-                        $lateFee = round($daysLate * $feeRates['late_fee_per_day'], 2);
-                        $lateFeeAssigned = true;
-                    }
+                    // Per-unit late fee parity with Web returnEquipment: rate × days × qty.
+                    $lineQty = max(1, (int) ($line->borrowing_quantity ?? 1));
+                    $daysLate = BorrowingFees::daysLate($line->borrowing_expected_return_date ?? null);
+                    $lateFee = round($daysLate * $feeRates['late_fee_per_day'] * $lineQty, 2);
+                    $maxLateDays = max($maxLateDays, $daysLate);
+                    $totalLateFee = round($totalLateFee + $lateFee, 2);
 
                     $damageOrMissingFee = 0.0;
 
@@ -480,6 +524,7 @@ class MobileAdminBorrowController extends Controller
                         $damagedCount++;
                         $conditionLabel = 'Damaged';
                         $damageOrMissingFee = $feeRates['damage_fee'];
+                        $totalDamageFee = round($totalDamageFee + $damageOrMissingFee, 2);
                         $eqPatch = [
                             'equipment_inventory_status' => 'Under Maintenance',
                             'equipment_condition_status' => 'Damaged',
@@ -496,6 +541,7 @@ class MobileAdminBorrowController extends Controller
                         $conditionLabel = 'Missing';
                         $unitCost = (float) ($line->equipment_purchase_cost ?? 0);
                         $damageOrMissingFee = $unitCost > 0 ? round($unitCost, 2) : $feeRates['missing_fee'];
+                        $totalMissingFee = round($totalMissingFee + $damageOrMissingFee, 2);
                         $eqPatch = [
                             'equipment_inventory_status' => 'Missing',
                             'equipment_condition_status' => 'Missing',
@@ -524,6 +570,9 @@ class MobileAdminBorrowController extends Controller
                     ) {
                         $borrowPatch['borrowing_returned_to_room_id'] = (int) $line->borrowing_from_room_id;
                     }
+                    if ($hasLateDaysCol) {
+                        $borrowPatch['borrowing_late_days'] = $daysLate;
+                    }
                     if ($hasLateFeeCol) {
                         $borrowPatch['borrowing_late_fee'] = $lateFee;
                     }
@@ -543,14 +592,24 @@ class MobileAdminBorrowController extends Controller
                         ->update($eqPatch);
                 }
 
+                if ($partialReturn && ($goodCount + $damagedCount) === 0) {
+                    throw new RuntimeException('Scan at least one returned unit before submitting a partial return.', 422);
+                }
+
                 if (Schema::hasTable('audit_logs_table')) {
+                    $isPartialLog = $partialReturn && $remainingOutCount > 0;
+                    $returnedCount = $goodCount + $damagedCount;
                     DB::table('audit_logs_table')->insert([
                         'audit_log_user_id' => $actorId,
-                        'audit_log_action' => 'Returned borrowed equipment (QR)',
+                        'audit_log_action' => $isPartialLog
+                            ? 'Partially returned borrowed equipment (QR)'
+                            : 'Returned borrowed equipment (QR)',
                         'audit_log_module' => 'Borrowing',
                         'audit_log_table_name' => 'borrowing_records_table',
                         'audit_log_reference_id' => (int) $lines->first()->borrowing_record_id,
-                        'audit_log_description' => "Bulk return for {$slipNo}: {$goodCount} good, {$damagedCount} damaged, {$missingCount} missing.",
+                        'audit_log_description' => $isPartialLog
+                            ? "Partial return for {$slipNo}: {$returnedCount} returned ({$goodCount} good, {$damagedCount} damaged), {$remainingOutCount} still out."
+                            : "Bulk return for {$slipNo}: {$goodCount} good, {$damagedCount} damaged, {$missingCount} missing.",
                         'audit_log_ip_address' => (string) $request->ip(),
                         'audit_log_created_at' => now(),
                     ]);
@@ -580,18 +639,31 @@ class MobileAdminBorrowController extends Controller
             }
         }
 
-        $summaryText = "Processed return for {$slipNo}: {$goodCount} good, {$damagedCount} damaged, {$missingCount} missing.";
+        $isPartialDone = $partialReturn && $remainingOutCount > 0;
+        $summaryText = $isPartialDone
+            ? "Partially returned ".($goodCount + $damagedCount)." item(s) for {$slipNo}: {$goodCount} good, {$damagedCount} damaged ({$remainingOutCount} still out)."
+            : "Processed return for {$slipNo}: {$goodCount} good, {$damagedCount} damaged, {$missingCount} missing.";
         BorrowingDecisionMail::sendReturned($slipNo, $summaryText, [
             'damaged_count' => $damagedCount,
             'missing_count' => $missingCount,
         ]);
 
+        $totalFee = round($totalLateFee + $totalDamageFee + $totalMissingFee, 2);
+
         return response()->json([
             'success' => true,
             'message' => $summaryText,
+            'partial_return' => $isPartialDone,
+            'remaining_count' => $remainingOutCount,
             'good_count' => $goodCount,
             'damaged_count' => $damagedCount,
             'missing_count' => $missingCount,
+            'late_days' => $maxLateDays,
+            'late_fee' => $totalLateFee,
+            'damage_fee' => $totalDamageFee,
+            'missing_fee' => $totalMissingFee,
+            'total_fee' => $totalFee,
+            'fee_status' => $totalFee > 0 ? 'Unpaid' : null,
         ]);
     }
 }

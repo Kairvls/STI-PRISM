@@ -205,12 +205,16 @@
                                 </div>
 
                                 <div>
-                                    <label class="mb-1.5 block text-xs font-medium text-slate-600">Contact Person</label>
+                                    <label class="mb-1.5 block text-xs font-medium text-slate-600">
+                                        Contact Person
+                                        <span x-show="supplierType === 'Physical Store'" class="text-rose-500">*</span>
+                                    </label>
                                     <input
                                         type="text"
                                         name="contact_person"
                                         value="{{ old('contact_person') }}"
                                         autocomplete="off"
+                                        :required="supplierType === 'Physical Store'"
                                         maxlength="{{ \App\Support\InputLimits::NAME }}"
                                         placeholder="e.g. Juan Dela Cruz"
                                         class="box-border h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-[#0025cc]"
@@ -218,12 +222,16 @@
                                 </div>
 
                                 <div>
-                                    <label class="mb-1.5 block text-xs font-medium text-slate-600">Email Address</label>
+                                    <label class="mb-1.5 block text-xs font-medium text-slate-600">
+                                        Email Address
+                                        <span x-show="supplierType === 'Physical Store'" class="text-rose-500">*</span>
+                                    </label>
                                     <input
                                         type="email"
                                         name="email_address"
                                         value="{{ old('email_address') }}"
                                         autocomplete="off"
+                                        :required="supplierType === 'Physical Store'"
                                         maxlength="{{ \App\Support\InputLimits::EMAIL }}"
                                         placeholder="name@example.com"
                                         class="box-border h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-[#0025cc]"
@@ -231,7 +239,10 @@
                                 </div>
 
                                 <div :class="supplierType === 'Online Store' ? 'sm:col-span-2' : ''">
-                                    <label class="mb-1.5 block text-xs font-medium text-slate-600">Mobile / Contact Number</label>
+                                    <label class="mb-1.5 block text-xs font-medium text-slate-600">
+                                        Mobile / Contact Number
+                                        <span x-show="supplierType === 'Physical Store'" class="text-rose-500">*</span>
+                                    </label>
                                     @include('partials.phone-input', [
                                         'name' => 'contact_number',
                                         'value' => old('contact_number'),

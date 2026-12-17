@@ -901,16 +901,16 @@ class MobileMaintenanceController extends Controller
             ->update([
 
                 'equipment_asset_tag'
-                    => $validated['asset_tag'],
+                    => array_key_exists('asset_tag', $validated) ? $validated['asset_tag'] : $equipment->equipment_asset_tag,
 
                 'equipment_brand_name'
-                    => $validated['brand_name'],
+                    => array_key_exists('brand_name', $validated) ? $validated['brand_name'] : $equipment->equipment_brand_name,
 
                 'equipment_model'
-                    => $validated['model'],
+                    => array_key_exists('model', $validated) ? $validated['model'] : $equipment->equipment_model,
 
                 'equipment_serial_number'
-                    => $validated['serial_number'],
+                    => array_key_exists('serial_number', $validated) ? $validated['serial_number'] : $equipment->equipment_serial_number,
 
                 'equipment_condition_status'
                     => $validated['condition_status'],
@@ -919,7 +919,7 @@ class MobileMaintenanceController extends Controller
                     => $validated['inventory_status'],
 
                 'equipment_current_location'
-                    => $validated['current_location'],
+                    => array_key_exists('current_location', $validated) ? $validated['current_location'] : $equipment->equipment_current_location,
 
             ]);
 

@@ -466,10 +466,10 @@ class ReceivableStockLines
                 if (! isset($boStatsByRr[$rid])) {
                     $boStatsByRr[$rid] = ['open' => 0, 'resolved' => 0];
                 }
-                $st = trim((string) ($bo->back_order_status ?? ''));
-                if (in_array($st, ['Resolved', 'Completed', 'Closed', 'Replaced', 'Fulfilled'], true)) {
+                $st = strtolower(trim((string) ($bo->back_order_status ?? '')));
+                if (in_array($st, ['resolved', 'completed', 'closed', 'replaced', 'fulfilled', 'fulfilled_replacement', 'refunded_closed'], true)) {
                     $boStatsByRr[$rid]['resolved']++;
-                } elseif (! in_array($st, ['Cancelled', 'Rejected'], true)) {
+                } elseif (! in_array($st, ['cancelled', 'rejected'], true)) {
                     $boStatsByRr[$rid]['open']++;
                 }
             }

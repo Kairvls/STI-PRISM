@@ -41,6 +41,9 @@
                 </label>
             @endforeach
         </div>
+        <p class="mt-2 text-xs text-slate-500">
+            Deployment &amp; transfers assign equipment indefinitely with no return date (use Borrowing for temporary loans).
+        </p>
     </div>
 
     <div id="{{ $prefix }}PersonField" class="hidden">

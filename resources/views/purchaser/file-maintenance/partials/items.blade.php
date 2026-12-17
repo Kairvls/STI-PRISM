@@ -3,7 +3,7 @@
         openModal: {{ ($errors->any() && old('items.0.item_name') !== null) ? "'create'" : 'null' }},
         discardConfirmOpen: false,
         formInitial: '',
-        form: { id: null, name: '', category_id: '', status: 'Active' },
+        form: { id: null, name: '', category_id: '', status: 'Active', in_use: false },
         rows: [{ name: '', category_id: '', status: 'Active' }],
         deleteTarget: { id: null, name: '' },
         maxRows: 20,
@@ -31,7 +31,7 @@
             this.openModal = null;
         },
         openCreate() {
-            this.form = { id: null, name: '', category_id: '', status: 'Active' };
+            this.form = { id: null, name: '', category_id: '', status: 'Active', in_use: false };
             this.rows = [{ name: '', category_id: '', status: 'Active' }];
             this.discardConfirmOpen = false;
             this.openModal = 'create';
@@ -47,7 +47,7 @@
             this.rows.splice(index, 1);
         },
         openEdit(record) {
-            this.form = { id: record.id, name: record.name, category_id: record.category_id ? String(record.category_id) : '', status: record.status };
+            this.form = { id: record.id, name: record.name, category_id: record.category_id ? String(record.category_id) : '', status: record.status, in_use: !!record.in_use };
             this.formInitial = JSON.stringify(this.form);
             this.discardConfirmOpen = false;
             this.openModal = 'edit';
@@ -208,19 +208,18 @@
                                 <div class="flex justify-center gap-1.5">
                                     <button
                                         type="button"
+                                        @click="openEdit({ id: {{ $item->item_id }}, name: @js($item->item_name), category_id: {{ !empty($item->item_category_id) ? (int) $item->item_category_id : 'null' }}, status: @js($item->item_status), in_use: {{ $itemInUse ? 'true' : 'false' }} })"
                                         @if ($itemInUse)
-                                            disabled
-                                            aria-disabled="true"
-                                            title="In use — cannot edit"
-                                            class="inline-flex h-9 w-9 cursor-not-allowed items-center justify-center rounded-lg bg-slate-200 text-slate-400"
+                                            class="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 transition hover:bg-slate-50"
+                                            title="In use — change status (deactivate / reactivate)"
+                                            aria-label="Change status"
                                         @else
-                                            @click="openEdit({ id: {{ $item->item_id }}, name: @js($item->item_name), category_id: {{ !empty($item->item_category_id) ? (int) $item->item_category_id : 'null' }}, status: @js($item->item_status) })"
                                             class="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-[#0025cc] text-white transition hover:bg-[#001db3]"
                                             title="Edit"
                                             aria-label="Edit"
                                         @endif
                                     >
-                                        <i data-lucide="pencil" class="h-4 w-4"></i>
+                                        <i data-lucide="{{ $itemInUse ? 'power' : 'pencil' }}" class="h-4 w-4"></i>
                                     </button>
                                     <button
                                         type="button"
@@ -358,13 +357,18 @@
                             @if($errors->has('item_name'))
                                 <div class="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{{ $errors->first('item_name') }}</div>
                             @endif
+                            <template x-if="form.in_use">
+                                <div class="rounded-lg border px-3 py-2 text-xs leading-5" style="background:#fffbeb;border-color:#fde68a;color:#78350f;">
+                                    This item is referenced by existing transactions. Its name is locked to protect history, but you can deactivate or reactivate its status.
+                                </div>
+                            </template>
                             <div>
                                 <label class="mb-1.5 block text-xs font-medium text-gray-600">Item Name <span class="text-red-500">*</span></label>
-                                <input type="text" name="item_name" x-model="form.name" required maxlength="255" placeholder="Enter item name" class="box-border h-10 w-full rounded-lg border border-gray-200 bg-gray-50 px-3 text-sm text-gray-800 outline-none transition placeholder:text-gray-400 focus:border-gray-300 focus:bg-white">
+                                <input type="text" name="item_name" x-model="form.name" :readonly="form.in_use" required maxlength="255" placeholder="Enter item name" class="box-border h-10 w-full rounded-lg border border-gray-200 px-3 text-sm outline-none transition placeholder:text-gray-400" :class="form.in_use ? 'cursor-not-allowed bg-slate-100 text-slate-500' : 'bg-gray-50 text-gray-800 focus:border-gray-300 focus:bg-white'">
                             </div>
                             <div>
                                 <label class="mb-1.5 block text-xs font-medium text-gray-600">Classification</label>
-                                <select name="item_category_id" x-model="form.category_id" class="box-border h-10 w-full rounded-lg border border-gray-200 bg-gray-50 px-3 text-sm text-gray-800 outline-none transition focus:border-gray-300 focus:bg-white">
+                                <select name="item_category_id" x-model="form.category_id" :disabled="form.in_use" class="box-border h-10 w-full rounded-lg border border-gray-200 px-3 text-sm outline-none transition" :class="form.in_use ? 'cursor-not-allowed bg-slate-100 text-slate-500' : 'bg-gray-50 text-gray-800 focus:border-gray-300 focus:bg-white'">
                                     <option value="">None</option>
                                     @foreach(($parentCategories ?? collect()) as $pCat)
                                         <option value="{{ $pCat->equipment_category_id }}">{{ $pCat->equipment_category_name }}</option>

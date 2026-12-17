@@ -1042,13 +1042,24 @@ class PropertyAssignments
             return 'Disposed equipment cannot be assigned.';
         }
 
-        if (in_array((string) ($equipment->equipment_inventory_status ?? ''), ['Missing', 'Pending Disposal', 'For Replacement', 'Replaced'], true)
-            || in_array((string) ($equipment->equipment_condition_status ?? ''), ['Condemned', 'Missing', 'Critical'], true)) {
+        if (in_array((string) ($equipment->equipment_inventory_status ?? ''), ['Missing', 'Pending Disposal', 'For Replacement', 'Replaced', 'Under Maintenance'], true)
+            || in_array((string) ($equipment->equipment_condition_status ?? ''), ['Condemned', 'Missing', 'Critical', 'Damaged', 'Defective', 'Under Maintenance'], true)) {
             return 'This item is marked '.($equipment->equipment_condition_status ?: $equipment->equipment_inventory_status).' and cannot be assigned.';
         }
 
-        if (($equipment->equipment_inventory_status ?? null) === 'Borrowed') {
-            return 'This item is currently borrowed. Return it from borrowing before assigning it.';
+        if (($equipment->equipment_inventory_status ?? null) === 'Borrowed'
+            || ($equipment->equipment_inventory_status ?? null) === 'Ready for Pickup') {
+            return 'This item is currently borrowed or reserved for pickup. Clear borrowing before assigning it.';
+        }
+
+        if (Schema::hasTable('borrowing_records_table') && ! empty($equipment->equipment_id)) {
+            $activeBorrowStatus = DB::table('borrowing_records_table')
+                ->where('borrowing_equipment_id', (int) $equipment->equipment_id)
+                ->whereIn('borrowing_status', ['Ready for Pickup', 'Borrowed', 'Overdue'])
+                ->value('borrowing_status');
+            if ($activeBorrowStatus) {
+                return 'This item has an active borrowing record ('.$activeBorrowStatus.'). Clear borrowing before assigning it.';
+            }
         }
 
         if (empty($equipment->equipment_room_id)) {

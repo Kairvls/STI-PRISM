@@ -11,11 +11,15 @@
     $isPresidentPortal = !empty($isPresidentPortal);
     $portalPrefix = $portalPrefix ?? ($isPresidentPortal ? 'president' : \App\Support\AdminPortal::prefix());
     $risBudgetLimit = (float) ($risBudgetLimit ?? \App\Support\RisApprovalBudget::limit());
-    $savedSigList = ($savedSignatures ?? collect())->map(fn ($s) => [
-        'id' => (int) $s->user_signature_id,
-        'label' => (string) ($s->user_signature_label ?: 'Saved signature'),
-        'url' => (string) ($s->preview_url ?? ''),
-    ])->values()->all();
+    $savedSigList = ($savedSignatures ?? collect())->map(function ($s) {
+        $rawId = $s->user_signature_id ?? $s->signature_id ?? 0;
+
+        return [
+            'id' => is_numeric($rawId) ? (int) $rawId : (string) $rawId,
+            'label' => (string) (($s->user_signature_label ?? $s->label ?? '') ?: 'Saved signature'),
+            'url' => (string) ($s->preview_url ?? ''),
+        ];
+    })->values()->all();
 
     $filterMeta = [
         'all' => ['label' => 'All', 'count' => $counts['all']],
@@ -345,12 +349,14 @@
                                 'isSoleSource' => !empty($it->canvass_item_is_sole_source),
                                 'soleSourceReason' => trim((string) ($it->canvass_item_sole_source_reason ?? '')),
                                 'reviewNote' => (string) ($it->canvass_item_review_note ?? ''),
+                                'nonLowestJustification' => trim((string) ($it->canvass_item_non_lowest_justification ?? '')),
                                 'offers' => $it->comparison_offers->map(fn ($o) => [
                                     'id' => (int) $o->canvass_offer_id,
                                     'brand' => (string) ($o->brand_name ?: '—'),
                                     'unit' => (string) ($o->display_uom_label ?: ($o->offer_uom_name ?: ($it->uom_name ?: 'Pc'))),
                                     'supplierId' => (int) $o->supplier_id,
                                     'supplier' => (string) $o->supplier_display_name,
+                                    'isLowest' => (bool) ($o->is_lowest ?? false),
                                     'paymentMethod' => (string) ($o->supplier_payment_method ?? \App\Support\ProcurementPaymentPath::DIRECT_PAYMENT),
                                     'paymentMethodLabel' => \App\Support\ProcurementPaymentPath::label($o->supplier_payment_method ?? \App\Support\ProcurementPaymentPath::DIRECT_PAYMENT),
                                     'payeeIsPurchaser' => \App\Support\ProcurementPaymentPath::payeeIsPurchaser($o->supplier_payment_method ?? \App\Support\ProcurementPaymentPath::DIRECT_PAYMENT),
@@ -1255,6 +1261,12 @@
                                                                     </div>
                                                                 </template>
 
+                                                                <template x-if="currentItem().nonLowestJustification">
+                                                                    <div class="border-t px-6 py-2.5 text-xs" style="background:#fffbeb;border-color:#fde68a;color:#78350f;">
+                                                                        <span class="font-semibold">Non-lowest supplier justification:</span> <span x-text="currentItem().nonLowestJustification"></span>
+                                                                    </div>
+                                                                </template>
+
                                                                 {{-- Pager + Single Primary Approve CTA (inside Supplier Quotations card) --}}
                                                                 <div class="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-white px-6 py-4">
                                                                     <div class="flex items-center gap-3">
@@ -2124,15 +2136,39 @@
                                                             <p class="mb-1.5 text-[11px] font-bold uppercase tracking-wider" style="color: #166534;" x-text="'Will be Approved (' + approveModal.summary.length + ')'"></p>
                                                             <div class="space-y-2">
                                                                 <template x-for="row in approveModal.summary" :key="row.itemId">
-                                                                    <div class="flex items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs">
-                                                                        <div class="min-w-0">
-                                                                            <div class="truncate font-bold text-slate-900" x-text="row.name"></div>
-                                                                            <div class="mt-0.5 text-slate-500" x-text="row.detail"></div>
+                                                                    <div class="rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs">
+                                                                        <div class="flex items-center justify-between gap-3">
+                                                                            <div class="min-w-0">
+                                                                                <div class="truncate font-bold text-slate-900" x-text="row.name"></div>
+                                                                                <div class="mt-0.5 text-slate-500" x-text="row.detail"></div>
+                                                                            </div>
+                                                                            <span class="shrink-0 font-bold text-slate-900" x-text="formatPeso(row.total)"></span>
                                                                         </div>
-                                                                        <span class="shrink-0 font-bold text-slate-900" x-text="formatPeso(row.total)"></span>
+                                                                        <template x-if="row.needsJustification">
+                                                                            <div class="mt-2.5 rounded-lg border p-2.5" style="background:#fffbeb;border-color:#fde68a;">
+                                                                                <label class="mb-1 block text-[11px] font-bold" style="color:#78350f;">
+                                                                                    Justification for selecting non-lowest quotation <span style="color:#dc2626;">*</span>
+                                                                                </label>
+                                                                                <input
+                                                                                    type="text"
+                                                                                    x-model="row.nonLowestJustification"
+                                                                                    maxlength="500"
+                                                                                    placeholder="e.g. Better warranty, immediate local stock, or proven brand durability"
+                                                                                    class="w-full rounded-md border bg-white px-2.5 py-1.5 text-xs text-slate-800 outline-none"
+                                                                                    style="border-color:#fcd34d;"
+                                                                                >
+                                                                            </div>
+                                                                        </template>
                                                                     </div>
                                                                 </template>
                                                             </div>
+                                                            <p
+                                                                x-show="approveModal.error"
+                                                                x-cloak
+                                                                role="alert"
+                                                                class="mt-2 text-xs font-semibold text-rose-600"
+                                                                x-text="approveModal.error"
+                                                            ></p>
                                                         </div>
 
                                                         <div class="flex items-center justify-between border-t border-slate-200 pt-2.5 text-xs font-bold text-slate-900">
@@ -3504,21 +3540,23 @@ function canvassReviewCard(boot) {
             for (const it of pending) {
                 const idx = this.items.findIndex(x => x.id === it.id);
                 if (this.itemAllocationReady(it)) {
-                    const allocs = it.offers
-                        .filter(o => o.checked && parseInt(o.approvedQty, 10) > 0)
-                        .map(o => ({ offer_id: o.id, qty: parseInt(o.approvedQty, 10) }));
+                    const checkedOffers = it.offers.filter(o => o.checked && parseInt(o.approvedQty, 10) > 0);
+                    const allocs = checkedOffers.map(o => ({ offer_id: o.id, qty: parseInt(o.approvedQty, 10) }));
                     const total = this.itemEstimatedTotal(it);
                     grandTotal += total;
                     const allocUnits = this.itemAllocatedUnits(it);
                     const qtySummary = allocUnits + 0.0001 < Number(it.qty || 1)
                         ? `${allocUnits} of ${it.qty} ${it.uom} (partial)`
                         : `${allocUnits} ${it.uom}`;
-                    const supNames = [...new Set(it.offers.filter(o => o.checked && parseInt(o.approvedQty, 10) > 0).map(o => o.supplier))];
+                    const supNames = [...new Set(checkedOffers.map(o => o.supplier))];
+                    const needsJustification = it.offers.length > 1 && checkedOffers.some(o => !o.isLowest);
                     summary.push({
                         itemId: it.id,
                         name: `Item ${idx + 1}: ${it.name}`,
                         detail: `${qtySummary} · ${supNames.join(', ')}`,
                         total,
+                        needsJustification,
+                        nonLowestJustification: it.nonLowestJustification || '',
                     });
                     payloadItems.push({ item_id: it.id, allocations: allocs });
                 } else {
@@ -3542,6 +3580,7 @@ function canvassReviewCard(boot) {
                 summary,
                 unselected,
                 unselectedNote: '',
+                error: '',
                 grandTotal,
                 payloadItems,
             };
@@ -3556,6 +3595,25 @@ function canvassReviewCard(boot) {
 
         async confirmBulkApprove() {
             if (this.busy || !this.bulkApproveUrl) return;
+            this.approveModal.error = '';
+
+            const justificationByItem = {};
+            for (const row of (this.approveModal.summary || [])) {
+                if (row.needsJustification) {
+                    const reason = String(row.nonLowestJustification || '').trim();
+                    if (reason.length < 5) {
+                        this.approveModal.error = `${row.name}: Please enter a justification (at least 5 characters) for selecting a non-lowest-priced supplier.`;
+                        return;
+                    }
+                    justificationByItem[row.itemId] = reason;
+                }
+            }
+
+            const itemsPayload = (this.approveModal.payloadItems || []).map(p => ({
+                ...p,
+                non_lowest_justification: justificationByItem[p.item_id] || '',
+            }));
+
             this.busy = true;
             this.feedbackMsg = '';
             try {
@@ -3570,7 +3628,7 @@ function canvassReviewCard(boot) {
                     },
                     body: JSON.stringify({
                         admin_signature: this.adminSignature,
-                        items: this.approveModal.payloadItems,
+                        items: itemsPayload,
                         reject_unselected: true,
                         unselected_note: String(this.approveModal.unselectedNote || '').trim(),
                     }),
@@ -3586,7 +3644,12 @@ function canvassReviewCard(boot) {
                 const rejectedSet = new Set((data.rejected_item_ids || []).map(Number));
                 const rejNote = String(this.approveModal.unselectedNote || '').trim() || 'Not selected during School Administrator approval.';
                 this.items.forEach(it => {
-                    if (approvedSet.has(Number(it.id))) it.status = 'Approved';
+                    if (approvedSet.has(Number(it.id))) {
+                        it.status = 'Approved';
+                        if (justificationByItem[it.id]) {
+                            it.nonLowestJustification = justificationByItem[it.id];
+                        }
+                    }
                     if (rejectedSet.has(Number(it.id))) {
                         it.status = 'Rejected';
                         it.reviewNote = rejNote;

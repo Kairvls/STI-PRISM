@@ -196,6 +196,20 @@ class EquipmentBrands
                 });
         }
 
+        if (
+            Schema::hasTable('canvass_offers_table')
+            && Schema::hasColumn('canvass_offers_table', 'brand_id')
+            && $ids->isNotEmpty()
+        ) {
+            DB::table('canvass_offers_table')
+                ->whereIn('brand_id', $ids->all())
+                ->distinct()
+                ->pluck('brand_id')
+                ->each(function ($id) use (&$usedIds) {
+                    $usedIds[(int) $id] = true;
+                });
+        }
+
         return $brands->map(function ($brand) use ($usedIds) {
             $brand->in_use = isset($usedIds[(int) $brand->brand_id]);
 
@@ -226,9 +240,21 @@ class EquipmentBrands
         $brand = Brand::findOrFail($brandId);
 
         if (self::isInUse($brandId)) {
-            throw ValidationException::withMessages([
-                'name' => 'Cannot edit this brand because it is already in use.',
+            if (! in_array($status, ['Active', 'Inactive'], true)) {
+                throw ValidationException::withMessages(['status' => 'Status must be Active or Inactive.']);
+            }
+            $requestedName = trim(preg_replace('/\s+/u', ' ', $name) ?? '');
+            if ($requestedName !== '' && mb_strtolower($requestedName) !== mb_strtolower(trim((string) $brand->brand_name))) {
+                throw ValidationException::withMessages([
+                    'name' => 'This brand is in use; its name cannot be changed, but you can deactivate or reactivate its status.',
+                ]);
+            }
+            $brand->update([
+                'brand_status' => $status,
+                'brand_updated_at' => now(),
             ]);
+
+            return;
         }
 
         $name = trim(preg_replace('/\s+/u', ' ', $name) ?? '');

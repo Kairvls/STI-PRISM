@@ -235,13 +235,21 @@ class EquipmentBatchIntake
                 $condition = $line['condition'] ?? EquipmentConditions::GOOD;
                 $inventoryStatus = EquipmentConditions::syncInventoryStatus($condition);
                 $isBulk = $line['tracking'] === 'Bulk';
+                $categoryName = DB::table('equipment_categories_table')
+                    ->where('equipment_category_id', (int) $line['category_id'])
+                    ->value('equipment_category_name');
 
                 foreach ($entry['units'] as $unit) {
+                    $cleanName = trim((string) $line['name']);
+                    $resolvedTag = self::clean($unit['asset_tag']);
+                    if ($resolvedTag === null && ! $isBulk) {
+                        $resolvedTag = EquipmentIdentity::nextAssetTag($cleanName, $categoryName ? (string) $categoryName : null);
+                    }
                     $payload = array_merge([
                         'equipment_category_id' => (int) $line['category_id'],
                         'equipment_room_id' => (int) $storageRoom->room_id,
-                        'equipment_asset_tag' => self::clean($unit['asset_tag']),
-                        'equipment_name' => trim((string) $line['name']),
+                        'equipment_asset_tag' => $resolvedTag,
+                        'equipment_name' => $cleanName,
                         'equipment_brand_name' => $unit['brand'],
                         'equipment_model' => $unit['model'],
                         'equipment_serial_number' => self::clean($unit['serial']),
@@ -348,6 +356,9 @@ class EquipmentBatchIntake
                         ->whereRaw("LOWER($column) = ?", [$key])
                         ->whereNotIn('equipment_inventory_status', ['Disposed'])
                         ->exists();
+                    if (! $taken && $field === 'asset_tag') {
+                        $taken = EquipmentIdentity::tagIsReserved($value);
+                    }
                     if ($taken) {
                         throw ValidationException::withMessages([$errorKey => "$label \"$value\" is already in use."]);
                     }

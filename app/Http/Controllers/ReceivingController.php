@@ -597,6 +597,19 @@ class ReceivingController extends Controller
                 return $rr;
             }
 
+            if (
+                Auth::id()
+                && ! empty($rr->receiving_report_submitted_by)
+                && (int) $rr->receiving_report_submitted_by === (int) Auth::id()
+            ) {
+                $msg = 'Second Count verification must be performed by a different user than the person who submitted Step 1.';
+                if (request()->expectsJson() || request()->ajax()) {
+                    return response()->json(['message' => $msg], 403);
+                }
+
+                return back()->with('error', $msg);
+            }
+
             if (in_array($rr->receiving_report_status, ['Submitted', 'Resubmitted'], true)) {
                 DB::table('receiving_reports_table')->where('receiving_report_id', $id)->update($this->onlyExisting('receiving_reports_table', [
                     'receiving_report_status' => 'Under Review',
@@ -641,6 +654,14 @@ class ReceivingController extends Controller
             $rr = $this->lockQueueRr($id);
             if (!is_object($rr)) {
                 return $rr;
+            }
+
+            if (
+                Auth::id()
+                && ! empty($rr->receiving_report_submitted_by)
+                && (int) $rr->receiving_report_submitted_by === (int) Auth::id()
+            ) {
+                return back()->with('error', 'Second Count verification must be performed by a different user than the person who submitted Step 1.');
             }
 
             $inspection = $this->inspectUnverifiedRows($request, (int) $id);
@@ -858,6 +879,14 @@ class ReceivingController extends Controller
                     ->first();
                 if (!$rr) {
                     $skipped[] = 'RR #'.$id;
+                    continue;
+                }
+                if (
+                    Auth::id()
+                    && ! empty($rr->receiving_report_submitted_by)
+                    && (int) $rr->receiving_report_submitted_by === (int) Auth::id()
+                ) {
+                    $skipped[] = ($rr->receiving_report_form_number ?: 'RR #'.$id).': cannot self-verify own Step 1 submission';
                     continue;
                 }
                 if (

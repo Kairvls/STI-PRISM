@@ -1324,19 +1324,31 @@ class AdminOperationsController extends Controller
                     ->whereDate('borrowing_actual_return_date', '>=', today()->subDays(30))
                     ->count();
 
+                $hasDecidedByCol = Schema::hasColumn('borrowing_records_table', 'borrowing_decided_by');
+                $hasReleasedByCol = Schema::hasColumn('borrowing_records_table', 'borrowing_released_by');
+
                 $query = DB::table('borrowing_records_table')
                     ->leftJoin('equipment_table', 'equipment_table.equipment_id', '=', 'borrowing_records_table.borrowing_equipment_id')
                     ->leftJoin('rooms_table as borrow_from_room', 'borrow_from_room.room_id', '=', 'borrowing_records_table.borrowing_from_room_id')
                     ->leftJoin('rooms_table as borrow_return_room', 'borrow_return_room.room_id', '=', 'borrowing_records_table.borrowing_returned_to_room_id')
                     ->leftJoin('users_table as borrow_returned_by', 'borrow_returned_by.user_id', '=', 'borrowing_records_table.borrowing_returned_by')
-                    ->select(
+                    ->when($hasDecidedByCol, function ($q) {
+                        $q->leftJoin('users_table as borrow_decided_by', 'borrow_decided_by.user_id', '=', 'borrowing_records_table.borrowing_decided_by');
+                    })
+                    ->when($hasReleasedByCol, function ($q) {
+                        $q->leftJoin('users_table as borrow_released_by', 'borrow_released_by.user_id', '=', 'borrowing_records_table.borrowing_released_by');
+                    })
+                    ->select(array_filter([
                         'borrowing_records_table.*',
                         'equipment_table.equipment_name',
                         'equipment_table.equipment_asset_tag',
+                        'equipment_table.equipment_serial_number',
                         'borrow_from_room.room_name as borrowed_from_room_name',
                         'borrow_return_room.room_name as returned_to_room_name',
-                        'borrow_returned_by.user_full_name as returned_by_name'
-                    );
+                        'borrow_returned_by.user_full_name as returned_by_name',
+                        $hasDecidedByCol ? 'borrow_decided_by.user_full_name as decided_by_name' : null,
+                        $hasReleasedByCol ? 'borrow_released_by.user_full_name as released_by_name' : null,
+                    ]));
 
                 if ($recordId > 0) {
                     $query->where('borrowing_records_table.borrowing_record_id', $recordId);

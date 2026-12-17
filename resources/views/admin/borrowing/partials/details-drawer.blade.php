@@ -252,6 +252,15 @@
             <div class="flex shrink-0 items-center justify-end gap-2 border-t border-slate-200 bg-slate-50 px-6 py-4">
                 <button
                     type="button"
+                    id="viewPrintReleaseSlipBtn"
+                    class="hidden inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 hover:text-slate-950"
+                >
+                    <i data-lucide="file-check-2" class="h-4 w-4 text-slate-500"></i>
+                    <span>Release slip</span>
+                </button>
+
+                <button
+                    type="button"
                     id="viewPrintFineSlipBtn"
                     class="hidden inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 hover:text-slate-950"
                 >
@@ -537,6 +546,10 @@
             const unitReturnCondition = (unit ? unit.returnCondition : record.returnCondition) || "—";
             const unitReturnedTo = (unit ? unit.returnedTo : record.returnedTo) || "—";
             const unitReturnedBy = (unit ? unit.returnedBy : record.returnedBy) || "—";
+            const unitDecidedBy = (unit ? unit.decidedBy : record.decidedBy) || record.decidedBy || "";
+            const unitDecidedAt = (unit ? unit.decidedAt : record.decidedAt) || record.decidedAt || "";
+            const unitReleasedBy = (unit ? unit.releasedBy : record.releasedBy) || record.releasedBy || "";
+            const unitReleasedAt = (unit ? unit.releasedAt : record.releasedAt) || record.releasedAt || "";
             const unitPurpose = (unit && unit.purpose) || record.purpose || "—";
             const unitReturnRemarks = (unit ? unit.returnRemarks : record.returnRemarks) || "—";
             const unitEquipmentId = (unit && unit.equipmentId) || record.equipmentId;
@@ -608,6 +621,12 @@
                             "</span>"
                         : '<span class="' + (unitStatus === "Overdue" ? "font-semibold text-rose-600" : "text-slate-500") + '">Not returned yet</span>'
                 ),
+                ...(unitDecidedBy || unitDecidedAt
+                    ? [detailRow("Approved / decided by", escapeHtml([unitDecidedBy || "—", unitDecidedAt ? formatViewDate(unitDecidedAt) : ""].filter(Boolean).join(" · ")))]
+                    : []),
+                ...(unitReleasedBy || unitReleasedAt
+                    ? [detailRow("Released by", escapeHtml([unitReleasedBy || "—", unitReleasedAt ? formatViewDate(unitReleasedAt) : ""].filter(Boolean).join(" · ")))]
+                    : []),
                 detailRow("Condition when lent", escapeHtml(unitConditionOut)),
                 detailRow("Condition on return", escapeHtml(unitReturnCondition)),
                 detailRow("Returned to", escapeHtml(unitReturnedTo)),
@@ -696,6 +715,30 @@
             closeBorrowUnitDropdown();
             renderBorrowUnitSwitcher();
             renderBorrowDrawerForActiveUnit();
+
+            const printReleaseBtn = document.getElementById("viewPrintReleaseSlipBtn");
+            if (printReleaseBtn) {
+                const canPrintRelease = typeof window.printBorrowReleaseSlip === "function"
+                    && ["Borrowed", "Overdue", "Returned"].includes(safeStatus);
+                printReleaseBtn.classList.toggle("hidden", !canPrintRelease);
+                printReleaseBtn.onclick = canPrintRelease
+                    ? function () {
+                        window.printBorrowReleaseSlip({
+                            slipNo: record.slipNo || ("#" + recordId),
+                            borrower: safeBorrower,
+                            department: safeDepartment === "No department" ? "" : safeDepartment,
+                            location: record.eventLocation || "",
+                            borrowDate: formatViewDate(record.borrowDate),
+                            expectedReturn: formatViewDate(record.expectedReturn),
+                            releasedAt: formatViewDate(record.releasedAt || record.borrowDate),
+                            releasedBy: record.releasedBy || "Property Custodian",
+                            approvedBy: record.decidedBy || "",
+                            purpose: record.purpose || "",
+                            items: normalizedItems,
+                        });
+                    }
+                    : null;
+            }
 
             const printFineBtn = document.getElementById("viewPrintFineSlipBtn");
             if (printFineBtn) {

@@ -58,6 +58,8 @@ class OicAuthController extends Controller
         }
 
         if (! $matched) {
+            \App\Support\AdminLoginGate::recordLogin(null, 'Failed', 'OIC Key Pass login failed: invalid, expired, or revoked voucher.', 'Auth', 'OIC login failed');
+
             return back()
                 ->withInput($request->only('voucher'))
                 ->with('error', 'This Key Pass is invalid, expired, or has been revoked.');
@@ -90,6 +92,14 @@ class OicAuthController extends Controller
                 'oic_login_count' => (int) ($matched->oic_login_count ?? 0) + 1,
                 'oic_updated_at' => now(),
             ]);
+
+        \App\Support\AdminLoginGate::recordLogin(
+            (int) $delegator->user_id,
+            'Success',
+            'OIC Key Pass login as '.OicSession::signerDisplayName($matched).' (delegation #'.((int) $matched->oic_id).').',
+            'Auth',
+            'OIC login success'
+        );
 
         return redirect(OicSession::scopeHomeUrl((string) $matched->oic_scope))
             ->with('success', 'Signed in as '.OicSession::signerDisplayName($matched).'. Only procurement approval actions are enabled.');

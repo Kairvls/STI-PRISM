@@ -22,21 +22,22 @@
 
         <div class="grid gap-3 lg:grid-cols-2">
             <div>
-                <label class="text-xs font-medium text-gray-500">Contact Person</label>
-                <input type="text" name="contact_person" maxlength="{{ \App\Support\InputLimits::NAME }}" class="pur-input mt-1">
+                <label class="text-xs font-medium text-gray-500">Contact Person <span class="text-red-500">*</span></label>
+                <input type="text" name="contact_person" value="{{ old('contact_person') }}" maxlength="{{ \App\Support\InputLimits::NAME }}" class="pur-input mt-1" required>
             </div>
             <div>
-                <label class="text-xs font-medium text-gray-500">Email</label>
-                <input type="email" name="email_address" maxlength="{{ \App\Support\InputLimits::EMAIL }}" class="pur-input mt-1">
+                <label class="text-xs font-medium text-gray-500">Email <span class="text-red-500">*</span></label>
+                <input type="email" name="email_address" value="{{ old('email_address') }}" maxlength="{{ \App\Support\InputLimits::EMAIL }}" class="pur-input mt-1" required>
             </div>
         </div>
 
         <div>
-            <label class="text-xs font-medium text-gray-500">Contact Number</label>
+            <label class="text-xs font-medium text-gray-500">Contact Number <span class="text-red-500">*</span></label>
             @include('partials.phone-input', [
                 'name' => 'contact_number',
                 'value' => old('contact_number'),
                 'id' => 'create-physical-contact-number',
+                'required' => true,
                 'inputClass' => 'phone-input--pur pur-input mt-1',
             ])
         </div>

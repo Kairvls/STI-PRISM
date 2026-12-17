@@ -3153,7 +3153,12 @@
                 '<div data-rr-sp-list class="max-h-48 overflow-y-auto py-1"></div>' +
                 '<div class="border-t border-slate-100 bg-slate-50/80 p-2.5 space-y-1.5">' +
                     '<div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Add New Supplier</div>' +
-                    '<input type="text" data-rr-sp-new-name placeholder="Supplier / store name" class="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-[#0025cc] focus:outline-none">' +
+                    '<input type="text" data-rr-sp-new-name placeholder="Supplier / store name *" class="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-[#0025cc] focus:outline-none">' +
+                    '<input type="text" data-rr-sp-new-contact placeholder="Contact person *" class="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-[#0025cc] focus:outline-none">' +
+                    '<div class="grid grid-cols-2 gap-1.5">' +
+                        '<input type="email" data-rr-sp-new-email placeholder="Email address *" class="min-w-0 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-[#0025cc] focus:outline-none">' +
+                        '<input type="text" data-rr-sp-new-phone placeholder="Mobile # (09...) *" class="min-w-0 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-[#0025cc] focus:outline-none">' +
+                    '</div>' +
                     '<div class="flex items-center gap-1.5">' +
                         '<input type="text" data-rr-sp-new-addr placeholder="Address (optional)" class="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-[#0025cc] focus:outline-none">' +
                         '<button type="button" data-rr-sp-add-btn class="shrink-0 whitespace-nowrap rounded-lg bg-[#0025cc] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#001da8] disabled:cursor-not-allowed disabled:opacity-40">Add</button>' +
@@ -3166,6 +3171,9 @@
             var searchInp = menu.querySelector('[data-rr-sp-search]');
             var listEl = menu.querySelector('[data-rr-sp-list]');
             var newNameInp = menu.querySelector('[data-rr-sp-new-name]');
+            var newContactInp = menu.querySelector('[data-rr-sp-new-contact]');
+            var newEmailInp = menu.querySelector('[data-rr-sp-new-email]');
+            var newPhoneInp = menu.querySelector('[data-rr-sp-new-phone]');
             var newAddrInp = menu.querySelector('[data-rr-sp-new-addr]');
             var addBtn = menu.querySelector('[data-rr-sp-add-btn]');
             var dupeEl = menu.querySelector('[data-rr-sp-dupe]');
@@ -3268,6 +3276,9 @@
                         body: JSON.stringify({
                             supplier_store_type: 'Physical Store',
                             company_name: nm,
+                            contact_person: String(newContactInp.value || '').trim(),
+                            email_address: String(newEmailInp.value || '').trim(),
+                            contact_number: String(newPhoneInp.value || '').trim(),
                             company_address: String(newAddrInp.value || '').trim() || null,
                         }),
                     });

@@ -3,7 +3,7 @@
         openModal: {{ ($errors->any() && old('items.0.brand_name') !== null) ? "'create'" : 'null' }},
         discardConfirmOpen: false,
         formInitial: '',
-        form: { id: null, name: '', status: 'Active' },
+        form: { id: null, name: '', status: 'Active', in_use: false },
         rows: [{ name: '', status: 'Active' }],
         deleteTarget: { id: null, name: '' },
         maxRows: 20,
@@ -31,7 +31,7 @@
             this.openModal = null;
         },
         openCreate() {
-            this.form = { id: null, name: '', status: 'Active' };
+            this.form = { id: null, name: '', status: 'Active', in_use: false };
             this.rows = [{ name: '', status: 'Active' }];
             this.discardConfirmOpen = false;
             this.openModal = 'create';
@@ -47,7 +47,7 @@
             this.rows.splice(index, 1);
         },
         openEdit(record) {
-            this.form = { id: record.id, name: record.name, status: record.status };
+            this.form = { id: record.id, name: record.name, status: record.status, in_use: !!record.in_use };
             this.formInitial = JSON.stringify(this.form);
             this.discardConfirmOpen = false;
             this.openModal = 'edit';
@@ -136,20 +136,20 @@
                                 </div>
                             </td>
                             <td class="px-5 py-4">
-                                @if ($brandInUse)
+                                @if (strcasecmp((string) $brand->brand_status, 'Active') !== 0)
+                                    <span class="inline-flex items-center gap-1.5 rounded-lg bg-slate-100 px-2.5 py-1.5 text-xs font-semibold text-slate-500">
+                                        <span class="h-1.5 w-1.5 rounded-full bg-slate-400"></span>
+                                        Inactive
+                                    </span>
+                                @elseif ($brandInUse)
                                     <span class="inline-flex items-center gap-1.5 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-700">
                                         <span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
                                         In Use
                                     </span>
-                                @elseif (strcasecmp((string) $brand->brand_status, 'Active') === 0)
-                                    <span class="inline-flex items-center gap-1.5 rounded-lg bg-slate-100 px-2.5 py-1.5 text-xs font-semibold text-slate-500">
-                                        <span class="h-1.5 w-1.5 rounded-full bg-slate-400"></span>
-                                        Unused
-                                    </span>
                                 @else
                                     <span class="inline-flex items-center gap-1.5 rounded-lg bg-slate-100 px-2.5 py-1.5 text-xs font-semibold text-slate-500">
                                         <span class="h-1.5 w-1.5 rounded-full bg-slate-400"></span>
-                                        Inactive
+                                        Unused
                                     </span>
                                 @endif
                             </td>
@@ -157,19 +157,18 @@
                                 <div class="flex justify-center gap-1.5">
                                     <button
                                         type="button"
+                                        @click="openEdit({ id: {{ $brand->brand_id }}, name: @js($brand->brand_name), status: @js($brand->brand_status), in_use: {{ $brandInUse ? 'true' : 'false' }} })"
                                         @if ($brandInUse)
-                                            disabled
-                                            aria-disabled="true"
-                                            title="In use — cannot edit"
-                                            class="inline-flex h-9 w-9 cursor-not-allowed items-center justify-center rounded-lg bg-slate-200 text-slate-400"
+                                            class="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 transition hover:bg-slate-50"
+                                            title="In use — change status (deactivate / reactivate)"
+                                            aria-label="Change status"
                                         @else
-                                            @click="openEdit({ id: {{ $brand->brand_id }}, name: @js($brand->brand_name), status: @js($brand->brand_status) })"
                                             class="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-[#0025cc] text-white transition hover:bg-[#001db3]"
                                             title="Edit"
                                             aria-label="Edit"
                                         @endif
                                     >
-                                        <i data-lucide="pencil" class="h-4 w-4"></i>
+                                        <i data-lucide="{{ $brandInUse ? 'power' : 'pencil' }}" class="h-4 w-4"></i>
                                     </button>
                                     <button
                                         type="button"
@@ -295,9 +294,14 @@
 
                     <template x-if="openModal === 'edit'">
                         <div class="space-y-4 px-5 py-5">
+                            <template x-if="form.in_use">
+                                <div class="rounded-lg border px-3 py-2 text-xs leading-5" style="background:#fffbeb;border-color:#fde68a;color:#78350f;">
+                                    This brand is referenced by existing records. Its name is locked to protect history, but you can deactivate or reactivate its status.
+                                </div>
+                            </template>
                             <div>
                                 <label class="mb-1.5 block text-xs font-medium text-gray-600">Brand Name <span class="text-red-500">*</span></label>
-                                <input type="text" name="brand_name" x-model="form.name" required placeholder="Enter brand name" class="box-border h-10 w-full rounded-lg border border-gray-200 bg-gray-50 px-3 text-sm text-gray-800 outline-none transition placeholder:text-gray-400 focus:border-gray-300 focus:bg-white">
+                                <input type="text" name="brand_name" x-model="form.name" :readonly="form.in_use" required placeholder="Enter brand name" class="box-border h-10 w-full rounded-lg border border-gray-200 px-3 text-sm outline-none transition placeholder:text-gray-400" :class="form.in_use ? 'cursor-not-allowed bg-slate-100 text-slate-500' : 'bg-gray-50 text-gray-800 focus:border-gray-300 focus:bg-white'">
                             </div>
                             <div>
                                 <label class="mb-1.5 block text-xs font-medium text-gray-600">Status <span class="text-red-500">*</span></label>

@@ -141,9 +141,11 @@
 
                             $detail = [
                                 'id' => $row->borrowing_record_id,
+                                'slipNo' => $row->borrowing_transaction_no ?? null,
                                 'equipmentId' => $row->borrowing_equipment_id,
                                 'equipment' => $row->equipment_name,
                                 'assetTag' => $row->equipment_asset_tag,
+                                'serialNumber' => $row->equipment_serial_number ?? null,
                                 'borrower' => $row->borrowing_borrower_name,
                                 'department' => $row->borrowing_borrower_department,
                                 'quantity' => $row->borrowing_quantity,
@@ -162,6 +164,10 @@
                                 'returnCondition' => $row->borrowing_return_condition ?? null,
                                 'returnRemarks' => $row->borrowing_return_remarks ?? null,
                                 'returnedBy' => $row->returned_by_name ?? null,
+                                'decidedBy' => $row->decided_by_name ?? null,
+                                'decidedAt' => $row->borrowing_decided_at ?? null,
+                                'releasedBy' => $row->released_by_name ?? null,
+                                'releasedAt' => $row->borrowing_released_at ?? null,
                             ];
                         @endphp
                         <tr

@@ -101,7 +101,21 @@ class ItemSubCategoryController extends Controller
         $subcategory = ItemSubCategory::findOrFail($subcategoryId);
 
         if ($this->subcategoryInUse($subcategory)) {
-            return ProcurementPortal::redirect('file-maintenance.index', ['tab' => 'subcategories'])->with('error', 'This sub-category is currently in use and cannot be edited.');
+            $statusValidated = $request->validate([
+                'item_subcategory_status' => ['required', 'in:Active,Inactive'],
+            ]);
+            $requestedName = trim((string) $request->input('item_subcategory_name', $subcategory->item_subcategory_name));
+            if (mb_strtolower($requestedName) !== mb_strtolower(trim((string) $subcategory->item_subcategory_name))) {
+                return ProcurementPortal::redirect('file-maintenance.index', ['tab' => 'subcategories'])
+                    ->with('error', 'This sub-category is in use; its name cannot be changed, but you can deactivate or reactivate its status.');
+            }
+            $subcategory->update([
+                'item_subcategory_status' => $statusValidated['item_subcategory_status'],
+                'item_subcategory_updated_at' => now(),
+            ]);
+
+            return ProcurementPortal::redirect('file-maintenance.index', ['tab' => 'subcategories'])
+                ->with('success', 'Sub category status updated to '.$statusValidated['item_subcategory_status'].'.');
         }
 
         $validated = $request->validate([

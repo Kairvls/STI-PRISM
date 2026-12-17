@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Support\BorrowingDecisionMail;
+use App\Support\BorrowingFees;
 use App\Support\BorrowReportConflicts;
 use App\Support\BorrowingSlipNumber;
 use App\Support\ComputerSetQrCodes;
@@ -70,6 +71,26 @@ class BorrowingSubmissionService
             })
             ->values()
             ->all();
+    }
+
+    /**
+     * Automatically mark past-due active Borrowed rows as Overdue on read so
+     * web and mobile always agree even between scheduled cron ticks.
+     */
+    public function syncOverdueBorrows(): int
+    {
+        if (
+            ! Schema::hasTable('borrowing_records_table')
+            || ! Schema::hasColumn('borrowing_records_table', 'borrowing_expected_return_date')
+        ) {
+            return 0;
+        }
+
+        return (int) DB::table('borrowing_records_table')
+            ->where('borrowing_status', 'Borrowed')
+            ->whereNotNull('borrowing_expected_return_date')
+            ->where('borrowing_expected_return_date', '<', now())
+            ->update(['borrowing_status' => 'Overdue']);
     }
 
     /**
@@ -291,7 +312,13 @@ class BorrowingSubmissionService
         }
 
         $rawEquipment = DB::table('equipment_table')
-            ->whereRaw('LOWER(equipment_qr_code) = ?', [mb_strtolower($qr)])
+            ->where(function ($q) use ($qr) {
+                $lower = mb_strtolower($qr);
+                $q->whereRaw('LOWER(equipment_qr_code) = ?', [$lower]);
+                if (Schema::hasColumn('equipment_table', 'equipment_asset_tag')) {
+                    $q->orWhereRaw('LOWER(equipment_asset_tag) = ?', [$lower]);
+                }
+            })
             ->first([
                 'equipment_id',
                 'equipment_name',
@@ -1075,6 +1102,14 @@ class BorrowingSubmissionService
                         ? trim((string) $validated['borrowing_event_location'])
                         : null;
                 }
+                if ($initialStatus === 'Borrowed') {
+                    if (Schema::hasColumn('borrowing_records_table', 'borrowing_released_at')) {
+                        $borrowInsert['borrowing_released_at'] = now();
+                    }
+                    if (Schema::hasColumn('borrowing_records_table', 'borrowing_released_by')) {
+                        $borrowInsert['borrowing_released_by'] = $actorUserId ?? Auth::id();
+                    }
+                }
 
                 $borrowingId = DB::table('borrowing_records_table')->insertGetId($borrowInsert);
 
@@ -1452,7 +1487,7 @@ class BorrowingSubmissionService
             }
 
             $ids = $lines->pluck('borrowing_record_id')->all();
-            $patch = ['borrowing_status' => 'Denied'];
+            $patch = ['borrowing_status' => 'Cancelled'];
             if (Schema::hasColumn('borrowing_records_table', 'borrowing_rejection_reason')) {
                 $patch['borrowing_rejection_reason'] = $reason;
             }
@@ -1711,10 +1746,17 @@ class BorrowingSubmissionService
             'open' => 0,
             'overdue_items' => [],
             'borrowed_items' => [],
+            'late_fee_per_day' => 0.0,
+            'total_accrued_late_fee' => 0.0,
+            'total_unpaid_fees' => 0.0,
         ];
         if (! Schema::hasTable('borrowing_records_table')) {
             return $empty;
         }
+
+        $this->syncOverdueBorrows();
+        $rates = BorrowingFees::rates();
+        $lateFeePerDay = (float) ($rates['late_fee_per_day'] ?? 0.0);
 
         $borrower = $this->borrowerFromReporter($reporter);
         $name = trim((string) ($borrower['name'] ?? ''));
@@ -1758,6 +1800,7 @@ class BorrowingSubmissionService
 
         $overdueItems = [];
         $borrowedItems = [];
+        $totalAccruedLateFee = 0.0;
 
         foreach ($rows as $row) {
             $itemName = trim((string) ($row->equipment_name ?? ''));
@@ -1768,6 +1811,9 @@ class BorrowingSubmissionService
 
             if ($isOverdue) {
                 $days = $this->daysPast($row->borrowing_expected_return_date ?? null);
+                $feeDays = BorrowingFees::daysLate($row->borrowing_expected_return_date ?? null);
+                $estLateFee = round($feeDays * $lateFeePerDay * $qty, 2);
+                $totalAccruedLateFee = round($totalAccruedLateFee + $estLateFee, 2);
                 $overdueItems[] = [
                     'name' => $label,
                     'asset_tag' => $assetTag,
@@ -1776,6 +1822,7 @@ class BorrowingSubmissionService
                     'days_label' => $days === null
                         ? 'Overdue'
                         : ($days === 1 ? '1 day overdue' : $days.' days overdue'),
+                    'estimated_late_fee' => $estLateFee,
                 ];
                 continue;
             }
@@ -1791,7 +1838,34 @@ class BorrowingSubmissionService
                     : ($daysOut === 0
                         ? 'Borrowed today'
                         : ($daysOut === 1 ? '1 day borrowed' : $daysOut.' days borrowed')),
+                'estimated_late_fee' => 0.0,
             ];
+        }
+
+        $totalUnpaidFees = 0.0;
+        if (
+            Schema::hasColumn('borrowing_records_table', 'borrowing_fee_status')
+            && Schema::hasColumn('borrowing_records_table', 'borrowing_late_fee')
+            && Schema::hasColumn('borrowing_records_table', 'borrowing_damage_fee')
+        ) {
+            $totalUnpaidFees = round((float) DB::table('borrowing_records_table')
+                ->where('borrowing_fee_status', 'Unpaid')
+                ->where(function ($q) use ($name, $custodianId) {
+                    if ($custodianId > 0 && Schema::hasColumn('borrowing_records_table', 'borrowing_borrower_custodian_id')) {
+                        $q->where('borrowing_borrower_custodian_id', $custodianId);
+                    }
+                    if ($name !== '') {
+                        $method = ($custodianId > 0 && Schema::hasColumn('borrowing_records_table', 'borrowing_borrower_custodian_id'))
+                            ? 'orWhereRaw'
+                            : 'whereRaw';
+                        $q->{$method}(
+                            'LOWER(TRIM(borrowing_borrower_name)) = ?',
+                            [mb_strtolower($name)]
+                        );
+                    }
+                })
+                ->selectRaw('COALESCE(SUM(COALESCE(borrowing_late_fee, 0) + COALESCE(borrowing_damage_fee, 0)), 0) as total')
+                ->value('total'), 2);
         }
 
         return [
@@ -1799,6 +1873,9 @@ class BorrowingSubmissionService
             'open' => count($overdueItems) + count($borrowedItems),
             'overdue_items' => $overdueItems,
             'borrowed_items' => $borrowedItems,
+            'late_fee_per_day' => $lateFeePerDay,
+            'total_accrued_late_fee' => $totalAccruedLateFee,
+            'total_unpaid_fees' => $totalUnpaidFees,
         ];
     }
 
@@ -1862,6 +1939,10 @@ class BorrowingSubmissionService
             return [];
         }
 
+        $this->syncOverdueBorrows();
+        $rates = BorrowingFees::rates();
+        $lateFeePerDay = (float) ($rates['late_fee_per_day'] ?? 0.0);
+
         $borrower = $this->borrowerFromReporter($reporter);
         $name = trim((string) ($borrower['name'] ?? ''));
         $custodianId = (int) ($borrower['custodian_id'] ?? 0);
@@ -1899,6 +1980,18 @@ class BorrowingSubmissionService
             );
         }
 
+        $hasReleasedBy = Schema::hasTable('users_table')
+            && Schema::hasColumn('borrowing_records_table', 'borrowing_released_by')
+            && Schema::hasColumn('users_table', 'user_full_name');
+        if ($hasReleasedBy) {
+            $query->leftJoin(
+                'users_table as rel_user',
+                'borrowing_records_table.borrowing_released_by',
+                '=',
+                'rel_user.user_id'
+            );
+        }
+
         $select = [
             'borrowing_records_table.borrowing_transaction_no',
             'borrowing_records_table.borrowing_equipment_id',
@@ -1927,6 +2020,24 @@ class BorrowingSubmissionService
         if (Schema::hasColumn('borrowing_records_table', 'borrowing_decided_at')) {
             $select[] = 'borrowing_records_table.borrowing_decided_at';
         }
+        foreach ([
+            'borrowing_released_at',
+            'borrowing_actual_return_date',
+            'borrowing_return_condition',
+            'borrowing_late_days',
+            'borrowing_late_fee',
+            'borrowing_damage_fee',
+            'borrowing_fee_status',
+            'borrowing_fee_or_number',
+            'borrowing_fee_settlement_notes',
+        ] as $optCol) {
+            if (Schema::hasColumn('borrowing_records_table', $optCol)) {
+                $select[] = 'borrowing_records_table.'.$optCol;
+            }
+        }
+        if ($hasReleasedBy) {
+            $select[] = 'rel_user.user_full_name as released_by_name';
+        }
 
         $lines = $query->get($select);
         if ($lines->isEmpty()) {
@@ -1942,6 +2053,11 @@ class BorrowingSubmissionService
             'Denied' => 1,
             'Cancelled' => 1,
         ];
+        $feeStatusPriority = [
+            'Unpaid' => 3,
+            'Paid' => 2,
+            'Waived' => 1,
+        ];
         $grouped = [];
         foreach ($lines as $row) {
             $slip = trim((string) ($row->borrowing_transaction_no ?? ''));
@@ -1949,6 +2065,25 @@ class BorrowingSubmissionService
                 continue;
             }
             $rowStatus = (string) ($row->borrowing_status ?? 'Pending');
+            $qty = max(1, (int) ($row->borrowing_quantity ?? 1));
+            $rowLateDays = max(0, (int) ($row->borrowing_late_days ?? 0));
+            $rowLateFee = round((float) ($row->borrowing_late_fee ?? 0), 2);
+            $rowDamageFee = round((float) ($row->borrowing_damage_fee ?? 0), 2);
+            $rowFeeStatus = trim((string) ($row->borrowing_fee_status ?? ''));
+            $rowFeeOr = trim((string) ($row->borrowing_fee_or_number ?? ''));
+            $rowFeeNotes = trim((string) ($row->borrowing_fee_settlement_notes ?? ''));
+            $rowReturnCond = trim((string) ($row->borrowing_return_condition ?? ''));
+            $rowReleasedAt = self::formatPublicDateTime($row->borrowing_released_at ?? null);
+            $rowReleasedBy = trim((string) ($row->released_by_name ?? ''));
+            $rowActualReturn = self::formatPublicDateTime($row->borrowing_actual_return_date ?? null);
+
+            $rowDaysOverdue = 0;
+            $rowEstLateFee = 0.0;
+            if ($rowStatus === 'Overdue') {
+                $rowDaysOverdue = BorrowingFees::daysLate($row->borrowing_expected_return_date ?? null);
+                $rowEstLateFee = round($rowDaysOverdue * $lateFeePerDay * $qty, 2);
+            }
+
             if (! isset($grouped[$slip])) {
                 $fromIso = null;
                 if (! empty($row->borrowing_date)) {
@@ -1978,12 +2113,25 @@ class BorrowingSubmissionService
                     'borrow_from_iso' => $fromIso,
                     'expected_return' => self::formatPublicDateTime($row->borrowing_expected_return_date ?? null),
                     'expected_return_iso' => $returnIso,
+                    'released_at' => $rowReleasedAt,
+                    'released_by_name' => $rowReleasedBy !== '' ? $rowReleasedBy : null,
+                    'actual_return_at' => $rowActualReturn,
                     'location' => trim((string) ($row->borrowing_event_location ?? '')),
                     'purpose' => trim((string) ($row->borrowing_purpose ?? '')),
                     'decided_at' => self::formatPublicDateTime($row->borrowing_decided_at ?? null),
                     'denial_reason' => $rowStatus === 'Denied'
                         ? (trim((string) ($row->borrowing_rejection_reason ?? '')) ?: null)
                         : null,
+                    'late_days' => $rowLateDays,
+                    'late_fee' => $rowLateFee,
+                    'damage_fee' => $rowDamageFee,
+                    'total_fee' => round($rowLateFee + $rowDamageFee, 2),
+                    'fee_status' => $rowFeeStatus !== '' ? $rowFeeStatus : null,
+                    'fee_or_number' => $rowFeeOr !== '' ? $rowFeeOr : null,
+                    'fee_settlement_notes' => $rowFeeNotes !== '' ? $rowFeeNotes : null,
+                    'days_overdue' => $rowDaysOverdue,
+                    'estimated_late_fee' => $rowEstLateFee,
+                    'late_fee_per_day' => $lateFeePerDay,
                     'item_count' => 0,
                     'items' => [],
                 ];
@@ -1996,6 +2144,34 @@ class BorrowingSubmissionService
                     $grouped[$slip]['can_edit'] = false;
                     $grouped[$slip]['can_cancel'] = false;
                 }
+                if ($grouped[$slip]['released_at'] === null && $rowReleasedAt !== null) {
+                    $grouped[$slip]['released_at'] = $rowReleasedAt;
+                }
+                if ($grouped[$slip]['released_by_name'] === null && $rowReleasedBy !== '') {
+                    $grouped[$slip]['released_by_name'] = $rowReleasedBy;
+                }
+                if ($grouped[$slip]['actual_return_at'] === null && $rowActualReturn !== null) {
+                    $grouped[$slip]['actual_return_at'] = $rowActualReturn;
+                }
+                $grouped[$slip]['late_days'] = max((int) $grouped[$slip]['late_days'], $rowLateDays);
+                $grouped[$slip]['late_fee'] = round(((float) $grouped[$slip]['late_fee']) + $rowLateFee, 2);
+                $grouped[$slip]['damage_fee'] = round(((float) $grouped[$slip]['damage_fee']) + $rowDamageFee, 2);
+                $grouped[$slip]['total_fee'] = round(((float) $grouped[$slip]['late_fee']) + ((float) $grouped[$slip]['damage_fee']), 2);
+                $grouped[$slip]['days_overdue'] = max((int) $grouped[$slip]['days_overdue'], $rowDaysOverdue);
+                $grouped[$slip]['estimated_late_fee'] = round(((float) $grouped[$slip]['estimated_late_fee']) + $rowEstLateFee, 2);
+
+                if ($rowFeeStatus !== '') {
+                    $curFs = (string) ($grouped[$slip]['fee_status'] ?? '');
+                    if (($feeStatusPriority[$rowFeeStatus] ?? 0) > ($feeStatusPriority[$curFs] ?? 0)) {
+                        $grouped[$slip]['fee_status'] = $rowFeeStatus;
+                    }
+                }
+                if ($grouped[$slip]['fee_or_number'] === null && $rowFeeOr !== '') {
+                    $grouped[$slip]['fee_or_number'] = $rowFeeOr;
+                }
+                if ($grouped[$slip]['fee_settlement_notes'] === null && $rowFeeNotes !== '') {
+                    $grouped[$slip]['fee_settlement_notes'] = $rowFeeNotes;
+                }
             }
 
             $assetTag = trim((string) ($row->equipment_asset_tag ?? ''));
@@ -2005,10 +2181,13 @@ class BorrowingSubmissionService
             $grouped[$slip]['items'][] = [
                 'equipment_id' => (int) ($row->borrowing_equipment_id ?? 0),
                 'name' => (string) ($row->equipment_name ?: 'Equipment'),
-                'qty' => (int) ($row->borrowing_quantity ?? 1),
+                'qty' => $qty,
                 'asset_tag' => $assetTag !== '' ? $assetTag : null,
                 'serial' => $serial !== '' ? $serial : null,
                 'room' => $room !== '' ? $room : null,
+                'return_condition' => $rowReturnCond !== '' ? $rowReturnCond : null,
+                'late_fee' => $rowLateFee,
+                'damage_fee' => $rowDamageFee,
             ];
             $grouped[$slip]['item_count'] = count($grouped[$slip]['items']);
         }
@@ -2496,7 +2675,7 @@ class BorrowingSubmissionService
                     $q->orWhereRaw('LOWER(e.equipment_asset_tag) = ?', [$lower]);
                 }
             })
-            ->first([
+            ->first(array_filter([
                 'e.equipment_id',
                 'e.equipment_name',
                 'e.equipment_asset_tag',
@@ -2505,8 +2684,10 @@ class BorrowingSubmissionService
                 'e.equipment_room_id',
                 'e.equipment_inventory_status',
                 'e.equipment_condition_status',
+                Schema::hasColumn('equipment_table', 'equipment_is_borrowable') ? 'e.equipment_is_borrowable' : null,
+                Schema::hasColumn('equipment_table', 'workstation_id') ? 'e.workstation_id' : null,
                 'r.room_name',
-            ]);
+            ]));
 
         if (! $equipment) {
             return [
@@ -2522,6 +2703,28 @@ class BorrowingSubmissionService
                 'success' => false,
                 'status' => 422,
                 'message' => ($equipment->equipment_name ?? 'Equipment')." cannot be released (status: {$inv}).",
+            ];
+        }
+
+        $conflictRow = DB::table('borrowing_records_table')
+            ->where('borrowing_equipment_id', (int) $equipment->equipment_id)
+            ->whereIn('borrowing_status', self::RESERVED_STATUSES)
+            ->when(
+                Schema::hasColumn('borrowing_records_table', 'borrowing_transaction_no'),
+                fn ($q) => $q->where(function ($sub) use ($slipNo) {
+                    $sub->whereNull('borrowing_transaction_no')
+                        ->orWhere('borrowing_transaction_no', '!=', trim($slipNo));
+                })
+            )
+            ->first(['borrowing_record_id', 'borrowing_transaction_no']);
+        if ($conflictRow !== null) {
+            $ref = trim((string) ($conflictRow->borrowing_transaction_no ?? ''));
+            return [
+                'success' => false,
+                'status' => 422,
+                'message' => ($equipment->equipment_name ?? 'This unit')
+                    .' is already reserved or out on another borrow'
+                    .($ref !== '' ? " ({$ref})" : '').'.',
             ];
         }
 
@@ -2613,8 +2816,10 @@ class BorrowingSubmissionService
 
         $releasedCount = 0;
         $requestedCount = 0;
+        $releasedUnits = [];
+        $releasedAt = now();
 
-        DB::transaction(function () use ($slipNo, $equipmentIds, $actorId, $ip, $channel, &$releasedCount, &$requestedCount) {
+        DB::transaction(function () use ($slipNo, $equipmentIds, $actorId, $ip, $channel, $releasedAt, &$releasedCount, &$requestedCount, &$releasedUnits) {
             $lines = DB::table('borrowing_records_table as b')
                 ->leftJoin('equipment_table as e', 'b.borrowing_equipment_id', '=', 'e.equipment_id')
                 ->where('b.borrowing_transaction_no', $slipNo)
@@ -2653,6 +2858,28 @@ class BorrowingSubmissionService
                 $inv = (string) ($eq->equipment_inventory_status ?? '');
                 if (! in_array($inv, [EquipmentInventoryStatuses::ACTIVE, 'Ready for Pickup'], true)) {
                     throw new RuntimeException(($eq->equipment_name ?? 'Equipment')." cannot be released (status: {$inv}).", 422);
+                }
+
+                $conflictRow = DB::table('borrowing_records_table')
+                    ->where('borrowing_equipment_id', $eid)
+                    ->whereIn('borrowing_status', self::RESERVED_STATUSES)
+                    ->when(
+                        Schema::hasColumn('borrowing_records_table', 'borrowing_transaction_no'),
+                        fn ($q) => $q->where(function ($sub) use ($slipNo) {
+                            $sub->whereNull('borrowing_transaction_no')
+                                ->orWhere('borrowing_transaction_no', '!=', $slipNo);
+                        })
+                    )
+                    ->lockForUpdate()
+                    ->first(['borrowing_transaction_no']);
+                if ($conflictRow) {
+                    $ref = trim((string) ($conflictRow->borrowing_transaction_no ?? ''));
+                    throw new RuntimeException(
+                        ($eq->equipment_name ?? 'Equipment')
+                        .' is already reserved or out on another borrow'
+                        .($ref !== '' ? " ({$ref})" : '').'.',
+                        422
+                    );
                 }
 
                 $this->assertBorrowableCondition($eq);
@@ -2710,6 +2937,13 @@ class BorrowingSubmissionService
                     ->update(['equipment_inventory_status' => 'Borrowed']);
 
                 $usedIds[] = $eid;
+                $releasedUnits[] = [
+                    'equipment_id' => $eid,
+                    'asset_tag' => trim((string) ($eq->equipment_asset_tag ?? '')),
+                    'qr_id' => trim((string) ($eq->equipment_qr_code ?? '')),
+                    'name' => trim((string) ($eq->equipment_name ?? 'Equipment')),
+                    'serial' => trim((string) ($eq->equipment_serial_number ?? '')),
+                ];
                 $releasedCount++;
             }
 
@@ -2754,6 +2988,12 @@ class BorrowingSubmissionService
 
         BorrowingDecisionMail::sendReleased($slipNo);
 
+        $releasedByName = null;
+        if ($actorId && Schema::hasTable('users_table') && Schema::hasColumn('users_table', 'user_full_name')) {
+            $nameVal = DB::table('users_table')->where('user_id', $actorId)->value('user_full_name');
+            $releasedByName = filled($nameVal) ? trim((string) $nameVal) : null;
+        }
+
         $msg = $releasedCount < $requestedCount
             ? "Partially released {$releasedCount} of {$requestedCount} items for {$slipNo}."
             : "Released all {$releasedCount} items for {$slipNo}.";
@@ -2762,6 +3002,9 @@ class BorrowingSubmissionService
             'slip_no' => $slipNo,
             'released_count' => $releasedCount,
             'requested_count' => $requestedCount,
+            'released_at' => self::formatPublicDateTime($releasedAt),
+            'released_by_name' => $releasedByName,
+            'released_units' => $releasedUnits,
             'message' => $msg,
         ];
     }

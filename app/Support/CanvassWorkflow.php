@@ -1297,7 +1297,8 @@ class CanvassWorkflow
         int $risId,
         ?string $adminSignature = null,
         ?string $adminName = null,
-        ?int $adminUserId = null
+        ?int $adminUserId = null,
+        string $approvalLevel = 'School Administrator'
     ): array {
         $atpIds = self::ensureAtpDraftsForApprovedRis($risId);
         if ($atpIds === []) {
@@ -1348,13 +1349,14 @@ class CanvassWorkflow
 
             if ($hasLogs && $adminUserId !== null && $adminUserId > 0) {
                 try {
+                    $resolvedLevel = trim($approvalLevel) !== '' ? trim($approvalLevel) : 'School Administrator';
                     $logPayload = [
                         'approval_log_reference_type' => 'ATP',
                         'approval_log_reference_id' => (int) $row->authority_purchase_id,
-                        'approval_log_level' => 'School Administrator',
+                        'approval_log_level' => $resolvedLevel,
                         'approval_log_approved_by' => $adminUserId,
                         'approval_log_approval_status' => 'Approved',
-                        'approval_log_approval_remarks' => 'Authorized alongside RIS approval by '.($adminName ? trim($adminName) : 'School Administrator').'.',
+                        'approval_log_approval_remarks' => 'Authorized alongside RIS approval by '.($adminName ? trim($adminName) : $resolvedLevel).'.',
                         'approval_log_approved_at' => $now,
                     ];
                     if ($oicId && Schema::hasColumn('approval_logs_table', 'approval_log_oic_delegation_id')) {

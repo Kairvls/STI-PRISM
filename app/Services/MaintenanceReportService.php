@@ -383,6 +383,7 @@ class MaintenanceReportService
                         $hasOtherOpen = DB::table('reports_table')
                             ->where('report_equipment_id', $eq->equipment_id)
                             ->where('report_id', '!=', (int) $id)
+                            ->when(Schema::hasColumn('reports_table', 'report_is_archived'), fn ($q) => $q->where('report_is_archived', false))
                             ->whereIn('report_current_status', ReportGrouping::openStatuses())
                             ->exists();
                         if (! $hasOtherOpen) {
@@ -924,7 +925,11 @@ class MaintenanceReportService
                     ->where('report_id', $id);
 
                 if (in_array($status, ReportItems::terminalStatuses(), true)) {
-                    $query->whereIn('report_item_status', ReportItems::openStatuses());
+                    $eligible = ReportItems::openStatuses();
+                    if ($status !== 'For Replacement') {
+                        $eligible[] = 'For Replacement';
+                    }
+                    $query->whereIn('report_item_status', $eligible);
                 }
 
                 $query->update($payload);
@@ -973,11 +978,15 @@ class MaintenanceReportService
                             'Ticket #'.$id.' moved to '.$newStatus
                         );
                     } elseif (in_array($newStatus, ['Resolved', 'Rejected', ReportStatuses::CLOSED_CANCELLED], true)
-                        && $curInv === \App\Support\EquipmentInventoryStatuses::UNDER_MAINTENANCE
+                        && in_array($curInv, [
+                            \App\Support\EquipmentInventoryStatuses::UNDER_MAINTENANCE,
+                            \App\Support\EquipmentInventoryStatuses::FOR_REPLACEMENT,
+                        ], true)
                     ) {
                         $hasOtherOpen = DB::table('reports_table')
                             ->where('report_equipment_id', $eq->equipment_id)
                             ->where('report_id', '!=', (int) $id)
+                            ->when(Schema::hasColumn('reports_table', 'report_is_archived'), fn ($q) => $q->where('report_is_archived', false))
                             ->whereIn('report_current_status', ReportGrouping::openStatuses())
                             ->exists();
                         if (! $hasOtherOpen) {

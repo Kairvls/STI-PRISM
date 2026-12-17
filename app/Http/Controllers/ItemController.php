@@ -138,7 +138,17 @@ class ItemController extends Controller
                 ->whereRaw('LOWER(TRIM(ris_item_name_description)) = ?', [$nameLower])
                 ->exists();
 
-        return $usedInCanvass || $usedInRisName || $usedInRisDesc;
+        $usedInPr = \Illuminate\Support\Facades\Schema::hasTable('purchase_request_items_table')
+            && (
+                (\Illuminate\Support\Facades\Schema::hasColumn('purchase_request_items_table', 'item_id')
+                    && \Illuminate\Support\Facades\DB::table('purchase_request_items_table')->where('item_id', $item->item_id)->exists())
+                || (\Illuminate\Support\Facades\Schema::hasColumn('purchase_request_items_table', 'item_name')
+                    && \Illuminate\Support\Facades\DB::table('purchase_request_items_table')
+                        ->whereRaw('LOWER(TRIM(item_name)) = ?', [$nameLower])
+                        ->exists())
+            );
+
+        return $usedInCanvass || $usedInRisName || $usedInRisDesc || $usedInPr;
     }
 
     public function update(Request $request, $itemId)
@@ -146,7 +156,21 @@ class ItemController extends Controller
         $item = Item::findOrFail($itemId);
 
         if ($this->itemInUse($item)) {
-            return ProcurementPortal::redirect('file-maintenance.index', ['tab' => 'items'])->with('error', 'This item is currently in use and cannot be edited.');
+            $statusValidated = $request->validate([
+                'item_status' => ['required', 'in:Active,Inactive'],
+            ]);
+            $requestedName = self::normalizeName((string) $request->input('item_name', $item->item_name));
+            if (mb_strtolower($requestedName) !== mb_strtolower(trim((string) $item->item_name))) {
+                return ProcurementPortal::redirect('file-maintenance.index', ['tab' => 'items'])
+                    ->with('error', 'This item is in use; its name cannot be changed, but you can deactivate or reactivate its status.');
+            }
+            $item->update([
+                'item_status' => $statusValidated['item_status'],
+                'item_updated_at' => now(),
+            ]);
+
+            return ProcurementPortal::redirect('file-maintenance.index', ['tab' => 'items'])
+                ->with('success', 'Item status updated to '.$statusValidated['item_status'].'.');
         }
 
         $validated = $request->validate([

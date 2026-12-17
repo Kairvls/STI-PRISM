@@ -44,7 +44,7 @@ class RrLineIntake
             'lines.*.units.*.model' => 'nullable|string|max:255',
             'lines.*.asset_tag' => 'nullable|string|max:255',
             'lines.*.units' => 'nullable|array|max:200',
-            'lines.*.units.*.asset_tag' => 'required|string|max:255',
+            'lines.*.units.*.asset_tag' => 'nullable|string|max:255',
             'lines.*.units.*.serial' => 'nullable|string|max:'.\App\Support\InputLimits::SERIAL,
             'lines.*.units.*.deploy_room_id' => 'nullable|integer|min:0',
             'lines.*.units.*.custodian_id' => 'nullable|integer|min:0',
@@ -252,15 +252,24 @@ class RrLineIntake
                     $lineStorageRoomId = $candId;
                 }
 
+                $categoryName = DB::table('equipment_categories_table')
+                    ->where('equipment_category_id', (int) $line['category_id'])
+                    ->value('equipment_category_name');
+
                 foreach ($entry['units'] as $unit) {
+                    $cleanName = EquipmentBrands::stripTrailingBrand(
+                        trim((string) $line['name']),
+                        $unit['brand'] ?? ($line['brand'] ?? null)
+                    );
+                    $resolvedTag = self::clean($unit['tag']);
+                    if ($resolvedTag === null && ! $isBulk) {
+                        $resolvedTag = EquipmentIdentity::nextAssetTag($cleanName, $categoryName ? (string) $categoryName : null);
+                    }
                     $payload = array_merge([
                         'equipment_category_id' => (int) $line['category_id'],
                         'equipment_room_id' => $lineStorageRoomId,
-                        'equipment_asset_tag' => self::clean($unit['tag']),
-                        'equipment_name' => EquipmentBrands::stripTrailingBrand(
-                            trim((string) $line['name']),
-                            $unit['brand'] ?? ($line['brand'] ?? null)
-                        ),
+                        'equipment_asset_tag' => $resolvedTag,
+                        'equipment_name' => $cleanName,
                         'equipment_brand_name' => $unit['brand'],
                         'equipment_model' => $unit['model'],
                         'equipment_serial_number' => self::clean($unit['serial']),
@@ -416,6 +425,9 @@ class RrLineIntake
                         ->whereRaw('LOWER(equipment_asset_tag) = ?', [$key])
                         ->whereNotIn('equipment_inventory_status', ['Disposed'])
                         ->exists();
+                    if (! $taken) {
+                        $taken = EquipmentIdentity::tagIsReserved($value);
+                    }
                     if ($taken) {
                         throw ValidationException::withMessages(["lines.{$entry['index']}.asset_tag" => 'Asset tag "'.$value.'" is already in use.']);
                     }

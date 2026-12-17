@@ -93,7 +93,7 @@ class FileMaintenanceController extends Controller
                 $query->orderByDesc('usage_count');
             }
 
-            $itemsPage = $query->orderBy('item_id')->paginate(8)->withQueryString();
+            $itemsPage = $query->orderBy('item_name')->orderBy('item_id')->paginate(8)->withQueryString();
             $itemIds = $itemsPage->getCollection()->pluck('item_id')->all();
             $canvassUsedItemIds = (Schema::hasTable('canvass_items_table') && Schema::hasColumn('canvass_items_table', 'item_id') && $itemIds !== [])
                 ? DB::table('canvass_items_table')->whereIn('item_id', $itemIds)->pluck('item_id')->map(fn ($v) => (int) $v)->flip()->all()

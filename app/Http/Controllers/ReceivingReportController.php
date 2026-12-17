@@ -308,7 +308,7 @@ class ReceivingReportController extends Controller
             return back()->withInput()->with('error', $error);
         }
 
-        if (!$isDraft && ($itemError = $this->rrItemRowsError($validated['items'] ?? [], $atpId))) {
+        if (!$isDraft && ($itemError = $this->rrItemRowsError($validated['items'] ?? [], $atpId, null, [], $pettyCashId))) {
             return back()->withInput()->with('error', $itemError);
         }
 
@@ -716,7 +716,7 @@ class ReceivingReportController extends Controller
         $orFile = $this->storeOrAttachment($request, $rr, $pettyCashId);
         $this->persistOrAttachment((int) $id, $orFile);
 
-        if (!$isDraft && ($itemError = $this->rrItemRowsError($validated['items'] ?? [], $atpId, (int) $id))) {
+        if (!$isDraft && ($itemError = $this->rrItemRowsError($validated['items'] ?? [], $atpId, (int) $id, $pettyCashId))) {
             return back()->withInput()->with('error', $itemError);
         }
 
@@ -2199,10 +2199,34 @@ class ReceivingReportController extends Controller
      * Row checks applied on submit: ordered and received are both required, received cannot exceed
      * ordered, article and unit are required, and ordered must match the ATP line (or back order).
      */
-    private function rrItemRowsError(array $items, ?int $atpId, ?int $rrId = null, array $extraUsedSerials = []): ?string
+    private function rrItemRowsError(array $items, ?int $atpId, ?int $rrId = null, array $extraUsedSerials = [], ?int $pettyCashId = null): ?string
     {
         $filled = fn ($value) => $value !== null && trim((string) $value) !== '';
         $normalize = fn ($text) => mb_strtolower(preg_replace('/\s+/', ' ', trim((string) $text)));
+
+        if ($pettyCashId === null && $rrId && Schema::hasColumn('receiving_reports_table', 'receiving_report_petty_cash_id')) {
+            $pcVal = DB::table('receiving_reports_table')
+                ->where('receiving_report_id', $rrId)
+                ->value('receiving_report_petty_cash_id');
+            if ($pcVal) {
+                $pettyCashId = (int) $pcVal;
+            }
+        }
+
+        $pcLines = (! $atpId && $pettyCashId && Schema::hasTable('petty_cash_request_items_table'))
+            ? DB::table('petty_cash_request_items_table')
+                ->where('petty_cash_id', $pettyCashId)
+                ->orderBy('petty_cash_item_id')
+                ->get(['item_name', 'quantity'])
+                ->map(function ($line) use ($normalize) {
+                    $rawDesc = trim((string) ($line->item_name ?? ''));
+                    return [
+                        'description' => $normalize($rawDesc),
+                        'quantity' => max(1, (int) ($line->quantity ?? 1)),
+                    ];
+                })
+                ->all()
+            : [];
 
         $atpLines = $atpId
             ? DB::table('authority_to_purchase_items_table')
@@ -2278,6 +2302,24 @@ class ReceivingReportController extends Controller
             }
             if ($atpId && !$matchedAtpLine) {
                 return $line.': "'.trim((string) $article).'" is not on the approved Authority to Purchase.';
+            }
+
+            if (! $atpId && $pettyCashId && $pcLines !== []) {
+                $matchedPcLine = false;
+                foreach ($pcLines as $pcIndex => $pcLine) {
+                    if ($pcLine['description'] !== $key && $pcLine['description'] !== $baseKey) {
+                        continue;
+                    }
+                    unset($pcLines[$pcIndex]);
+                    $matchedPcLine = true;
+                    if ((int) $ordered > $pcLine['quantity']) {
+                        return $line.': ordered ('.(int) $ordered.') cannot exceed approved Petty Cash quantity ('.$pcLine['quantity'].').';
+                    }
+                    break;
+                }
+                if (! $matchedPcLine) {
+                    return $line.': "'.trim((string) $article).'" is not on the approved Petty Cash request.';
+                }
             }
         }
 

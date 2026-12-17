@@ -83,6 +83,13 @@ class MicrosoftAuthController extends Controller
             \App\Support\RoleAccess::ADMIN,
             \App\Support\RoleAccess::MAINTENANCE,
         ], $user)) {
+            \App\Support\AdminLoginGate::recordLogin(
+                (int) $user->user_id,
+                'Failed',
+                'Mobile API O365 login denied: unauthorized role ('.($user->user_email_address ?? '').').',
+                'Auth',
+                'Mobile login failed'
+            );
 
             return response()->json([
                 'message' => 'Access denied.',
@@ -108,6 +115,14 @@ class MicrosoftAuthController extends Controller
         $token = $user
             ->createToken('mobile')
             ->plainTextToken;
+
+        \App\Support\AdminLoginGate::recordLogin(
+            (int) $user->user_id,
+            'Success',
+            'Mobile API user signed in via Office 365 ('.($user->user_email_address ?? '').').',
+            'Auth',
+            'Mobile login success'
+        );
 
         // =====================================================
         // RESPONSE
@@ -150,6 +165,11 @@ class MicrosoftAuthController extends Controller
 
     public function logout(Request $request)
     {
+        $userId = $request->user()?->user_id;
+        if ($userId) {
+            \App\Support\AdminLoginGate::recordLogout((int) $userId, 'Mobile API user signed out.');
+        }
+
         $request
             ->user()
             ?->currentAccessToken()

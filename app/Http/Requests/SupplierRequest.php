@@ -89,9 +89,9 @@ class SupplierRequest extends FormRequest
         if ($storeType === 'Physical Store') {
             return array_merge($rules, [
                 'company_name' => ['required', 'string', 'max:255'],
-                'contact_person' => ['nullable', 'string', 'max:255'],
-                'email_address' => ['nullable', 'email', 'max:255'],
-                'contact_number' => PhoneNumber::rules(),
+                'contact_person' => ['required', 'string', 'max:255'],
+                'email_address' => ['required', 'email', 'max:255'],
+                'contact_number' => PhoneNumber::rules(true),
                 'landline_number' => ['nullable', 'string', 'max:50'],
                 'company_address' => ['nullable', 'string', 'max:2000'],
             ]);
@@ -116,7 +116,20 @@ class SupplierRequest extends FormRequest
                 return;
             }
 
-            $isPhysical = $this->input('supplier_store_type') === 'Physical Store';
+            $storeType = (string) $this->input('supplier_store_type', '');
+            $routeSupplier = $this->route('supplier') ?? $this->route('id');
+            if ($routeSupplier) {
+                $supId = is_object($routeSupplier) ? (int) ($routeSupplier->supplier_id ?? 0) : (int) $routeSupplier;
+                if ($supId > 0) {
+                    $dbType = \Illuminate\Support\Facades\DB::table('suppliers_table')
+                        ->where('supplier_id', $supId)
+                        ->value('supplier_store_type');
+                    if ($dbType) {
+                        $storeType = (string) $dbType;
+                    }
+                }
+            }
+            $isPhysical = $storeType === 'Physical Store';
             $field = $isPhysical ? 'company_name' : 'shop_name';
             $name = trim((string) $this->input($field, ''));
             if ($name === '') {

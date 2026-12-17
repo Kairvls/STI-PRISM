@@ -154,9 +154,12 @@ class MicrosoftController extends Controller
             $user = User::whereRaw('LOWER(user_email_address) = ?', [$email])->first();
 
             if (! $user) {
-                if ($adminIntent) {
-                    AdminLoginGate::recordLogin(null, 'Failed', 'Admin O365 login: email not registered ('.$email.').');
-                }
+                AdminLoginGate::recordLogin(
+                    null,
+                    'Failed',
+                    ($adminIntent ? 'Admin' : 'Staff').' O365 login: email not registered ('.$email.').',
+                    $adminIntent ? 'Admin' : 'Auth'
+                );
 
                 return redirect($failRedirect)
                     ->with(
@@ -166,12 +169,13 @@ class MicrosoftController extends Controller
             }
 
             if (! $user->isAccountActive()) {
+                AdminLoginGate::recordLogin(
+                    (int) $user->user_id,
+                    'Failed',
+                    ($adminIntent ? 'Admin' : 'Staff').' O365 login denied: account deactivated ('.$email.').',
+                    $adminIntent ? 'Admin' : 'Auth'
+                );
                 if ($adminIntent) {
-                    AdminLoginGate::recordLogin(
-                        (int) $user->user_id,
-                        'Failed',
-                        'Admin O365 login denied: account deactivated ('.$email.').'
-                    );
                     AdminLoginGate::clearIntent();
                 }
 
@@ -241,6 +245,12 @@ class MicrosoftController extends Controller
 
             $destination = RoleAccess::loginDestination($user);
             if ($destination === null) {
+                AdminLoginGate::recordLogin(
+                    (int) $user->user_id,
+                    'Failed',
+                    'Staff O365 login blocked: dormant/unassigned portal ('.$email.').',
+                    'Auth'
+                );
                 Auth::logout();
                 request()->session()->invalidate();
                 request()->session()->regenerateToken();
@@ -248,6 +258,13 @@ class MicrosoftController extends Controller
                 return redirect('/')
                     ->with('error', RoleAccess::dormantPortalMessage());
             }
+
+            AdminLoginGate::recordLogin(
+                (int) $user->user_id,
+                'Success',
+                'Staff user signed in via Office 365 ('.$email.').',
+                'Auth'
+            );
 
             return redirect($destination);
         } catch (\Throwable $e) {
@@ -257,9 +274,12 @@ class MicrosoftController extends Controller
                 'file' => $e->getFile().':'.$e->getLine(),
             ]);
 
-            if ($adminIntent) {
-                AdminLoginGate::recordLogin(null, 'Failed', 'Admin O365 login exception: '.$e->getMessage());
-            }
+            AdminLoginGate::recordLogin(
+                null,
+                'Failed',
+                ($adminIntent ? 'Admin' : 'Staff').' O365 login exception: '.$e->getMessage(),
+                $adminIntent ? 'Admin' : 'Auth'
+            );
 
             return redirect($failRedirect)
                 ->with(

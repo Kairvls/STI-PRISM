@@ -141,6 +141,11 @@ Route::prefix('maintenance')->group(function () {
         [MicrosoftAuthController::class, 'login']
     );
 
+    Route::middleware('auth:sanctum')->post(
+        '/logout',
+        [MicrosoftAuthController::class, 'logout']
+    );
+
     Route::middleware(['auth:sanctum', 'maintenance'])->group(function () {
 
         // List / dashboard endpoints (register before parameterized routes)

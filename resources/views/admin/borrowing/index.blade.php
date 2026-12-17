@@ -909,6 +909,10 @@
                                         'returnCondition' => $actionRecord->borrowing_return_condition,
                                         'returnRemarks' => $actionRecord->borrowing_return_remarks,
                                         'returnedBy' => $actionRecord->returned_by_name,
+                                        'decidedBy' => $actionRecord->decided_by_name ?? null,
+                                        'decidedAt' => $actionRecord->borrowing_decided_at ?? null,
+                                        'releasedBy' => $actionRecord->released_by_name ?? null,
+                                        'releasedAt' => $actionRecord->borrowing_released_at ?? null,
                                         'slipItemCount' => $slipItems->count(),
                                         'lateDays' => $slipLateDays,
                                         'lateFee' => $slipLateFeeTotal,
@@ -920,6 +924,7 @@
                                             'equipmentId' => (int) ($item->borrowing_equipment_id ?? 0),
                                             'equipment' => trim((string) ($item->equipment_name ?? 'Equipment')) ?: 'Equipment',
                                             'assetTag' => trim((string) ($item->equipment_asset_tag ?? '')),
+                                            'serialNumber' => trim((string) ($item->equipment_serial_number ?? '')),
                                             'tracking' => (string) ($item->equipment_tracking_mode ?? 'Individual'),
                                             'quantity' => max(1, (int) ($item->borrowing_quantity ?? 1)),
                                             'status' => (string) ($item->borrowing_status ?? $borrowingStatus),
@@ -927,6 +932,10 @@
                                             'borrowDate' => $item->borrowing_date ?? null,
                                             'expectedReturn' => $item->borrowing_expected_return_date ?? null,
                                             'actualReturn' => $item->borrowing_actual_return_date ?? null,
+                                            'decidedBy' => $item->decided_by_name ?? null,
+                                            'decidedAt' => $item->borrowing_decided_at ?? null,
+                                            'releasedBy' => $item->released_by_name ?? null,
+                                            'releasedAt' => $item->borrowing_released_at ?? null,
                                             'conditionOut' => $item->borrowing_equipment_condition ?? null,
                                             'returnCondition' => $item->borrowing_return_condition ?? null,
                                             'fromRoom' => $item->borrowed_from_room_name ?? null,
@@ -3936,6 +3945,128 @@
             const win = window.open('', '_blank');
             if (!win) {
                 window.alert('Please allow pop-ups to print the fine slip.');
+                return;
+            }
+            win.document.open();
+            win.document.write(html);
+            win.document.close();
+        };
+
+        window.printBorrowReleaseSlip = function (slip) {
+            if (!slip || typeof slip !== 'object') return;
+            const esc = (v) => String(v ?? '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
+
+            const items = Array.isArray(slip.items) ? slip.items : [];
+            const activeItems = items.filter((it) => it.status !== 'Cancelled' && it.status !== 'Denied');
+            const rows = (activeItems.length ? activeItems : items).map((it, idx) => `
+                <tr>
+                    <td style="padding:6px 4px 6px 0; border-bottom:1px dotted #cbd5e1; color:#64748b; width:24px;">${idx + 1}.</td>
+                    <td style="padding:6px 6px 6px 0; border-bottom:1px dotted #cbd5e1;">
+                        <div style="font-weight:600; color:#0f172a;">${esc(it.equipment || 'Equipment')}</div>
+                        ${it.assetTag ? `<div style="font-family:ui-monospace,Consolas,monospace; font-size:11px; color:#334155;">Tag: ${esc(it.assetTag)}</div>` : ''}
+                        ${it.serialNumber ? `<div style="font-family:ui-monospace,Consolas,monospace; font-size:10.5px; color:#64748b;">S/N: ${esc(it.serialNumber)}</div>` : ''}
+                    </td>
+                    <td style="padding:6px 0; border-bottom:1px dotted #cbd5e1; text-align:right; font-weight:600; color:#0f172a;">
+                        ${esc(it.quantity || 1)}
+                    </td>
+                </tr>
+            `).join('');
+
+            const html = `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Equipment Release &amp; Accountability Slip — ${esc(slip.slipNo)}</title>
+<style>
+    @page { margin: 12mm; }
+    * { box-sizing: border-box; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; margin: 0; padding: 16px; background: #fff; }
+    .receipt { max-width: 480px; margin: 0 auto; border: 1px solid #cbd5e1; border-radius: 12px; padding: 20px 22px; }
+    .center { text-align: center; }
+    .kicker { font-size: 10px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: #64748b; }
+    .title { font-size: 16px; font-weight: 700; margin: 4px 0 2px; }
+    .sub { font-size: 11px; color: #64748b; }
+    .dash { border: 0; border-top: 1px dashed #94a3b8; margin: 12px 0; }
+    .meta { width: 100%; font-size: 12px; border-collapse: collapse; }
+    .meta td { padding: 2.5px 0; vertical-align: top; }
+    .meta td:first-child { color: #64748b; width: 38%; }
+    .meta td:last-child { text-align: right; font-weight: 600; color: #0f172a; }
+    .items { width: 100%; font-size: 12px; border-collapse: collapse; margin-top: 4px; }
+    .items th { font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; color: #64748b; text-align: left; padding-bottom: 6px; border-bottom: 1px solid #cbd5e1; }
+    .note { margin-top: 12px; padding: 8px 10px; border-radius: 8px; background: #f8fafc; border: 1px solid #e2e8f0; font-size: 11px; color: #334155; line-height: 1.45; }
+    .sigs { display: flex; gap: 20px; margin-top: 28px; }
+    .sig { flex: 1; text-align: center; font-size: 11px; color: #475569; }
+    .sig-line { border-top: 1px solid #334155; margin-bottom: 4px; }
+    @media print { body { padding: 8px 0; } .receipt { max-width: 480px; margin: 0 auto; border: 1px solid #cbd5e1; border-radius: 12px; padding: 20px 22px; } }
+</style>
+</head>
+<body>
+<div class="receipt">
+    <div class="center">
+        <div class="kicker">PaAyo · Property &amp; Equipment Office</div>
+        <div class="title">Equipment Release &amp; Accountability Slip</div>
+        <div class="sub">Borrower Handover Acknowledgment Record</div>
+    </div>
+
+    <hr class="dash">
+
+    <table class="meta">
+        <tr><td>Reference #</td><td style="font-family:ui-monospace,Consolas,monospace;">${esc(slip.slipNo)}</td></tr>
+        <tr><td>Borrower</td><td>${esc(slip.borrower || '—')}</td></tr>
+        ${slip.department ? `<tr><td>Department</td><td>${esc(slip.department)}</td></tr>` : ''}
+        ${slip.location ? `<tr><td>Location</td><td>${esc(slip.location)}</td></tr>` : ''}
+        <tr><td>Borrow date</td><td>${esc(slip.borrowDate || '—')}</td></tr>
+        <tr><td>Expected return</td><td>${esc(slip.expectedReturn || '—')}</td></tr>
+        <tr><td>Released at</td><td>${esc(slip.releasedAt || '—')}</td></tr>
+        <tr><td>Released by</td><td>${esc(slip.releasedBy || 'Property Custodian')}</td></tr>
+        ${slip.approvedBy ? `<tr><td>Approved by</td><td>${esc(slip.approvedBy)}</td></tr>` : ''}
+    </table>
+
+    <hr class="dash">
+
+    <table class="items">
+        <thead>
+            <tr>
+                <th>#</th>
+                <th>Released Asset &amp; Tag</th>
+                <th style="text-align:right;">Qty</th>
+            </tr>
+        </thead>
+        <tbody>
+            ${rows || '<tr><td colspan="3" style="padding:8px 0; color:#64748b;">No released items recorded.</td></tr>'}
+        </tbody>
+    </table>
+
+    ${slip.purpose ? `<div style="margin-top:10px; font-size:11px; color:#475569;"><strong>Purpose:</strong> ${esc(slip.purpose)}</div>` : ''}
+
+    <div class="note">
+        I acknowledge receipt of the above-listed STI College Ormoc equipment in working condition and accept accountability to return all items on or before the expected return date.
+    </div>
+
+    <div class="sigs">
+        <div class="sig">
+            <div class="sig-line"></div>
+            <div>${esc(slip.borrower || 'Borrower')}</div>
+            <div style="font-size:10px; color:#94a3b8;">Borrower Signature &amp; Date</div>
+        </div>
+        <div class="sig">
+            <div class="sig-line"></div>
+            <div>${esc(slip.releasedBy || 'Property Custodian')}</div>
+            <div style="font-size:10px; color:#94a3b8;">Releasing Personnel</div>
+        </div>
+    </div>
+</div>
+<script>window.onload = function () { setTimeout(function () { window.print(); }, 180); };<\/script>
+</body>
+</html>`;
+
+            const win = window.open('', '_blank');
+            if (!win) {
+                window.alert('Please allow pop-ups to print the release slip.');
                 return;
             }
             win.document.open();

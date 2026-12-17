@@ -3,7 +3,7 @@
         openModal: {{ ($errors->any() && old('items.0.item_subcategory_name') !== null) ? "'create'" : 'null' }},
         discardConfirmOpen: false,
         formInitial: '',
-        form: { id: null, category_id: '', name: '', description: '', status: 'Active' },
+        form: { id: null, category_id: '', name: '', description: '', status: 'Active', in_use: false },
         rows: [{ category_id: '', name: '', description: '', status: 'Active' }],
         deleteTarget: { id: null, name: '' },
         maxRows: 20,
@@ -31,7 +31,7 @@
             this.openModal = null;
         },
         openCreate() {
-            this.form = { id: null, category_id: '', name: '', description: '', status: 'Active' };
+            this.form = { id: null, category_id: '', name: '', description: '', status: 'Active', in_use: false };
             this.rows = [{ category_id: '', name: '', description: '', status: 'Active' }];
             this.discardConfirmOpen = false;
             this.openModal = 'create';
@@ -47,7 +47,7 @@
             this.rows.splice(index, 1);
         },
         openEdit(record) {
-            this.form = { id: record.id, category_id: String(record.category_id ?? ''), name: record.name || '', description: record.description || '', status: record.status || 'Active' };
+            this.form = { id: record.id, category_id: String(record.category_id ?? ''), name: record.name || '', description: record.description || '', status: record.status || 'Active', in_use: !!record.in_use };
             this.formInitial = JSON.stringify(this.form);
             this.discardConfirmOpen = false;
             this.openModal = 'edit';
@@ -199,19 +199,18 @@
                                 <div class="flex justify-center gap-1.5">
                                     <button
                                         type="button"
+                                        @click="openEdit({ id: {{ $subcategory->item_subcategory_id }}, category_id: @js((string) $subcategory->item_category_id), name: @js($subcategory->item_subcategory_name), description: @js($subcategory->item_subcategory_description ?? ''), status: @js($subcategory->item_subcategory_status), in_use: {{ $subInUse ? 'true' : 'false' }} })"
                                         @if ($subInUse)
-                                            disabled
-                                            aria-disabled="true"
-                                            title="In use — cannot edit"
-                                            class="inline-flex h-9 w-9 cursor-not-allowed items-center justify-center rounded-lg bg-slate-200 text-slate-400"
+                                            class="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 transition hover:bg-slate-50"
+                                            title="In use — change status (deactivate / reactivate)"
+                                            aria-label="Change status"
                                         @else
-                                            @click="openEdit({ id: {{ $subcategory->item_subcategory_id }}, category_id: @js((string) $subcategory->item_category_id), name: @js($subcategory->item_subcategory_name), description: @js($subcategory->item_subcategory_description ?? ''), status: @js($subcategory->item_subcategory_status) })"
                                             class="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-[#0025cc] text-white transition hover:bg-[#001db3]"
                                             title="Edit"
                                             aria-label="Edit"
                                         @endif
                                     >
-                                        <i data-lucide="pencil" class="h-4 w-4"></i>
+                                        <i data-lucide="{{ $subInUse ? 'power' : 'pencil' }}" class="h-4 w-4"></i>
                                     </button>
                                     <button
                                         type="button"
@@ -338,9 +337,17 @@
 
                     <template x-if="openModal === 'edit'">
                         <div class="space-y-4 px-5 py-5">
+                            <template x-if="form.in_use">
+                                <div class="rounded-lg border px-3 py-2 text-xs leading-5" style="background:#fffbeb;border-color:#fde68a;color:#78350f;">
+                                    This sub-category is referenced by existing records. Its name and classification are locked to protect history, but you can deactivate or reactivate its status.
+                                </div>
+                            </template>
                             <div>
                                 <label class="mb-1.5 block text-xs font-medium text-gray-600">Classification Name <span class="text-red-500">*</span></label>
-                                <select name="item_category_id" x-model="form.category_id" required class="box-border h-10 w-full rounded-lg border border-gray-200 bg-gray-50 px-3 text-sm text-gray-800 outline-none transition focus:border-gray-300 focus:bg-white">
+                                <template x-if="form.in_use">
+                                    <input type="hidden" name="item_category_id" :value="form.category_id">
+                                </template>
+                                <select name="item_category_id" x-model="form.category_id" :disabled="form.in_use" required class="box-border h-10 w-full rounded-lg border border-gray-200 px-3 text-sm outline-none transition" :class="form.in_use ? 'cursor-not-allowed bg-slate-100 text-slate-500' : 'bg-gray-50 text-gray-800 focus:border-gray-300 focus:bg-white'">
                                     <option value="">Choose...</option>
                                     @foreach($parentCategories as $category)
                                         <option value="{{ $category->item_category_id }}">{{ $category->item_category_name }}</option>
@@ -349,11 +356,11 @@
                             </div>
                             <div>
                                 <label class="mb-1.5 block text-xs font-medium text-gray-600">Sub Category <span class="text-red-500">*</span></label>
-                                <input type="text" name="item_subcategory_name" x-model="form.name" required placeholder="Enter sub category name" class="box-border h-10 w-full rounded-lg border border-gray-200 bg-gray-50 px-3 text-sm text-gray-800 outline-none transition placeholder:text-gray-400 focus:border-gray-300 focus:bg-white">
+                                <input type="text" name="item_subcategory_name" x-model="form.name" :readonly="form.in_use" required placeholder="Enter sub category name" class="box-border h-10 w-full rounded-lg border border-gray-200 px-3 text-sm outline-none transition placeholder:text-gray-400" :class="form.in_use ? 'cursor-not-allowed bg-slate-100 text-slate-500' : 'bg-gray-50 text-gray-800 focus:border-gray-300 focus:bg-white'">
                             </div>
                             <div>
                                 <label class="mb-1.5 block text-xs font-medium text-gray-600">Description</label>
-                                <textarea name="item_subcategory_description" x-model="form.description" rows="3" placeholder="Optional description" class="box-border w-full resize-none rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm text-gray-800 outline-none transition placeholder:text-gray-400 focus:border-gray-300 focus:bg-white"></textarea>
+                                <textarea name="item_subcategory_description" x-model="form.description" :readonly="form.in_use" rows="3" placeholder="Optional description" class="box-border w-full resize-none rounded-lg border border-gray-200 px-3 py-2.5 text-sm outline-none transition placeholder:text-gray-400" :class="form.in_use ? 'cursor-not-allowed bg-slate-100 text-slate-500' : 'bg-gray-50 text-gray-800 focus:border-gray-300 focus:bg-white'"></textarea>
                             </div>
                             <div>
                                 <label class="mb-1.5 block text-xs font-medium text-gray-600">Status <span class="text-red-500">*</span></label>

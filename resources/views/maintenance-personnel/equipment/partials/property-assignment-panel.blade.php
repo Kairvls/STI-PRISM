@@ -17,6 +17,10 @@
     </div>
 
     <div class="space-y-3 p-3.5">
+        <p class="rounded-lg bg-slate-50 px-2.5 py-1.5 text-[11px] leading-4 text-slate-600 ring-1 ring-slate-200/70">
+            <span class="font-semibold text-slate-700">Deployment / custody:</span>
+            Indefinite until returned or transferred — no return date required (unlike temporary borrowing).
+        </p>
         @if ($current)
             <div class="rounded-lg bg-teal-50/60 px-3 py-2.5 ring-1 ring-teal-100">
                 @if ($linkCustodians)

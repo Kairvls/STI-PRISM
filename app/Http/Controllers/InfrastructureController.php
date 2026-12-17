@@ -1669,6 +1669,13 @@ class InfrastructureController extends Controller
             throw ValidationException::withMessages(['transfers' => [$locked]]);
         }
 
+        if (! $sameRoom && class_exists(\App\Support\TransferRequests::class)) {
+            $pendingIds = \App\Support\TransferRequests::pendingEquipmentIds([(int) $equipment->equipment_id]);
+            if (in_array((int) $equipment->equipment_id, $pendingIds, true)) {
+                throw ValidationException::withMessages(['transfers' => ['This equipment has a pending transfer request awaiting review.']]);
+            }
+        }
+
         if (! $sameRoom) {
             $destRoom = DB::table('rooms_table')
                 ->where('room_id', $destinationRoomId)
@@ -1701,6 +1708,30 @@ class InfrastructureController extends Controller
 
         if ($updates !== []) {
             $equipment->update($updates);
+        }
+
+        if (! $sameRoom && \App\Support\PropertyAssignments::tableReady()) {
+            $destIsStorage = isset($destRoom) && \App\Support\RoomCategories::isStorageType($destRoom->room_type ?? null);
+            if ($destIsStorage) {
+                DB::table('property_assignments_table')
+                    ->where('assignment_equipment_id', (int) $equipment->equipment_id)
+                    ->where('assignment_status', \App\Models\PropertyAssignment::STATUS_ACTIVE)
+                    ->update([
+                        'assignment_status' => \App\Models\PropertyAssignment::STATUS_RETURNED,
+                        'assignment_returned_at' => now(),
+                        'assignment_returned_by' => Auth::id(),
+                        'assignment_return_notes' => 'Returned to storage via Building Layout transfer.',
+                        'assignment_updated_at' => now(),
+                    ]);
+            } else {
+                DB::table('property_assignments_table')
+                    ->where('assignment_equipment_id', (int) $equipment->equipment_id)
+                    ->where('assignment_status', \App\Models\PropertyAssignment::STATUS_ACTIVE)
+                    ->update([
+                        'assignment_room_id' => $destinationRoomId,
+                        'assignment_updated_at' => now(),
+                    ]);
+            }
         }
 
         $transferId = null;

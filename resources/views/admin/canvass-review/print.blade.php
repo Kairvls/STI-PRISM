@@ -342,6 +342,21 @@
                 </div>
             </div>
 
+            @php
+                $nonLowestNotes = collect($items ?? [])->filter(fn ($it) => trim((string) ($it->canvass_item_non_lowest_justification ?? '')) !== '');
+            @endphp
+            @if ($nonLowestNotes->isNotEmpty())
+                <div style="margin: 10px 0 14px; padding: 8px 12px; border: 1px solid #cbd5e1; border-radius: 6px; background: #f8fafc; font-size: 11px; line-height: 1.45; color: #1e293b;">
+                    <div style="font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 4px;">Non-Lowest Quotation Justification</div>
+                    @foreach ($nonLowestNotes as $nlItem)
+                        <div style="margin-top: 2px;">
+                            <strong>{{ $nlItem->canvass_item_name ?: $nlItem->catalog_item_name }}:</strong>
+                            {{ trim((string) $nlItem->canvass_item_non_lowest_justification) }}
+                        </div>
+                    @endforeach
+                </div>
+            @endif
+
             <div class="ris-signatures">
                 <div class="ris-signature-column">
                     <div class="ris-signature-label">Requested by:</div>

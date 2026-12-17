@@ -82,6 +82,14 @@ class ItemCategoryController extends Controller
             return true;
         }
 
+        if (
+            Schema::hasTable('items_table')
+            && Schema::hasColumn('items_table', 'item_category_id')
+            && DB::table('items_table')->where('item_category_id', $category->equipment_category_id)->exists()
+        ) {
+            return true;
+        }
+
         return Schema::hasTable('equipment_table')
             && DB::table('equipment_table')->where('equipment_category_id', $category->equipment_category_id)->exists();
     }
@@ -91,7 +99,21 @@ class ItemCategoryController extends Controller
         $category = ItemCategory::withCount('subcategories')->findOrFail($categoryId);
 
         if ($this->isInUse($category)) {
-            return ProcurementPortal::redirect('file-maintenance.index', ['tab' => 'categories'])->with('error', 'This classification is currently in use and cannot be edited.');
+            $statusValidated = $request->validate([
+                'item_category_status' => ['required', 'in:Active,Inactive'],
+            ]);
+            $requestedName = trim((string) $request->input('item_category_name', $category->equipment_category_name));
+            if (mb_strtolower($requestedName) !== mb_strtolower(trim((string) $category->equipment_category_name))) {
+                return ProcurementPortal::redirect('file-maintenance.index', ['tab' => 'categories'])
+                    ->with('error', 'This classification is in use; its name cannot be changed, but you can deactivate or reactivate its status.');
+            }
+            $category->update([
+                'equipment_category_status' => $statusValidated['item_category_status'],
+                'equipment_category_updated_at' => now(),
+            ]);
+
+            return ProcurementPortal::redirect('file-maintenance.index', ['tab' => 'categories'])
+                ->with('success', 'Classification status updated to '.$statusValidated['item_category_status'].'.');
         }
 
         $validated = $request->validate([

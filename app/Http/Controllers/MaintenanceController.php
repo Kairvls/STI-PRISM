@@ -2164,7 +2164,11 @@ class MaintenanceController extends Controller
                 // Don't overwrite items that already have a final outcome
                 // when applying a whole-report resolve/replace/reject.
                 if (in_array($status, ReportItems::terminalStatuses(), true)) {
-                    $query->whereIn('report_item_status', ReportItems::openStatuses());
+                    $eligible = ReportItems::openStatuses();
+                    if ($status !== 'For Replacement') {
+                        $eligible[] = 'For Replacement';
+                    }
+                    $query->whereIn('report_item_status', $eligible);
                 }
 
                 $query->update($payload);
@@ -2208,10 +2212,16 @@ class MaintenanceController extends Controller
                             'maintenance',
                             'Ticket #'.$id.' moved to '.$newStatus
                         );
-                    } elseif (in_array($newStatus, ['Resolved', 'Rejected', \App\Support\ReportStatuses::CLOSED_CANCELLED], true) && $curInv === EquipmentInventoryStatuses::UNDER_MAINTENANCE) {
+                    } elseif (in_array($newStatus, ['Resolved', 'Rejected', \App\Support\ReportStatuses::CLOSED_CANCELLED], true)
+                        && in_array($curInv, [
+                            EquipmentInventoryStatuses::UNDER_MAINTENANCE,
+                            EquipmentInventoryStatuses::FOR_REPLACEMENT,
+                        ], true)
+                    ) {
                         $hasOtherOpen = DB::table('reports_table')
                             ->where('report_equipment_id', $eq->equipment_id)
                             ->where('report_id', '!=', (int) $id)
+                            ->when(Schema::hasColumn('reports_table', 'report_is_archived'), fn ($q) => $q->where('report_is_archived', false))
                             ->whereIn('report_current_status', ReportGrouping::openStatuses())
                             ->exists();
                         if (! $hasOtherOpen) {
@@ -11185,6 +11195,10 @@ class MaintenanceController extends Controller
             return 'Choose a classroom or lab for a batch transfer. To move a unit into storage, transfer it on its own.';
         }
 
+        if (in_array((string) ($room->room_status ?? ''), ['Unavailable', 'Under Maintenance'], true)) {
+            return 'Cannot transfer equipment into a room that is '.$room->room_status.'.';
+        }
+
         return $room;
     }
 
@@ -12944,6 +12958,8 @@ class MaintenanceController extends Controller
             && Schema::hasColumn('receiving_report_items_table', 'unit_cost');
         $hasAcqSourceCol = Schema::hasColumn('equipment_table', 'equipment_acquisition_source');
         $hasRrItemCol = Schema::hasColumn('equipment_table', 'equipment_receiving_report_item_id');
+        $hasDecidedByCol = Schema::hasColumn('borrowing_records_table', 'borrowing_decided_by');
+        $hasReleasedByCol = Schema::hasColumn('borrowing_records_table', 'borrowing_released_by');
 
         $query = DB::table('borrowing_records_table')
 
@@ -12957,6 +12973,12 @@ class MaintenanceController extends Controller
             ->leftJoin('rooms_table as borrow_from_room', 'borrow_from_room.room_id', '=', 'borrowing_records_table.borrowing_from_room_id')
             ->leftJoin('rooms_table as borrow_return_room', 'borrow_return_room.room_id', '=', 'borrowing_records_table.borrowing_returned_to_room_id')
             ->leftJoin('users_table as borrow_returned_by', 'borrow_returned_by.user_id', '=', 'borrowing_records_table.borrowing_returned_by')
+            ->when($hasDecidedByCol, function ($q) {
+                $q->leftJoin('users_table as borrow_decided_by', 'borrow_decided_by.user_id', '=', 'borrowing_records_table.borrowing_decided_by');
+            })
+            ->when($hasReleasedByCol, function ($q) {
+                $q->leftJoin('users_table as borrow_released_by', 'borrow_released_by.user_id', '=', 'borrowing_records_table.borrowing_released_by');
+            })
             ->when($hasRrUnitCostJoin, function ($q) {
                 $q->leftJoin(
                     'receiving_report_items_table as rr_item',
@@ -12969,6 +12991,7 @@ class MaintenanceController extends Controller
                 'borrowing_records_table.*',
                 'equipment_table.equipment_name',
                 'equipment_table.equipment_asset_tag',
+                'equipment_table.equipment_serial_number',
                 'equipment_table.equipment_brand_name',
                 'equipment_table.equipment_model',
                 'equipment_table.equipment_tracking_mode',
@@ -12981,6 +13004,8 @@ class MaintenanceController extends Controller
                 'borrow_from_room.room_name as borrowed_from_room_name',
                 'borrow_return_room.room_name as returned_to_room_name',
                 'borrow_returned_by.user_full_name as returned_by_name',
+                $hasDecidedByCol ? 'borrow_decided_by.user_full_name as decided_by_name' : null,
+                $hasReleasedByCol ? 'borrow_released_by.user_full_name as released_by_name' : null,
             ]));
 
         if (Schema::hasColumn('borrowing_records_table', 'borrowing_is_archived')) {
@@ -13248,6 +13273,12 @@ class MaintenanceController extends Controller
                     ->leftJoin('rooms_table as borrow_from_room', 'borrow_from_room.room_id', '=', 'borrowing_records_table.borrowing_from_room_id')
                     ->leftJoin('rooms_table as borrow_return_room', 'borrow_return_room.room_id', '=', 'borrowing_records_table.borrowing_returned_to_room_id')
                     ->leftJoin('users_table as borrow_returned_by', 'borrow_returned_by.user_id', '=', 'borrowing_records_table.borrowing_returned_by')
+                    ->when($hasDecidedByCol, function ($q) {
+                        $q->leftJoin('users_table as borrow_decided_by', 'borrow_decided_by.user_id', '=', 'borrowing_records_table.borrowing_decided_by');
+                    })
+                    ->when($hasReleasedByCol, function ($q) {
+                        $q->leftJoin('users_table as borrow_released_by', 'borrow_released_by.user_id', '=', 'borrowing_records_table.borrowing_released_by');
+                    })
                     ->when($hasRrUnitCostJoin, function ($q) {
                         $q->leftJoin(
                             'receiving_report_items_table as rr_item',
@@ -13277,6 +13308,8 @@ class MaintenanceController extends Controller
                         'borrow_from_room.room_name as borrowed_from_room_name',
                         'borrow_return_room.room_name as returned_to_room_name',
                         'borrow_returned_by.user_full_name as returned_by_name',
+                        $hasDecidedByCol ? 'borrow_decided_by.user_full_name as decided_by_name' : null,
+                        $hasReleasedByCol ? 'borrow_released_by.user_full_name as released_by_name' : null,
                     ])))
                     ->groupBy(fn ($row) => trim((string) ($row->borrowing_transaction_no ?? '')));
             }
@@ -14037,6 +14070,34 @@ class MaintenanceController extends Controller
         $payload = $request->all();
         unset($payload['borrowing_authorized_by']);
 
+        $borrowerName = trim((string) ($payload['borrowing_borrower_name'] ?? ''));
+        $borrowerCustodianId = max(0, (int) ($payload['borrowing_borrower_custodian_id'] ?? 0));
+        if ($borrowerName !== '' || $borrowerCustodianId > 0) {
+            $activeBlock = \App\Support\BorrowerBlocklist::activeBlockFor(
+                null,
+                $borrowerName !== '' ? $borrowerName : null,
+                $borrowerCustodianId > 0 ? $borrowerCustodianId : null
+            );
+            if ($activeBlock) {
+                $activePass = \App\Support\BorrowerBlocklist::activePassFor(
+                    $activeBlock,
+                    null,
+                    $borrowerName !== '' ? $borrowerName : null
+                );
+                if (! $activePass) {
+                    $reason = trim((string) ($activeBlock->reason ?? ''));
+
+                    return back()->with(
+                        'error',
+                        ($borrowerName !== '' ? $borrowerName : 'This borrower')
+                        .' is currently restricted from borrowing'
+                        .($reason !== '' ? ' ('.$reason.')' : '')
+                        .'. Unblock the borrower or grant a temporary override pass before issuing equipment.'
+                    )->withInput();
+                }
+            }
+        }
+
         try {
             $result = $borrowing->create($payload, (string) $request->ip(), Auth::id(), 'admin');
         } catch (\Illuminate\Validation\ValidationException $e) {
@@ -14475,9 +14536,10 @@ class MaintenanceController extends Controller
         $damagedQty = $hasExplicitUnits ? $damagedUnitKeys->count() : (int) $request->input('damaged_quantity', 0);
         $missingQty = $hasExplicitUnits ? $missingUnitKeys->count() : (int) $request->input('missing_quantity', 0);
 
+        $canOverrideFines = \App\Support\RoleAccess::isAdmin(Auth::user());
         $damagedByRecord = [];
-        $damagedUnitFinesRaw = $request->input('damaged_unit_fines', []);
-        $missingUnitFinesRaw = $request->input('missing_unit_fines', []);
+        $damagedUnitFinesRaw = $canOverrideFines ? $request->input('damaged_unit_fines', []) : [];
+        $missingUnitFinesRaw = $canOverrideFines ? $request->input('missing_unit_fines', []) : [];
         $damagedFinesByRecord = [];
         foreach ($damagedUnitKeys as $key) {
             $rid = (int) explode(':', $key)[0];
@@ -14870,8 +14932,8 @@ class MaintenanceController extends Controller
             \App\Support\BorrowingDecisionMail::sendReturned((string) $slipNo, (string) $returnMessage, $mailSummary);
         }
 
-        $damagedCount = (int) ($mailSummary['damaged_qty'] ?? 0);
-        $missingCount = (int) ($mailSummary['missing_qty'] ?? 0);
+        $damagedCount = (int) ($mailSummary['damaged_count'] ?? 0);
+        $missingCount = (int) ($mailSummary['missing_count'] ?? 0);
         $redirect = back()->with('success', $returnMessage);
         if ($damagedCount > 0 || $missingCount > 0) {
             $affectedQueue = $this->findAffectedQueuedReservations(
@@ -15045,6 +15107,8 @@ class MaintenanceController extends Controller
      */
     public function settleBorrowingFee(Request $request, int $record)
     {
+        abort_unless(\App\Support\RoleAccess::isAdmin(Auth::user()), 403);
+
         $row = DB::table('borrowing_records_table')
             ->where('borrowing_record_id', $record)
             ->first();
@@ -15065,6 +15129,10 @@ class MaintenanceController extends Controller
 
         if ($action === 'paid' && $orNo === '') {
             return back()->with('error', 'Please enter the Cashier Official Receipt (OR#) number.');
+        }
+
+        if ($action === 'waived' && mb_strlen($notes) < 3) {
+            return back()->with('error', 'Please enter a justification reason before waiving a borrowing fine.');
         }
 
         $slipNo = trim((string) ($row->borrowing_transaction_no ?? ''));

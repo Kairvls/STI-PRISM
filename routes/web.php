@@ -3139,7 +3139,7 @@ Route::middleware(['auth', 'petty_cash_officer'])
             ->name('attachment');
     });
 
-Route::get(
+Route::middleware(['auth'])->get(
     '/maintenance/report-card/{id}',
     [MaintenanceController::class, 'reportCard']
 )->name('maintenance.report.card');

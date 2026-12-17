@@ -370,8 +370,48 @@ class ReplacementRequestController extends Controller
                     DB::table('equipment_table')
                         ->whereIn('equipment_id', $equipIds)
                         ->where('equipment_inventory_status', 'For Replacement')
-                        ->update(['equipment_inventory_status' => 'Active']);
+                        ->update([
+                            'equipment_inventory_status' => 'Active',
+                            'equipment_condition_status' => DB::raw("CASE WHEN equipment_condition_status = 'Damaged' THEN 'Good' ELSE equipment_condition_status END"),
+                        ]);
                 }
+            }
+
+            // Close the linked 'For Replacement' report & items so the equipment is not permanently blocked from future reporting.
+            $linkedReportIds = collect();
+            if (! empty($replacementRequest->procurement_request_report_id)) {
+                $linkedReportIds->push((int) $replacementRequest->procurement_request_report_id);
+            }
+            if (Schema::hasTable('procurement_request_items_table')) {
+                $linkedReportIds = $linkedReportIds->merge(
+                    DB::table('procurement_request_items_table')
+                        ->where('procurement_request_id', $requestId)
+                        ->whereNotNull('report_id')
+                        ->pluck('report_id')
+                );
+            }
+            $linkedReportIds = $linkedReportIds->map(fn ($i) => (int) $i)->filter(fn ($i) => $i > 0)->unique()->values()->all();
+            if ($linkedReportIds !== [] && Schema::hasTable('reports_table')) {
+                $closedStatus = \App\Support\ReportStatuses::CLOSED_CANCELLED;
+                if (\App\Support\ReportItems::tableExists()) {
+                    DB::table('report_items_table')
+                        ->whereIn('report_id', $linkedReportIds)
+                        ->where('report_item_status', 'For Replacement')
+                        ->update([
+                            'report_item_status' => $closedStatus,
+                            'report_item_updated_at' => now(),
+                        ]);
+                    foreach ($linkedReportIds as $rid) {
+                        \App\Support\ReportItems::refreshParentStatus($rid);
+                    }
+                }
+                DB::table('reports_table')
+                    ->whereIn('report_id', $linkedReportIds)
+                    ->where('report_current_status', 'For Replacement')
+                    ->update([
+                        'report_current_status' => $closedStatus,
+                        'report_updated_at' => now(),
+                    ]);
             }
 
             DB::table('audit_logs_table')->insert([

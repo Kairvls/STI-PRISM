@@ -49,6 +49,8 @@ class ProcurementRequestNumber
         $next = 1;
 
         $sources = [
+            ['purchase_requests_table', 'pr_number'],
+            ['canvass_table', 'canvass_request_no'],
             ['requisition_issue_slip_table', 'ris_request_no'],
             ['authority_to_purchase_table', 'authority_purchase_request_no'],
             ['request_check_table', 'request_check_request_no'],

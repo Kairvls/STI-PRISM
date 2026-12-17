@@ -735,12 +735,22 @@ class EquipmentTimeline
         }
 
         $hasReturnColumns = Schema::hasColumn('borrowing_records_table', 'borrowing_returned_to_room_id');
+        $hasDecidedBy = Schema::hasColumn('borrowing_records_table', 'borrowing_decided_by') && Schema::hasTable('users_table');
+        $hasReleasedBy = Schema::hasColumn('borrowing_records_table', 'borrowing_released_by') && Schema::hasTable('users_table');
 
         return DB::table('borrowing_records_table as b')
             ->when($hasReturnColumns, function ($query) {
                 $query->leftJoin('rooms_table as from_room', 'from_room.room_id', '=', 'b.borrowing_from_room_id')
                     ->leftJoin('rooms_table as back_room', 'back_room.room_id', '=', 'b.borrowing_returned_to_room_id')
                     ->addSelect('from_room.room_name as from_room_name', 'back_room.room_name as returned_to_room_name');
+            })
+            ->when($hasDecidedBy, function ($query) {
+                $query->leftJoin('users_table as decider', 'decider.user_id', '=', 'b.borrowing_decided_by')
+                    ->addSelect('decider.user_full_name as decided_by_name');
+            })
+            ->when($hasReleasedBy, function ($query) {
+                $query->leftJoin('users_table as releaser', 'releaser.user_id', '=', 'b.borrowing_released_by')
+                    ->addSelect('releaser.user_full_name as released_by_name');
             })
             ->addSelect('b.*')
             ->where('b.borrowing_equipment_id', $equipmentId)
@@ -751,15 +761,19 @@ class EquipmentTimeline
                 $borrower = trim((string) ($row->borrowing_borrower_name ?? 'Borrower'));
                 $dept = trim((string) ($row->borrowing_borrower_department ?? ''));
                 $stillOut = in_array($row->borrowing_status, ['Borrowed', 'Overdue'], true);
+                $decidedBy = trim((string) ($row->decided_by_name ?? ''));
+                $releasedBy = trim((string) ($row->released_by_name ?? ''));
                 $events->push(self::makeEvent(
                     'borrow',
-                    $row->borrowing_date ?: $row->borrowing_created_at,
+                    ($row->borrowing_released_at ?? null) ?: ($row->borrowing_date ?: $row->borrowing_created_at),
                     $row->borrowing_status === 'Overdue' ? 'Borrowed · overdue, not returned yet' : 'Borrowed',
                     implode(' · ', array_filter([
                         $borrower,
                         $dept !== '' ? $dept : null,
                         (int) ($row->borrowing_quantity ?? 1) > 1 ? 'Qty '.(int) $row->borrowing_quantity : null,
                         ! empty($row->from_room_name) ? 'Taken from '.$row->from_room_name : null,
+                        $decidedBy !== '' ? 'Approved by '.$decidedBy : null,
+                        $releasedBy !== '' ? 'Released by '.$releasedBy : null,
                         $row->borrowing_expected_return_date ? 'Due '.$row->borrowing_expected_return_date : null,
                         $row->borrowing_destination_location ? 'To '.$row->borrowing_destination_location : null,
                         $stillOut ? 'Off campus' : null,
@@ -767,6 +781,9 @@ class EquipmentTimeline
                     [
                         'borrower' => $borrower,
                         'expected_return' => $row->borrowing_expected_return_date,
+                        'released_by' => $releasedBy !== '' ? $releasedBy : null,
+                        'released_at' => $row->borrowing_released_at ?? null,
+                        'decided_by' => $decidedBy !== '' ? $decidedBy : null,
                         'status' => $row->borrowing_status,
                         'dot' => $row->borrowing_status === 'Overdue' ? 'bg-rose-500' : 'bg-cyan-500',
                     ]

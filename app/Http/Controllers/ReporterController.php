@@ -839,12 +839,17 @@ class ReporterController extends Controller
         }
 
         $borrower = $borrowing->borrowerFromReporter($reporter);
+        $caution = $borrowing->cautionForReporter($reporter);
+        $blockStatus = \App\Support\BorrowerBlocklist::statusForReporter($reporter);
+        $overdueRestricted = empty($blockStatus['has_active_pass'])
+            && ((int) ($caution['overdue'] ?? 0)) > 0;
 
         return response()->json([
             'success' => true,
             'borrower' => $borrower,
-            'caution' => $borrowing->cautionForReporter($reporter),
-            'block_status' => \App\Support\BorrowerBlocklist::statusForReporter($reporter),
+            'caution' => $caution,
+            'block_status' => $blockStatus,
+            'overdue_restricted' => $overdueRestricted,
             'equipment' => $borrowing->borrowableCatalog(),
             'upcoming_reservations' => $borrowing->upcomingReservations(),
             'event_names' => EventNames::options()
@@ -937,6 +942,16 @@ class ReporterController extends Controller
                 'blocked' => true,
                 'block_status' => $blockStatus,
                 'message' => 'Your borrowing access is currently restricted. Submit an urgent borrow request for System Administrator approval.',
+            ], 403);
+        }
+
+        $caution = $borrowing->cautionForReporter($reporter);
+        if (empty($blockStatus['has_active_pass']) && ((int) ($caution['overdue'] ?? 0)) > 0) {
+            return response()->json([
+                'success' => false,
+                'overdue_restricted' => true,
+                'caution' => $caution,
+                'message' => 'Borrowing is restricted while you have overdue equipment. Return overdue items first to restore borrowing access.',
             ], 403);
         }
 
