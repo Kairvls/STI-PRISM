@@ -713,7 +713,11 @@ class RisWorkflow
     {
         $sig = trim((string) $signatureData);
 
-        return self::isDrawnSignature($sig) ? $sig : $fallback;
+        if (! self::isDrawnSignature($sig)) {
+            return $fallback;
+        }
+
+        return self::normalizeDrawnSignature($sig) ?? $sig;
     }
 
     public static function normalizeDrawnSignature(?string $value): ?string
@@ -736,7 +740,7 @@ class RisWorkflow
             return null;
         }
 
-        if (! preg_match('#^data:image/(png|jpeg|jpg|webp);base64,(.+)$#is', $value, $matches)) {
+        if (! preg_match('#^data:image/(png|jpeg|jpg|webp|gif);base64,(.+)$#is', $value, $matches)) {
             return $value;
         }
 
@@ -760,6 +764,10 @@ class RisWorkflow
             imagedestroy($source);
 
             return $value;
+        }
+
+        if (! imageistruecolor($source) && function_exists('imagepalettetotruecolor')) {
+            @imagepalettetotruecolor($source);
         }
 
         imagealphablending($source, false);
@@ -796,6 +804,47 @@ class RisWorkflow
             imagedestroy($source);
 
             return $value;
+        }
+
+        // Fallback for opaque white-background images (e.g. uploaded JPG/PNG on paper):
+        // if alpha covers the full frame, detect dark ink pixels instead of alpha bounds.
+        if (($maxX - $minX + 1) >= ($width - 4) && ($maxY - $minY + 1) >= ($height - 4)) {
+            $inkMinX = $width;
+            $inkMinY = $height;
+            $inkMaxX = -1;
+            $inkMaxY = -1;
+            for ($y = 0; $y < $height; $y++) {
+                for ($x = 0; $x < $width; $x++) {
+                    $rgba = imagecolorat($source, $x, $y);
+                    $alpha = ($rgba & 0x7F000000) >> 24;
+                    if ($alpha >= 120) {
+                        continue;
+                    }
+                    $r = ($rgba >> 16) & 0xFF;
+                    $g = ($rgba >> 8) & 0xFF;
+                    $b = $rgba & 0xFF;
+                    if ($r < 232 || $g < 232 || $b < 232) {
+                        if ($x < $inkMinX) {
+                            $inkMinX = $x;
+                        }
+                        if ($y < $inkMinY) {
+                            $inkMinY = $y;
+                        }
+                        if ($x > $inkMaxX) {
+                            $inkMaxX = $x;
+                        }
+                        if ($y > $inkMaxY) {
+                            $inkMaxY = $y;
+                        }
+                    }
+                }
+            }
+            if ($inkMaxX >= 0) {
+                $minX = $inkMinX;
+                $minY = $inkMinY;
+                $maxX = $inkMaxX;
+                $maxY = $inkMaxY;
+            }
         }
 
         $minX = max(0, $minX - $padding);
@@ -840,7 +889,7 @@ class RisWorkflow
     public static function storeRequestedBySignature(int $risId, string $dataUrl): ?string
     {
         $normalized = self::normalizeDrawnSignature($dataUrl);
-        if (!$normalized || !preg_match('#^data:image/(png|jpeg|jpg);base64,(.+)$#is', $normalized, $matches)) {
+        if (!$normalized || !preg_match('#^data:image/(png|jpeg|jpg|webp|gif);base64,(.+)$#is', $normalized, $matches)) {
             return null;
         }
 

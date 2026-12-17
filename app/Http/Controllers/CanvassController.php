@@ -1293,6 +1293,9 @@ class CanvassController extends Controller
         if ($signatureData !== '' && ! str_starts_with($signatureData, 'data:image/')) {
             $signatureData = '';
         }
+        if ($signatureData !== '') {
+            $signatureData = RisWorkflow::normalizeDrawnSignature($signatureData) ?? $signatureData;
+        }
         if ($strict && $signatureData === '') {
             $errors['canvass_purchaser_signature'] = 'Purchaser signature is required before submitting.';
         }

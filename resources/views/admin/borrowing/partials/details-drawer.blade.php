@@ -424,6 +424,11 @@
             record: null,
             items: [],
             activeIndex: 0,
+            unitSearch: "",
+            unitFilter: "all",
+            flaggedOpen: false,
+            flaggedSearch: "",
+            flaggedFilter: "all",
         };
 
         function closeBorrowUnitDropdown() {
@@ -471,6 +476,108 @@
             }
         }
 
+        function returnConditionBadgeHtml(cond) {
+            const c = String(cond || "").trim();
+            if (!c || c === "—") return "";
+            if (c === "Damaged") {
+                return '<span class="inline-flex items-center rounded-md px-2 py-0.5 text-[10px] font-semibold" style="background:#fef3c7;color:#92400e;border:1px solid #fde68a;">Damaged</span>';
+            }
+            if (c === "Missing") {
+                return '<span class="inline-flex items-center rounded-md px-2 py-0.5 text-[10px] font-semibold" style="background:#ffe4e6;color:#be123c;border:1px solid #fecdd3;">Missing</span>';
+            }
+            if (c === "Good") {
+                return '<span class="inline-flex items-center rounded-md px-2 py-0.5 text-[10px] font-semibold" style="background:#ecfdf5;color:#047857;border:1px solid #a7f3d0;">Good</span>';
+            }
+            return '<span class="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">' + escapeHtml(c) + '</span>';
+        }
+
+        function getFlaggedBorrowUnits(items) {
+            return (items || [])
+                .map(function (it, i) {
+                    return { item: it, index: i, cond: String(it.returnCondition || "").trim() };
+                })
+                .filter(function (entry) {
+                    return entry.cond === "Damaged" || entry.cond === "Missing";
+                });
+        }
+
+        function renderBorrowUnitOptionsHtml() {
+            const items = borrowDrawerState.items || [];
+            const idx = borrowDrawerState.activeIndex;
+            const q = String(borrowDrawerState.unitSearch || "").trim().toLowerCase();
+            const filter = borrowDrawerState.unitFilter || "all";
+
+            const filtered = items
+                .map(function (it, i) { return { item: it, index: i }; })
+                .filter(function (entry) {
+                    const it = entry.item;
+                    const cond = String(it.returnCondition || "").trim();
+                    if (filter === "flagged" && cond !== "Damaged" && cond !== "Missing") {
+                        return false;
+                    }
+                    if (!q) return true;
+                    const hay = [
+                        it.assetTag || "",
+                        it.equipment || "",
+                        it.serialNumber || "",
+                        cond,
+                        it.status || "",
+                        it.fromRoom || "",
+                    ].join(" ").toLowerCase();
+                    return hay.includes(q);
+                });
+
+            if (filtered.length === 0) {
+                return '<p class="px-2.5 py-3 text-center text-[11px] text-slate-400">No matching units found.</p>';
+            }
+
+            return filtered.map(function (entry) {
+                const it = entry.item;
+                const i = entry.index;
+                const isActive = i === idx;
+                const primary = it.assetTag || it.equipment || ("Item #" + (i + 1));
+                const cond = String(it.returnCondition || "").trim();
+                const condPill = returnConditionBadgeHtml(cond);
+                const subRight = !condPill ? (it.status || it.fromRoom || "—") : (it.fromRoom || "");
+
+                return `
+                    <button
+                        type="button"
+                        role="option"
+                        aria-selected="${isActive ? "true" : "false"}"
+                        onclick="selectBorrowDrawerUnit(${i})"
+                        class="flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-2 text-left text-xs transition ${isActive ? "bg-blue-50 text-[#0025cc]" : "text-slate-700 hover:bg-slate-50"}"
+                    >
+                        <div class="min-w-0">
+                            <p class="truncate font-mono font-semibold ${isActive ? "text-[#0025cc]" : "text-slate-900"}">${escapeHtml(primary)}</p>
+                            ${it.assetTag && it.equipment ? `<p class="truncate text-[11px] ${isActive ? "text-blue-700/80" : "text-slate-500"}">${escapeHtml(it.equipment)}${subRight && condPill ? " · " + escapeHtml(subRight) : ""}</p>` : ""}
+                        </div>
+                        <span class="shrink-0 text-right text-[11px] ${isActive ? "font-semibold text-blue-700" : "text-slate-400"}">${condPill || escapeHtml(subRight)}</span>
+                    </button>
+                `;
+            }).join("");
+        }
+
+        function setBorrowUnitSearch(val) {
+            borrowDrawerState.unitSearch = String(val || "");
+            const list = document.getElementById("viewUnitOptionsList");
+            if (list) list.innerHTML = renderBorrowUnitOptionsHtml();
+        }
+
+        function setBorrowUnitFilter(mode, event) {
+            if (event) {
+                event.preventDefault();
+                event.stopPropagation();
+            }
+            borrowDrawerState.unitFilter = mode === "flagged" ? "flagged" : "all";
+            renderBorrowUnitSwitcher();
+            const inp = document.getElementById("viewUnitSearchInput");
+            if (inp) {
+                inp.value = borrowDrawerState.unitSearch || "";
+                inp.focus();
+            }
+        }
+
         function renderBorrowUnitSwitcher() {
             const wrap = document.getElementById("viewUnitSwitcherWrap");
             const labelEl = document.getElementById("viewUnitDropdownLabel");
@@ -488,36 +595,114 @@
 
             wrap.classList.remove("hidden");
             const active = items[idx] || items[0];
-            const activeLabel = (active.assetTag || active.equipment || "Item") + " (" + (idx + 1) + " of " + items.length + " items)";
+            const activeCond = String(active.returnCondition || "").trim();
+            const activeCondSuffix = activeCond ? (" · " + activeCond) : "";
+            const activeLabel = (active.assetTag || active.equipment || "Item") + activeCondSuffix + " (" + (idx + 1) + " of " + items.length + ")";
             labelEl.textContent = activeLabel;
             if (copyBtn) {
                 copyBtn.classList.toggle("hidden", !active.assetTag);
             }
 
-            menu.innerHTML = items.map(function (it, i) {
-                const isActive = i === idx;
-                const primary = it.assetTag || it.equipment || ("Item #" + (i + 1));
-                const subRight = [
-                    it.returnCondition || it.status || "",
-                    it.fromRoom || "",
-                ].filter(Boolean).join(" · ");
+            const flaggedCount = getFlaggedBorrowUnits(items).length;
+            const showControls = items.length > 5;
+            const controlsHtml = showControls
+                ? `
+                    <div class="sticky top-0 z-10 mb-1.5 border-b border-slate-100 bg-white px-1 pb-2 pt-1" onclick="event.stopPropagation()">
+                        <input
+                            type="text"
+                            id="viewUnitSearchInput"
+                            value="${escapeHtml(borrowDrawerState.unitSearch || "")}"
+                            oninput="setBorrowUnitSearch(this.value)"
+                            placeholder="Search ${items.length} units by tag or name..."
+                            class="w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:border-[#0025cc] focus:bg-white"
+                        >
+                        ${flaggedCount > 0 ? `
+                            <div class="mt-1.5 flex items-center gap-1.5">
+                                <button
+                                    type="button"
+                                    onclick="setBorrowUnitFilter('all', event)"
+                                    class="rounded-md px-2 py-0.5 text-[10px] font-semibold transition"
+                                    style="${borrowDrawerState.unitFilter === "all" ? "background:#0025cc;color:#ffffff;" : "background:#f1f5f9;color:#475569;"}"
+                                >All (${items.length})</button>
+                                <button
+                                    type="button"
+                                    onclick="setBorrowUnitFilter('flagged', event)"
+                                    class="rounded-md px-2 py-0.5 text-[10px] font-semibold transition"
+                                    style="${borrowDrawerState.unitFilter === "flagged" ? "background:#b45309;color:#ffffff;" : "background:#fef3c7;color:#92400e;"}"
+                                >Flagged (${flaggedCount})</button>
+                            </div>
+                        ` : ""}
+                    </div>
+                `
+                : "";
 
+            menu.innerHTML = controlsHtml + '<div id="viewUnitOptionsList">' + renderBorrowUnitOptionsHtml() + "</div>";
+        }
+
+        function renderFlaggedUnitsListHtml() {
+            const flagged = getFlaggedBorrowUnits(borrowDrawerState.items);
+            const q = String(borrowDrawerState.flaggedSearch || "").trim().toLowerCase();
+            const filter = borrowDrawerState.flaggedFilter || "all";
+
+            const matches = flagged.filter(function (entry) {
+                if (filter !== "all" && entry.cond !== filter) return false;
+                if (!q) return true;
+                const hay = [
+                    entry.item.assetTag || "",
+                    entry.item.equipment || "",
+                    entry.item.serialNumber || "",
+                    entry.cond,
+                ].join(" ").toLowerCase();
+                return hay.includes(q);
+            });
+
+            if (matches.length === 0) {
+                return '<p class="py-2.5 text-center text-[11px] text-amber-800/70">No matching flagged units.</p>';
+            }
+
+            return matches.map(function (entry) {
+                const tagText = entry.item.assetTag || entry.item.equipment || ("Item #" + (entry.index + 1));
+                const isSelected = entry.index === borrowDrawerState.activeIndex;
                 return `
                     <button
                         type="button"
-                        role="option"
-                        aria-selected="${isActive ? "true" : "false"}"
-                        onclick="selectBorrowDrawerUnit(${i})"
-                        class="flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-2 text-left text-xs transition ${isActive ? "bg-blue-50 text-[#0025cc]" : "text-slate-700 hover:bg-slate-50"}"
+                        onclick="selectBorrowDrawerUnit(${entry.index})"
+                        class="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition ${isSelected ? "bg-amber-100/90" : "bg-white hover:bg-amber-50"}"
+                        style="${isSelected ? "border:1px solid #d97706;" : "border:1px solid #fde68a;"}"
                     >
                         <div class="min-w-0">
-                            <p class="truncate font-mono font-semibold ${isActive ? "text-[#0025cc]" : "text-slate-900"}">${escapeHtml(primary)}</p>
-                            ${it.assetTag && it.equipment ? `<p class="truncate text-[11px] ${isActive ? "text-blue-700/80" : "text-slate-500"}">${escapeHtml(it.equipment)}</p>` : ""}
+                            <span class="block truncate font-mono text-[11px] font-semibold text-slate-900">${escapeHtml(tagText)}</span>
+                            ${entry.item.assetTag && entry.item.equipment ? `<span class="block truncate text-[10px] text-slate-500">${escapeHtml(entry.item.equipment)}</span>` : ""}
                         </div>
-                        <span class="shrink-0 text-right text-[11px] ${isActive ? "font-semibold text-blue-700" : "text-slate-400"}">${escapeHtml(subRight || "—")}</span>
+                        ${returnConditionBadgeHtml(entry.cond)}
                     </button>
                 `;
             }).join("");
+        }
+
+        function toggleFlaggedUnitsPanel() {
+            borrowDrawerState.flaggedOpen = !borrowDrawerState.flaggedOpen;
+            renderBorrowDrawerForActiveUnit();
+            if (borrowDrawerState.flaggedOpen) {
+                const inp = document.getElementById("viewFlaggedSearchInput");
+                if (inp) setTimeout(() => inp.focus(), 20);
+            }
+        }
+
+        function setFlaggedUnitsSearch(val) {
+            borrowDrawerState.flaggedSearch = String(val || "");
+            const list = document.getElementById("viewFlaggedList");
+            if (list) list.innerHTML = renderFlaggedUnitsListHtml();
+        }
+
+        function setFlaggedUnitsFilter(mode) {
+            borrowDrawerState.flaggedFilter = mode;
+            renderBorrowDrawerForActiveUnit();
+            const inp = document.getElementById("viewFlaggedSearchInput");
+            if (inp) {
+                inp.value = borrowDrawerState.flaggedSearch || "";
+                inp.focus();
+            }
         }
 
         function renderBorrowDrawerForActiveUnit() {
@@ -563,7 +748,62 @@
                 "inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-semibold " +
                 statusBadgeClass(unitStatus);
 
-            document.getElementById("viewOverviewRows").innerHTML = [
+            const flaggedUnits = isMulti ? getFlaggedBorrowUnits(items) : [];
+            let flaggedBannerHtml = "";
+            if (flaggedUnits.length > 0 && flaggedUnits.length <= 3) {
+                flaggedBannerHtml =
+                    '<div class="mb-3 rounded-xl border p-3 text-xs" style="background:#fffbeb;border-color:#fde68a;">' +
+                    '<p class="mb-2 text-[11px] font-bold uppercase tracking-wide" style="color:#92400e;">Flagged units on this slip — click to inspect</p>' +
+                    '<div class="flex flex-wrap gap-1.5">' +
+                    flaggedUnits.map(function (entry) {
+                        const tagText = entry.item.assetTag || entry.item.equipment || ("Item #" + (entry.index + 1));
+                        const isSelected = entry.index === borrowDrawerState.activeIndex;
+                        const pillStyle = entry.cond === "Missing"
+                            ? (isSelected ? "background:#be123c;color:#ffffff;border:1px solid #be123c;" : "background:#fff1f2;color:#be123c;border:1px solid #fecdd3;")
+                            : (isSelected ? "background:#b45309;color:#ffffff;border:1px solid #b45309;" : "background:#ffffff;color:#92400e;border:1px solid #fcd34d;");
+                        return '<button type="button" onclick="selectBorrowDrawerUnit(' + entry.index + ')" class="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 font-mono text-[11px] font-semibold transition hover:opacity-90" style="' + pillStyle + '">' +
+                            '<span>' + escapeHtml(tagText) + '</span>' +
+                            '<span class="font-sans text-[10px] opacity-90">· ' + escapeHtml(entry.cond) + '</span>' +
+                            '</button>';
+                    }).join("") +
+                    '</div></div>';
+            } else if (flaggedUnits.length > 3) {
+                const dmgCnt = flaggedUnits.filter(function (e) { return e.cond === "Damaged"; }).length;
+                const misCnt = flaggedUnits.filter(function (e) { return e.cond === "Missing"; }).length;
+                const countParts = [];
+                if (dmgCnt > 0) countParts.push(dmgCnt + " Damaged");
+                if (misCnt > 0) countParts.push(misCnt + " Missing");
+                const isOpen = Boolean(borrowDrawerState.flaggedOpen);
+                const filterPills = (dmgCnt > 0 && misCnt > 0)
+                    ? '<div class="mt-2 flex items-center gap-1.5">' +
+                        '<button type="button" onclick="setFlaggedUnitsFilter(\'all\')" class="rounded-md px-2 py-0.5 text-[10px] font-semibold" style="' + (borrowDrawerState.flaggedFilter === "all" ? "background:#92400e;color:#ffffff;" : "background:#ffffff;color:#92400e;border:1px solid #fde68a;") + '">All (' + flaggedUnits.length + ')</button>' +
+                        '<button type="button" onclick="setFlaggedUnitsFilter(\'Damaged\')" class="rounded-md px-2 py-0.5 text-[10px] font-semibold" style="' + (borrowDrawerState.flaggedFilter === "Damaged" ? "background:#b45309;color:#ffffff;" : "background:#ffffff;color:#92400e;border:1px solid #fde68a;") + '">Damaged (' + dmgCnt + ')</button>' +
+                        '<button type="button" onclick="setFlaggedUnitsFilter(\'Missing\')" class="rounded-md px-2 py-0.5 text-[10px] font-semibold" style="' + (borrowDrawerState.flaggedFilter === "Missing" ? "background:#be123c;color:#ffffff;" : "background:#fff1f2;color:#be123c;border:1px solid #fecdd3;") + '">Missing (' + misCnt + ')</button>' +
+                      '</div>'
+                    : "";
+
+                flaggedBannerHtml =
+                    '<div class="mb-3 rounded-xl border p-3 text-xs" style="background:#fffbeb;border-color:#fde68a;">' +
+                    '<button type="button" onclick="toggleFlaggedUnitsPanel()" class="flex w-full items-center justify-between gap-2 text-left">' +
+                        '<div>' +
+                            '<p class="text-[11px] font-bold uppercase tracking-wide" style="color:#92400e;">Flagged units (' + flaggedUnits.length + ')</p>' +
+                            '<p class="mt-0.5 text-[11px]" style="color:#b45309;">' + escapeHtml(countParts.join(" · ")) + '</p>' +
+                        '</div>' +
+                        '<span class="inline-flex shrink-0 items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-[11px] font-semibold" style="color:#92400e;border:1px solid #fcd34d;">' +
+                            (isOpen ? 'Hide ▲' : 'Search / View ▼') +
+                        '</span>' +
+                    '</button>' +
+                    (isOpen
+                        ? '<div class="mt-2.5 border-t pt-2.5" style="border-color:#fde68a;">' +
+                            '<input type="text" id="viewFlaggedSearchInput" value="' + escapeHtml(borrowDrawerState.flaggedSearch || "") + '" oninput="setFlaggedUnitsSearch(this.value)" placeholder="Search flagged asset tag or equipment..." class="w-full rounded-lg border bg-white px-2.5 py-1.5 text-xs text-slate-800 outline-none" style="border-color:#fcd34d;">' +
+                            filterPills +
+                            '<div id="viewFlaggedList" class="mt-2 max-h-40 space-y-1.5 overflow-y-auto pr-0.5">' + renderFlaggedUnitsListHtml() + '</div>' +
+                          '</div>'
+                        : '') +
+                    '</div>';
+            }
+
+            document.getElementById("viewOverviewRows").innerHTML = flaggedBannerHtml + [
                 detailRow(
                     "Slip No.",
                     safeSlip
@@ -595,6 +835,9 @@
                         escapeHtml(unitStatus) +
                         "</span>"
                 ),
+                ...(unitReturnCondition && unitReturnCondition !== "—"
+                    ? [detailRow("Return condition", returnConditionBadgeHtml(unitReturnCondition))]
+                    : []),
                 ...((unitStatus === "Denied" || unitStatus === "Cancelled") && unitRejection
                     ? [detailRow(unitStatus === "Cancelled" ? "Cancellation reason" : "Denial reason", escapeHtml(unitRejection))]
                     : []),
@@ -699,6 +942,11 @@
                 record,
                 items: normalizedItems,
                 activeIndex: 0,
+                unitSearch: "",
+                unitFilter: "all",
+                flaggedOpen: false,
+                flaggedSearch: "",
+                flaggedFilter: "all",
             };
 
             document.getElementById("viewSubtitle").textContent = safeEvent

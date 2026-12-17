@@ -14,20 +14,26 @@ class EquipmentSchedules
 
     public const FREQUENCIES = ['Monthly', 'Quarterly', 'Semi Annual', 'Annual'];
 
+    public static function normalizeFrequency(?string $frequency): string
+    {
+        $raw = trim((string) $frequency);
+        return match (strtolower(str_replace(['-', '_'], ' ', $raw))) {
+            'weekly' => 'Weekly',
+            'monthly' => 'Monthly',
+            'quarterly' => 'Quarterly',
+            'semi annual' => 'Semi Annual',
+            'annual', 'yearly' => 'Annual',
+            default => $raw,
+        };
+    }
+
     /**
      * First due date after today for a recurring frequency, stepping from the scheduled date.
      */
     public static function nextDateAfter(string $frequency, ?string $scheduledFor): ?string
     {
         // Accept mobile "Semi-Annual" as well as web "Semi Annual".
-        $normalized = match (strtolower(str_replace(['-', '_'], ' ', trim($frequency)))) {
-            'weekly' => 'Weekly',
-            'monthly' => 'Monthly',
-            'quarterly' => 'Quarterly',
-            'semi annual' => 'Semi Annual',
-            'annual', 'yearly' => 'Annual',
-            default => $frequency,
-        };
+        $normalized = self::normalizeFrequency($frequency);
 
         $step = match ($normalized) {
             'Weekly' => fn (CarbonInterface $d) => $d->addWeeks(1),
@@ -201,6 +207,73 @@ class EquipmentSchedules
         $isBorrowable = (bool) ($equipment->equipment_is_borrowable ?? $equipment->is_borrowable ?? false);
         if ($resolvedRoomType !== '' && strcasecmp($resolvedRoomType, RoomCategories::STORAGE_TYPE) === 0 && ! $isBorrowable) {
             return 'Idle spare stock in Storage cannot be scheduled for maintenance until it is deployed to a room or marked borrowable.';
+        }
+
+        return null;
+    }
+
+    /**
+     * Prevent exact duplicate active/overdue schedules on the same equipment
+     * (same title, or same frequency + next due date) while still allowing
+     * distinct multi-tier schedules (e.g. Monthly cleaning + Annual service).
+     */
+    public static function duplicateScheduleError(
+        int $equipmentId,
+        string $title,
+        string $frequency,
+        string $nextDate,
+        ?int $ignoreScheduleId = null
+    ): ?string {
+        if ($equipmentId < 1 || ! Schema::hasTable('maintenance_schedules_table')) {
+            return null;
+        }
+
+        $normalizedTitle = mb_strtolower(trim($title));
+        $normalizedFreq = self::normalizeFrequency($frequency);
+        try {
+            $parsedDate = Carbon::parse($nextDate)->startOfDay();
+            $normalizedDate = $parsedDate->toDateString();
+            $formattedDate = $parsedDate->format('M j, Y');
+        } catch (\Throwable $e) {
+            $normalizedDate = trim($nextDate);
+            $formattedDate = $normalizedDate;
+        }
+
+        $query = DB::table('maintenance_schedules_table')
+            ->where('maintenance_schedule_equipment_id', $equipmentId)
+            ->whereIn('maintenance_schedule_status', ['Active', 'Overdue']);
+
+        if ($ignoreScheduleId !== null && $ignoreScheduleId > 0) {
+            $query->where('maintenance_schedule_id', '!=', $ignoreScheduleId);
+        }
+
+        $existing = $query->get([
+            'maintenance_schedule_id',
+            'maintenance_schedule_title',
+            'maintenance_schedule_frequency',
+            'maintenance_schedule_next_date',
+        ]);
+
+        foreach ($existing as $row) {
+            $rowTitleRaw = trim((string) ($row->maintenance_schedule_title ?? ''));
+            if ($normalizedTitle !== '' && mb_strtolower($rowTitleRaw) === $normalizedTitle) {
+                return 'This equipment already has an active "'.$rowTitleRaw.'" schedule. Edit the existing schedule instead.';
+            }
+
+            $rowFreq = self::normalizeFrequency($row->maintenance_schedule_frequency ?? '');
+            $rowDateRaw = (string) ($row->maintenance_schedule_next_date ?? '');
+            $rowDate = '';
+            if ($rowDateRaw !== '') {
+                try {
+                    $rowDate = Carbon::parse($rowDateRaw)->toDateString();
+                } catch (\Throwable $e) {
+                    $rowDate = trim($rowDateRaw);
+                }
+            }
+
+            if ($normalizedFreq !== '' && $rowFreq === $normalizedFreq && $normalizedDate !== '' && $rowDate === $normalizedDate) {
+                return 'This equipment already has an active '.$normalizedFreq.' schedule on '.$formattedDate.'. Edit the existing schedule or choose a different date/frequency.';
+            }
         }
 
         return null;

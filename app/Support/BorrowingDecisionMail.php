@@ -201,6 +201,9 @@ class BorrowingDecisionMail
             return false;
         }
 
+        $isFeeUpdate = ($returnSummary['email_type'] ?? null) === 'fee_update';
+        $feeAction = (string) ($returnSummary['fee_action'] ?? '');
+
         $damagedCount = (int) ($returnSummary['damaged_count'] ?? 0);
         $missingCount = (int) ($returnSummary['missing_count'] ?? 0);
         $lateDays = (int) ($returnSummary['late_days'] ?? 0);
@@ -209,8 +212,10 @@ class BorrowingDecisionMail
         $missingFine = round((float) ($returnSummary['missing_fine_total'] ?? 0), 2);
         $feeTotal = round((float) ($returnSummary['fee_total'] ?? ($lateFee + $damageFine + $missingFine)), 2);
 
-        $hasIncident = $damagedCount > 0 || $missingCount > 0 || $feeTotal > 0;
-        if ($damagedCount > 0 && $missingCount > 0) {
+        $hasIncident = ! $isFeeUpdate && ($damagedCount > 0 || $missingCount > 0 || $feeTotal > 0);
+        if ($isFeeUpdate) {
+            $statusLabel = $feeAction === 'waived' ? 'Fine Waived' : 'Fine Settled';
+        } elseif ($damagedCount > 0 && $missingCount > 0) {
             $statusLabel = 'Returned with Damage & Missing Items';
         } elseif ($missingCount > 0) {
             $statusLabel = 'Equipment Marked Missing';
@@ -220,23 +225,36 @@ class BorrowingDecisionMail
             $statusLabel = 'Returned';
         }
 
-        $subject = $hasIncident
-            ? 'Action Required — PaAyo Borrow '.$slipNo.' ('.$statusLabel.')'
-            : 'Re: PaAyo Borrow '.$slipNo;
+        if ($isFeeUpdate) {
+            $subject = 'Re: PaAyo Borrow '.$slipNo.' — '.$statusLabel;
+        } else {
+            $subject = $hasIncident
+                ? 'Action Required — PaAyo Borrow '.$slipNo.' ('.$statusLabel.')'
+                : 'Re: PaAyo Borrow '.$slipNo;
+        }
         $cleanNote = trim((string) ($summaryNote ?? ''));
 
-        $nextStep = $hasIncident
-            ? 'Please coordinate with the Property Custodian / Accounting Office regarding the assessed fee'
-                .($missingCount > 0 ? ' and missing equipment' : ($damagedCount > 0 ? ' and damaged equipment' : ''))
-                .'. Settle any balance due at Accounting to receive an Official Receipt.'
-            : 'Thank you for returning the equipment. You can view your borrowing history anytime in PaAyo using your employee ID.';
+        if ($isFeeUpdate) {
+            $nextStep = 'Your borrowing fine record has been updated. You can view your borrowing history anytime in PaAyo using your employee ID.';
+        } else {
+            $nextStep = $hasIncident
+                ? 'Please coordinate with the Property Custodian / Accounting Office regarding the assessed fee'
+                    .($missingCount > 0 ? ' and missing equipment' : ($damagedCount > 0 ? ' and damaged equipment' : ''))
+                    .'. Settle any balance due at Accounting to receive an Official Receipt.'
+                : 'Thank you for returning the equipment. You can view your borrowing history anytime in PaAyo using your employee ID.';
+        }
+
+        $actualReturnDisplay = $payload['actual_return'] ?? null;
+        if (! $isFeeUpdate && (! $actualReturnDisplay || $actualReturnDisplay === '—')) {
+            $actualReturnDisplay = now()->format('M j, Y g:i A');
+        }
 
         try {
             Mail::send('emails.borrow-decision', [
                 'name' => $payload['reporter']->reporter_full_name,
                 'employeeId' => $payload['reporter']->reporter_employee_id,
                 'slipNo' => $slipNo,
-                'decision' => 'returned',
+                'decision' => $isFeeUpdate ? 'fee_update' : 'returned',
                 'statusLabel' => $statusLabel,
                 'reason' => $cleanNote !== '' ? $cleanNote : null,
                 'returnIncident' => $hasIncident ? [
@@ -250,6 +268,7 @@ class BorrowingDecisionMail
                 ] : null,
                 'borrowFrom' => $payload['borrow_from'],
                 'expectedReturn' => $payload['expected_return'],
+                'returnedAt' => ($actualReturnDisplay && $actualReturnDisplay !== '—') ? $actualReturnDisplay : null,
                 'items' => $payload['items'],
                 'nextStep' => $nextStep,
                 'appUrl' => $payload['app_url'],
@@ -459,10 +478,17 @@ class BorrowingDecisionMail
             default => 'You can check your request status anytime in PaAyo using your employee ID.',
         };
 
+        $latestActualReturn = $lines
+            ->pluck('borrowing_actual_return_date')
+            ->filter(fn ($v) => filled($v))
+            ->sortDesc()
+            ->first();
+
         return [
             'reporter' => $reporter,
             'borrow_from' => self::formatDateTime($first->borrowing_date ?? null),
             'expected_return' => self::formatDateTime($first->borrowing_expected_return_date ?? null),
+            'actual_return' => $latestActualReturn ? self::formatDateTime($latestActualReturn) : null,
             'items' => $lines->map(function ($row) {
                 $tag = trim((string) ($row->equipment_asset_tag ?? ''));
                 $serial = trim((string) ($row->equipment_serial_number ?? ''));
@@ -550,7 +576,8 @@ class BorrowingDecisionMail
         try {
             $dt = Carbon::parse($value);
             $raw = trim((string) $value);
-            $hasTime = (bool) preg_match('/[T\s]\d{1,2}:\d{2}/', $raw);
+            $hasTime = (bool) preg_match('/[T\s]\d{1,2}:\d{2}/', $raw)
+                && ! preg_match('/[T\s]00:00(:00)?$/', $raw);
 
             return $hasTime ? $dt->format('M j, Y g:i A') : $dt->format('M j, Y');
         } catch (Throwable $e) {

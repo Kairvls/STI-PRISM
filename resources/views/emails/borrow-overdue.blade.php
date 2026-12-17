@@ -45,7 +45,7 @@
                                     <strong>Status:</strong> {{ $statusLabel ?? 'Overdue' }}
                                 </p>
                                 <p style="margin:6px 0 0;font-size:13px;color:{{ $boxText }};">
-                                    <strong>Borrow from:</strong> {{ $borrowFrom }}
+                                    <strong>Borrow date:</strong> {{ $borrowFrom }}
                                 </p>
                                 <p style="margin:6px 0 0;font-size:13px;color:{{ $boxText }};">
                                     <strong>{{ $dateLabel ?? 'Was due' }}:</strong> {{ $expectedReturn }}

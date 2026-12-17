@@ -807,7 +807,10 @@ class CanvassWorkflow
         $manualTitle = $manualTitle !== '' ? mb_substr($manualTitle, 0, 255) : null;
 
         $adminSig = trim((string) ($canvass->canvass_admin_signature ?? ''));
-        $purchaserSig = trim((string) ($canvass->canvass_purchaser_signature ?? ''));
+        $purchaserSigRaw = trim((string) ($canvass->canvass_purchaser_signature ?? ''));
+        $purchaserSig = $purchaserSigRaw !== ''
+            ? (RisWorkflow::normalizeDrawnSignature($purchaserSigRaw) ?? $purchaserSigRaw)
+            : '';
 
         $risPayload = [
             'ris_procurement_request_id' => $canvass->canvass_procurement_request_id ?: null,
@@ -861,7 +864,12 @@ class CanvassWorkflow
         $risId = (int) DB::table('requisition_issue_slip_table')->insertGetId($risPayload);
 
         if ($purchaserSig !== '') {
-            RisWorkflow::storeRequestedBySignature($risId, $purchaserSig);
+            $storedSig = RisWorkflow::storeRequestedBySignature($risId, $purchaserSig) ?? $purchaserSig;
+            if (Schema::hasColumn('requisition_issue_slip_table', 'ris_requested_by_signature_image')) {
+                DB::table('requisition_issue_slip_table')
+                    ->where('ris_id', $risId)
+                    ->update(['ris_requested_by_signature_image' => $storedSig]);
+            }
         }
 
         // Insert RIS item rows & group lines per supplier for per-supplier ATP drafts.
@@ -1213,8 +1221,13 @@ class CanvassWorkflow
         $hasPaymentPathCol = Schema::hasColumn('authority_to_purchase_table', 'authority_purchase_payment_path');
         $hasPaymentPathChosenCol = Schema::hasColumn('authority_to_purchase_table', 'authority_purchase_payment_path_chosen_at');
         $ownerName = trim((string) (DB::table('users_table')->where('user_id', $ownerId)->value('user_full_name') ?? '')) ?: null;
-        $purchaserSig = trim((string) (($canvass->canvass_purchaser_signature ?? '') ?: ($ris->ris_requested_by_signature ?? '')));
-        if ($purchaserSig !== '' && ! RisWorkflow::isDrawnSignature($purchaserSig)) {
+        $purchaserSig = trim((string) ($canvass->canvass_purchaser_signature ?? ''));
+        if ($purchaserSig === '' || ! RisWorkflow::isDrawnSignature($purchaserSig)) {
+            $purchaserSig = RisWorkflow::requestedByDrawnSignature($ris);
+        }
+        if ($purchaserSig !== '' && RisWorkflow::isDrawnSignature($purchaserSig)) {
+            $purchaserSig = RisWorkflow::normalizeDrawnSignature($purchaserSig) ?? $purchaserSig;
+        } else {
             $purchaserSig = '';
         }
 
@@ -1450,11 +1463,17 @@ class CanvassWorkflow
         $today = $now->toDateString();
         $ownerUserId = (int) ($canvass->canvass_owner_user_id ?? $signerUserId);
         $ownerName = trim((string) ($canvass->owner_name ?? '')) ?: 'Purchaser';
-        $purchaserSig = trim((string) ($canvass->canvass_purchaser_signature ?? '')) ?: null;
+        $purchaserSigRaw = trim((string) ($canvass->canvass_purchaser_signature ?? ''));
+        $purchaserSig = $purchaserSigRaw !== ''
+            ? (RisWorkflow::normalizeDrawnSignature($purchaserSigRaw) ?? $purchaserSigRaw)
+            : null;
         $purpose = trim((string) ($canvass->canvass_purpose ?? '')) ?: ('Procurement for '.self::displayNumber($canvass));
         $requestNo = trim((string) ($canvass->canvass_request_no ?? '')) ?: null;
         $cleanSignerName = trim($signerName) ?: 'School Administrator';
-        $cleanSignerSig = ($signerSignature !== null && trim($signerSignature) !== '') ? trim($signerSignature) : $cleanSignerName;
+        $cleanSignerSigRaw = ($signerSignature !== null && trim($signerSignature) !== '') ? trim($signerSignature) : $cleanSignerName;
+        $cleanSignerSig = RisWorkflow::isDrawnSignature($cleanSignerSigRaw)
+            ? (RisWorkflow::normalizeDrawnSignature($cleanSignerSigRaw) ?? $cleanSignerSigRaw)
+            : $cleanSignerSigRaw;
 
         $createdRfcIds = [];
 

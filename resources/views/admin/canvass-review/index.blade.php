@@ -7,6 +7,7 @@
 
 @section('content')
 @include('partials.ris-purchaser-sheet-styles')
+@include('partials.ris-signature-overlay-styles')
 @php
     $isPresidentPortal = !empty($isPresidentPortal);
     $portalPrefix = $portalPrefix ?? ($isPresidentPortal ? 'president' : \App\Support\AdminPortal::prefix());
@@ -314,11 +315,11 @@
                             'atpDate' => $row->canvass_submitted_at ? \Carbon\Carbon::parse($row->canvass_submitted_at)->format('m/d/Y') : now()->format('m/d/Y'),
                             'reviewedDate' => ($isFinalApproved && $row->canvass_reviewed_at) ? \Carbon\Carbon::parse($row->canvass_reviewed_at)->format('m/d/Y') : now()->format('m/d/Y'),
                             'purpose' => (string) ($row->canvass_purpose ?? ''),
-                            'purchaserSignature' => (string) ($row->canvass_purchaser_signature ?? ''),
+                            'purchaserSignature' => (string) (\App\Support\RisWorkflow::normalizeDrawnSignature($row->canvass_purchaser_signature ?? null) ?? ($row->canvass_purchaser_signature ?? '')),
                             'adminSignature' => (string) (
                                 (! $isFinalApproved && ($isPresidentPortal || $activeOicRow))
                                     ? ($savedSigList[0]['url'] ?? '')
-                                    : ($row->canvass_admin_signature ?: ($savedSigList[0]['url'] ?? ''))
+                                    : ((\App\Support\RisWorkflow::normalizeDrawnSignature($row->canvass_admin_signature ?? null) ?? ($row->canvass_admin_signature ?: '')) ?: ($savedSigList[0]['url'] ?? ''))
                             ),
                             'linkedRisNumber' => (string) ($row->linked_ris_number ?? ''),
                             'canAct' => (bool) $canAct,
@@ -1636,7 +1637,7 @@
                                                                                     x-show="purchaserSignature"
                                                                                     :src="purchaserSignature"
                                                                                     alt="Received by"
-                                                                                    class="signature-image pointer-events-none absolute left-1/2 top-1/2 z-10 max-h-[38px] w-auto max-w-[92%] -translate-x-1/2 -translate-y-1/2 object-contain object-center"
+                                                                                    class="signature-image"
                                                                                 >
                                                                                 <span class="signature-name relative z-[1] text-xs font-normal text-slate-900" x-text="ownerName"></span>
                                                                             </span>
@@ -1658,7 +1659,7 @@
                                                                                     x-show="adminSignature"
                                                                                     :src="adminSignature"
                                                                                     alt="Authorized by"
-                                                                                    class="signature-image pointer-events-none absolute left-1/2 top-1/2 z-10 max-h-[38px] w-auto max-w-[92%] -translate-x-1/2 -translate-y-1/2 object-contain object-center"
+                                                                                    class="signature-image"
                                                                                 >
                                                                                 <span class="signature-name relative z-[1] text-xs font-normal text-slate-900" x-text="adminName"></span>
                                                                             </span>
@@ -1754,7 +1755,7 @@
                                                                                 x-show="purchaserSignature"
                                                                                 :src="purchaserSignature"
                                                                                 alt="Requested by"
-                                                                                class="signature-image pointer-events-none absolute left-1/2 top-1/2 z-10 max-h-[38px] w-auto max-w-[92%] -translate-x-1/2 -translate-y-1/2 object-contain"
+                                                                                class="signature-image"
                                                                             >
                                                                             <span class="signature-name relative z-[1] text-xs font-normal text-slate-900" x-text="ownerName"></span>
                                                                         </span>
@@ -1893,7 +1894,7 @@
                                                                                     x-show="purchaserSignature"
                                                                                     :src="purchaserSignature"
                                                                                     alt="Requested by"
-                                                                                    class="signature-image pointer-events-none absolute left-1/2 top-1/2 z-10 max-h-[38px] w-auto max-w-[92%] -translate-x-1/2 -translate-y-1/2 object-contain"
+                                                                                    class="signature-image"
                                                                                 >
                                                                                 <span class="signature-name relative z-[1] text-xs text-slate-900" x-text="ownerName"></span>
                                                                             </span>
@@ -1908,7 +1909,7 @@
                                                                                         x-show="adminSignature"
                                                                                         :src="adminSignature"
                                                                                         alt="Approved by"
-                                                                                        class="signature-image pointer-events-none absolute left-1/2 top-1/2 z-10 max-h-[38px] w-auto max-w-[92%] -translate-x-1/2 -translate-y-1/2 object-contain"
+                                                                                        class="signature-image"
                                                                                     >
                                                                                     <span class="signature-name relative z-[1] text-xs text-slate-900" x-text="adminName"></span>
                                                                                 </span>
@@ -2056,48 +2057,69 @@
                                         x-cloak
                                         x-show="approveModal.open"
                                         @keydown.escape.window="if (approveModal.open && !busy) approveModal.open = false"
-                                        class="fixed inset-0 z-[270] flex items-center justify-center bg-slate-900/45 p-4"
+                                        class="fixed inset-0 z-[270] flex items-center justify-center p-4 backdrop-blur-sm"
+                                        style="background:rgba(15,23,42,0.6);"
                                         @click.self="if (!busy) approveModal.open = false"
                                     >
-                                        <div class="w-full max-w-lg overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+                                        <div class="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
                                             {{-- STEP 1: Unreviewed Items Validation Gate --}}
                                             <template x-if="approveModal.step === 'warn'">
                                                 <div>
-                                                    <div class="flex items-start gap-3.5 border-b border-slate-100 px-6 py-4">
-                                                        <div class="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl" style="background:#fef3c7;color:#d97706;">
-                                                            <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z"/></svg>
+                                                    <div class="flex items-start justify-between gap-3 border-b border-slate-100 px-5 py-4">
+                                                        <div class="flex items-start gap-3">
+                                                            <div class="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl" style="background:#fef3c7;color:#d97706;">
+                                                                <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z"/></svg>
+                                                            </div>
+                                                            <div class="min-w-0">
+                                                                <h3
+                                                                    class="text-base font-bold text-slate-900"
+                                                                    x-text="approveModal.unselected.length + (approveModal.unselected.length === 1 ? ' item still needs review' : ' items still need review')"
+                                                                ></h3>
+                                                                <p
+                                                                    class="mt-0.5 text-xs leading-relaxed text-slate-500"
+                                                                    x-text="'Selected ' + approveModal.summary.length + ' of ' + (approveModal.summary.length + approveModal.unselected.length) + ' pending ' + ((approveModal.summary.length + approveModal.unselected.length) === 1 ? 'item' : 'items') + '. Review the rest or continue to mark them Rejected.'"
+                                                                ></p>
+                                                            </div>
                                                         </div>
-                                                        <div>
-                                                            <h3 class="text-base font-bold text-slate-900" x-text="approveModal.unselected.length + ' item(s) still need your review'"></h3>
-                                                            <p class="mt-0.5 text-xs leading-relaxed text-slate-600" x-text="'You have selected offers for ' + approveModal.summary.length + ' of ' + (approveModal.summary.length + approveModal.unselected.length) + ' pending item(s). Review the remaining item(s) first, or proceed to mark them Rejected.'"></p>
-                                                        </div>
+                                                        <button
+                                                            type="button"
+                                                            @click="approveModal.open = false"
+                                                            aria-label="Close"
+                                                            class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
+                                                        >
+                                                            <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+                                                        </button>
                                                     </div>
-                                                    <div class="max-h-72 space-y-2.5 overflow-y-auto px-6 py-4">
-                                                        <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Still unreviewed (click an item to jump to it)</p>
-                                                        <div class="space-y-1.5">
-                                                            <template x-for="u in approveModal.unselected" :key="'warn-' + u.itemId">
-                                                                <button
-                                                                    type="button"
-                                                                    @click="jumpToUnreviewedItem(u.itemIdx)"
-                                                                    class="flex w-full items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 text-left text-xs transition hover:border-amber-300 hover:bg-amber-50"
-                                                                >
-                                                                    <span class="font-semibold text-slate-900" x-text="u.name"></span>
-                                                                    <span class="shrink-0 text-[11px] font-bold" style="color:#b45309;">Review →</span>
-                                                                </button>
-                                                            </template>
+                                                    <div class="max-h-72 space-y-3 overflow-y-auto px-5 py-4">
+                                                        <div class="overflow-hidden rounded-xl border border-amber-200 bg-white">
+                                                            <div class="border-b border-amber-200 px-3.5 py-2 text-[11px] font-semibold uppercase tracking-wide" style="background:#fffbeb;color:#92400e;">
+                                                                Unreviewed items — click to inspect
+                                                            </div>
+                                                            <div class="divide-y divide-slate-100">
+                                                                <template x-for="u in approveModal.unselected" :key="'warn-' + u.itemId">
+                                                                    <button
+                                                                        type="button"
+                                                                        @click="jumpToUnreviewedItem(u.itemIdx)"
+                                                                        class="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left text-xs transition hover:bg-slate-50"
+                                                                    >
+                                                                        <span class="truncate font-semibold text-slate-800" x-text="u.name"></span>
+                                                                        <span class="shrink-0 text-[11px] font-semibold" style="color:#b45309;">Review →</span>
+                                                                    </button>
+                                                                </template>
+                                                            </div>
                                                         </div>
                                                         <p class="rounded-lg border px-3 py-2 text-[11px] leading-relaxed" style="background:#fef2f2;border-color:#fecaca;color:#991b1b;">
-                                                            If you continue without selecting offers for these item(s), they will be marked <strong>Rejected</strong> and excluded from the generated RIS &amp; ATP(s).
+                                                            Continuing without selecting offers will mark these items <strong>Rejected</strong> and exclude them from the generated RIS &amp; ATP.
                                                         </p>
                                                     </div>
-                                                    <div class="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-slate-50 px-6 py-3.5">
+                                                    <div class="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3.5">
                                                         <button
                                                             type="button"
                                                             @click="approveModal.step = 'confirm'"
-                                                            class="rounded-lg border px-3.5 py-2 text-xs font-semibold transition hover:opacity-90"
+                                                            class="rounded-lg border px-3 py-2 text-xs font-semibold transition hover:opacity-90"
                                                             style="background:#ffffff;border-color:#fecaca;color:#b91c1c;"
                                                         >
-                                                            Proceed &amp; reject unselected
+                                                            Reject unselected
                                                         </button>
                                                         <div class="flex items-center gap-2">
                                                             <button
@@ -2122,38 +2144,49 @@
                                             {{-- STEP 2: Final Accept Confirmation --}}
                                             <template x-if="approveModal.step === 'confirm'">
                                                 <div>
-                                                    <div class="border-b border-slate-100 px-6 py-4">
-                                                        <h3 class="text-base font-bold text-slate-900" x-text="approveModal.title"></h3>
-                                                        <p
-                                                            class="mt-0.5 text-xs text-slate-500"
-                                                            x-text="isPresidentPortal
-                                                                ? 'Approves RIS, ATP & RFC as President and sends to Accounting.'
-                                                                : 'Approves RIS, ATP & RFC within threshold and sends to Accounting.'"
-                                                        ></p>
+                                                    <div class="flex items-start justify-between gap-3 border-b border-slate-100 px-5 py-4">
+                                                        <div class="min-w-0">
+                                                            <h3 class="text-base font-bold text-slate-900" x-text="approveModal.title"></h3>
+                                                            <p class="mt-0.5 text-xs leading-relaxed text-slate-500" x-text="approveModal.subtitle"></p>
+                                                        </div>
+                                                        <button
+                                                            type="button"
+                                                            :disabled="busy"
+                                                            @click="approveModal.open = false"
+                                                            aria-label="Close"
+                                                            class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-600 disabled:opacity-40"
+                                                        >
+                                                            <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+                                                        </button>
                                                     </div>
-                                                    <div class="max-h-80 space-y-3 overflow-y-auto px-6 py-4">
-                                                        <div>
-                                                            <p class="mb-1.5 text-[11px] font-bold uppercase tracking-wider" style="color: #166534;" x-text="'Will be Approved (' + approveModal.summary.length + ')'"></p>
-                                                            <div class="space-y-2">
+
+                                                    <div class="max-h-80 space-y-3.5 overflow-y-auto px-5 py-4">
+                                                        {{-- Unified Summary Card (Items + Total) --}}
+                                                        <div class="overflow-hidden rounded-xl border border-slate-200 bg-white">
+                                                            <div class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                                                                <span x-text="approveModal.summary.length === 1 ? 'Item to approve' : ('Items to approve (' + approveModal.summary.length + ')')"></span>
+                                                                <span>Amount</span>
+                                                            </div>
+                                                            <div class="divide-y divide-slate-100">
                                                                 <template x-for="row in approveModal.summary" :key="row.itemId">
-                                                                    <div class="rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs">
-                                                                        <div class="flex items-center justify-between gap-3">
+                                                                    <div class="px-4 py-3 text-xs">
+                                                                        <div class="flex items-start justify-between gap-3">
                                                                             <div class="min-w-0">
-                                                                                <div class="truncate font-bold text-slate-900" x-text="row.name"></div>
-                                                                                <div class="mt-0.5 text-slate-500" x-text="row.detail"></div>
+                                                                                <div class="truncate font-semibold text-slate-900" x-text="row.name"></div>
+                                                                                <div class="mt-0.5 text-[11px] text-slate-500" x-text="row.detail"></div>
                                                                             </div>
-                                                                            <span class="shrink-0 font-bold text-slate-900" x-text="formatPeso(row.total)"></span>
+                                                                            <span class="shrink-0 font-semibold tabular-nums text-slate-900" x-text="formatPeso(row.total)"></span>
                                                                         </div>
                                                                         <template x-if="row.needsJustification">
                                                                             <div class="mt-2.5 rounded-lg border p-2.5" style="background:#fffbeb;border-color:#fde68a;">
-                                                                                <label class="mb-1 block text-[11px] font-bold" style="color:#78350f;">
-                                                                                    Justification for selecting non-lowest quotation <span style="color:#dc2626;">*</span>
+                                                                                <label class="mb-1 block text-[11px] font-semibold" style="color:#78350f;">
+                                                                                    Reason for non-lowest supplier <span style="color:#dc2626;">*</span>
                                                                                 </label>
                                                                                 <input
                                                                                     type="text"
                                                                                     x-model="row.nonLowestJustification"
                                                                                     maxlength="500"
-                                                                                    placeholder="e.g. Better warranty, immediate local stock, or proven brand durability"
+                                                                                    placeholder="e.g. Better warranty, immediate local stock, or proven durability"
                                                                                     class="w-full rounded-md border bg-white px-2.5 py-1.5 text-xs text-slate-800 outline-none"
                                                                                     style="border-color:#fcd34d;"
                                                                                 >
@@ -2162,43 +2195,50 @@
                                                                     </div>
                                                                 </template>
                                                             </div>
-                                                            <p
-                                                                x-show="approveModal.error"
-                                                                x-cloak
-                                                                role="alert"
-                                                                class="mt-2 text-xs font-semibold text-rose-600"
-                                                                x-text="approveModal.error"
-                                                            ></p>
+                                                            <div class="flex items-center justify-between border-t border-slate-200 bg-slate-50 px-4 py-2.5 text-xs">
+                                                                <span class="font-semibold text-slate-600">Total amount</span>
+                                                                <span class="text-sm font-bold tabular-nums text-slate-900" x-text="formatPeso(approveModal.grandTotal)"></span>
+                                                            </div>
                                                         </div>
 
-                                                        <div class="flex items-center justify-between border-t border-slate-200 pt-2.5 text-xs font-bold text-slate-900">
-                                                            <span>Total estimated amount</span>
-                                                            <span class="text-base font-extrabold tabular-nums text-slate-900" x-text="formatPeso(approveModal.grandTotal)"></span>
-                                                        </div>
+                                                        <p
+                                                            x-show="approveModal.error"
+                                                            x-cloak
+                                                            role="alert"
+                                                            class="rounded-lg border px-3 py-2 text-xs font-medium"
+                                                            style="background:#fef2f2;border-color:#fecaca;color:#b91c1c;"
+                                                            x-text="approveModal.error"
+                                                        ></p>
 
-                                                        <div class="flex items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50/60 px-3.5 py-2.5 text-xs">
-                                                            <div class="min-w-0">
-                                                                <div class="font-bold text-emerald-900" x-text="'Signed by ' + adminName"></div>
-                                                                <div class="mt-0.5 text-[11px] text-emerald-800">RIS, ATP &amp; RFC</div>
+                                                        {{-- Quiet Sign-off Strip --}}
+                                                        <div class="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs">
+                                                            <div class="flex min-w-0 items-center gap-2.5">
+                                                                <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full" style="background:#dcfce7;color:#15803d;">
+                                                                    <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                                                                </span>
+                                                                <div class="min-w-0">
+                                                                    <div class="truncate font-semibold text-slate-800" x-text="'Signed by ' + adminName"></div>
+                                                                    <div class="text-[11px] text-slate-500">Applies to RIS, ATP &amp; RFC</div>
+                                                                </div>
                                                             </div>
                                                             <img
                                                                 x-show="adminSignature"
                                                                 :src="adminSignature"
                                                                 alt="Digital signature"
-                                                                class="h-8 max-w-[96px] shrink-0 rounded border border-emerald-200 bg-white px-2 py-0.5 object-contain"
+                                                                class="h-9 w-24 shrink-0 rounded-lg border border-slate-200 bg-white px-2 py-1 object-contain"
                                                             >
                                                         </div>
 
                                                         <template x-if="approveModal.unselected.length > 0">
                                                             <div class="rounded-xl border p-3.5 text-xs" style="background:#fef2f2;border-color:#fecaca;">
-                                                                <p class="font-bold" style="color:#991b1b;" x-text="'Not selected — will be marked Rejected (' + approveModal.unselected.length + ')'"></p>
+                                                                <p class="font-semibold" style="color:#991b1b;" x-text="'Will be marked Rejected (' + approveModal.unselected.length + ')'"></p>
                                                                 <ul class="mt-1.5 list-disc space-y-0.5 pl-4" style="color:#dc2626;">
                                                                     <template x-for="u in approveModal.unselected" :key="u.itemId">
                                                                         <li x-text="u.name"></li>
                                                                     </template>
                                                                 </ul>
                                                                 <div class="mt-2.5">
-                                                                    <label class="mb-1 block text-[11px] font-semibold" style="color:#991b1b;">Optional note for unselected items</label>
+                                                                    <label class="mb-1 block text-[11px] font-semibold" style="color:#991b1b;">Optional note for rejected items</label>
                                                                     <input
                                                                         type="text"
                                                                         x-model="approveModal.unselectedNote"
@@ -2210,7 +2250,8 @@
                                                             </div>
                                                         </template>
                                                     </div>
-                                                    <div class="flex items-center justify-between gap-2 border-t border-slate-100 bg-slate-50 px-6 py-3.5">
+
+                                                    <div class="flex items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3.5">
                                                         <div>
                                                             <button
                                                                 x-show="approveModal.unselected.length > 0"
@@ -2235,9 +2276,9 @@
                                                                 type="button"
                                                                 :disabled="busy"
                                                                 @click="confirmBulkApprove()"
-                                                                class="rounded-lg px-4 py-2 text-xs font-semibold text-white transition hover:opacity-90 disabled:opacity-50"
-                                                                style="background:#198754;"
-                                                                x-text="busy ? 'Accepting...' : approveModal.confirmLabel"
+                                                                class="rounded-lg px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:opacity-90 disabled:opacity-50"
+                                                                style="background:#059669;"
+                                                                x-text="busy ? 'Approving...' : approveModal.confirmLabel"
                                                             ></button>
                                                         </div>
                                                     </div>
@@ -2775,7 +2816,7 @@ function canvassReviewCard(boot) {
         feedbackOk: true,
         drawing: false,
         reasonModal: { open: false, type: 'return', scope: 'all', title: '', subtitle: '', itemLabel: '', itemQtyLabel: '', warning: '', confirmLabel: '', note: '', error: '', images: [] },
-        approveModal: { open: false, step: 'confirm', all: false, title: '', confirmLabel: '', summary: [], unselected: [], unselectedNote: '', grandTotal: 0, payloadItems: [] },
+        approveModal: { open: false, step: 'confirm', all: false, title: '', subtitle: '', confirmLabel: '', summary: [], unselected: [], unselectedNote: '', error: '', grandTotal: 0, payloadItems: [] },
         forwardModal: { open: false, remarks: '', error: '' },
         closeConfirmOpen: false,
         initialSnapshot: '',
@@ -3462,10 +3503,40 @@ function canvassReviewCard(boot) {
             ctx.lineTo(p.x, p.y);
             ctx.stroke();
         },
+        trimCanvasDataUrl(c, pad = 10) {
+            if (!c || !c.width || !c.height) return '';
+            try {
+                const ctx = c.getContext('2d', { willReadFrequently: true });
+                const { data } = ctx.getImageData(0, 0, c.width, c.height);
+                let minX = c.width, minY = c.height, maxX = -1, maxY = -1;
+                for (let y = 0; y < c.height; y++) {
+                    for (let x = 0; x < c.width; x++) {
+                        if (data[(y * c.width + x) * 4 + 3] > 8) {
+                            if (x < minX) minX = x;
+                            if (y < minY) minY = y;
+                            if (x > maxX) maxX = x;
+                            if (y > maxY) maxY = y;
+                        }
+                    }
+                }
+                if (maxX < 0) return '';
+                minX = Math.max(0, minX - pad);
+                minY = Math.max(0, minY - pad);
+                maxX = Math.min(c.width - 1, maxX + pad);
+                maxY = Math.min(c.height - 1, maxY + pad);
+                const out = document.createElement('canvas');
+                out.width = maxX - minX + 1;
+                out.height = maxY - minY + 1;
+                out.getContext('2d').drawImage(c, minX, minY, out.width, out.height, 0, 0, out.width, out.height);
+                return out.toDataURL('image/png');
+            } catch (e) {
+                return c.toDataURL('image/png');
+            }
+        },
         endSig() {
             if (!this.drawing) return;
             this.drawing = false;
-            this.adminSignature = this.$refs.adminSigCanvas.toDataURL('image/png');
+            this.adminSignature = this.trimCanvasDataUrl(this.$refs.adminSigCanvas) || this.$refs.adminSigCanvas.toDataURL('image/png');
         },
         clearSig() {
             const c = this.$refs.adminSigCanvas;
@@ -3490,9 +3561,21 @@ function canvassReviewCard(boot) {
             this.adminSignature = url;
             this.drawSigImage(url);
         },
-        loadSigFile(event) {
+        async loadSigFile(event) {
             const file = event.target.files?.[0];
             if (!file) return;
+            if (window.PrismSignatureImage && typeof window.PrismSignatureImage.fromFile === 'function') {
+                try {
+                    const cleaned = await window.PrismSignatureImage.fromFile(file);
+                    if (cleaned) {
+                        this.adminSignature = cleaned;
+                        this.drawSigImage(cleaned);
+                        return;
+                    }
+                } catch (e) {
+                    // Fallback to raw FileReader + server-side GD normalization if paper check rejects
+                }
+            }
             const reader = new FileReader();
             reader.onload = () => {
                 if (typeof reader.result === 'string') {
@@ -3569,14 +3652,19 @@ function canvassReviewCard(boot) {
             }
 
             const allSelected = unselected.length === 0;
+            const itemWord = summary.length === 1 ? 'item' : 'items';
+            const scopePhrase = allSelected
+                ? `${summary.length} ${itemWord}`
+                : `${summary.length} of ${pending.length} ${pending.length === 1 ? 'item' : 'items'}`;
             this.approveModal = {
                 open: true,
                 step: allSelected ? 'confirm' : 'warn',
                 all: allSelected,
-                title: this.isPresidentPortal
-                    ? (allSelected ? `Approve all ${summary.length} item(s)?` : `Approve ${summary.length} of ${pending.length} item(s)?`)
-                    : (allSelected ? `Approve Directly (${summary.length} item(s))?` : `Approve Directly (${summary.length} of ${pending.length} item(s))?`),
-                confirmLabel: this.isPresidentPortal ? 'Confirm & Approve' : 'Confirm & Approve Directly',
+                title: this.isPresidentPortal ? 'Confirm Presidential Approval' : 'Confirm Direct Approval',
+                subtitle: this.isPresidentPortal
+                    ? `Approves ${scopePhrase} as President and forwards RIS, ATP & RFC to Accounting.`
+                    : `Approves ${scopePhrase} within threshold and forwards RIS, ATP & RFC to Accounting.`,
+                confirmLabel: this.isPresidentPortal ? 'Approve' : 'Approve Directly',
                 summary,
                 unselected,
                 unselectedNote: '',

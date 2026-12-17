@@ -109,7 +109,9 @@ class UserSignatureLibrary
             $mime = 'image/png';
         }
 
-        return 'data:'.$mime.';base64,'.base64_encode($binary);
+        $rawUrl = 'data:'.$mime.';base64,'.base64_encode($binary);
+
+        return RisWorkflow::normalizeDrawnSignature($rawUrl) ?? $rawUrl;
     }
 
     public static function countForUser(int $userId): int
@@ -193,6 +195,16 @@ class UserSignatureLibrary
         $label = $label !== null && trim($label) !== ''
             ? $label
             : pathinfo((string) $file->getClientOriginalName(), PATHINFO_FILENAME);
+
+        $rawDataUrl = 'data:'.$mime.';base64,'.base64_encode($binary);
+        $normalized = RisWorkflow::normalizeDrawnSignature($rawDataUrl);
+        if ($normalized && preg_match('#^data:image/(png|jpeg|jpg|webp|gif);base64,(.+)$#is', $normalized, $normMatches)) {
+            $decoded = base64_decode($normMatches[2], true);
+            if ($decoded !== false && $decoded !== '') {
+                $binary = $decoded;
+                $ext = strtolower($normMatches[1]) === 'jpeg' ? 'jpg' : strtolower($normMatches[1]);
+            }
+        }
 
         return self::persistBinary($userId, $binary, $ext, $label);
     }

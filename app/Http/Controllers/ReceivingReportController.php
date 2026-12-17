@@ -716,7 +716,7 @@ class ReceivingReportController extends Controller
         $orFile = $this->storeOrAttachment($request, $rr, $pettyCashId);
         $this->persistOrAttachment((int) $id, $orFile);
 
-        if (!$isDraft && ($itemError = $this->rrItemRowsError($validated['items'] ?? [], $atpId, (int) $id, $pettyCashId))) {
+        if (!$isDraft && ($itemError = $this->rrItemRowsError($validated['items'] ?? [], $atpId, (int) $id, [], $pettyCashId))) {
             return back()->withInput()->with('error', $itemError);
         }
 

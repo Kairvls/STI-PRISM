@@ -400,6 +400,92 @@
                     </div>
                 </section>
 
+                {{-- Maintenance Schedule --}}
+                @php
+                    $scheduleList = $maintenanceSchedules ?? collect();
+                    $canManageSchedules = (bool) ($canViewMaintenanceSchedules ?? false);
+                    $scheduleBaseUrl = $maintenanceScheduleBaseUrl ?? url('/maintenance/schedules');
+                    $scheduleSearchQuery = $displayAssetTag ?: ($equipment->equipment_name ?? '');
+                    $scheduleSearchUrl = $scheduleBaseUrl
+                        . (filled($scheduleSearchQuery) ? ('?' . http_build_query(['search' => $scheduleSearchQuery])) : '');
+                @endphp
+                <section class="overflow-hidden rounded-xl border border-slate-200 bg-white">
+                    <div class="flex items-center justify-between gap-2 border-b border-slate-100 px-4 py-2.5">
+                        <h2 class="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-700">
+                            <i data-lucide="calendar-clock" class="h-3.5 w-3.5 text-slate-400"></i>
+                            Maintenance schedule
+                        </h2>
+                        @if ($canManageSchedules)
+                            <a
+                                href="{{ $scheduleSearchUrl }}"
+                                class="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0025cc] hover:underline"
+                            >
+                                {{ $scheduleList->isNotEmpty() ? 'Manage' : 'Set schedule' }}
+                                <i data-lucide="arrow-up-right" class="h-3 w-3"></i>
+                            </a>
+                        @endif
+                    </div>
+                    <div class="px-4 py-2.5">
+                        @if ($scheduleList->isEmpty())
+                            <p class="py-1.5 text-xs text-slate-500">No maintenance schedule set for this equipment.</p>
+                        @else
+                            <ul class="divide-y divide-slate-100">
+                                @foreach ($scheduleList as $sched)
+                                    @php
+                                        $schedStatus = (string) ($sched->display_status ?? $sched->maintenance_schedule_status ?? 'Active');
+                                        $schedIsOverdue = (bool) ($sched->is_overdue ?? ($schedStatus === 'Overdue'));
+                                        $schedBadgeClass = match ($schedStatus) {
+                                            'Overdue' => 'bg-rose-50 text-rose-700 ring-1 ring-inset ring-rose-200',
+                                            'Active' => 'bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-200',
+                                            default => 'bg-slate-100 text-slate-600 ring-1 ring-inset ring-slate-200',
+                                        };
+                                        $schedTitle = filled($sched->maintenance_schedule_title ?? null)
+                                            ? $sched->maintenance_schedule_title
+                                            : 'Preventive maintenance';
+                                        $schedFreq = filled($sched->maintenance_schedule_frequency ?? null)
+                                            ? $sched->maintenance_schedule_frequency
+                                            : null;
+                                        $schedRecordUrl = $scheduleBaseUrl . '?' . http_build_query(['record' => $sched->maintenance_schedule_id]);
+                                    @endphp
+                                    <li class="py-2">
+                                        <div class="flex items-start justify-between gap-2">
+                                            @if ($canManageSchedules)
+                                                <a
+                                                    href="{{ $schedRecordUrl }}"
+                                                    class="min-w-0 truncate text-xs font-semibold text-slate-900 transition hover:text-[#0025cc]"
+                                                    title="{{ $schedTitle }}"
+                                                >{{ $schedTitle }}</a>
+                                            @else
+                                                <p class="min-w-0 truncate text-xs font-semibold text-slate-900" title="{{ $schedTitle }}">{{ $schedTitle }}</p>
+                                            @endif
+                                            <span class="inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-[10px] font-semibold leading-none {{ $schedBadgeClass }}">
+                                                {{ $schedStatus }}
+                                            </span>
+                                        </div>
+                                        <div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
+                                            <span class="inline-flex items-center gap-1 {{ $schedIsOverdue ? 'font-semibold text-rose-700' : 'font-medium text-slate-700' }}">
+                                                <i data-lucide="calendar" class="h-3 w-3 {{ $schedIsOverdue ? 'text-rose-500' : 'text-slate-400' }}"></i>
+                                                Next: {{ $formatDate($sched->maintenance_schedule_next_date ?? null) }}
+                                            </span>
+                                            @if ($schedFreq)
+                                                <span class="inline-flex items-center gap-1 text-slate-500">
+                                                    <i data-lucide="repeat" class="h-3 w-3 text-slate-400"></i>
+                                                    {{ $schedFreq }}
+                                                </span>
+                                            @endif
+                                        </div>
+                                        @if (filled($sched->maintenance_schedule_last_date ?? null))
+                                            <p class="mt-1 text-[11px] text-slate-400">
+                                                Last done: {{ $formatDate($sched->maintenance_schedule_last_date) }}
+                                            </p>
+                                        @endif
+                                    </li>
+                                @endforeach
+                            </ul>
+                        @endif
+                    </div>
+                </section>
+
                 {{-- QR label --}}
                 @if ($hasQr)
                     <section id="qr-label" class="overflow-hidden rounded-xl border border-slate-200 bg-white">

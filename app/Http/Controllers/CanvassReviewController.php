@@ -971,6 +971,7 @@ class CanvassReviewController extends Controller
                 'message' => 'Admin authorization signature is required to approve an item.',
             ], 422);
         }
+        $sig = \App\Support\RisWorkflow::normalizeDrawnSignature($sig) ?? $sig;
 
         $rawAllocs = $request->input('allocations', []);
         if (! is_array($rawAllocs) || $rawAllocs === []) {
@@ -1358,6 +1359,7 @@ class CanvassReviewController extends Controller
                 'message' => 'Admin authorization signature is required to approve items.',
             ], 422);
         }
+        $sig = \App\Support\RisWorkflow::normalizeDrawnSignature($sig) ?? $sig;
 
         $rawItems = $request->input('items', []);
         if (! is_array($rawItems) || $rawItems === []) {

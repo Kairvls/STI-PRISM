@@ -46,8 +46,8 @@
         right: auto !important;
         bottom: auto !important;
         z-index: 10 !important;
-        max-height: 38px !important;
-        max-width: 92% !important;
+        max-height: 44px !important;
+        max-width: 185px !important;
         width: auto !important;
         height: auto !important;
         margin: 0 !important;
@@ -114,6 +114,25 @@
                 }
             }
             if (maxX < 0) return null;
+            // Fallback for opaque white-paper uploads (no alpha channel): crop non-white ink bounds.
+            if ((maxX - minX + 1) >= width - 4 && (maxY - minY + 1) >= height - 4) {
+                var iMinX = width, iMinY = height, iMaxX = -1, iMaxY = -1;
+                for (var iy = 0; iy < height; iy++) {
+                    for (var ix = 0; ix < width; ix++) {
+                        var idx = (iy * width + ix) * 4;
+                        if (data[idx + 3] <= 8) continue;
+                        if (data[idx] < 232 || data[idx + 1] < 232 || data[idx + 2] < 232) {
+                            if (ix < iMinX) iMinX = ix;
+                            if (iy < iMinY) iMinY = iy;
+                            if (ix > iMaxX) iMaxX = ix;
+                            if (iy > iMaxY) iMaxY = iy;
+                        }
+                    }
+                }
+                if (iMaxX >= 0) {
+                    minX = iMinX; minY = iMinY; maxX = iMaxX; maxY = iMaxY;
+                }
+            }
             return { minX: minX, minY: minY, maxX: maxX, maxY: maxY, width: width, height: height };
         }
 
@@ -137,14 +156,16 @@
                 var tw = maxX - minX + 1;
                 var th = maxY - minY + 1;
                 if (minX <= pad + 2 && minY <= pad + 2 && (w - 1 - maxX) <= pad + 2 && (h - 1 - maxY) <= pad + 2) {
+                    img.dataset.sigTrimmedSrc = img.getAttribute('src') || '';
                     return;
                 }
                 var out = document.createElement('canvas');
                 out.width = tw;
                 out.height = th;
                 out.getContext('2d').drawImage(canvas, minX, minY, tw, th, 0, 0, tw, th);
-                img.dataset.sigTrimmed = '1';
-                img.src = out.toDataURL('image/png');
+                var trimmedUrl = out.toDataURL('image/png');
+                img.dataset.sigTrimmedSrc = trimmedUrl;
+                img.src = trimmedUrl;
             } catch (e) {
                 // ignore
             }
@@ -211,11 +232,12 @@
         };
 
         window.centerTrimSignatureOverlayImage = function (img) {
-            if (!img || img.dataset.sigTrimmed === '1' || img.dataset.sigTrimPending === '1') {
+            if (!img) return;
+            var src = img.getAttribute('src') || '';
+            if ((src && img.dataset.sigTrimmedSrc === src) || img.dataset.sigTrimPending === '1') {
                 window.pinSignatureToFullName(img);
                 return;
             }
-            var src = img.getAttribute('src') || '';
             if (!src || src.indexOf('data:image/') !== 0) {
                 window.pinSignatureToFullName(img);
                 return;
@@ -274,12 +296,18 @@
             var observer = new MutationObserver(function (mutations) {
                 var needsScan = false;
                 mutations.forEach(function (m) {
-                    if (m.type === 'attributes' && m.target && m.target.matches && m.target.matches('img.signature-image')) {
-                        if (m.attributeName === 'src' && m.target.dataset.sigTrimmed !== '1') {
-                            m.target.dataset.sigTrimmed = '';
-                            window.centerTrimSignatureOverlayImage(m.target);
-                        } else if (m.attributeName === 'style' || m.attributeName === 'class') {
-                            window.pinSignatureToFullName(m.target);
+                    if (m.type === 'attributes' && m.target && m.target.nodeType === 1) {
+                        if (m.target.matches && m.target.matches('img.signature-image')) {
+                            if (m.attributeName === 'src') {
+                                var curSrc = m.target.getAttribute('src') || '';
+                                if (curSrc !== (m.target.dataset.sigTrimmedSrc || '')) {
+                                    window.centerTrimSignatureOverlayImage(m.target);
+                                }
+                            } else if (m.attributeName === 'style' || m.attributeName === 'class') {
+                                window.pinSignatureToFullName(m.target);
+                            }
+                        } else if ((m.attributeName === 'style' || m.attributeName === 'class') && m.target.querySelector && m.target.querySelector('img.signature-image')) {
+                            needsScan = true;
                         }
                     }
                     m.addedNodes && m.addedNodes.forEach(function (node) {

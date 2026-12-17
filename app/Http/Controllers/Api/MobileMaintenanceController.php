@@ -1292,6 +1292,19 @@ class MobileMaintenanceController extends Controller
             ], 422);
         }
 
+        $dupError = EquipmentSchedules::duplicateScheduleError(
+            (int) $validated['equipment_id'],
+            (string) $validated['title'],
+            (string) $validated['frequency'],
+            (string) $validated['next_date']
+        );
+        if ($dupError !== null) {
+            return response()->json([
+                'success' => false,
+                'message' => $dupError,
+            ], 422);
+        }
+
         $scheduleId = DB::table('maintenance_schedules_table')->insertGetId([
             'maintenance_schedule_equipment_id' => $validated['equipment_id'],
             'maintenance_schedule_title' => $validated['title'],
@@ -1399,6 +1412,22 @@ class MobileMaintenanceController extends Controller
             $nextStatus = 'Active';
         }
 
+        if (in_array($nextStatus, ['Active', 'Overdue'], true)) {
+            $dupError = EquipmentSchedules::duplicateScheduleError(
+                (int) $schedule->maintenance_schedule_equipment_id,
+                (string) $validated['title'],
+                (string) $validated['frequency'],
+                $newNextDate,
+                (int) $scheduleId
+            );
+            if ($dupError !== null) {
+                return response()->json([
+                    'success' => false,
+                    'message' => $dupError,
+                ], 422);
+            }
+        }
+
         // =====================================================
         // UPDATE SCHEDULE(S)
         // =====================================================
@@ -1439,6 +1468,7 @@ class MobileMaintenanceController extends Controller
             'search' => $request->query('search'),
             'status' => $request->query('status'),
             'urgency' => $request->query('urgency'),
+            'sort' => $request->query('sort'),
             'archive' => $request->boolean('archive'),
             'limit' => $request->query('limit', 50),
         ]);

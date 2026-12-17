@@ -20,6 +20,7 @@
     $sheetRows = max(1, $sheetItems->filter(fn ($item) => filled($item?->ris_item_name_description ?? null))->count());
 @endphp
 @include('partials.ris-purchaser-sheet-styles')
+@include('partials.ris-signature-overlay-styles')
 <div @if(!empty($printId)) id="{{ $printId }}" @endif class="ris-original-form">
     <div class="ris-document-header">
         <div class="ris-school-name">STI COLLEGE - ORMOC, INC.</div>

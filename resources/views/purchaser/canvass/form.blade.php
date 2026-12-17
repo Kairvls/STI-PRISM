@@ -3534,10 +3534,41 @@ function canvassBuilder(boot) {
             ctx.stroke();
         },
 
+        trimCanvasDataUrl(canvas, pad = 10) {
+            if (!canvas || !canvas.width || !canvas.height) return '';
+            try {
+                const ctx = canvas.getContext('2d', { willReadFrequently: true });
+                const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+                let minX = canvas.width, minY = canvas.height, maxX = -1, maxY = -1;
+                for (let y = 0; y < canvas.height; y++) {
+                    for (let x = 0; x < canvas.width; x++) {
+                        if (data[(y * canvas.width + x) * 4 + 3] > 8) {
+                            if (x < minX) minX = x;
+                            if (y < minY) minY = y;
+                            if (x > maxX) maxX = x;
+                            if (y > maxY) maxY = y;
+                        }
+                    }
+                }
+                if (maxX < 0) return '';
+                minX = Math.max(0, minX - pad);
+                minY = Math.max(0, minY - pad);
+                maxX = Math.min(canvas.width - 1, maxX + pad);
+                maxY = Math.min(canvas.height - 1, maxY + pad);
+                const out = document.createElement('canvas');
+                out.width = maxX - minX + 1;
+                out.height = maxY - minY + 1;
+                out.getContext('2d').drawImage(canvas, minX, minY, out.width, out.height, 0, 0, out.width, out.height);
+                return out.toDataURL('image/png');
+            } catch (e) {
+                return canvas.toDataURL('image/png');
+            }
+        },
+
         endDraw() {
             if (!this.drawing) return;
             this.drawing = false;
-            this.signatureData = this.$refs.sigCanvas.toDataURL('image/png');
+            this.signatureData = this.trimCanvasDataUrl(this.$refs.sigCanvas) || this.$refs.sigCanvas.toDataURL('image/png');
         },
 
         clearSignature() {
@@ -3568,9 +3599,21 @@ function canvassBuilder(boot) {
             this.drawImageOnCanvas(dataUrl);
         },
 
-        loadSignatureFile(event) {
+        async loadSignatureFile(event) {
             const file = event.target.files?.[0];
             if (!file) return;
+            if (window.PrismSignatureImage && typeof window.PrismSignatureImage.fromFile === 'function') {
+                try {
+                    const cleaned = await window.PrismSignatureImage.fromFile(file);
+                    if (cleaned) {
+                        this.signatureData = cleaned;
+                        this.drawImageOnCanvas(cleaned);
+                        return;
+                    }
+                } catch (e) {
+                    // Fallback to raw FileReader + server-side GD normalization if paper check rejects
+                }
+            }
             const reader = new FileReader();
             reader.onload = () => {
                 if (typeof reader.result === 'string') {

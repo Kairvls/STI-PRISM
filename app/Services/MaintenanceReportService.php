@@ -2,7 +2,10 @@
 
 namespace App\Services;
 
+use App\Support\EquipmentInventoryStatuses;
+use App\Support\PropertyAssignments;
 use App\Support\ReplacementRequestBasket;
+use App\Support\ReplacementStock;
 use App\Support\ReportGrouping;
 use App\Support\ReportItems;
 use App\Support\ReporterReportMail;
@@ -23,6 +26,10 @@ class MaintenanceReportService
         $search = trim((string) ($filters['search'] ?? ''));
         $status = trim((string) ($filters['status'] ?? ''));
         $urgency = trim((string) ($filters['urgency'] ?? ''));
+        $sort = strtolower(trim((string) ($filters['sort'] ?? 'priority')));
+        if (! in_array($sort, ['priority', 'newest', 'oldest'], true)) {
+            $sort = 'priority';
+        }
         $showArchive = (bool) ($filters['archive'] ?? false);
 
         $query = DB::table('reports_table')
@@ -88,18 +95,31 @@ class MaintenanceReportService
             });
         }
 
-        $query
-            ->orderByRaw(
-                "CASE WHEN reports_table.report_urgency_level = 'Urgent' THEN 0 ELSE 1 END"
-            )
-            ->when(
-                ReportSeverity::hasColumns(),
-                fn ($q) => $q->orderByRaw(ReportSeverity::orderSql())
-            )
-            ->orderByRaw(ReportGrouping::lastReportedSql().' DESC')
-            ->orderByDesc('reports_table.report_updated_at')
-            ->orderByDesc('reports_table.report_id')
-            ->select(
+        if ($sort === 'newest') {
+            $query
+                ->orderByRaw(ReportGrouping::lastReportedSql().' DESC')
+                ->orderByDesc('reports_table.report_submitted_at')
+                ->orderByDesc('reports_table.report_updated_at')
+                ->orderByDesc('reports_table.report_id');
+        } elseif ($sort === 'oldest') {
+            $query
+                ->orderBy('reports_table.report_submitted_at', 'asc')
+                ->orderBy('reports_table.report_id', 'asc');
+        } else {
+            $query
+                ->orderByRaw(
+                    "CASE WHEN reports_table.report_urgency_level = 'Urgent' THEN 0 ELSE 1 END"
+                )
+                ->when(
+                    ReportSeverity::hasColumns(),
+                    fn ($q) => $q->orderByRaw(ReportSeverity::orderSql())
+                )
+                ->orderByRaw(ReportGrouping::lastReportedSql().' DESC')
+                ->orderByDesc('reports_table.report_updated_at')
+                ->orderByDesc('reports_table.report_id');
+        }
+
+        $query->select(
                 'reports_table.*',
                 'rooms_table.room_name',
                 'equipment_table.equipment_name',
@@ -223,6 +243,10 @@ class MaintenanceReportService
         $rawItemStatuses = collect($input['item_statuses'] ?? [])
             ->mapWithKeys(fn ($val, $key) => [(int) $key => trim((string) $val)])
             ->filter(fn ($val, $key) => $key > 0 && $val !== '');
+        $replacementChoices = collect($input['replacement_choice'] ?? [])
+            ->mapWithKeys(fn ($val, $key) => [(int) $key => trim((string) $val)])
+            ->filter(fn ($val, $key) => $key > 0 && $val !== '')
+            ->all();
 
         $equipmentForReplacement = [];
         $result = [
@@ -230,6 +254,7 @@ class MaintenanceReportService
             'message' => 'Unable to update this report.',
         ];
 
+        try {
         DB::transaction(function () use (
             $id,
             $personnelId,
@@ -237,6 +262,7 @@ class MaintenanceReportService
             $remarks,
             $selectedItemIds,
             $rawItemStatuses,
+            $replacementChoices,
             $imagePath,
             $adminOverride,
             &$equipmentForReplacement,
@@ -337,12 +363,37 @@ class MaintenanceReportService
                 $resolvedEqIds = [];
                 $countsByStatus = [];
                 $hasReplacement = false;
+                $swappedNotes = [];
+
+                $replaceEntries = $changes->where('status', ReportStatuses::FOR_REPLACEMENT)->values();
+                $swappedItemIds = [];
+                if ($replaceEntries->isNotEmpty() && $replacementChoices !== []) {
+                    $stockStep = $this->fulfillReplacementFromStock(
+                        $report,
+                        $allItems->values(),
+                        $replaceEntries->pluck('item')->values(),
+                        $replacementChoices,
+                        $personnelId,
+                        $remarks,
+                        $imagePath
+                    );
+                    $swappedNotes = $stockStep['swapped'];
+                    $swappedItemIds = $stockStep['swapped_item_ids'];
+                    if ($swappedItemIds !== []) {
+                        $label = ReportStatuses::label(ReportStatuses::RESOLVED);
+                        $countsByStatus[$label] = ($countsByStatus[$label] ?? 0) + count($swappedItemIds);
+                    }
+                }
 
                 foreach ($changes as $entry) {
                     $item = $entry['item'];
                     $target = (string) $entry['status'];
                     $itemId = (int) $item->report_item_id;
                     $eqId = (int) ($item->report_item_equipment_id ?? 0);
+
+                    if ($target === ReportStatuses::FOR_REPLACEMENT && in_array($itemId, $swappedItemIds, true)) {
+                        continue;
+                    }
 
                     if ($target === ReportStatuses::RESOLVED) {
                         ReportItems::updateItem($itemId, ReportStatuses::RESOLVED, [
@@ -426,10 +477,15 @@ class MaintenanceReportService
                     $parts[] = "{$cnt} {$label}";
                 }
 
+                $message = $swappedNotes !== [] && ! $hasReplacement && count($countsByStatus) === 1
+                    ? 'Replaced from inventory stock. No procurement request was needed. '.implode(' ', $swappedNotes)
+                    : 'Updated '.implode(', ', $parts).'.'.($swappedNotes !== [] ? ' '.implode(' ', $swappedNotes) : '');
+
                 $result = [
                     'success' => true,
-                    'message' => 'Updated '.implode(', ', $parts).'.',
+                    'message' => $message,
                     'partial' => true,
+                    'swapped_from_stock' => $swappedNotes !== [],
                     'report' => $this->getReportPayload($id),
                 ];
 
@@ -618,6 +674,7 @@ class MaintenanceReportService
                                 $hasOtherOpen = DB::table('reports_table')
                                     ->where('report_equipment_id', $eq->equipment_id)
                                     ->where('report_id', '!=', (int) $id)
+                                    ->when(Schema::hasColumn('reports_table', 'report_is_archived'), fn ($q) => $q->where('report_is_archived', false))
                                     ->whereIn('report_current_status', ReportGrouping::openStatuses())
                                     ->exists();
                                 if (! $hasOtherOpen) {
@@ -667,6 +724,48 @@ class MaintenanceReportService
                 }
 
                 if ($newStatus === 'For Replacement') {
+                    $openTargets = ($allItems->count() > 1 && $selectedItemIds->isNotEmpty())
+                        ? $allItems->whereIn('report_item_id', $selectedItemIds->all())
+                        : $allItems;
+                    $openTargets = $openTargets
+                        ->filter(fn ($item) => in_array($item->report_item_status, ReportItems::openStatuses(), true))
+                        ->values();
+
+                    $swappedNotes = [];
+                    if ($openTargets->isNotEmpty() && $replacementChoices !== []) {
+                        $stockStep = $this->fulfillReplacementFromStock(
+                            $report,
+                            $allItems,
+                            $openTargets,
+                            $replacementChoices,
+                            $personnelId,
+                            $remarks,
+                            $imagePath
+                        );
+                        $swappedNotes = $stockStep['swapped'];
+
+                        if ($swappedNotes !== []) {
+                            if ($allItems->count() > 1) {
+                                ReportItems::refreshParentStatus($id);
+                            }
+
+                            if ($stockStep['procurement_item_ids'] === []) {
+                                $this->notifyReporterIfParentStatusChanged($id, (string) $report->report_current_status);
+                                $result = [
+                                    'success' => true,
+                                    'message' => 'Replaced from inventory stock. No procurement request was needed. '.implode(' ', $swappedNotes),
+                                    'swapped_from_stock' => true,
+                                    'report' => $this->getReportPayload($id),
+                                ];
+
+                                return;
+                            }
+
+                            $allItems = ReportItems::forReport($id);
+                            $selectedItemIds = collect($stockStep['procurement_item_ids'])->values();
+                        }
+                    }
+
                     $partialReplacement = $allItems->count() > 1 && $selectedItemIds->isNotEmpty();
 
                     if ($partialReplacement) {
@@ -707,8 +806,9 @@ class MaintenanceReportService
 
                         $result = [
                             'success' => true,
-                            'message' => 'Selected equipment submitted for replacement. Other items on this report can still be resolved separately.',
+                            'message' => 'Selected equipment submitted for replacement. Other items on this report can still be resolved separately.'.($swappedNotes !== [] ? ' '.implode(' ', $swappedNotes) : ''),
                             'partial' => true,
+                            'swapped_from_stock' => $swappedNotes !== [],
                             'report' => $this->getReportPayload($id),
                         ];
 
@@ -854,12 +954,283 @@ class MaintenanceReportService
                 }
             }
         });
+        } catch (\RuntimeException $e) {
+            return [
+                'success' => false,
+                'message' => $e->getMessage(),
+            ];
+        }
 
         foreach (array_unique($equipmentForReplacement) as $equipmentId) {
             ReportGrouping::markEquipmentForReplacement((int) $equipmentId);
         }
 
         return $result;
+    }
+
+    /**
+     * Fulfill any report items where mobile selected a storage stock unit in replacement_choice.
+     *
+     * @param  \Illuminate\Support\Collection<int, object>  $allItems
+     * @param  \Illuminate\Support\Collection<int, object>  $targets
+     * @param  array<int, string>  $choices
+     * @return array{swapped: list<string>, swapped_item_ids: list<int>, procurement_item_ids: list<int>}
+     */
+    private function fulfillReplacementFromStock(
+        object $report,
+        \Illuminate\Support\Collection $allItems,
+        \Illuminate\Support\Collection $targets,
+        array $choices,
+        int $personnelId,
+        string $remarks,
+        ?string $imagePath
+    ): array {
+        $swaps = [];
+        $usedUnits = [];
+        $procurementItemIds = [];
+
+        foreach ($targets as $item) {
+            $itemId = (int) $item->report_item_id;
+            $choice = trim((string) ($choices[$itemId] ?? ''));
+            $name = ReportItems::displayName($item);
+
+            if ($choice === '' || strtolower($choice) === 'procurement') {
+                $procurementItemIds[] = $itemId;
+                continue;
+            }
+
+            $unitId = (int) $choice;
+            $candidateIds = ReplacementStock::candidateIdsFor($item);
+            if ($unitId <= 0 || ! in_array($unitId, $candidateIds, true) || isset($usedUnits[$unitId])) {
+                throw new \RuntimeException('The stock unit picked for '.$name.' is no longer available. Check the stock again.');
+            }
+
+            $usedUnits[$unitId] = true;
+            $swaps[] = [$item, $unitId];
+        }
+
+        $swappedNotes = [];
+        $swappedItemIds = [];
+
+        foreach ($swaps as [$item, $unitId]) {
+            $note = $this->swapInStockUnit($report, $item, $unitId, $personnelId, $remarks);
+            $resolution = trim($note.' '.$remarks);
+
+            if ($allItems->count() > 1) {
+                ReportItems::updateItem((int) $item->report_item_id, ReportStatuses::RESOLVED, [
+                    'report_item_resolution_notes' => $resolution,
+                    'report_item_resolution_image' => $imagePath,
+                ]);
+            } else {
+                $this->applyReportStatusUpdate((int) $report->report_id, $report, [
+                    'report_current_status' => ReportStatuses::RESOLVED,
+                    'report_resolution_notes' => $resolution,
+                    'report_resolution_image' => $imagePath,
+                    'report_updated_at' => now(),
+                ]);
+            }
+
+            $swappedNotes[] = $note;
+            $swappedItemIds[] = (int) $item->report_item_id;
+        }
+
+        if ($swappedNotes !== [] && Schema::hasTable('audit_logs_table')) {
+            DB::table('audit_logs_table')->insert([
+                'audit_log_user_id' => $personnelId,
+                'audit_log_action' => 'Replaced equipment from inventory stock',
+                'audit_log_module' => 'Reports',
+                'audit_log_table_name' => 'reports_table',
+                'audit_log_reference_id' => (int) $report->report_id,
+                'audit_log_description' => 'Report #'.$report->report_id.': '.implode(' ', $swappedNotes),
+                'audit_log_ip_address' => request()?->ip() ?? '',
+                'audit_log_created_at' => now(),
+            ]);
+        }
+
+        return [
+            'swapped' => $swappedNotes,
+            'swapped_item_ids' => $swappedItemIds,
+            'procurement_item_ids' => $procurementItemIds,
+        ];
+    }
+
+    /**
+     * Mobile-parity stock swap: deploy storage unit to target room, move broken unit to storage as Replaced,
+     * carry over placement/workstation slots and custodian assignment, and log ReplacementStock::STOCK_SWAP.
+     */
+    private function swapInStockUnit(object $report, object $item, int $unitId, int $personnelId, string $remarks): string
+    {
+        $name = ReportItems::displayName($item);
+
+        $unit = DB::table('equipment_table')->where('equipment_id', $unitId)->lockForUpdate()->first();
+        $storageRoom = $unit ? DB::table('rooms_table')->where('room_id', $unit->equipment_room_id)->first() : null;
+        if (! $unit || ! $storageRoom || ! RoomCategories::isStorageType($storageRoom->room_type ?? null)) {
+            throw new \RuntimeException('The stock unit picked for '.$name.' is no longer in storage. Check the stock again.');
+        }
+
+        $replacedId = (int) ($item->report_item_equipment_id ?? 0);
+        $replaced = $replacedId > 0
+            ? DB::table('equipment_table')->where('equipment_id', $replacedId)->lockForUpdate()->first()
+            : null;
+
+        $targetRoomId = (int) ($replaced->equipment_room_id ?? 0)
+            ?: (int) ($item->report_item_room_id ?? 0)
+            ?: (int) ($report->report_room_id ?? 0);
+        $targetRoom = $targetRoomId > 0 ? DB::table('rooms_table')->where('room_id', $targetRoomId)->first() : null;
+
+        if (! $targetRoom) {
+            throw new \RuntimeException($name.' has no room on file, so the stock unit has nowhere to go. Proceed with a procurement request instead.');
+        }
+        if (RoomCategories::isStorageType($targetRoom->room_type ?? null)) {
+            throw new \RuntimeException($name.' is already in storage. Proceed with a procurement request instead.');
+        }
+
+        $unitTag = $unit->equipment_asset_tag ?: 'ID #'.$unit->equipment_id;
+        $replacedTag = $replaced ? ($replaced->equipment_asset_tag ?: 'ID #'.$replaced->equipment_id) : null;
+
+        $this->recordStockSwapTransfer(
+            (int) $unit->equipment_id,
+            (int) $storageRoom->room_id,
+            (int) $targetRoom->room_id,
+            $personnelId,
+            'Stock swap for Report #'.$report->report_id.($replacedTag ? ': replaces '.$replacedTag.'.' : '.')
+        );
+
+        $unitUpdate = [
+            'equipment_room_id' => $targetRoom->room_id,
+            'equipment_inventory_status' => EquipmentInventoryStatuses::ACTIVE,
+            'equipment_placement_zone' => 'Holding',
+            'equipment_current_location' => 'Holding',
+            'equipment_position_x' => 50,
+            'equipment_position_y' => 90,
+        ];
+        if (Schema::hasColumn('equipment_table', 'equipment_replaces_id')) {
+            $unitUpdate['equipment_replaces_id'] = $replaced->equipment_id ?? null;
+        }
+
+        $replacedIsSingle = $replaced
+            && (($replaced->equipment_tracking_mode ?? null) === 'Individual' || (int) ($replaced->equipment_quantity ?? 1) <= 1);
+
+        if ($replaced && (int) $replaced->equipment_room_id === (int) $targetRoom->room_id) {
+            $unitUpdate['equipment_placement_zone'] = $replaced->equipment_placement_zone;
+            $unitUpdate['equipment_current_location'] = $replaced->equipment_current_location;
+            $unitUpdate['equipment_position_x'] = $replaced->equipment_position_x;
+            $unitUpdate['equipment_position_y'] = $replaced->equipment_position_y;
+            if (Schema::hasColumn('equipment_table', 'equipment_rotation')) {
+                $unitUpdate['equipment_rotation'] = $replaced->equipment_rotation ?? null;
+            }
+            if (Schema::hasColumn('equipment_table', 'equipment_department_id')) {
+                $unitUpdate['equipment_department_id'] = $replaced->equipment_department_id ?? null;
+            }
+
+            if ($replacedIsSingle) {
+                foreach (['workstation_slot_id', 'workstation_id', 'workstation_template_slot_id'] as $wsCol) {
+                    if (Schema::hasColumn('equipment_table', $wsCol)) {
+                        $unitUpdate[$wsCol] = $replaced->{$wsCol} ?? null;
+                    }
+                }
+            }
+        }
+
+        DB::table('equipment_table')->where('equipment_id', $unit->equipment_id)->update($unitUpdate);
+
+        $custodianNote = '';
+
+        if ($replacedIsSingle) {
+            $assignment = PropertyAssignments::current((int) $replaced->equipment_id);
+
+            $replacedUpdate = [
+                'equipment_room_id' => $storageRoom->room_id,
+                'equipment_inventory_status' => EquipmentInventoryStatuses::REPLACED,
+                'equipment_placement_zone' => 'Holding',
+                'equipment_current_location' => 'Holding',
+                'equipment_position_x' => 50,
+                'equipment_position_y' => 90,
+            ];
+            if (Schema::hasColumn('equipment_table', 'equipment_replaced_by_id')) {
+                $replacedUpdate['equipment_replaced_by_id'] = $unit->equipment_id;
+            }
+            foreach (['workstation_slot_id', 'workstation_id', 'workstation_template_slot_id'] as $wsCol) {
+                if (Schema::hasColumn('equipment_table', $wsCol)) {
+                    $replacedUpdate[$wsCol] = null;
+                }
+            }
+
+            DB::table('equipment_table')
+                ->where('equipment_id', $replaced->equipment_id)
+                ->update($replacedUpdate);
+
+            $this->recordStockSwapTransfer(
+                (int) $replaced->equipment_id,
+                (int) $targetRoom->room_id,
+                (int) $storageRoom->room_id,
+                $personnelId,
+                'Swapped out for '.$unitTag.' (Report #'.$report->report_id.'). Marked Replaced.'
+            );
+
+            if ($assignment) {
+                PropertyAssignments::returnAssignment(
+                    (int) $assignment->assignment_id,
+                    'Damaged',
+                    'Swapped out for '.$unitTag.' (Report #'.$report->report_id.').'
+                );
+
+                try {
+                    PropertyAssignments::issue((int) $unit->equipment_id, (int) $assignment->assignment_custodian_id, [
+                        'notes' => 'Replacement for '.$replacedTag.' (Report #'.$report->report_id.').',
+                    ]);
+                    $custodianNote = ' Issued to '.($assignment->custodian_full_name ?? 'the same person').'.';
+                } catch (\RuntimeException $e) {
+                    $custodianNote = ' Not re-issued to '.($assignment->custodian_full_name ?? 'the previous holder').': '.$e->getMessage();
+                }
+            }
+        }
+
+        ReplacementStock::log([
+            'replacement_log_report_id' => $report->report_id,
+            'replacement_log_report_item_id' => $item->report_item_id,
+            'replacement_log_replaced_equipment_id' => $replaced->equipment_id ?? null,
+            'replacement_log_replaced_label' => ReplacementStock::label($replaced, $name),
+            'replacement_log_replaced_asset_tag' => $replaced->equipment_asset_tag ?? null,
+            'replacement_log_replacement_equipment_id' => $unit->equipment_id,
+            'replacement_log_replacement_label' => ReplacementStock::label($unit),
+            'replacement_log_replacement_asset_tag' => $unit->equipment_asset_tag,
+            'replacement_log_fulfillment_type' => ReplacementStock::STOCK_SWAP,
+            'replacement_log_stock_was_available' => true,
+            'replacement_log_from_room_id' => $storageRoom->room_id,
+            'replacement_log_to_room_id' => $targetRoom->room_id,
+            'replacement_log_notes' => $remarks !== '' ? $remarks : null,
+            'replacement_log_performed_by' => $personnelId,
+        ]);
+
+        return $name.($replacedTag ? ' ('.$replacedTag.')' : '').' replaced with '.$unitTag
+            .' from '.$storageRoom->room_name.'.'.$custodianNote;
+    }
+
+    private function recordStockSwapTransfer(
+        int $equipmentId,
+        int $fromRoomId,
+        int $toRoomId,
+        int $personnelId,
+        string $remarks
+    ): void {
+        if (! Schema::hasTable('equipment_transfer_history_table')) {
+            return;
+        }
+
+        $history = [
+            'equipment_id' => $equipmentId,
+            'from_room_id' => $fromRoomId,
+            'to_room_id' => $toRoomId,
+            'transferred_by' => $personnelId,
+            'remarks' => $remarks,
+            'created_at' => now(),
+        ];
+        if (Schema::hasColumn('equipment_transfer_history_table', 'approved_by')) {
+            $history['approved_by'] = $personnelId;
+        }
+
+        DB::table('equipment_transfer_history_table')->insert($history);
     }
 
     private function ensureReplacementSideEffects(int $reportId, int $personnelId): void

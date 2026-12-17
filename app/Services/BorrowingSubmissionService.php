@@ -2604,7 +2604,8 @@ class BorrowingSubmissionService
         try {
             $dt = Carbon::parse($value);
             $raw = trim((string) $value);
-            $hasTime = (bool) preg_match('/[T\s]\d{1,2}:\d{2}/', $raw);
+            $hasTime = (bool) preg_match('/[T\s]\d{1,2}:\d{2}/', $raw)
+                && ! preg_match('/[T\s]00:00(:00)?$/', $raw);
 
             return $hasTime ? $dt->format('M j, Y g:i A') : $dt->format('M j, Y');
         } catch (\Throwable $e) {

@@ -633,7 +633,7 @@ class AdminOperationsController extends Controller
                     'report_suggested_issue' => $status === \App\Support\EquipmentInventoryStatuses::MISSING ? 'Missing borrowed equipment' : 'Damaged borrowed equipment',
                     'report_problem_description' => $fullNotes,
                     'report_replacement_notes' => $fullNotes,
-                    'report_urgency_level' => 'High',
+                    'report_urgency_level' => 'Urgent',
                     'report_current_status' => 'For Replacement',
                     'report_submitted_at' => now(),
                 ];

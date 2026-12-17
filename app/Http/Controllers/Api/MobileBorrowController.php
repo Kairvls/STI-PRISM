@@ -193,8 +193,6 @@ class MobileBorrowController extends Controller
             ], 422);
         }
 
-        ReporterPins::revokeApiToken(ReporterPins::apiTokenFromRequest($request));
-
         $lineCount = (int) ($result['line_count'] ?? 0);
         $slip = $result['slip_no'] ?? null;
         if (

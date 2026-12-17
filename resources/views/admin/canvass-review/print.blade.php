@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <title>Authority to Purchase &amp; RIS — {{ \App\Support\CanvassWorkflow::displayNumber($canvass) }}</title>
     @include('partials.ris-purchaser-sheet-styles')
+    @include('partials.ris-signature-overlay-styles')
     <style>
         body { font-family: Arial, Helvetica, sans-serif; color: #111827; margin: 24px; background: #f8fafc; }
         .no-print { margin-bottom: 18px; display: flex; justify-content: flex-end; gap: 8px; }

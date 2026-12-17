@@ -1670,8 +1670,8 @@ class InfrastructureController extends Controller
         }
 
         if (! $sameRoom && class_exists(\App\Support\TransferRequests::class)) {
-            $pendingIds = \App\Support\TransferRequests::pendingEquipmentIds([(int) $equipment->equipment_id]);
-            if (in_array((int) $equipment->equipment_id, $pendingIds, true)) {
+            $pendingIds = \App\Support\TransferRequests::pendingEquipmentIds();
+            if (isset($pendingIds[(int) $equipment->equipment_id])) {
                 throw ValidationException::withMessages(['transfers' => ['This equipment has a pending transfer request awaiting review.']]);
             }
         }
@@ -1700,6 +1700,11 @@ class InfrastructureController extends Controller
                 'equipment_position_x' => 50,
                 'equipment_position_y' => 90,
             ];
+            foreach (['workstation_slot_id', 'workstation_id', 'workstation_template_slot_id'] as $wsCol) {
+                if (Schema::hasColumn('equipment_table', $wsCol)) {
+                    $updates[$wsCol] = null;
+                }
+            }
         }
 
         if ($departmentId !== null && Schema::hasColumn('equipment_table', 'equipment_department_id')) {

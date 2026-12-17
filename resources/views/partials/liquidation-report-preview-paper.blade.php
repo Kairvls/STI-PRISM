@@ -1,6 +1,7 @@
 @php
     $m = $model ?? 'liqPreview';
 @endphp
+@include('partials.ris-signature-overlay-styles')
 <div class="liq-print-sheet mx-auto w-full max-w-[1095px] bg-white px-10 py-8 text-[12px] leading-relaxed text-black shadow">
     <div class="text-center text-[15px] font-bold tracking-wide">LIQUIDATION REPORT For CASH ADVANCES</div>
 

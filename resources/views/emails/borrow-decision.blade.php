@@ -21,6 +21,8 @@
                                     Equipment released for borrowing
                                 @elseif ($decision === 'returned')
                                     Equipment return recorded
+                                @elseif ($decision === 'fee_update')
+                                    Borrowing fine update
                                 @else
                                     Borrow request {{ strtolower($statusLabel) }}
                                 @endif
@@ -40,6 +42,9 @@
                                 @elseif ($decision === 'returned')
                                     Hi {{ $name }}, a return update has been recorded for your borrow slip under employee ID
                                     <strong style="color:#1a1a2e;">{{ $employeeId }}</strong>.
+                                @elseif ($decision === 'fee_update')
+                                    Hi {{ $name }}, a fine update has been recorded for your borrow slip under employee ID
+                                    <strong style="color:#1a1a2e;">{{ $employeeId }}</strong>.
                                 @else
                                     Hi {{ $name }}, your online borrow request under employee ID
                                     <strong style="color:#1a1a2e;">{{ $employeeId }}</strong>
@@ -55,12 +60,17 @@
                                     <strong style="color:#1a1a2e;">Status:</strong> {{ $statusLabel }}
                                 </p>
                                 <p style="margin:6px 0 0;font-size:13px;color:#6b7280;">
-                                    <strong style="color:#1a1a2e;">Borrow from:</strong> {{ $borrowFrom }}
+                                    <strong style="color:#1a1a2e;">Borrow date:</strong> {{ $borrowFrom }}
                                 </p>
                                 <p style="margin:6px 0 0;font-size:13px;color:#6b7280;">
-                                    <strong style="color:#1a1a2e;">Return by:</strong> {{ $expectedReturn }}
+                                    <strong style="color:#1a1a2e;">Expected return:</strong> {{ $expectedReturn }}
                                 </p>
-                                @if (!empty($reason) && in_array($decision, ['denied', 'returned'], true))
+                                @if (in_array($decision, ['returned', 'fee_update'], true) && !empty($returnedAt))
+                                    <p style="margin:6px 0 0;font-size:13px;color:#6b7280;">
+                                        <strong style="color:#1a1a2e;">Actual return:</strong> {{ $returnedAt }}
+                                    </p>
+                                @endif
+                                @if (!empty($reason) && in_array($decision, ['denied', 'returned', 'fee_update'], true))
                                     <p style="margin:10px 0 0;font-size:13px;color:#6b7280;">
                                         <strong style="color:#1a1a2e;">{{ $decision === 'denied' ? 'Reason:' : 'Details:' }}</strong> {{ $reason }}
                                     </p>

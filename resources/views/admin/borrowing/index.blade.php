@@ -673,16 +673,24 @@
                                             'Damaged' => 0,
                                             'Missing' => 0,
                                         ];
+                                        $damagedTags = [];
+                                        $missingTags = [];
                                         $totalSlipFine = 0.0;
                                         $returnedDestRoom = null;
                                         foreach ($slipItems as $sItem) {
                                             if (($sItem->borrowing_status ?? '') === 'Returned') {
                                                 $c = (string) ($sItem->borrowing_return_condition ?? 'Good');
                                                 $q = max(1, (int) ($sItem->borrowing_quantity ?? 1));
+                                                $tagLabel = trim((string) ($sItem->equipment_asset_tag ?? '')) ?: trim((string) ($sItem->equipment_name ?? 'Unit'));
                                                 if (isset($condCounts[$c])) {
                                                     $condCounts[$c] += $q;
                                                 } else {
                                                     $condCounts['Good'] += $q;
+                                                }
+                                                if ($c === 'Damaged') {
+                                                    $damagedTags[] = $tagLabel;
+                                                } elseif ($c === 'Missing') {
+                                                    $missingTags[] = $tagLabel;
                                                 }
                                                 $totalSlipFine += (float) ($sItem->borrowing_damage_fee ?? 0) + (float) ($sItem->borrowing_late_fee ?? 0);
                                                 if (! $returnedDestRoom && filled($sItem->returned_to_room_name ?? null)) {
@@ -690,6 +698,8 @@
                                                 }
                                             }
                                         }
+                                        $damagedTags = array_values(array_unique($damagedTags));
+                                        $missingTags = array_values(array_unique($missingTags));
                                         $daysLate = ($borrowingStatus === 'Overdue' && $record->borrowing_expected_return_date)
                                             ? (int) Carbon::parse($record->borrowing_expected_return_date)->startOfDay()->diffInDays(today())
                                             : null;
@@ -717,19 +727,29 @@
                                                     </span>
                                                 @endif
                                                 @if ($condCounts['Damaged'] > 0)
-                                                    <span class="inline-flex rounded-md bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 ring-1 ring-amber-200/70">
+                                                    <span
+                                                        class="inline-flex rounded-md bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 ring-1 ring-amber-200/70"
+                                                        title="Damaged: {{ implode(', ', $damagedTags) }}"
+                                                    >
                                                         Damaged{{ $condCounts['Damaged'] > 1 ? ' ×'.$condCounts['Damaged'] : '' }}
                                                     </span>
                                                 @endif
                                                 @if ($condCounts['Missing'] > 0)
-                                                    <span class="inline-flex rounded-md bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700 ring-1 ring-rose-200/70">
+                                                    <span
+                                                        class="inline-flex rounded-md bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700 ring-1 ring-rose-200/70"
+                                                        title="Missing: {{ implode(', ', $missingTags) }}"
+                                                    >
                                                         Missing{{ $condCounts['Missing'] > 1 ? ' ×'.$condCounts['Missing'] : '' }}
                                                     </span>
                                                 @endif
                                                 @if ($totalSlipFine > 0)
                                                     @php
-                                                        $feeRow = $slipItems->first(fn ($i) => !empty($i->borrowing_fee_status)) ?: $record;
-                                                        $feeStatus = (string) ($feeRow->borrowing_fee_status ?? 'Unpaid');
+                                                        $feeLines = $slipItems->filter(fn ($i) => ((float) ($i->borrowing_late_fee ?? 0) + (float) ($i->borrowing_damage_fee ?? 0)) > 0);
+                                                        $unpaidFeeRow = $feeLines->first(fn ($i) => empty($i->borrowing_fee_status) || $i->borrowing_fee_status === 'Unpaid');
+                                                        $paidFeeRow = $feeLines->first(fn ($i) => ($i->borrowing_fee_status ?? '') === 'Paid');
+                                                        $waivedFeeRow = $feeLines->first(fn ($i) => ($i->borrowing_fee_status ?? '') === 'Waived');
+                                                        $feeRow = $unpaidFeeRow ?: ($paidFeeRow ?: ($waivedFeeRow ?: $record));
+                                                        $feeStatus = $unpaidFeeRow ? 'Unpaid' : (string) ($feeRow->borrowing_fee_status ?? 'Unpaid');
                                                         $feeOrNo = trim((string) ($feeRow->borrowing_fee_or_number ?? ''));
                                                     @endphp
                                                     @if ($feeStatus === 'Paid')
@@ -752,6 +772,20 @@
                                                     @endif
                                                 @endif
                                             </div>
+                                            @if ($isMultiSlip && ($damagedTags !== [] || $missingTags !== []))
+                                                <div class="space-y-0.5 pt-0.5">
+                                                    @if ($damagedTags !== [])
+                                                        <p class="max-w-[230px] truncate font-mono text-[10px] font-medium text-amber-800" title="Damaged: {{ implode(', ', $damagedTags) }}">
+                                                            Damaged: {{ implode(', ', $damagedTags) }}
+                                                        </p>
+                                                    @endif
+                                                    @if ($missingTags !== [])
+                                                        <p class="max-w-[230px] truncate font-mono text-[10px] font-medium text-rose-700" title="Missing: {{ implode(', ', $missingTags) }}">
+                                                            Missing: {{ implode(', ', $missingTags) }}
+                                                        </p>
+                                                    @endif
+                                                </div>
+                                            @endif
                                             @if ($returnedDestRoom)
                                                 <p class="max-w-[175px] truncate text-[11px] text-slate-400" title="Returned to {{ $returnedDestRoom }}">→ {{ $returnedDestRoom }}</p>
                                             @endif
@@ -762,15 +796,19 @@
                                                     <span class="inline-flex rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-emerald-200/70">Good ×{{ $condCounts['Good'] }}</span>
                                                 @endif
                                                 @if ($condCounts['Damaged'] > 0)
-                                                    <span class="inline-flex rounded-md bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 ring-1 ring-amber-200/70">Damaged ×{{ $condCounts['Damaged'] }}</span>
+                                                    <span class="inline-flex rounded-md bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 ring-1 ring-amber-200/70" title="Damaged: {{ implode(', ', $damagedTags) }}">Damaged ×{{ $condCounts['Damaged'] }}</span>
                                                 @endif
                                                 @if ($condCounts['Missing'] > 0)
-                                                    <span class="inline-flex rounded-md bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700 ring-1 ring-rose-200/70">Missing ×{{ $condCounts['Missing'] }}</span>
+                                                    <span class="inline-flex rounded-md bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700 ring-1 ring-rose-200/70" title="Missing: {{ implode(', ', $missingTags) }}">Missing ×{{ $condCounts['Missing'] }}</span>
                                                 @endif
                                                 @if ($totalSlipFine > 0)
                                                     @php
-                                                        $feeRowP = $slipItems->first(fn ($i) => !empty($i->borrowing_fee_status)) ?: $record;
-                                                        $feeStatusP = (string) ($feeRowP->borrowing_fee_status ?? 'Unpaid');
+                                                        $feeLinesP = $slipItems->filter(fn ($i) => ((float) ($i->borrowing_late_fee ?? 0) + (float) ($i->borrowing_damage_fee ?? 0)) > 0);
+                                                        $unpaidFeeRowP = $feeLinesP->first(fn ($i) => empty($i->borrowing_fee_status) || $i->borrowing_fee_status === 'Unpaid');
+                                                        $paidFeeRowP = $feeLinesP->first(fn ($i) => ($i->borrowing_fee_status ?? '') === 'Paid');
+                                                        $waivedFeeRowP = $feeLinesP->first(fn ($i) => ($i->borrowing_fee_status ?? '') === 'Waived');
+                                                        $feeRowP = $unpaidFeeRowP ?: ($paidFeeRowP ?: ($waivedFeeRowP ?: $record));
+                                                        $feeStatusP = $unpaidFeeRowP ? 'Unpaid' : (string) ($feeRowP->borrowing_fee_status ?? 'Unpaid');
                                                         $feeOrNoP = trim((string) ($feeRowP->borrowing_fee_or_number ?? ''));
                                                     @endphp
                                                     @if ($feeStatusP === 'Paid')
@@ -786,6 +824,20 @@
                                                     @endif
                                                 @endif
                                             </div>
+                                            @if ($damagedTags !== [] || $missingTags !== [])
+                                                <div class="space-y-0.5 pt-0.5">
+                                                    @if ($damagedTags !== [])
+                                                        <p class="max-w-[230px] truncate font-mono text-[10px] font-medium text-amber-800" title="Damaged: {{ implode(', ', $damagedTags) }}">
+                                                            Damaged: {{ implode(', ', $damagedTags) }}
+                                                        </p>
+                                                    @endif
+                                                    @if ($missingTags !== [])
+                                                        <p class="max-w-[230px] truncate font-mono text-[10px] font-medium text-rose-700" title="Missing: {{ implode(', ', $missingTags) }}">
+                                                            Missing: {{ implode(', ', $missingTags) }}
+                                                        </p>
+                                                    @endif
+                                                </div>
+                                            @endif
                                         @endif
                                     </div>
 
@@ -4610,13 +4662,13 @@
                     >
                 </div>
                 <div>
-                    <label for="settleFeeNotes" class="mb-1 block font-semibold text-slate-700">Remarks <span class="font-normal text-slate-400">(optional)</span></label>
+                    <label id="settleFeeNotesLabel" for="settleFeeNotes" class="mb-1 block font-semibold text-slate-700">Remarks <span class="font-normal text-slate-400">(optional)</span></label>
                     <input
                         type="text"
                         id="settleFeeNotes"
                         name="notes"
                         maxlength="255"
-                        placeholder="e.g. Settled at Cashier / Waiver approved by Admin"
+                        placeholder="e.g. Settled at Cashier"
                         class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 outline-none focus:border-[#0025cc]"
                     >
                 </div>
@@ -4663,11 +4715,25 @@
             const form = document.getElementById('settleFeeForm');
             const wrap = document.getElementById('settleFeeOrWrap');
             const orInp = document.getElementById('settleFeeOrInput');
+            const notesInp = document.getElementById('settleFeeNotes');
+            const notesLbl = document.getElementById('settleFeeNotesLabel');
             if (!form || !wrap || !orInp) return;
             const action = form.querySelector('input[name="action"]:checked')?.value || 'paid';
             const isPaid = action === 'paid';
             wrap.classList.toggle('hidden', !isPaid);
             orInp.required = isPaid;
+            if (notesInp) {
+                notesInp.required = !isPaid;
+                notesInp.minLength = isPaid ? 0 : 3;
+                notesInp.placeholder = isPaid
+                    ? 'e.g. Settled at Cashier'
+                    : 'e.g. Approved by School Admin — official school activity';
+            }
+            if (notesLbl) {
+                notesLbl.innerHTML = isPaid
+                    ? 'Remarks <span class="font-normal text-slate-400">(optional)</span>'
+                    : 'Waiver Justification <span class="text-rose-500">*</span>';
+            }
         }
     </script>
 

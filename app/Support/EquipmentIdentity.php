@@ -282,7 +282,7 @@ class EquipmentIdentity
         $presented = [];
         foreach ($buckets as $items) {
             usort($items, function ($left, $right) {
-                return strcmp((string) ($left->equipment_asset_tag ?? ''), (string) ($right->equipment_asset_tag ?? ''));
+                return strnatcasecmp((string) ($left->equipment_asset_tag ?? ''), (string) ($right->equipment_asset_tag ?? ''));
             });
 
             if (count($items) < 2) {
@@ -349,8 +349,45 @@ class EquipmentIdentity
             $primary->equipment_tracking_mode = 'Bulk';
             $primary->equipment_created_at = $sort === 'created_asc' ? $oldest : $newest;
             $primary->equipment_last_edited_at = $latestEdited;
+            $orderedMembers = $items;
+            usort($orderedMembers, function ($left, $right) use ($sort) {
+                if ($sort === 'updated_desc') {
+                    $cmp = strcmp(
+                        (string) ($right->equipment_last_edited_at ?? $right->equipment_created_at ?? ''),
+                        (string) ($left->equipment_last_edited_at ?? $left->equipment_created_at ?? '')
+                    );
+                    if ($cmp !== 0) {
+                        return $cmp;
+                    }
+
+                    return ((int) ($right->equipment_id ?? 0)) <=> ((int) ($left->equipment_id ?? 0));
+                }
+
+                if ($sort === 'created_asc') {
+                    $cmp = strcmp((string) ($left->equipment_created_at ?? ''), (string) ($right->equipment_created_at ?? ''));
+                    if ($cmp !== 0) {
+                        return $cmp;
+                    }
+                    $idCmp = ((int) ($left->equipment_id ?? 0)) <=> ((int) ($right->equipment_id ?? 0));
+
+                    return $idCmp !== 0
+                        ? $idCmp
+                        : strnatcasecmp((string) ($left->equipment_asset_tag ?? ''), (string) ($right->equipment_asset_tag ?? ''));
+                }
+
+                $cmp = strcmp((string) ($right->equipment_created_at ?? ''), (string) ($left->equipment_created_at ?? ''));
+                if ($cmp !== 0) {
+                    return $cmp;
+                }
+                $idCmp = ((int) ($right->equipment_id ?? 0)) <=> ((int) ($left->equipment_id ?? 0));
+
+                return $idCmp !== 0
+                    ? $idCmp
+                    : strnatcasecmp((string) ($right->equipment_asset_tag ?? ''), (string) ($left->equipment_asset_tag ?? ''));
+            });
+
             $primary->grouped_units = $units;
-            $primary->grouped_members = $items;
+            $primary->grouped_members = $orderedMembers;
             $primary->grouped_in_storage = $inStorageCount;
             $primary->grouped_deployed = $deployedCount;
             $primary->grouped_rooms = array_keys($roomNames);

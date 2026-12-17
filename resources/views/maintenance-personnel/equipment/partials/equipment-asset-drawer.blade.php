@@ -75,9 +75,13 @@
     @include('layouts.partials.equipment-layout-icons')
     <script>
         const equipmentModalLifecycleUrl = @json($assetLifecycleUrl ?? url('/maintenance/equipment/lifecycle/__ID__'));
+        const equipmentModalCanViewSchedules = @json(\App\Support\RoleAccess::hasRole(\App\Support\RoleAccess::ADMIN) || \App\Support\RoleAccess::hasRole(\App\Support\RoleAccess::MAINTENANCE));
+        const equipmentModalScheduleBaseUrl = @json(\App\Support\RoleAccess::hasRole(\App\Support\RoleAccess::ADMIN) ? url('/admin/schedules') : url('/maintenance/schedules'));
         const equipmentActiveMeansInStock = @json((bool) ($equipmentActiveMeansInStock ?? false));
         let equipmentModalLifecycleRequest = 0;
         let equipmentModalCurrentAssetTag = '';
+        let equipmentModalCurrentUnitTag = '';
+        let equipmentModalCurrentAssetName = '';
 
         function formatEquipmentAssetDate(value) {
             if (!value) return '—';
@@ -369,6 +373,145 @@
 
             renderEquipmentActivity(data);
             renderEquipmentModalProcurement(data?.procurement || null);
+            renderEquipmentModalMaintenanceSchedule(data);
+        }
+
+        function resetEquipmentModalMaintenanceSchedule(stateText) {
+            const nextEl = document.getElementById('eqAssetModal_schedule_next');
+            const badgeEl = document.getElementById('eqAssetModal_schedule_badge');
+            const titleRow = document.getElementById('eqAssetModal_schedule_title_row');
+            const freqRow = document.getElementById('eqAssetModal_schedule_frequency_row');
+            const lastRow = document.getElementById('eqAssetModal_schedule_last_row');
+            const moreRow = document.getElementById('eqAssetModal_schedule_more_row');
+            const linkEl = document.getElementById('eqAssetModal_schedule_link');
+            const linkLabelEl = document.getElementById('eqAssetModal_schedule_link_label');
+
+            if (nextEl) {
+                nextEl.textContent = stateText || 'No schedule';
+                nextEl.className = 'text-slate-400';
+            }
+            if (badgeEl) {
+                badgeEl.textContent = '';
+                badgeEl.className = 'hidden items-center rounded-full px-2 py-0.5 text-[11px] font-semibold leading-none';
+            }
+            [titleRow, freqRow, lastRow, moreRow].forEach((row) => {
+                if (!row) return;
+                row.classList.add('hidden');
+                row.classList.remove('flex');
+            });
+            if (linkEl) {
+                if (equipmentModalCanViewSchedules) {
+                    const searchVal = equipmentModalCurrentUnitTag || equipmentModalCurrentAssetName || '';
+                    linkEl.href = equipmentModalScheduleBaseUrl + (searchVal ? ('?search=' + encodeURIComponent(searchVal)) : '');
+                    if (linkLabelEl) linkLabelEl.textContent = 'Set schedule';
+                    linkEl.classList.remove('hidden');
+                    linkEl.classList.add('inline-flex');
+                } else {
+                    linkEl.classList.add('hidden');
+                    linkEl.classList.remove('inline-flex');
+                }
+            }
+        }
+
+        function renderEquipmentModalMaintenanceSchedule(data) {
+            const schedules = Array.isArray(data?.maintenance_schedules) ? data.maintenance_schedules : [];
+            const primary = data?.next_maintenance_schedule || schedules[0] || null;
+
+            if (!primary) {
+                resetEquipmentModalMaintenanceSchedule('No schedule');
+                return;
+            }
+
+            const nextEl = document.getElementById('eqAssetModal_schedule_next');
+            const badgeEl = document.getElementById('eqAssetModal_schedule_badge');
+            const titleRow = document.getElementById('eqAssetModal_schedule_title_row');
+            const freqRow = document.getElementById('eqAssetModal_schedule_frequency_row');
+            const lastRow = document.getElementById('eqAssetModal_schedule_last_row');
+            const moreRow = document.getElementById('eqAssetModal_schedule_more_row');
+            const moreText = document.getElementById('eqAssetModal_schedule_more_text');
+            const linkEl = document.getElementById('eqAssetModal_schedule_link');
+            const linkLabelEl = document.getElementById('eqAssetModal_schedule_link_label');
+
+            const status = String(primary.status || 'Active');
+            const isOverdue = Boolean(primary.is_overdue || status === 'Overdue');
+            const nextDateLabel = primary.next_date ? formatEquipmentAssetDate(primary.next_date) : '—';
+
+            if (nextEl) {
+                nextEl.textContent = nextDateLabel;
+                nextEl.className = isOverdue ? 'font-semibold text-rose-700' : 'font-medium text-slate-900';
+            }
+
+            if (badgeEl) {
+                badgeEl.textContent = status;
+                let badgeTone = 'bg-slate-100 text-slate-600 ring-1 ring-inset ring-slate-200';
+                if (isOverdue) {
+                    badgeTone = 'bg-rose-50 text-rose-700 ring-1 ring-inset ring-rose-200';
+                } else if (status === 'Active') {
+                    badgeTone = 'bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-200';
+                }
+                badgeEl.className = 'inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold leading-none ' + badgeTone;
+            }
+
+            const titleVal = String(primary.title || '').trim();
+            if (titleRow) {
+                if (titleVal !== '') {
+                    setEquipmentModalText('eqAssetModal_schedule_title', titleVal);
+                    titleRow.classList.remove('hidden');
+                    titleRow.classList.add('flex');
+                } else {
+                    titleRow.classList.add('hidden');
+                    titleRow.classList.remove('flex');
+                }
+            }
+
+            const freqVal = String(primary.frequency || '').trim();
+            if (freqRow) {
+                if (freqVal !== '') {
+                    setEquipmentModalText('eqAssetModal_schedule_frequency', freqVal);
+                    freqRow.classList.remove('hidden');
+                    freqRow.classList.add('flex');
+                } else {
+                    freqRow.classList.add('hidden');
+                    freqRow.classList.remove('flex');
+                }
+            }
+
+            if (lastRow) {
+                if (primary.last_date) {
+                    setEquipmentModalText('eqAssetModal_schedule_last', formatEquipmentAssetDate(primary.last_date));
+                    lastRow.classList.remove('hidden');
+                    lastRow.classList.add('flex');
+                } else {
+                    lastRow.classList.add('hidden');
+                    lastRow.classList.remove('flex');
+                }
+            }
+
+            const extraCount = Math.max(0, schedules.length - 1);
+            if (moreRow && moreText) {
+                if (extraCount > 0) {
+                    moreText.textContent = '+' + extraCount + ' more ' + (extraCount === 1 ? 'schedule' : 'schedules') + ' linked to this asset';
+                    moreRow.classList.remove('hidden');
+                    moreRow.classList.add('flex');
+                } else {
+                    moreRow.classList.add('hidden');
+                    moreRow.classList.remove('flex');
+                }
+            }
+
+            if (linkEl) {
+                if (equipmentModalCanViewSchedules) {
+                    linkEl.href = primary.id
+                        ? (equipmentModalScheduleBaseUrl + '?record=' + encodeURIComponent(primary.id))
+                        : equipmentModalScheduleBaseUrl;
+                    if (linkLabelEl) linkLabelEl.textContent = 'View schedule';
+                    linkEl.classList.remove('hidden');
+                    linkEl.classList.add('inline-flex');
+                } else {
+                    linkEl.classList.add('hidden');
+                    linkEl.classList.remove('inline-flex');
+                }
+            }
         }
 
         function renderEquipmentModalProcurement(profile) {
@@ -427,6 +570,7 @@
                 activityLoadingEl?.classList.add('hidden');
                 emptyEl?.classList.remove('hidden');
                 activityEmptyEl?.classList.remove('hidden');
+                resetEquipmentModalMaintenanceSchedule('No schedule');
                 return;
             }
 
@@ -453,6 +597,7 @@
                 activityContentEl?.classList.add('hidden');
                 emptyEl?.classList.remove('hidden');
                 activityEmptyEl?.classList.remove('hidden');
+                resetEquipmentModalMaintenanceSchedule('Unable to load');
             }
         }
 
@@ -477,6 +622,7 @@
                     ? asset.unit_tags.map((tag) => String(tag || '').trim()).filter(Boolean)
                     : []);
             equipmentModalCurrentAssetTag = unitTags.length > 1 ? unitTags.join('\n') : (asset.asset_tag || '');
+            equipmentModalCurrentUnitTag = String(asset.asset_tag || unitTags[0] || '').trim();
             const displayName = asset.name || 'Equipment';
 
             setEquipmentModalText('eqAssetModal_drawer_subtitle', `Review ${displayName} information and lifecycle.`);
@@ -584,6 +730,8 @@
             setEquipmentModalText('eqAssetModal_supplier', '');
             setEquipmentModalText('eqAssetModal_rr', '');
             setEquipmentModalText('eqAssetModal_atp_ris', '');
+            equipmentModalCurrentAssetName = String(asset.name || '').trim();
+            resetEquipmentModalMaintenanceSchedule('Checking…');
 
             const categoryBadge = document.getElementById('eqAssetModal_category_badge');
             if (categoryBadge) {

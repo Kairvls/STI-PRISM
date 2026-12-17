@@ -216,6 +216,44 @@
             </div>
 
             <div>
+                <div class="flex items-center justify-between gap-2">
+                    <h4 class="text-sm font-semibold text-slate-900">Maintenance Schedule</h4>
+                    <a
+                        id="eqAssetModal_schedule_link"
+                        href="#"
+                        class="hidden items-center gap-1 text-xs font-semibold text-[#0025cc] hover:underline"
+                    >
+                        <span id="eqAssetModal_schedule_link_label">Manage</span>
+                        <i data-lucide="arrow-up-right" class="h-3.5 w-3.5"></i>
+                    </a>
+                </div>
+                <div class="mt-2.5 divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 bg-white">
+                    <div class="flex items-center justify-between gap-3 px-4 py-3 text-sm">
+                        <span class="shrink-0 text-slate-500">Next due</span>
+                        <span class="inline-flex items-center justify-end gap-1.5 text-right font-medium text-slate-900">
+                            <span id="eqAssetModal_schedule_next" class="text-slate-400">Checking…</span>
+                            <span id="eqAssetModal_schedule_badge" class="hidden items-center rounded-full px-2 py-0.5 text-[11px] font-semibold leading-none"></span>
+                        </span>
+                    </div>
+                    <div id="eqAssetModal_schedule_title_row" class="hidden items-center justify-between gap-3 px-4 py-3 text-sm">
+                        <span class="shrink-0 text-slate-500">Task</span>
+                        <span id="eqAssetModal_schedule_title" class="max-w-[60%] truncate text-right font-medium text-slate-900">—</span>
+                    </div>
+                    <div id="eqAssetModal_schedule_frequency_row" class="hidden items-center justify-between gap-3 px-4 py-3 text-sm">
+                        <span class="shrink-0 text-slate-500">Frequency</span>
+                        <span id="eqAssetModal_schedule_frequency" class="text-right font-medium text-slate-900">—</span>
+                    </div>
+                    <div id="eqAssetModal_schedule_last_row" class="hidden items-center justify-between gap-3 px-4 py-3 text-sm">
+                        <span class="shrink-0 text-slate-500">Last done</span>
+                        <span id="eqAssetModal_schedule_last" class="text-right font-medium text-slate-900">—</span>
+                    </div>
+                    <div id="eqAssetModal_schedule_more_row" class="hidden items-center justify-between gap-3 bg-slate-50/60 px-4 py-2 text-xs text-slate-500">
+                        <span id="eqAssetModal_schedule_more_text"></span>
+                    </div>
+                </div>
+            </div>
+
+            <div>
                 <h4 class="text-sm font-semibold text-slate-900">Procurement</h4>
                 <div class="mt-2.5 divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 bg-white">
                     <div class="flex items-center justify-between gap-3 px-4 py-3 text-sm">

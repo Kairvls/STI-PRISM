@@ -131,7 +131,7 @@
     action="{{ $isPurchaserUrgent ? route('purchaser.reports.urgent') : '' }}"
     class="ml-auto flex items-center gap-2"
 >
-    @foreach (['focus', 'search', 'status', 'urgency', 'reporter'] as $keptFilter)
+    @foreach (['focus', 'search', 'status', 'urgency', 'reporter', 'sort'] as $keptFilter)
         @if (request()->filled($keptFilter))
             <input type="hidden" name="{{ $keptFilter }}" value="{{ request($keptFilter) }}" />
         @endif
@@ -369,6 +369,23 @@
                                     {{ $reporterOption->reporter_full_name }}
                                 </option>
                             @endforeach
+                        </select>
+                        <svg class="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                            <path d="m6 9 6 6 6-6" />
+                        </svg>
+                    </div>
+
+                    <!-- SORT ORDER -->
+                    <div class="relative shrink-0">
+                        <select
+                            name="sort"
+                            aria-label="Sort reports"
+                            onchange="this.form.requestSubmit()"
+                            class="h-9 w-full cursor-pointer appearance-none rounded-lg border border-slate-200 bg-white py-0 pl-3.5 pr-9 text-sm text-slate-700 outline-none transition focus:border-slate-300 focus:ring-2 focus:ring-slate-900/5 lg:w-[145px]"
+                        >
+                            <option value="" @selected(!in_array((string) request('sort', ''), ['newest', 'oldest'], true))>Priority first</option>
+                            <option value="newest" @selected((string) request('sort', '') === 'newest')>Newest first</option>
+                            <option value="oldest" @selected((string) request('sort', '') === 'oldest')>Oldest first</option>
                         </select>
                         <svg class="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
                             <path d="m6 9 6 6 6-6" />

@@ -8,6 +8,7 @@ use App\Support\BorrowingDecisionMail;
 use App\Support\BorrowingFees;
 use App\Support\EquipmentInventoryStatuses;
 use App\Support\RoleAccess;
+use App\Support\WorkflowNotifier;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -453,6 +454,9 @@ class MobileAdminBorrowController extends Controller
         $hasLateFeeCol = Schema::hasColumn('borrowing_records_table', 'borrowing_late_fee');
         $hasDamageFeeCol = Schema::hasColumn('borrowing_records_table', 'borrowing_damage_fee');
         $hasFeeStatusCol = Schema::hasColumn('borrowing_records_table', 'borrowing_fee_status');
+        $primaryRecordId = 0;
+        $primaryEquipmentName = 'Equipment';
+        $borrowerName = 'Borrower';
 
         try {
             DB::transaction(function () use (
@@ -473,7 +477,10 @@ class MobileAdminBorrowController extends Controller
                 &$totalLateFee,
                 &$totalDamageFee,
                 &$totalMissingFee,
-                &$damagedReportsToCreate
+                &$damagedReportsToCreate,
+                &$primaryRecordId,
+                &$primaryEquipmentName,
+                &$borrowerName
             ) {
                 $lines = DB::table('borrowing_records_table as b')
                     ->leftJoin('equipment_table as e', 'b.borrowing_equipment_id', '=', 'e.equipment_id')
@@ -491,6 +498,11 @@ class MobileAdminBorrowController extends Controller
                 if ($lines->isEmpty()) {
                     throw new RuntimeException('No open borrowed items found for '.$slipNo.'.', 409);
                 }
+
+                $firstLine = $lines->first();
+                $primaryRecordId = (int) ($firstLine->borrowing_record_id ?? 0);
+                $primaryEquipmentName = trim((string) ($firstLine->equipment_name ?? '')) ?: 'Equipment';
+                $borrowerName = trim((string) ($firstLine->borrowing_borrower_name ?? '')) ?: 'Borrower';
 
                 $hasLateDaysCol = Schema::hasColumn('borrowing_records_table', 'borrowing_late_days');
 
@@ -639,16 +651,46 @@ class MobileAdminBorrowController extends Controller
             }
         }
 
+        $totalFee = round($totalLateFee + $totalDamageFee + $totalMissingFee, 2);
+
         $isPartialDone = $partialReturn && $remainingOutCount > 0;
         $summaryText = $isPartialDone
             ? "Partially returned ".($goodCount + $damagedCount)." item(s) for {$slipNo}: {$goodCount} good, {$damagedCount} damaged ({$remainingOutCount} still out)."
             : "Processed return for {$slipNo}: {$goodCount} good, {$damagedCount} damaged, {$missingCount} missing.";
+        if ($totalFee > 0) {
+            $summaryText .= ' Total amount due: '.BorrowingFees::money($totalFee).'.';
+            $fineParts = [];
+            if ($totalLateFee > 0) {
+                $fineParts[] = 'late fee';
+            }
+            if ($damagedCount > 0 && $totalDamageFee > 0) {
+                $fineParts[] = $damagedCount.' damaged';
+            }
+            if ($missingCount > 0 && $totalMissingFee > 0) {
+                $fineParts[] = $missingCount.' missing';
+            }
+            WorkflowNotifier::toRole(
+                WorkflowNotifier::ROLE_ACCOUNTING,
+                'Borrowing Fine Due',
+                $borrowerName.' owes '.BorrowingFees::money($totalFee).' for '.$primaryEquipmentName
+                    .($fineParts !== [] ? ' ('.implode(', ', $fineParts).')' : '')
+                    .'. Collect payment and issue an Official Receipt.',
+                'borrowing_fine_due',
+                'BORROW',
+                $primaryRecordId > 0 ? $primaryRecordId : null,
+                '/accounting/dashboard'
+            );
+        }
+
         BorrowingDecisionMail::sendReturned($slipNo, $summaryText, [
             'damaged_count' => $damagedCount,
             'missing_count' => $missingCount,
+            'late_days' => $maxLateDays,
+            'late_fee_total' => round($totalLateFee, 2),
+            'damage_fine_total' => round($totalDamageFee, 2),
+            'missing_fine_total' => round($totalMissingFee, 2),
+            'fee_total' => $totalFee,
         ]);
-
-        $totalFee = round($totalLateFee + $totalDamageFee + $totalMissingFee, 2);
 
         return response()->json([
             'success' => true,

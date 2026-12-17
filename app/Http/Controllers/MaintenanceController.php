@@ -2514,33 +2514,43 @@ class MaintenanceController extends Controller
             /*
             |--------------------------------------------------------------------------
             | ORDERING
-            | Group the whole list by the priority shown on the row. Inside each
-            | priority, open work stays above later statuses, Reported before stays
-            | above first-time reports, and the newest report is on top.
+            | Default: Priority first (SLA triage). Optional ?sort=newest / ?sort=oldest
+            | switches to pure chronological ordering by last reported timestamp.
             |--------------------------------------------------------------------------
             */
 
             ->when(
-                ReportSeverity::hasColumns(),
-                fn ($query) => $query->orderByRaw($this->displayedPriorityOrderSql())
+                in_array((string) request()->query('sort', ''), ['newest', 'oldest'], true),
+                function ($query) {
+                    $dir = (string) request()->query('sort', '') === 'oldest' ? 'ASC' : 'DESC';
+                    $query
+                        ->orderByRaw(
+                            'COALESCE(open_report_group.group_last_reported_at, '.ReportGrouping::lastReportedSql().') '.$dir
+                        )
+                        ->orderBy('reports_table.report_id', $dir);
+                },
+                function ($query) {
+                    $query
+                        ->when(
+                            ReportSeverity::hasColumns(),
+                            fn ($q) => $q->orderByRaw($this->displayedPriorityOrderSql())
+                        )
+                        ->orderByRaw(
+                            "CASE
+                                WHEN reports_table.report_current_status IN ('Pending', 'Processing') THEN 0
+                                ELSE 1
+                            END"
+                        )
+                        ->when(
+                            ReportItems::tableExists(),
+                            fn ($q) => $q->orderByRaw($this->reportedBeforeOrderSql())
+                        )
+                        ->orderByRaw(
+                            'COALESCE(open_report_group.group_last_reported_at, '.ReportGrouping::lastReportedSql().') DESC'
+                        )
+                        ->orderByDesc('reports_table.report_id');
+                }
             )
-
-            ->orderByRaw(
-                "CASE
-                    WHEN reports_table.report_current_status IN ('Pending', 'Processing') THEN 0
-                    ELSE 1
-                END"
-            )
-
-            ->when(
-                ReportItems::tableExists(),
-                fn ($query) => $query->orderByRaw($this->reportedBeforeOrderSql())
-            )
-
-            ->orderByRaw(
-                'COALESCE(open_report_group.group_last_reported_at, '.ReportGrouping::lastReportedSql().') DESC'
-            )
-            ->orderByDesc('reports_table.report_id')
 
             /*
             |--------------------------------------------------------------------------
@@ -3228,9 +3238,11 @@ class MaintenanceController extends Controller
         ReportItems::attachToReports($reports->getCollection());
         ReportItems::attachTimelines($reports->getCollection());
 
-        $reports->setCollection(
-            $this->sortReportsUrgentFirst($reports->getCollection())
-        );
+        if (! in_array((string) request()->query('sort', ''), ['newest', 'oldest'], true)) {
+            $reports->setCollection(
+                $this->sortReportsUrgentFirst($reports->getCollection())
+            );
+        }
 
         return view(
             'maintenance-personnel.reports.all-reports',
@@ -9155,6 +9167,42 @@ class MaintenanceController extends Controller
             ? url('/admin/inventory/transfer-requests')
             : url('/maintenance/equipment/transfer-requests');
 
+        $canViewMaintenanceSchedules = $isAdminPortal || $canMaintainRole;
+        $maintenanceScheduleBaseUrl = $isAdminPortal
+            ? url('/admin/schedules')
+            : url('/maintenance/schedules');
+
+        $maintenanceSchedules = collect();
+        if (Schema::hasTable('maintenance_schedules_table')) {
+            $todayDate = today()->toDateString();
+            $maintenanceSchedules = DB::table('maintenance_schedules_table')
+                ->where('maintenance_schedule_equipment_id', (int) $id)
+                ->orderByRaw(
+                    "CASE
+                        WHEN maintenance_schedule_status = 'Overdue' THEN 0
+                        WHEN maintenance_schedule_status = 'Active' AND maintenance_schedule_next_date IS NOT NULL AND DATE(maintenance_schedule_next_date) < ? THEN 0
+                        WHEN maintenance_schedule_status = 'Active' THEN 1
+                        ELSE 2
+                    END ASC",
+                    [$todayDate]
+                )
+                ->orderByRaw('CASE WHEN maintenance_schedule_next_date IS NULL THEN 1 ELSE 0 END ASC')
+                ->orderBy('maintenance_schedule_next_date', 'asc')
+                ->orderByDesc('maintenance_schedule_last_date')
+                ->orderByDesc('maintenance_schedule_created_at')
+                ->get()
+                ->map(function ($row) use ($todayDate) {
+                    $status = (string) ($row->maintenance_schedule_status ?? '');
+                    $nextDate = $row->maintenance_schedule_next_date ?? null;
+                    $isOverdue = $status === 'Overdue'
+                        || ($status === 'Active' && filled($nextDate) && substr((string) $nextDate, 0, 10) < $todayDate);
+                    $row->is_overdue = $isOverdue;
+                    $row->display_status = $isOverdue ? 'Overdue' : ($status !== '' ? $status : 'Active');
+
+                    return $row;
+                });
+        }
+
         $allActiveRooms = $canTransferItem
             ? DB::table('rooms_table')
                 ->when(
@@ -9201,7 +9249,10 @@ class MaintenanceController extends Controller
                 'deployRooms',
                 'transferRoomOptions',
                 'transferPeople',
-                'transferDepartments'
+                'transferDepartments',
+                'maintenanceSchedules',
+                'canViewMaintenanceSchedules',
+                'maintenanceScheduleBaseUrl'
             ) + ['reportSummary' => $lifecycle['report_summary'] ?? null]
         );
     }
@@ -11392,6 +11443,13 @@ class MaintenanceController extends Controller
             'equipment_position_x' => 50,
             'equipment_position_y' => 90,
         ];
+        if (! $sameRoom) {
+            foreach (['workstation_slot_id', 'workstation_id', 'workstation_template_slot_id'] as $wsCol) {
+                if (Schema::hasColumn('equipment_table', $wsCol)) {
+                    $equipmentUpdate[$wsCol] = null;
+                }
+            }
+        }
         if ($destination['type'] !== null && Schema::hasColumn('equipment_table', 'equipment_department_id')) {
             $equipmentUpdate['equipment_department_id'] = $destination['department_id'];
         }
@@ -11720,6 +11778,50 @@ class MaintenanceController extends Controller
             $deployedAt = $equipment->equipment_acquired_date;
         }
 
+        $maintenanceSchedules = collect();
+        if (Schema::hasTable('maintenance_schedules_table')) {
+            $todayDate = today()->toDateString();
+            $maintenanceSchedules = DB::table('maintenance_schedules_table')
+                ->where('maintenance_schedule_equipment_id', (int) $id)
+                ->orderByRaw(
+                    "CASE
+                        WHEN maintenance_schedule_status = 'Overdue' THEN 0
+                        WHEN maintenance_schedule_status = 'Active' AND maintenance_schedule_next_date IS NOT NULL AND DATE(maintenance_schedule_next_date) < ? THEN 0
+                        WHEN maintenance_schedule_status = 'Active' THEN 1
+                        ELSE 2
+                    END ASC",
+                    [$todayDate]
+                )
+                ->orderByRaw('CASE WHEN maintenance_schedule_next_date IS NULL THEN 1 ELSE 0 END ASC')
+                ->orderBy('maintenance_schedule_next_date', 'asc')
+                ->orderByDesc('maintenance_schedule_last_date')
+                ->orderByDesc('maintenance_schedule_created_at')
+                ->limit(5)
+                ->get()
+                ->map(function ($row) use ($todayDate) {
+                    $status = (string) ($row->maintenance_schedule_status ?? '');
+                    $nextDate = $row->maintenance_schedule_next_date ?? null;
+                    $isOverdue = $status === 'Overdue'
+                        || ($status === 'Active' && filled($nextDate) && substr((string) $nextDate, 0, 10) < $todayDate);
+
+                    return [
+                        'id' => (int) $row->maintenance_schedule_id,
+                        'title' => (string) ($row->maintenance_schedule_title ?? ''),
+                        'frequency' => (string) ($row->maintenance_schedule_frequency ?? ''),
+                        'next_date' => $nextDate,
+                        'last_date' => $row->maintenance_schedule_last_date ?? null,
+                        'status' => $isOverdue ? 'Overdue' : ($status !== '' ? $status : 'Active'),
+                        'raw_status' => $status,
+                        'is_overdue' => $isOverdue,
+                    ];
+                })
+                ->values();
+        }
+
+        $nextMaintenanceSchedule = $maintenanceSchedules->first(function (array $row) {
+            return in_array($row['raw_status'], \App\Support\EquipmentNextMaintenance::OPEN_STATUSES, true);
+        });
+
         $timeline = EquipmentTimeline::forEquipment((int) $id);
 
         return response()->json([
@@ -11732,6 +11834,8 @@ class MaintenanceController extends Controller
             'last_maintenance_at' => data_get($maintenance->first(), 'at'),
             'transfers' => $transfers->values(),
             'maintenance' => $maintenance->values(),
+            'maintenance_schedules' => $maintenanceSchedules->values(),
+            'next_maintenance_schedule' => $nextMaintenanceSchedule,
             'procurement' => $timeline['equipment'] ?? null,
             'events' => $timeline['events'] ?? [],
             'stages' => $timeline['stages'] ?? [],
@@ -15149,6 +15253,11 @@ class MaintenanceController extends Controller
                 $q->where('borrowing_late_fee', '>', 0)
                     ->orWhere('borrowing_damage_fee', '>', 0);
             })
+            ->where(function ($q) {
+                $q->whereNull('borrowing_fee_status')
+                    ->orWhere('borrowing_fee_status', 'Unpaid')
+                    ->orWhere('borrowing_fee_status', '');
+            })
             ->update([
                 'borrowing_fee_status' => $statusVal,
                 'borrowing_fee_or_number' => $action === 'paid' ? $orNo : null,
@@ -15171,7 +15280,10 @@ class MaintenanceController extends Controller
         );
 
         if ($slipNo !== '' && class_exists(\App\Support\BorrowingDecisionMail::class)) {
-            \App\Support\BorrowingDecisionMail::sendReturned($slipNo, $summaryDesc);
+            \App\Support\BorrowingDecisionMail::sendReturned($slipNo, $summaryDesc, [
+                'email_type' => 'fee_update',
+                'fee_action' => $action,
+            ]);
         }
 
         return back()->with('success', $summaryDesc);
@@ -15728,6 +15840,14 @@ class MaintenanceController extends Controller
                 $damageTake.' unit(s) returned damaged by '.$borrowerName
             );
             $damagedEquipmentId = (int) $record->borrowing_equipment_id;
+            $this->logActivity(
+                'Returned damaged equipment',
+                'Equipment',
+                'equipment_table',
+                $damagedEquipmentId,
+                $damageTake.' unit(s) of '.$equipment->equipment_name.' returned damaged by '.$borrowerName.'.'
+            );
+            $this->autoCreateDamagedBorrowReport($damagedEquipmentId, $destRoomId, $record, (string) $equipment->equipment_name, $borrowerName);
 
             $fineStr = BorrowingFees::money(round($unitCost * $missingTake, 2));
             $missingEquipmentId = $splitOffUnits(
@@ -17423,7 +17543,8 @@ class MaintenanceController extends Controller
             ->get()
             ->keyBy('equipment_id');
 
-        foreach ($equipmentIds as $equipmentId) {
+        foreach ($entries as $entry) {
+            $equipmentId = (int) $entry['equipment_id'];
             $equipment = $equipmentRows->get($equipmentId);
             $schedError = $equipment
                 ? EquipmentSchedules::schedulabilityError($equipment, $equipment->room_type ?? null)
@@ -17432,6 +17553,22 @@ class MaintenanceController extends Controller
                 return back()
                     ->withErrors([
                         'equipment_ids' => $schedError,
+                    ])
+                    ->withInput();
+            }
+
+            $dupError = EquipmentSchedules::duplicateScheduleError(
+                $equipmentId,
+                (string) $entry['title'],
+                (string) $entry['frequency'],
+                (string) $entry['next_date']
+            );
+            if ($dupError !== null) {
+                $equipName = trim((string) ($equipment->equipment_name ?? ''));
+                $prefix = count($entries) > 1 && $equipName !== '' ? "{$equipName}: " : '';
+                return back()
+                    ->withErrors([
+                        'equipment_ids' => $prefix.$dupError,
                     ])
                     ->withInput();
             }
