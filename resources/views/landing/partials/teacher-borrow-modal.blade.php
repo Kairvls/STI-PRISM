@@ -211,6 +211,7 @@
                         <p class="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Schedule</p>
                         <p class="mt-1 text-sm text-slate-600">Equipment claiming and returns are available from <span class="font-semibold text-slate-800">9:00 AM to 5:00 PM</span> (30-min slots). Return at least 30 minutes after claim.</p>
                     </div>
+                    <div id="teacherBorrowQueueHint" class="hidden rounded-xl border border-amber-200 bg-amber-50/90 px-3.5 py-2.5 text-xs font-medium text-amber-900"></div>
                     <div class="grid gap-4 sm:grid-cols-2">
                         <div>
                             <label for="teacherBorrowDate" class="mb-1.5 block text-sm font-medium text-slate-700">
@@ -883,16 +884,25 @@
     function meta(item) {
         const bits = [];
         const isBulk = String(item.tracking || '') === 'Bulk' || Number(item.available || 0) > 1;
+        const onLoan = Number(item.onLoan || 0);
+        const availNow = item.availableNow !== undefined ? Number(item.availableNow) : Math.max(0, Number(item.available || 0) - onLoan);
         if (isBulk) bits.push('Bulk lot');
         if (item.assetTag) bits.push(item.assetTag);
         if (item.serial) bits.push('SN ' + item.serial);
         const brandModel = [item.brand, item.model].filter(Boolean).join(' ');
         if (brandModel) bits.push(brandModel);
         if (item.room) bits.push(item.room);
-        if (isBulk) bits.push(item.available + ' available');
+        if (onLoan > 0 && availNow <= 0) {
+            const retPart = item.expectedReturnLabel ? ('Expected back ' + item.expectedReturnLabel) : 'Reserve';
+            bits.push(onLoan > 1 ? (onLoan + ' currently borrowed · ' + retPart) : ('Currently borrowed · ' + retPart));
+        } else if (onLoan > 0 && availNow > 0) {
+            bits.push(availNow + ' on shelf · ' + onLoan + ' borrowed');
+        } else if (isBulk) {
+            bits.push(item.available + ' available');
+        }
         const pending = Number(item.pending || 0);
         if (pending > 0) {
-            bits.push(pending + ' pending');
+            bits.push(pending + ' in queue');
         }
         return bits.join(' · ');
     }
@@ -958,19 +968,37 @@
             if (Number(item.available || 0) <= 0) return;
             const key = groupKeyFor(item);
             if (!groups.has(key)) {
+                const itemOnLoan = Number(item.onLoan || 0);
+                const itemAvailNow = item.availableNow !== undefined
+                    ? Number(item.availableNow)
+                    : Math.max(0, Number(item.available || 0) - itemOnLoan);
                 groups.set(key, {
                     ...item,
                     groupKey: key,
                     units: [item],
                     available: Number(item.available || 0),
                     stock: Number(item.stock || item.available || 0),
+                    onLoan: itemOnLoan,
+                    availableNow: itemAvailNow,
+                    expectedReturnAt: item.expectedReturnAt || null,
+                    expectedReturnLabel: item.expectedReturnLabel || null,
                     pending: Number(item.pending || 0),
                 });
             } else {
                 const g = groups.get(key);
+                const itemOnLoan = Number(item.onLoan || 0);
+                const itemAvailNow = item.availableNow !== undefined
+                    ? Number(item.availableNow)
+                    : Math.max(0, Number(item.available || 0) - itemOnLoan);
                 g.units.push(item);
                 g.available += Number(item.available || 0);
                 g.stock += Number(item.stock || item.available || 0);
+                g.onLoan += itemOnLoan;
+                g.availableNow += itemAvailNow;
+                if (item.expectedReturnAt && (!g.expectedReturnAt || item.expectedReturnAt < g.expectedReturnAt)) {
+                    g.expectedReturnAt = item.expectedReturnAt;
+                    g.expectedReturnLabel = item.expectedReturnLabel || g.expectedReturnLabel;
+                }
                 g.pending = Math.max(g.pending, Number(item.pending || 0));
             }
         });
@@ -1037,6 +1065,22 @@
         cartBadge.textContent = totalQty > cart.length
             ? (itemLabel + ' · ' + totalQty + ' total')
             : itemLabel;
+
+        const queueHintEl = document.getElementById('teacherBorrowQueueHint');
+        if (queueHintEl) {
+            const borrowedLines = cart.filter((line) => Number(line.onLoan || 0) > 0 && Number(line.availableNow ?? 0) <= 0);
+            if (borrowedLines.length > 0) {
+                const labels = borrowedLines
+                    .map((l) => l.name + (l.expectedReturnLabel ? (' (expected back ' + l.expectedReturnLabel + ')') : ''))
+                    .slice(0, 3)
+                    .join(', ');
+                queueHintEl.textContent = 'Queued reservation: ' + labels + '. Your request will be queued in order and approved by Property once the current borrower returns the item(s).';
+                queueHintEl.classList.remove('hidden');
+            } else {
+                queueHintEl.textContent = '';
+                queueHintEl.classList.add('hidden');
+            }
+        }
     }
 
     function renderResults() {
@@ -1054,11 +1098,14 @@
             const atMax = !!(inCart && inCart.quantity >= item.available);
             const active = index === highlight;
             const optId = 'teacherBorrowOpt-' + index;
+            const isAllBorrowed = Number(item.onLoan || 0) > 0 && Number(item.availableNow ?? 0) <= 0;
             const pill = atMax
                 ? '<span class="shrink-0 rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-500">Max added</span>'
                 : inCart
                     ? `<span class="shrink-0 rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">In list (${inCart.quantity}/${item.available}) · +1</span>`
-                    : '<span class="shrink-0 rounded-md bg-[#0025cc]/10 px-2 py-0.5 text-[11px] font-semibold text-[#0025cc]">+ Add</span>';
+                    : isAllBorrowed
+                        ? '<span class="shrink-0 rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 ring-1 ring-amber-200/80">+ Reserve</span>'
+                        : '<span class="shrink-0 rounded-md bg-[#0025cc]/10 px-2 py-0.5 text-[11px] font-semibold text-[#0025cc]">+ Add</span>';
 
             return `
                 <button type="button"
@@ -1136,6 +1183,10 @@
                 model: item.model || '',
                 tracking: pool.length > 1 ? 'Set' : (item.tracking || 'Individual'),
                 available: totalAvail,
+                onLoan: pool.reduce((sum, u) => sum + Math.max(0, Number(u.onLoan || 0)), 0),
+                availableNow: pool.reduce((sum, u) => sum + Math.max(0, Number(u.availableNow ?? u.available ?? 0)), 0),
+                expectedReturnAt: item.expectedReturnAt || pool.map((u) => u.expectedReturnAt).filter(Boolean).sort()[0] || null,
+                expectedReturnLabel: item.expectedReturnLabel || (pool.find((u) => u.expectedReturnLabel) || {}).expectedReturnLabel || null,
                 pending: Number(item.pending || 0),
                 quantity: 1,
             });

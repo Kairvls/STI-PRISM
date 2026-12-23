@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Services\BorrowingSubmissionService;
 use App\Support\BorrowerBlocklist;
 use App\Support\BorrowingDecisionMail;
+use App\Support\BorrowingFees;
 use App\Support\EventNames;
 use App\Support\EventTypes;
 use App\Support\MobileSubmissions;
@@ -43,14 +44,20 @@ class MobileBorrowController extends Controller
             $overdueRestricted = empty($blockStatus['has_active_pass'])
                 && ((int) ($caution['overdue'] ?? 0)) > 0;
 
+            $heldIds = $borrowing->activeHeldEquipmentIdsForBorrower(
+                (int) ($borrower['custodian_id'] ?? 0),
+                (string) ($borrower['name'] ?? '')
+            );
+
             return response()->json([
                 'success' => true,
                 'borrower' => $borrower,
                 'caution' => $caution,
                 'block_status' => $blockStatus,
                 'overdue_restricted' => $overdueRestricted,
-                'equipment' => $borrowing->borrowableCatalog(),
-                'upcoming_reservations' => $borrowing->upcomingReservations(),
+                'fee_rates' => BorrowingFees::rates(),
+                'equipment' => $borrowing->borrowableCatalog(true, $heldIds),
+                'upcoming_reservations' => $borrowing->upcomingReservations(50),
                 'event_names' => EventNames::options()
                     ->map(fn ($row) => (string) $row->event_name_label)
                     ->values()
@@ -86,7 +93,13 @@ class MobileBorrowController extends Controller
             ], 401);
         }
 
-        $result = $borrowing->resolveBorrowableByQr($qr);
+        $borrower = $borrowing->borrowerFromReporter($reporter);
+        $heldIds = $borrowing->activeHeldEquipmentIdsForBorrower(
+            (int) ($borrower['custodian_id'] ?? 0),
+            (string) ($borrower['name'] ?? '')
+        );
+
+        $result = $borrowing->resolveBorrowableByQr($qr, true, $heldIds);
         if (! ($result['success'] ?? false)) {
             return response()->json([
                 'success' => false,
@@ -99,7 +112,7 @@ class MobileBorrowController extends Controller
         $targetName = mb_strtolower(trim((string) ($eq['name'] ?? '')));
         $targetRoomId = (int) ($eq['roomId'] ?? 0);
         $siblings = array_values(array_filter(
-            $borrowing->borrowableCatalog(),
+            $borrowing->borrowableCatalog(true, $heldIds),
             static fn (array $item) => (int) ($item['roomId'] ?? 0) === $targetRoomId
                 && mb_strtolower(trim((string) ($item['name'] ?? ''))) === $targetName
                 && (int) ($item['available'] ?? 0) > 0
@@ -216,6 +229,10 @@ class MobileBorrowController extends Controller
             ? "Your request for {$lineCount} items was submitted."
             : 'Your request for 1 item was submitted.';
 
+        $queueMeta = $slip
+            ? ($borrowing->queuePositionsForPendingSlips([(string) $slip])[(string) $slip] ?? null)
+            : null;
+
         return response()->json([
             'success' => true,
             'message' => $message,
@@ -225,6 +242,10 @@ class MobileBorrowController extends Controller
             'borrower_name' => $result['borrower_name'] ?? $borrower['name'],
             'borrow_from' => $result['borrow_from'] ?? ($payload['borrowing_date'] ?? null),
             'expected_return' => $result['expected_return'] ?? ($payload['borrowing_expected_return_date'] ?? null),
+            'queue_position' => $queueMeta ? (int) $queueMeta['position'] : null,
+            'queue_total' => $queueMeta ? (int) $queueMeta['total_queued'] : null,
+            'waiting_for_return' => $queueMeta ? (bool) $queueMeta['waiting_for_return'] : false,
+            'expected_return_label' => $queueMeta['expected_return_label'] ?? null,
             'next_step' => 'A confirmation was sent to your email. Wait for the property custodian to review your request — you’ll be notified by email once it’s approved for pickup.',
         ]);
     }

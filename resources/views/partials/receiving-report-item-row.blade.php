@@ -101,6 +101,11 @@
         $roOrdDisplay = $sm ? ($sm['has_ord'] ? $sm['ord_sum'] : '—') : ($orderedHasValue ? $orderedQty : '—');
         $roRecDisplay = $sm ? ($sm['has_rec'] ? $sm['rec_sum'] : (($article !== '' || $orderedHasValue) ? '0' : '')) : ($qty !== '' && $qty !== null ? $qty : (($article !== '' || $orderedHasValue) ? '0' : ''));
         $roDmgSum = $sm ? (int) $sm['dmg_sum'] : $damagedQty;
+        $rowGoodQty = max(0, $receivedInt - $damagedQty);
+        $rowLackingVal = $orderedHasValue ? max(0, (int) $orderedQty - $rowGoodQty) : null;
+        $roLackingVal = $sm
+            ? ($sm['has_ord'] ? (int) ($sm['lacking_sum'] ?? 0) : null)
+            : $rowLackingVal;
         $roArticleDisplay = $sm ? ($sm['item_display'] ?? $article) : $article;
     @endphp
     @if(!$skipItem)
@@ -162,6 +167,15 @@
             >
         @else
             <span class="text-[12px] tabular-nums {{ $roDmgSum > 0 ? 'font-bold text-red-700' : 'font-semibold' }}">{{ $roDmgSum > 0 ? $roDmgSum : ($article !== '' ? '0' : '') }}</span>
+        @endif
+    </td>
+    <td @if($itemSpan > 1) rowspan="{{ $itemSpan }}" @endif class="border border-black bg-amber-50/20 align-middle" data-rr-lacking-cell>
+        @if($cellsEditable)
+            <span data-rr-lacking-display class="block text-center text-[12px] tabular-nums {{ $rowLackingVal === null ? 'font-semibold text-slate-400' : ($rowLackingVal > 0 ? 'font-bold text-amber-700' : 'font-semibold text-slate-700') }}">{{ $rowLackingVal !== null ? $rowLackingVal : '—' }}</span>
+        @elseif($scEditable)
+            <span data-sc-lacking-display class="block text-center text-[12px] tabular-nums {{ $rowLackingVal === null ? 'font-semibold text-slate-400' : ($rowLackingVal > 0 ? 'font-bold text-amber-700' : 'font-semibold text-slate-700') }}">{{ $rowLackingVal !== null ? $rowLackingVal : '—' }}</span>
+        @else
+            <span class="text-[12px] tabular-nums {{ $roLackingVal === null ? 'font-semibold text-slate-400' : ($roLackingVal > 0 ? 'font-bold text-amber-700' : 'font-semibold text-slate-700') }}">{{ $roLackingVal !== null ? $roLackingVal : ($article !== '' ? '—' : '') }}</span>
         @endif
     </td>
     @endif
@@ -414,7 +428,7 @@
 </tr>
 @if($scEditable)
     <tr data-sc-damage-remarks-row="{{ $itemId }}" class="bg-rose-50/40 {{ $damagedQty > 0 ? '' : 'hidden' }}">
-        <td colspan="{{ ($allowMultiSupplier && ($isCashAdvanceRr ?? false)) ? 10 : 9 }}" class="border border-black px-2.5 py-1.5 text-left">
+        <td colspan="{{ ($allowMultiSupplier && ($isCashAdvanceRr ?? false)) ? 11 : 10 }}" class="border border-black px-2.5 py-1.5 text-left">
             <div class="flex items-center gap-2">
                 <span class="shrink-0 text-[10px] font-semibold uppercase tracking-wide text-rose-700">Damage remarks:</span>
                 <input

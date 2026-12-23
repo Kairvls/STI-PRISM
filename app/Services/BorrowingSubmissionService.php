@@ -26,6 +26,13 @@ class BorrowingSubmissionService
     /** Statuses that actually hold stock (approved & out). Pending requests do not block stock until approved. */
     public const RESERVED_STATUSES = ['Ready for Pickup', 'Borrowed', 'Overdue'];
 
+    /** Equipment inventory statuses eligible for online borrower reservations (even while currently out). */
+    public const RESERVABLE_INVENTORY_STATUSES = [
+        EquipmentInventoryStatuses::ACTIVE,
+        EquipmentInventoryStatuses::BORROWED,
+        'Ready for Pickup',
+    ];
+
     /** Minimum minutes between claim and return for online (landing / mobile) requests. */
     public const MIN_ONLINE_BORROW_MINUTES = 30;
 
@@ -47,26 +54,38 @@ class BorrowingSubmissionService
             ->where('b.borrowing_expected_return_date', '>=', now()->startOfDay())
             ->orderBy('b.borrowing_date')
             ->limit(max(1, min(50, $limit)))
-            ->get([
+            ->get(array_values(array_filter([
                 'e.equipment_name',
+                'e.equipment_room_id',
+                Schema::hasColumn('borrowing_records_table', 'borrowing_from_room_id')
+                    ? 'b.borrowing_from_room_id'
+                    : null,
+                Schema::hasColumn('borrowing_records_table', 'borrowing_transaction_no')
+                    ? 'b.borrowing_transaction_no'
+                    : null,
                 'b.borrowing_quantity',
                 'b.borrowing_status',
                 'b.borrowing_date',
                 'b.borrowing_expected_return_date',
-            ])
+            ])))
             ->map(function ($row) {
-                $from = $row->borrowing_date
-                    ? Carbon::parse($row->borrowing_date)->format('M d, g:i A')
-                    : '—';
-                $to = $row->borrowing_expected_return_date
-                    ? Carbon::parse($row->borrowing_expected_return_date)->format('M d, g:i A')
-                    : '—';
+                $fromCarbon = $row->borrowing_date ? Carbon::parse($row->borrowing_date) : null;
+                $toCarbon = $row->borrowing_expected_return_date
+                    ? Carbon::parse($row->borrowing_expected_return_date)
+                    : null;
+                $from = $fromCarbon ? $fromCarbon->format('M d, g:i A') : '—';
+                $to = $toCarbon ? $toCarbon->format('M d, g:i A') : '—';
+                $roomId = (int) (($row->borrowing_from_room_id ?? 0) ?: ($row->equipment_room_id ?? 0));
 
                 return [
                     'equipment' => (string) ($row->equipment_name ?: 'Equipment'),
+                    'room_id' => $roomId,
+                    'slip_no' => trim((string) ($row->borrowing_transaction_no ?? '')),
                     'qty' => max(1, (int) ($row->borrowing_quantity ?? 1)),
                     'status' => (string) ($row->borrowing_status ?? 'Pending'),
                     'window' => $from.' → '.$to,
+                    'borrow_from_iso' => $fromCarbon ? $fromCarbon->format('Y-m-d\TH:i:s') : null,
+                    'expected_return_iso' => $toCarbon ? $toCarbon->format('Y-m-d\TH:i:s') : null,
                 ];
             })
             ->values()
@@ -94,12 +113,52 @@ class BorrowingSubmissionService
     }
 
     /**
+     * Equipment IDs currently held (not yet returned) by this borrower:
+     * Ready for Pickup, Borrowed, or Overdue.
+     *
+     * @return list<int>
+     */
+    public function activeHeldEquipmentIdsForBorrower(?int $custodianId, string $borrowerName): array
+    {
+        if (! Schema::hasTable('borrowing_records_table')) {
+            return [];
+        }
+
+        $custodianId = (int) ($custodianId ?? 0);
+        $name = trim($borrowerName);
+        if ($custodianId < 1 && $name === '') {
+            return [];
+        }
+
+        $hasCustodianCol = Schema::hasColumn('borrowing_records_table', 'borrowing_borrower_custodian_id');
+
+        return DB::table('borrowing_records_table')
+            ->whereIn('borrowing_status', self::RESERVED_STATUSES)
+            ->where(function ($q) use ($custodianId, $name, $hasCustodianCol) {
+                if ($custodianId > 0 && $hasCustodianCol) {
+                    $q->where('borrowing_borrower_custodian_id', $custodianId);
+                }
+                if ($name !== '') {
+                    $method = ($custodianId > 0 && $hasCustodianCol) ? 'orWhereRaw' : 'whereRaw';
+                    $q->{$method}('LOWER(TRIM(borrowing_borrower_name)) = ?', [mb_strtolower($name)]);
+                }
+            })
+            ->distinct()
+            ->pluck('borrowing_equipment_id')
+            ->map(fn ($id) => (int) $id)
+            ->filter(fn ($id) => $id > 0)
+            ->values()
+            ->all();
+    }
+
+    /**
      * Active equipment still in inventory (storage), minus actually out qty.
      * Deployed equipment is excluded. Pending requests are surfaced as demand count, not deducted.
      *
+     * @param  list<int>  $excludeEquipmentIds
      * @return list<array{id:int,name:string,room:string,roomId:int,assetTag:string,tracking:string,stock:int,available:int,pending:int}>
      */
-    public function borrowableCatalog(): array
+    public function borrowableCatalog(bool $includeCurrentlyOut = false, array $excludeEquipmentIds = []): array
     {
         if (
             ! Schema::hasTable('equipment_table')
@@ -109,14 +168,25 @@ class BorrowingSubmissionService
             return [];
         }
 
-        $onLoanByEquipment = DB::table('borrowing_records_table')
+        $onLoanRows = DB::table('borrowing_records_table')
             ->select(
                 'borrowing_equipment_id',
-                DB::raw('COALESCE(SUM(borrowing_quantity), 0) as on_loan_qty')
+                DB::raw('COALESCE(SUM(borrowing_quantity), 0) as on_loan_qty'),
+                DB::raw('MIN(borrowing_expected_return_date) as earliest_return_at')
             )
             ->whereIn('borrowing_status', self::RESERVED_STATUSES)
             ->groupBy('borrowing_equipment_id')
-            ->pluck('on_loan_qty', 'borrowing_equipment_id');
+            ->get();
+
+        $onLoanByEquipment = [];
+        $earliestReturnByEquipment = [];
+        foreach ($onLoanRows as $olRow) {
+            $eid = (int) $olRow->borrowing_equipment_id;
+            $onLoanByEquipment[$eid] = (int) ($olRow->on_loan_qty ?? 0);
+            if (! empty($olRow->earliest_return_at)) {
+                $earliestReturnByEquipment[$eid] = (string) $olRow->earliest_return_at;
+            }
+        }
 
         // Count pending demand by equipment_id (for Bulk) and by pool key (for Individual),
         // even if a pending row currently points at a unit that was already lent out.
@@ -166,7 +236,11 @@ class BorrowingSubmissionService
                     'equipment_categories_table.equipment_category_id'
                 )
             )
-            ->where('equipment_inventory_status', EquipmentInventoryStatuses::ACTIVE)
+            ->when(
+                $includeCurrentlyOut,
+                fn ($q) => $q->whereIn('equipment_inventory_status', self::RESERVABLE_INVENTORY_STATUSES),
+                fn ($q) => $q->where('equipment_inventory_status', EquipmentInventoryStatuses::ACTIVE)
+            )
             ->when(
                 Schema::hasColumn('equipment_table', 'equipment_is_borrowable'),
                 fn ($q) => $q->where('equipment_table.equipment_is_borrowable', true)
@@ -207,16 +281,38 @@ class BorrowingSubmissionService
             $select[] = 'equipment_categories_table.equipment_category_name';
         }
 
+        $excludeLookup = [];
+        foreach ($excludeEquipmentIds as $exId) {
+            $exId = (int) $exId;
+            if ($exId > 0) {
+                $excludeLookup[$exId] = true;
+            }
+        }
+
         $rows = $query
             ->select($select)
             ->orderBy('equipment_name', 'asc')
             ->orderBy('equipment_asset_tag', 'asc')
             ->orderBy('equipment_id', 'asc')
             ->get()
-            ->map(function ($item) use ($onLoanByEquipment, $pendingByBulkId, $pendingByPool) {
+            ->reject(fn ($item) => isset($excludeLookup[(int) $item->equipment_id]))
+            ->map(function ($item) use ($onLoanByEquipment, $earliestReturnByEquipment, $pendingByBulkId, $pendingByPool, $includeCurrentlyOut) {
                 $stock = max(1, (int) ($item->equipment_quantity ?? 1));
                 $onLoan = (int) ($onLoanByEquipment[$item->equipment_id] ?? 0);
-                $available = max(0, $stock - $onLoan);
+                $availableNow = max(0, $stock - $onLoan);
+                $available = $includeCurrentlyOut ? $stock : $availableNow;
+                $expectedReturnRaw = $onLoan > 0 ? ($earliestReturnByEquipment[(int) $item->equipment_id] ?? null) : null;
+                $expectedReturnAt = null;
+                $expectedReturnLabel = null;
+                if ($expectedReturnRaw) {
+                    try {
+                        $parsedRet = Carbon::parse($expectedReturnRaw);
+                        $expectedReturnAt = $parsedRet->format('Y-m-d H:i:s');
+                        $expectedReturnLabel = $parsedRet->format('M d, g:i A');
+                    } catch (\Throwable $e) {
+                        // ignore malformed date
+                    }
+                }
                 $tracking = (string) ($item->equipment_tracking_mode ?? 'Individual');
                 $roomId = (int) ($item->equipment_room_id ?? 0);
                 $pending = $tracking === 'Bulk'
@@ -250,15 +346,263 @@ class BorrowingSubmissionService
                         : null,
                     'tracking' => $tracking,
                     'stock' => $stock,
+                    'onLoan' => $onLoan,
+                    'availableNow' => $availableNow,
+                    'currentlyBorrowed' => $onLoan > 0,
+                    'expectedReturnAt' => $expectedReturnAt,
+                    'expectedReturnLabel' => $expectedReturnLabel,
                     'available' => $available,
                     'pending' => $pending,
                 ];
             })
-            ->filter(fn (array $item) => $item['available'] > 0)
+            ->filter(fn (array $item) => $includeCurrentlyOut ? ($item['stock'] > 0) : ($item['available'] > 0))
             ->values()
             ->all();
 
         return $rows;
+    }
+
+    /**
+     * Find Pending reservations waiting for any of the given equipment IDs (or their room+name pool),
+     * ordered FIFO by earliest requested claim date then record ID.
+     *
+     * @param  list<int>  $equipmentIds
+     * @return list<array{position:int,slip_no:string,record_id:int,borrower_name:string,department:string,equipment_name:string,qty:int,claim_window:string}>
+     */
+    public function queuedReservationsForEquipment(array $equipmentIds): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $equipmentIds), fn ($id) => $id > 0)));
+        if ($ids === [] || ! Schema::hasTable('borrowing_records_table') || ! Schema::hasTable('equipment_table')) {
+            return [];
+        }
+
+        $seedRows = DB::table('equipment_table')
+            ->whereIn('equipment_id', $ids)
+            ->get(['equipment_id', 'equipment_name', 'equipment_room_id', 'equipment_tracking_mode']);
+
+        if ($seedRows->isEmpty()) {
+            return [];
+        }
+
+        $targetPoolKeys = [];
+        $targetBulkIds = [];
+        foreach ($seedRows as $seed) {
+            if ((string) ($seed->equipment_tracking_mode ?? 'Individual') === 'Bulk') {
+                $targetBulkIds[(int) $seed->equipment_id] = true;
+            } else {
+                $targetPoolKeys[$this->borrowPoolKey((string) ($seed->equipment_name ?? ''), (int) ($seed->equipment_room_id ?? 0))] = true;
+            }
+        }
+
+        $pendingRows = DB::table('borrowing_records_table as b')
+            ->join('equipment_table as e', 'e.equipment_id', '=', 'b.borrowing_equipment_id')
+            ->where('b.borrowing_status', 'Pending')
+            ->orderBy('b.borrowing_date', 'asc')
+            ->orderBy('b.borrowing_record_id', 'asc')
+            ->get([
+                'b.borrowing_record_id',
+                'b.borrowing_transaction_no',
+                'b.borrowing_equipment_id',
+                'b.borrowing_from_room_id',
+                'b.borrowing_borrower_name',
+                'b.borrowing_borrower_department',
+                'b.borrowing_quantity',
+                'b.borrowing_date',
+                'b.borrowing_expected_return_date',
+                'e.equipment_name',
+                'e.equipment_room_id',
+                'e.equipment_tracking_mode',
+            ]);
+
+        $grouped = [];
+        foreach ($pendingRows as $row) {
+            $isBulk = (string) ($row->equipment_tracking_mode ?? 'Individual') === 'Bulk';
+            $matches = $isBulk
+                ? isset($targetBulkIds[(int) $row->borrowing_equipment_id])
+                : isset($targetPoolKeys[$this->borrowPoolKey((string) ($row->equipment_name ?? ''), (int) ($row->borrowing_from_room_id ?: ($row->equipment_room_id ?? 0)))]);
+
+            if (! $matches) {
+                continue;
+            }
+
+            $slipNo = trim((string) ($row->borrowing_transaction_no ?? ''));
+            $key = $slipNo !== '' ? $slipNo : ('#'.(int) $row->borrowing_record_id);
+            if (! isset($grouped[$key])) {
+                $from = $row->borrowing_date ? Carbon::parse($row->borrowing_date)->format('M d, g:i A') : '—';
+                $to = $row->borrowing_expected_return_date ? Carbon::parse($row->borrowing_expected_return_date)->format('M d, g:i A') : '—';
+                $grouped[$key] = [
+                    'slip_no' => $slipNo !== '' ? $slipNo : ('#'.(int) $row->borrowing_record_id),
+                    'record_id' => (int) $row->borrowing_record_id,
+                    'borrower_name' => trim((string) ($row->borrowing_borrower_name ?? '')) ?: 'Borrower',
+                    'department' => trim((string) ($row->borrowing_borrower_department ?? '')),
+                    'equipment_name' => trim((string) ($row->equipment_name ?? '')) ?: 'Equipment',
+                    'qty' => 0,
+                    'claim_window' => $from.' → '.$to,
+                ];
+            }
+            $grouped[$key]['qty'] += max(1, (int) ($row->borrowing_quantity ?? 1));
+        }
+
+        $result = [];
+        $pos = 1;
+        foreach ($grouped as $entry) {
+            $entry['position'] = $pos++;
+            $result[] = $entry;
+        }
+
+        return $result;
+    }
+
+    /**
+     * Compute FIFO queue rank and waiting-for-return metadata for Pending slips displayed on Admin Borrowing.
+     *
+     * @param  list<string>  $slipKeys  Slip numbers (or '#{record_id}' for legacy single rows)
+     * @return array<string, array{position:int,total_queued:int,waiting_for_return:bool,expected_return_label:?string}>
+     */
+    public function queuePositionsForPendingSlips(array $slipKeys): array
+    {
+        $wanted = array_fill_keys(array_values(array_filter(array_map('trim', $slipKeys))), true);
+        if ($wanted === [] || ! Schema::hasTable('borrowing_records_table') || ! Schema::hasTable('equipment_table')) {
+            return [];
+        }
+
+        $pendingRows = DB::table('borrowing_records_table as b')
+            ->join('equipment_table as e', 'e.equipment_id', '=', 'b.borrowing_equipment_id')
+            ->where('b.borrowing_status', 'Pending')
+            ->orderBy('b.borrowing_date', 'asc')
+            ->orderBy('b.borrowing_record_id', 'asc')
+            ->get([
+                'b.borrowing_record_id',
+                'b.borrowing_transaction_no',
+                'b.borrowing_equipment_id',
+                'b.borrowing_from_room_id',
+                'e.equipment_name',
+                'e.equipment_room_id',
+                'e.equipment_tracking_mode',
+            ]);
+
+        if ($pendingRows->isEmpty()) {
+            return [];
+        }
+
+        // Pool -> ordered list of unique slip keys in FIFO order.
+        $poolQueues = [];
+        $slipPools = [];
+        foreach ($pendingRows as $row) {
+            $slipNo = trim((string) ($row->borrowing_transaction_no ?? ''));
+            $slipKey = $slipNo !== '' ? $slipNo : ('#'.(int) $row->borrowing_record_id);
+            $isBulk = (string) ($row->equipment_tracking_mode ?? 'Individual') === 'Bulk';
+            $poolKey = $isBulk
+                ? ('bulk:'.(int) $row->borrowing_equipment_id)
+                : ('pool:'.$this->borrowPoolKey((string) ($row->equipment_name ?? ''), (int) ($row->borrowing_from_room_id ?: ($row->equipment_room_id ?? 0))));
+
+            if (! isset($poolQueues[$poolKey])) {
+                $poolQueues[$poolKey] = [];
+            }
+            if (! in_array($slipKey, $poolQueues[$poolKey], true)) {
+                $poolQueues[$poolKey][] = $slipKey;
+            }
+            $slipPools[$slipKey][$poolKey] = true;
+        }
+
+        // Active stock & earliest return per pool to know if a Pending slip is waiting for return.
+        $activeOnLoan = DB::table('borrowing_records_table as b')
+            ->join('equipment_table as e', 'e.equipment_id', '=', 'b.borrowing_equipment_id')
+            ->whereIn('b.borrowing_status', self::RESERVED_STATUSES)
+            ->get([
+                'b.borrowing_equipment_id',
+                'b.borrowing_from_room_id',
+                'b.borrowing_quantity',
+                'b.borrowing_expected_return_date',
+                'e.equipment_name',
+                'e.equipment_room_id',
+                'e.equipment_tracking_mode',
+            ]);
+
+        $poolOnLoanQty = [];
+        $poolEarliestReturn = [];
+        foreach ($activeOnLoan as $aRow) {
+            $isBulk = (string) ($aRow->equipment_tracking_mode ?? 'Individual') === 'Bulk';
+            $poolKey = $isBulk
+                ? ('bulk:'.(int) $aRow->borrowing_equipment_id)
+                : ('pool:'.$this->borrowPoolKey((string) ($aRow->equipment_name ?? ''), (int) ($aRow->borrowing_from_room_id ?: ($aRow->equipment_room_id ?? 0))));
+            $poolOnLoanQty[$poolKey] = ($poolOnLoanQty[$poolKey] ?? 0) + max(1, (int) ($aRow->borrowing_quantity ?? 1));
+            if (! empty($aRow->borrowing_expected_return_date)) {
+                $dt = (string) $aRow->borrowing_expected_return_date;
+                if (! isset($poolEarliestReturn[$poolKey]) || $dt < $poolEarliestReturn[$poolKey]) {
+                    $poolEarliestReturn[$poolKey] = $dt;
+                }
+            }
+        }
+
+        $poolTotalStock = [];
+        $equipRows = DB::table('equipment_table')
+            ->whereIn('equipment_inventory_status', self::RESERVABLE_INVENTORY_STATUSES)
+            ->when(
+                Schema::hasColumn('equipment_table', 'equipment_is_borrowable'),
+                fn ($q) => $q->where('equipment_is_borrowable', true)
+            )
+            ->get(['equipment_id', 'equipment_name', 'equipment_room_id', 'equipment_tracking_mode', 'equipment_quantity']);
+
+        foreach ($equipRows as $eq) {
+            $isBulk = (string) ($eq->equipment_tracking_mode ?? 'Individual') === 'Bulk';
+            $poolKey = $isBulk
+                ? ('bulk:'.(int) $eq->equipment_id)
+                : ('pool:'.$this->borrowPoolKey((string) ($eq->equipment_name ?? ''), (int) ($eq->equipment_room_id ?? 0)));
+            $poolTotalStock[$poolKey] = ($poolTotalStock[$poolKey] ?? 0) + max(1, (int) ($eq->equipment_quantity ?? 1));
+        }
+
+        $meta = [];
+        foreach (array_keys($wanted) as $slipKey) {
+            if (! isset($slipPools[$slipKey])) {
+                continue;
+            }
+            $bestPos = null;
+            $maxTotal = 0;
+            $waiting = false;
+            $earliestRet = null;
+
+            foreach (array_keys($slipPools[$slipKey]) as $poolKey) {
+                $queue = $poolQueues[$poolKey] ?? [];
+                $idx = array_search($slipKey, $queue, true);
+                if ($idx !== false) {
+                    $pos = $idx + 1;
+                    $bestPos = $bestPos === null ? $pos : max($bestPos, $pos);
+                    $maxTotal = max($maxTotal, count($queue));
+                }
+                $stock = (int) ($poolTotalStock[$poolKey] ?? 0);
+                $onLoan = (int) ($poolOnLoanQty[$poolKey] ?? 0);
+                if ($onLoan > 0 && $onLoan >= $stock) {
+                    $waiting = true;
+                    if (isset($poolEarliestReturn[$poolKey])) {
+                        $ret = $poolEarliestReturn[$poolKey];
+                        if ($earliestRet === null || $ret < $earliestRet) {
+                            $earliestRet = $ret;
+                        }
+                    }
+                }
+            }
+
+            // Only emit queue badge when waiting for a return OR competing with another pending reservation.
+            if ($waiting || $maxTotal > 1) {
+                $retLabel = null;
+                if ($earliestRet) {
+                    try {
+                        $retLabel = Carbon::parse($earliestRet)->format('M d');
+                    } catch (\Throwable $e) {
+                        $retLabel = null;
+                    }
+                }
+                $meta[$slipKey] = [
+                    'position' => $bestPos ?? 1,
+                    'total_queued' => max(1, $maxTotal),
+                    'waiting_for_return' => $waiting,
+                    'expected_return_label' => $retLabel,
+                ];
+            }
+        }
+
+        return $meta;
     }
 
     /**
@@ -267,7 +611,7 @@ class BorrowingSubmissionService
      *
      * @return array{success:bool,equipment?:array,code?:string,message?:string,status?:int}
      */
-    public function resolveBorrowableByQr(string $rawQr): array
+    public function resolveBorrowableByQr(string $rawQr, bool $includeCurrentlyOut = true, array $excludeEquipmentIds = []): array
     {
         $qr = trim(urldecode($rawQr));
         if (str_contains($qr, '/')) {
@@ -338,7 +682,19 @@ class BorrowingSubmissionService
             ];
         }
 
-        $row = collect($this->borrowableCatalog())
+        $excludedInts = array_map('intval', $excludeEquipmentIds);
+        if ($excludedInts !== [] && in_array($equipmentId, $excludedInts, true)) {
+            $name = trim((string) ($rawEquipment->equipment_name ?? '')) ?: 'This equipment';
+
+            return [
+                'success' => false,
+                'code' => 'already_held_by_borrower',
+                'message' => "{$name} is currently borrowed by you and has not been returned yet. Return it first before borrowing it again.",
+                'status' => 422,
+            ];
+        }
+
+        $row = collect($this->borrowableCatalog($includeCurrentlyOut, $excludedInts))
             ->firstWhere('id', $equipmentId);
 
         if (! is_array($row)) {
@@ -465,7 +821,7 @@ class BorrowingSubmissionService
      * @param  list<array<string, mixed>>  $lines
      * @return list<array<string, mixed>>
      */
-    private function spreadIndividualQuantity(array $lines): array
+    private function spreadIndividualQuantity(array $lines, bool $allowCurrentlyOut = false, array $excludeEquipmentIds = []): array
     {
         $claimed = [];
         $expanded = [];
@@ -484,21 +840,34 @@ class BorrowingSubmissionService
                 continue;
             }
 
-            $units = $this->lockedIndividualPool($seed, $claimed);
+            $units = $this->lockedIndividualPool($seed, $claimed, null, $allowCurrentlyOut, $excludeEquipmentIds);
             $seedId = (int) $seed->equipment_id;
             usort($units, function (array $a, array $b) use ($seedId): int {
                 $aIsSeed = ((int) $a['id'] === $seedId) ? 0 : 1;
                 $bIsSeed = ((int) $b['id'] === $seedId) ? 0 : 1;
+                if ($aIsSeed !== $bIsSeed) {
+                    return $aIsSeed <=> $bIsSeed;
+                }
 
-                return $aIsSeed !== $bIsSeed
-                    ? ($aIsSeed <=> $bIsSeed)
-                    : ((int) $a['id'] <=> (int) $b['id']);
+                $aOut = ! empty($a['currentlyOut']) ? 1 : 0;
+                $bOut = ! empty($b['currentlyOut']) ? 1 : 0;
+                if ($aOut !== $bOut) {
+                    return $aOut <=> $bOut;
+                }
+
+                return (int) $a['id'] <=> (int) $b['id'];
             });
             $total = array_sum(array_column($units, 'available'));
 
             if ($requested > $total) {
                 $name = trim((string) ($seed->equipment_name ?? ''));
                 $label = $name !== '' ? $name : 'This equipment';
+
+                if ($total === 0 && $excludeEquipmentIds !== []) {
+                    throw new RuntimeException(
+                        $label.' is currently borrowed by you and has not been returned yet. Return it first before borrowing it again.'
+                    );
+                }
 
                 throw new RuntimeException($label.' only has '.$total.' available to borrow.');
             }
@@ -533,7 +902,7 @@ class BorrowingSubmissionService
      * @param  array<int, int>  $claimed
      * @return list<array{id:int,available:int}>
      */
-    private function lockedIndividualPool(object $seed, array $claimed, ?int $overrideRoomId = null): array
+    private function lockedIndividualPool(object $seed, array $claimed, ?int $overrideRoomId = null, bool $allowCurrentlyOut = false, array $excludeEquipmentIds = []): array
     {
         $roomId = $overrideRoomId !== null && $overrideRoomId > 0
             ? $overrideRoomId
@@ -542,10 +911,15 @@ class BorrowingSubmissionService
             return [];
         }
         $poolKey = $this->borrowPoolKey((string) ($seed->equipment_name ?? ''), $roomId);
+        $excludedLookup = array_fill_keys(array_map('intval', $excludeEquipmentIds), true);
 
         $units = DB::table('equipment_table')
             ->where('equipment_room_id', $roomId)
-            ->where('equipment_inventory_status', EquipmentInventoryStatuses::ACTIVE)
+            ->when(
+                $allowCurrentlyOut,
+                fn ($q) => $q->whereIn('equipment_inventory_status', self::RESERVABLE_INVENTORY_STATUSES),
+                fn ($q) => $q->where('equipment_inventory_status', EquipmentInventoryStatuses::ACTIVE)
+            )
             ->when(
                 Schema::hasColumn('equipment_table', 'equipment_is_borrowable'),
                 fn ($q) => $q->where('equipment_table.equipment_is_borrowable', true)
@@ -578,6 +952,9 @@ class BorrowingSubmissionService
 
         $pool = [];
         foreach ($units as $unit) {
+            if (isset($excludedLookup[(int) $unit->equipment_id])) {
+                continue;
+            }
             if ($this->borrowPoolKey((string) ($unit->equipment_name ?? ''), $roomId) !== $poolKey) {
                 continue;
             }
@@ -586,7 +963,10 @@ class BorrowingSubmissionService
                 ->where('borrowing_equipment_id', $unit->equipment_id)
                 ->whereIn('borrowing_status', self::RESERVED_STATUSES)
                 ->sum('borrowing_quantity');
-            $available = max(0, $stock - $onLoan - (int) ($claimed[(int) $unit->equipment_id] ?? 0));
+            $alreadyClaimed = (int) ($claimed[(int) $unit->equipment_id] ?? 0);
+            $available = $allowCurrentlyOut
+                ? max(0, $stock - $alreadyClaimed)
+                : max(0, $stock - $onLoan - $alreadyClaimed);
 
             if ($available < 1) {
                 continue;
@@ -595,6 +975,7 @@ class BorrowingSubmissionService
             $pool[] = [
                 'id' => (int) $unit->equipment_id,
                 'available' => $available,
+                'currentlyOut' => $onLoan >= $stock,
             ];
         }
 
@@ -964,8 +1345,6 @@ class BorrowingSubmissionService
                 ? BorrowingSlipNumber::allocate()
                 : null;
 
-            $lines = $this->spreadIndividualQuantity($lines);
-
             if ($borrowerCustodianId > 0 && Custodians::tableReady()) {
                 $custodian = Custodians::find($borrowerCustodianId);
                 if ($custodian) {
@@ -983,6 +1362,13 @@ class BorrowingSubmissionService
                 }
             }
 
+            $allowCurrentlyOut = $source === 'online';
+            $heldIds = $this->activeHeldEquipmentIdsForBorrower(
+                $borrowerCustodianId,
+                (string) ($validated['borrowing_borrower_name'] ?? '')
+            );
+            $lines = $this->spreadIndividualQuantity($lines, $allowCurrentlyOut, $heldIds);
+
             foreach ($lines as $line) {
                 $equipment = DB::table('equipment_table')
                     ->where('equipment_id', $line['equipment_id'])
@@ -993,10 +1379,24 @@ class BorrowingSubmissionService
                     throw new RuntimeException('One or more selected equipment items are not available.');
                 }
 
+                if ($heldIds !== [] && in_array((int) $equipment->equipment_id, $heldIds, true)) {
+                    $tag = trim((string) ($equipment->equipment_asset_tag ?? ''));
+                    $label = ($equipment->equipment_name ?? 'Equipment').($tag !== '' ? " ({$tag})" : '');
+
+                    throw new RuntimeException(
+                        $label.' is currently borrowed by you and has not been returned yet. Return it first before borrowing it again.'
+                    );
+                }
+
                 $this->assertBorrowableCondition($equipment);
 
-                if (($equipment->equipment_inventory_status ?? '') !== EquipmentInventoryStatuses::ACTIVE) {
-                    throw new RuntimeException(($equipment->equipment_name ?? 'Equipment').' is not available to borrow (status: '.($equipment->equipment_inventory_status ?: 'Unavailable').').');
+                $invStatus = (string) ($equipment->equipment_inventory_status ?? '');
+                $statusAllowed = $source === 'online'
+                    ? in_array($invStatus, self::RESERVABLE_INVENTORY_STATUSES, true)
+                    : $invStatus === EquipmentInventoryStatuses::ACTIVE;
+
+                if (! $statusAllowed) {
+                    throw new RuntimeException(($equipment->equipment_name ?? 'Equipment').' is not available to borrow (status: '.($invStatus ?: 'Unavailable').').');
                 }
 
                 if (
@@ -1049,7 +1449,7 @@ class BorrowingSubmissionService
                     ->where('borrowing_equipment_id', $equipment->equipment_id)
                     ->whereIn('borrowing_status', self::RESERVED_STATUSES)
                     ->sum('borrowing_quantity');
-                $available = max(0, $stock - $onLoan);
+                $available = $source === 'online' ? $stock : max(0, $stock - $onLoan);
 
                 if ((int) $line['quantity'] > $available) {
                     throw new RuntimeException(
@@ -2122,6 +2522,11 @@ class BorrowingSubmissionService
                     'denial_reason' => $rowStatus === 'Denied'
                         ? (trim((string) ($row->borrowing_rejection_reason ?? '')) ?: null)
                         : null,
+                    'partial_release_reason' => ($rowStatus === 'Cancelled'
+                        && trim((string) ($row->borrowing_rejection_reason ?? '')) !== ''
+                        && strcasecmp(trim((string) ($row->borrowing_rejection_reason ?? '')), 'Cancelled by borrower') !== 0)
+                        ? trim((string) $row->borrowing_rejection_reason)
+                        : null,
                     'late_days' => $rowLateDays,
                     'late_fee' => $rowLateFee,
                     'damage_fee' => $rowDamageFee,
@@ -2152,6 +2557,12 @@ class BorrowingSubmissionService
                 }
                 if ($grouped[$slip]['actual_return_at'] === null && $rowActualReturn !== null) {
                     $grouped[$slip]['actual_return_at'] = $rowActualReturn;
+                }
+                if ($grouped[$slip]['partial_release_reason'] === null && $rowStatus === 'Cancelled') {
+                    $candPartialReason = trim((string) ($row->borrowing_rejection_reason ?? ''));
+                    if ($candPartialReason !== '' && strcasecmp($candPartialReason, 'Cancelled by borrower') !== 0) {
+                        $grouped[$slip]['partial_release_reason'] = $candPartialReason;
+                    }
                 }
                 $grouped[$slip]['late_days'] = max((int) $grouped[$slip]['late_days'], $rowLateDays);
                 $grouped[$slip]['late_fee'] = round(((float) $grouped[$slip]['late_fee']) + $rowLateFee, 2);
@@ -2191,6 +2602,28 @@ class BorrowingSubmissionService
             ];
             $grouped[$slip]['item_count'] = count($grouped[$slip]['items']);
         }
+
+        $pendingSlipNos = [];
+        foreach ($grouped as $slipKey => $slipEntry) {
+            if (($slipEntry['status'] ?? '') === 'Pending') {
+                $pendingSlipNos[] = (string) $slipKey;
+            }
+        }
+        $queueMetaBySlip = $pendingSlipNos !== []
+            ? $this->queuePositionsForPendingSlips($pendingSlipNos)
+            : [];
+
+        foreach ($grouped as $slipKey => &$slipEntry) {
+            if (($slipEntry['status'] ?? '') === 'Cancelled') {
+                $slipEntry['partial_release_reason'] = null;
+            }
+            $qm = $queueMetaBySlip[(string) $slipKey] ?? null;
+            $slipEntry['queue_position'] = $qm ? (int) $qm['position'] : null;
+            $slipEntry['queue_total'] = $qm ? (int) $qm['total_queued'] : null;
+            $slipEntry['waiting_for_return'] = $qm ? (bool) $qm['waiting_for_return'] : false;
+            $slipEntry['expected_return_label'] = $qm['expected_return_label'] ?? null;
+        }
+        unset($slipEntry);
 
         return array_values($grouped);
     }
@@ -2391,7 +2824,11 @@ class BorrowingSubmissionService
                 ->whereIn('borrowing_record_id', $existing->pluck('borrowing_record_id')->all())
                 ->delete();
 
-            $expandedLines = $this->spreadIndividualQuantity($lines);
+            $heldIds = $this->activeHeldEquipmentIdsForBorrower(
+                $borrowerCustodianId,
+                $borrowerName !== '' ? $borrowerName : (string) ($firstExisting->borrowing_borrower_name ?? '')
+            );
+            $expandedLines = $this->spreadIndividualQuantity($lines, true, $heldIds);
             $firstNewId = 0;
 
             foreach ($expandedLines as $line) {
@@ -2404,22 +2841,27 @@ class BorrowingSubmissionService
                     throw new RuntimeException('One or more selected equipment items are not available.', 422);
                 }
 
+                if ($heldIds !== [] && in_array((int) $equipment->equipment_id, $heldIds, true)) {
+                    $tag = trim((string) ($equipment->equipment_asset_tag ?? ''));
+                    $label = ($equipment->equipment_name ?? 'Equipment').($tag !== '' ? " ({$tag})" : '');
+
+                    throw new RuntimeException(
+                        $label.' is currently borrowed by you and has not been returned yet. Return it first before borrowing it again.',
+                        422
+                    );
+                }
+
                 $this->assertBorrowableCondition($equipment);
 
-                if (($equipment->equipment_inventory_status ?? '') !== EquipmentInventoryStatuses::ACTIVE) {
+                if (! in_array((string) ($equipment->equipment_inventory_status ?? ''), self::RESERVABLE_INVENTORY_STATUSES, true)) {
                     throw new RuntimeException(($equipment->equipment_name ?? 'Equipment').' is not available to borrow.', 422);
                 }
 
                 $stock = max(1, (int) ($equipment->equipment_quantity ?? 1));
-                $onLoan = (int) DB::table('borrowing_records_table')
-                    ->where('borrowing_equipment_id', $equipment->equipment_id)
-                    ->whereIn('borrowing_status', self::RESERVED_STATUSES)
-                    ->sum('borrowing_quantity');
-                $available = max(0, $stock - $onLoan);
 
-                if ((int) $line['quantity'] > $available) {
+                if ((int) $line['quantity'] > $stock) {
                     throw new RuntimeException(
-                        ($equipment->equipment_name ?? 'Equipment').' only has '.$available.' available to borrow.',
+                        ($equipment->equipment_name ?? 'Equipment').' only has '.$stock.' available to borrow.',
                         422
                     );
                 }
@@ -2807,7 +3249,8 @@ class BorrowingSubmissionService
         array $equipmentIds,
         ?int $actorId = null,
         ?string $ip = null,
-        string $channel = 'web'
+        string $channel = 'web',
+        ?string $partialReleaseReason = null
     ): array {
         $slipNo = trim($slipNo);
         $equipmentIds = array_values(array_unique(array_filter(array_map('intval', $equipmentIds))));
@@ -2819,8 +3262,9 @@ class BorrowingSubmissionService
         $requestedCount = 0;
         $releasedUnits = [];
         $releasedAt = now();
+        $cleanPartialReason = trim((string) ($partialReleaseReason ?? ''));
 
-        DB::transaction(function () use ($slipNo, $equipmentIds, $actorId, $ip, $channel, $releasedAt, &$releasedCount, &$requestedCount, &$releasedUnits) {
+        DB::transaction(function () use ($slipNo, $equipmentIds, $actorId, $ip, $channel, $releasedAt, $cleanPartialReason, &$releasedCount, &$requestedCount, &$releasedUnits) {
             $lines = DB::table('borrowing_records_table as b')
                 ->leftJoin('equipment_table as e', 'b.borrowing_equipment_id', '=', 'e.equipment_id')
                 ->where('b.borrowing_transaction_no', $slipNo)
@@ -2953,7 +3397,9 @@ class BorrowingSubmissionService
                 $unfilledIds = array_map(fn ($l) => (int) $l->borrowing_record_id, $remainingLines);
                 $cancelPatch = ['borrowing_status' => 'Cancelled'];
                 if (Schema::hasColumn('borrowing_records_table', 'borrowing_rejection_reason')) {
-                    $cancelPatch['borrowing_rejection_reason'] = 'Not released (partial release)';
+                    $cancelPatch['borrowing_rejection_reason'] = $cleanPartialReason !== ''
+                        ? $cleanPartialReason
+                        : 'Not released (partial release)';
                 }
                 if (Schema::hasColumn('borrowing_records_table', 'borrowing_decided_at')) {
                     $cancelPatch['borrowing_decided_at'] = now();

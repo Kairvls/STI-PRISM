@@ -346,6 +346,7 @@ class MobileAdminBorrowController extends Controller
 
         $rawIds = $request->input('equipment_ids', []);
         $equipmentIds = is_array($rawIds) ? $rawIds : [];
+        $partialReason = trim((string) $request->input('partial_release_reason', ''));
 
         try {
             $result = $borrowing->completeAdminQrRelease(
@@ -353,7 +354,8 @@ class MobileAdminBorrowController extends Controller
                 $equipmentIds,
                 $request->user()?->getKey(),
                 (string) $request->ip(),
-                'mobile'
+                'mobile',
+                $partialReason !== '' ? $partialReason : null
             );
         } catch (RuntimeException $e) {
             $code = (int) $e->getCode();
@@ -449,6 +451,7 @@ class MobileAdminBorrowController extends Controller
         $totalDamageFee = 0.0;
         $totalMissingFee = 0.0;
         $damagedReportsToCreate = [];
+        $returnedGoodIds = [];
 
         $feeRates = BorrowingFees::rates();
         $hasLateFeeCol = Schema::hasColumn('borrowing_records_table', 'borrowing_late_fee');
@@ -478,6 +481,7 @@ class MobileAdminBorrowController extends Controller
                 &$totalDamageFee,
                 &$totalMissingFee,
                 &$damagedReportsToCreate,
+                &$returnedGoodIds,
                 &$primaryRecordId,
                 &$primaryEquipmentName,
                 &$borrowerName
@@ -527,6 +531,9 @@ class MobileAdminBorrowController extends Controller
 
                     if ($st === 'good') {
                         $goodCount++;
+                        if ($eid > 0) {
+                            $returnedGoodIds[] = $eid;
+                        }
                         $conditionLabel = 'Good';
                         $eqPatch = [
                             'equipment_inventory_status' => EquipmentInventoryStatuses::ACTIVE,
@@ -692,6 +699,10 @@ class MobileAdminBorrowController extends Controller
             'fee_total' => $totalFee,
         ]);
 
+        $queuedReservations = $returnedGoodIds !== []
+            ? $borrowing->queuedReservationsForEquipment($returnedGoodIds)
+            : [];
+
         return response()->json([
             'success' => true,
             'message' => $summaryText,
@@ -706,6 +717,7 @@ class MobileAdminBorrowController extends Controller
             'missing_fee' => $totalMissingFee,
             'total_fee' => $totalFee,
             'fee_status' => $totalFee > 0 ? 'Unpaid' : null,
+            'queued_reservations' => $queuedReservations,
         ]);
     }
 }

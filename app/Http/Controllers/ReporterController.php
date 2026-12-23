@@ -844,13 +844,18 @@ class ReporterController extends Controller
         $overdueRestricted = empty($blockStatus['has_active_pass'])
             && ((int) ($caution['overdue'] ?? 0)) > 0;
 
+        $heldIds = $borrowing->activeHeldEquipmentIdsForBorrower(
+            (int) ($borrower['custodian_id'] ?? 0),
+            (string) ($borrower['name'] ?? '')
+        );
+
         return response()->json([
             'success' => true,
             'borrower' => $borrower,
             'caution' => $caution,
             'block_status' => $blockStatus,
             'overdue_restricted' => $overdueRestricted,
-            'equipment' => $borrowing->borrowableCatalog(),
+            'equipment' => $borrowing->borrowableCatalog(true, $heldIds),
             'upcoming_reservations' => $borrowing->upcomingReservations(),
             'event_names' => EventNames::options()
                 ->map(fn ($row) => (string) $row->event_name_label)
@@ -878,7 +883,13 @@ class ReporterController extends Controller
             ], 401);
         }
 
-        $result = $borrowing->resolveBorrowableByQr($qr);
+        $borrower = $borrowing->borrowerFromReporter($reporter);
+        $heldIds = $borrowing->activeHeldEquipmentIdsForBorrower(
+            (int) ($borrower['custodian_id'] ?? 0),
+            (string) ($borrower['name'] ?? '')
+        );
+
+        $result = $borrowing->resolveBorrowableByQr($qr, true, $heldIds);
         if (! ($result['success'] ?? false)) {
             return response()->json([
                 'success' => false,
@@ -891,7 +902,7 @@ class ReporterController extends Controller
         $targetName = mb_strtolower(trim((string) ($eq['name'] ?? '')));
         $targetRoomId = (int) ($eq['roomId'] ?? 0);
         $siblings = array_values(array_filter(
-            $borrowing->borrowableCatalog(),
+            $borrowing->borrowableCatalog(true, $heldIds),
             static fn (array $item) => (int) ($item['roomId'] ?? 0) === $targetRoomId
                 && mb_strtolower(trim((string) ($item['name'] ?? ''))) === $targetName
                 && (int) ($item['available'] ?? 0) > 0

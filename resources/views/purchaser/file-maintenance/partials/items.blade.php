@@ -211,8 +211,10 @@
                                         @click="openEdit({ id: {{ $item->item_id }}, name: @js($item->item_name), category_id: {{ !empty($item->item_category_id) ? (int) $item->item_category_id : 'null' }}, status: @js($item->item_status), in_use: {{ $itemInUse ? 'true' : 'false' }} })"
                                         @if ($itemInUse)
                                             class="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 transition hover:bg-slate-50"
-                                            title="In use — change status (deactivate / reactivate)"
-                                            aria-label="Change status"
+                                            data-pur-tip-title="In-used"
+                                            data-pur-tip="Change status (deactivate / reactivate)"
+                                            data-pur-tip-accent="#60a5fa"
+                                            aria-label="In-used — change status"
                                         @else
                                             class="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-[#0025cc] text-white transition hover:bg-[#001db3]"
                                             title="Edit"
@@ -221,22 +223,34 @@
                                     >
                                         <i data-lucide="{{ $itemInUse ? 'power' : 'pencil' }}" class="h-4 w-4"></i>
                                     </button>
-                                    <button
-                                        type="button"
-                                        @if ($itemInUse)
-                                            disabled
-                                            aria-disabled="true"
-                                            title="In use — cannot delete"
-                                            class="inline-flex h-9 w-9 cursor-not-allowed items-center justify-center rounded-lg border border-slate-200 bg-slate-100 text-slate-300"
-                                        @else
+                                    @if ($itemInUse)
+                                        <span
+                                            class="inline-flex cursor-not-allowed"
+                                            data-pur-tip-title="In-used"
+                                            data-pur-tip="Cannot delete this item."
+                                            data-pur-tip-accent="#f87171"
+                                        >
+                                            <button
+                                                type="button"
+                                                disabled
+                                                aria-disabled="true"
+                                                aria-label="In-used — cannot delete"
+                                                class="pointer-events-none inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-slate-100 text-slate-300"
+                                            >
+                                                <i data-lucide="trash-2" class="h-4 w-4"></i>
+                                            </button>
+                                        </span>
+                                    @else
+                                        <button
+                                            type="button"
                                             @click="openDelete({ id: {{ $item->item_id }}, name: @js($item->item_name) })"
                                             class="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-red-700 transition hover:bg-slate-50"
                                             title="Delete"
                                             aria-label="Delete"
-                                        @endif
-                                    >
-                                        <i data-lucide="trash-2" class="h-4 w-4"></i>
-                                    </button>
+                                        >
+                                            <i data-lucide="trash-2" class="h-4 w-4"></i>
+                                        </button>
+                                    @endif
                                 </div>
                             </td>
                         </tr>

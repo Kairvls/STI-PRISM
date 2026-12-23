@@ -72,19 +72,7 @@ class SupplierRequest extends FormRequest
             'remove_supplier_logo' => ['nullable', 'boolean'],
         ];
 
-        $storeType = (string) $this->input('supplier_store_type', '');
-        $routeSupplier = $this->route('supplier') ?? $this->route('id');
-        if ($routeSupplier) {
-            $supId = is_object($routeSupplier) ? (int) ($routeSupplier->supplier_id ?? 0) : (int) $routeSupplier;
-            if ($supId > 0) {
-                $dbType = \Illuminate\Support\Facades\DB::table('suppliers_table')
-                    ->where('supplier_id', $supId)
-                    ->value('supplier_store_type');
-                if ($dbType) {
-                    $storeType = (string) $dbType;
-                }
-            }
-        }
+        $storeType = $this->resolvedStoreType($this->currentSupplierId());
 
         if ($storeType === 'Physical Store') {
             return array_merge($rules, [
@@ -116,30 +104,24 @@ class SupplierRequest extends FormRequest
                 return;
             }
 
-            $storeType = (string) $this->input('supplier_store_type', '');
-            $routeSupplier = $this->route('supplier') ?? $this->route('id');
-            if ($routeSupplier) {
-                $supId = is_object($routeSupplier) ? (int) ($routeSupplier->supplier_id ?? 0) : (int) $routeSupplier;
-                if ($supId > 0) {
-                    $dbType = \Illuminate\Support\Facades\DB::table('suppliers_table')
-                        ->where('supplier_id', $supId)
-                        ->value('supplier_store_type');
-                    if ($dbType) {
-                        $storeType = (string) $dbType;
-                    }
-                }
-            }
+            $currentId = $this->currentSupplierId();
+            $storeType = $this->resolvedStoreType($currentId);
             $isPhysical = $storeType === 'Physical Store';
             $field = $isPhysical ? 'company_name' : 'shop_name';
             $name = trim((string) $this->input($field, ''));
-            if ($name === '') {
-                return;
-            }
 
-            if ($this->displayNameTaken($name, $this->currentSupplierId())) {
+            if ($name !== '' && $this->displayNameTaken($name, $currentId)) {
                 $validator->errors()->add(
                     $field,
                     'A supplier named “'.$name.'” already exists. Use a different name, or edit the existing supplier.'
+                );
+            }
+
+            $checkName = trim((string) $this->input('supplier_check_name', ''));
+            if ($checkName !== '' && $this->checkNameTaken($checkName, $currentId)) {
+                $validator->errors()->add(
+                    'supplier_check_name',
+                    'The check name “'.$checkName.'” is already used by another supplier. Use a different check name.'
                 );
             }
         });
@@ -163,12 +145,36 @@ class SupplierRequest extends FormRequest
 
     private function currentSupplierId(): ?int
     {
-        $routeId = $this->route('supplier');
-        if ($routeId === null || $routeId === '') {
+        $routeSupplier = $this->route('supplier') ?? $this->route('id');
+        if ($routeSupplier === null || $routeSupplier === '') {
             return null;
         }
 
-        return (int) $routeId;
+        $supId = is_object($routeSupplier)
+            ? (int) ($routeSupplier->supplier_id ?? 0)
+            : (int) $routeSupplier;
+
+        return $supId > 0 ? $supId : null;
+    }
+
+    private function resolvedStoreType(?int $currentId): string
+    {
+        $storeType = (string) $this->input('supplier_store_type', '');
+        if ($currentId) {
+            $dbType = DB::table('suppliers_table')
+                ->where('supplier_id', $currentId)
+                ->value('supplier_store_type');
+            if ($dbType) {
+                $storeType = (string) $dbType;
+            }
+        }
+
+        return $storeType;
+    }
+
+    private function normalizeNameKey(string $value): string
+    {
+        return mb_strtolower(trim((string) preg_replace('/\s+/u', ' ', $value)));
     }
 
     /**
@@ -198,6 +204,63 @@ class SupplierRequest extends FormRequest
             }
             if ($online->exists()) {
                 return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * True when another supplier already uses this check name
+     * (as its explicit supplier_check_name or as its company/shop display name),
+     * case-insensitive and ignoring extra whitespace.
+     */
+    private function checkNameTaken(string $checkName, ?int $ignoreSupplierId = null): bool
+    {
+        $key = $this->normalizeNameKey($checkName);
+        if ($key === '') {
+            return false;
+        }
+
+        if (Schema::hasTable('suppliers_table') && Schema::hasColumn('suppliers_table', 'supplier_check_name')) {
+            $query = DB::table('suppliers_table')
+                ->whereNotNull('supplier_check_name')
+                ->whereRaw("TRIM(supplier_check_name) != ''");
+            if ($ignoreSupplierId) {
+                $query->where('supplier_id', '!=', $ignoreSupplierId);
+            }
+            foreach ($query->pluck('supplier_check_name') as $existing) {
+                if ($this->normalizeNameKey((string) $existing) === $key) {
+                    return true;
+                }
+            }
+        }
+
+        if (Schema::hasTable('physical_suppliers_table')) {
+            $physical = DB::table('physical_suppliers_table')
+                ->whereNotNull('company_name')
+                ->whereRaw("TRIM(company_name) != ''");
+            if ($ignoreSupplierId) {
+                $physical->where('supplier_id', '!=', $ignoreSupplierId);
+            }
+            foreach ($physical->pluck('company_name') as $existing) {
+                if ($this->normalizeNameKey((string) $existing) === $key) {
+                    return true;
+                }
+            }
+        }
+
+        if (Schema::hasTable('online_suppliers_table')) {
+            $online = DB::table('online_suppliers_table')
+                ->whereNotNull('shop_name')
+                ->whereRaw("TRIM(shop_name) != ''");
+            if ($ignoreSupplierId) {
+                $online->where('supplier_id', '!=', $ignoreSupplierId);
+            }
+            foreach ($online->pluck('shop_name') as $existing) {
+                if ($this->normalizeNameKey((string) $existing) === $key) {
+                    return true;
+                }
             }
         }
 

@@ -322,6 +322,10 @@
                                     : ((\App\Support\RisWorkflow::normalizeDrawnSignature($row->canvass_admin_signature ?? null) ?? ($row->canvass_admin_signature ?: '')) ?: ($savedSigList[0]['url'] ?? ''))
                             ),
                             'linkedRisNumber' => (string) ($row->linked_ris_number ?? ''),
+                            'schoolAdminReviewerName' => (string) ($row->canvass_reviewed_by_name ?: ($row->reviewer_name ?: 'School Administrator')),
+                            'schoolAdminReviewedAt' => $row->canvass_reviewed_at ? \Carbon\Carbon::parse($row->canvass_reviewed_at)->format('M d, Y h:i A') : '',
+                            'schoolAdminReviewNote' => trim((string) ($row->canvass_review_note ?? '')),
+                            'isForwardedFromSchoolAdmin' => (string) $row->canvass_status === \App\Support\CanvassWorkflow::STATUS_FORWARDED_PRESIDENT,
                             'canAct' => (bool) $canAct,
                             'isPresidentPortal' => (bool) $isPresidentPortal,
                             'budgetLimit' => (float) $risBudgetLimit,
@@ -373,6 +377,10 @@
                                     'pack' => (float) ($o->offer_units_per_pack ?? 1),
                                     'unitCost' => (float) ($o->offer_unit_price ?? 0),
                                     'checked' => (bool) $o->is_selected,
+                                    'schoolAdminChosen' => (bool) $o->is_selected && in_array((string) $row->canvass_status, [
+                                        \App\Support\CanvassWorkflow::STATUS_FORWARDED_PRESIDENT,
+                                        \App\Support\CanvassWorkflow::STATUS_APPROVED_PRESIDENT,
+                                    ], true),
                                     'approvedQty' => $o->is_selected ? (string) max(1, (int) ($o->approved_offer_units ?? $o->computed_offer_units)) : '',
                                 ])->values()->all(),
                             ])->values()->all() : [],
@@ -684,6 +692,14 @@
                                                                 <span x-text="status"></span>
                                                             </span>
                                                             <span
+                                                                x-show="isPresidentPortal && (isForwardedFromSchoolAdmin || status === 'Approved - by the President')"
+                                                                class="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold"
+                                                                style="background:#ecfdf5;border-color:#a7f3d0;color:#047857;"
+                                                            >
+                                                                <svg class="h-3 w-3 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                                                                <span>Approved by School Admin</span>
+                                                            </span>
+                                                            <span
                                                                 x-show="linkedRisNumber"
                                                                 class="rounded-md px-2 py-0.5 text-[11px] font-semibold"
                                                                 style="background:#ccfbf1;color:#0f766e;"
@@ -787,6 +803,33 @@
 
                                                 {{-- TAB 1: REVIEW & APPROVE --}}
                                                 <div x-show="activeTab === 'review'" class="space-y-4">
+                                                    {{-- School Admin Endorsement Banner (President Portal) --}}
+                                                    <div
+                                                        x-show="isPresidentPortal && isForwardedFromSchoolAdmin"
+                                                        class="flex flex-wrap items-start justify-between gap-3 rounded-xl border px-4 py-3 text-xs shadow-sm"
+                                                        style="background:#ecfdf5;border-color:#a7f3d0;color:#065f46;"
+                                                    >
+                                                        <div class="flex items-start gap-2.5">
+                                                            <span class="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full" style="background:#059669;color:#ffffff;">
+                                                                <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                                                            </span>
+                                                            <div class="min-w-0">
+                                                                <p class="font-bold text-emerald-900">
+                                                                    Approved &amp; Endorsed by School Admin
+                                                                    <span x-show="schoolAdminReviewerName" class="font-semibold text-emerald-800" x-text="'· ' + schoolAdminReviewerName"></span>
+                                                                    <span x-show="schoolAdminReviewedAt" class="font-normal text-emerald-700" x-text="'(' + schoolAdminReviewedAt + ')'"></span>
+                                                                </p>
+                                                                <p class="mt-0.5 text-[11px] text-emerald-800">
+                                                                    The School Admin's chosen supplier option(s) and justification are shown below for your final approval.
+                                                                </p>
+                                                                <p x-show="schoolAdminReviewNote" class="mt-1 rounded-lg bg-white/80 px-2.5 py-1.5 text-[11px] text-slate-700">
+                                                                    <span class="font-semibold text-slate-800">School Admin note:</span>
+                                                                    <span x-text="schoolAdminReviewNote"></span>
+                                                                </p>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+
                                                     {{-- Inline Estimated Total Bar (matches Purpose card style) --}}
                                                     <div
                                                         x-show="effectiveBudgetTotal() > 0"
@@ -1058,10 +1101,10 @@
                                                                                 <th class="border-r border-slate-200/60 py-3 pl-6 pr-3">Supplier</th>
                                                                                 <th class="border-r border-slate-200/60 px-3 py-3">Brand</th>
                                                                                 <th class="border-r border-slate-200/60 px-3 py-3">Unit</th>
-                                                                                <th x-show="!isLockedForPresident()" class="border-r border-slate-200/60 px-3 py-3 text-center">Approved Qty</th>
+                                                                                <th class="border-r border-slate-200/60 px-3 py-3 text-center">Approved Qty</th>
                                                                                 <th class="border-r border-slate-200/60 px-3 py-3 text-right">Unit Cost</th>
                                                                                 <th class="border-r border-slate-200/60 px-3 py-3 text-right">Total Amount</th>
-                                                                                <th x-show="!isLockedForPresident()" class="py-3 pl-3 pr-6 text-center">Approve</th>
+                                                                                <th class="py-3 pl-3 pr-6 text-center">Approve</th>
                                                                             </tr>
                                                                         </thead>
                                                                         <tbody>
@@ -1121,6 +1164,14 @@
                                                                                                 >
                                                                                                     Blacklisted
                                                                                                 </span>
+                                                                                                <span
+                                                                                                    x-show="isPresidentPortal && entry.offer.schoolAdminChosen"
+                                                                                                    class="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-bold"
+                                                                                                    style="background:#eef2ff;border-color:#c7d2fe;color:#4338ca;"
+                                                                                                >
+                                                                                                    <svg class="h-3 w-3 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                                                                                                    <span>Chosen by School Admin</span>
+                                                                                                </span>
                                                                                             </div>
                                                                                         </td>
                                                                                     </template>
@@ -1154,7 +1205,7 @@
                                                                                             x-text="entry.offer.unit"
                                                                                         ></span>
                                                                                     </td>
-                                                                                    <td x-show="!isLockedForPresident()" class="border-r border-slate-200/60 px-3 py-4 text-center align-middle">
+                                                                                    <td class="border-r border-slate-200/60 px-3 py-4 text-center align-middle">
                                                                                         <div class="inline-flex items-center gap-1.5">
                                                                                             <button
                                                                                                 type="button"
@@ -1202,7 +1253,7 @@
                                                                                         :class="offerAmount(entry.offer) > 0 ? 'text-slate-900' : 'text-slate-400'"
                                                                                         x-text="formatPeso(offerAmount(entry.offer))"
                                                                                     ></td>
-                                                                                    <td x-show="!isLockedForPresident()" class="py-4 pl-3 pr-6 text-center align-middle">
+                                                                                    <td class="py-4 pl-3 pr-6 text-center align-middle">
                                                                                         <input
                                                                                             type="checkbox"
                                                                                             :checked="entry.offer.checked"
@@ -1219,7 +1270,7 @@
                                                                 </div>
 
                                                                 {{-- Allocation Pill + Estimated Total --}}
-                                                                <div x-show="!isLockedForPresident()" class="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-[#f8fafc] px-6 py-3.5 text-xs">
+                                                                <div class="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-[#f8fafc] px-6 py-3.5 text-xs">
                                                                     <span
                                                                         class="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium"
                                                                         :style="allocationBadgeStyle(currentItem())"
@@ -1262,9 +1313,28 @@
                                                                     </div>
                                                                 </template>
 
-                                                                <template x-if="currentItem().nonLowestJustification">
+                                                                <template x-if="!isPresidentPortal && canAct && isReviewable() && currentItem().status !== 'Approved' && currentItem().status !== 'Rejected' && (currentItem().offers || []).some(o => o.checked)">
+                                                                    <div class="border-t px-6 py-3.5 text-xs" style="background:#fffbeb;border-color:#fde68a;">
+                                                                        <label class="mb-1.5 block text-[11px] font-bold" style="color:#78350f;">
+                                                                            Justification for choosing this option <span style="color:#dc2626;">*</span>
+                                                                        </label>
+                                                                        <textarea
+                                                                            x-model="currentItem().nonLowestJustification"
+                                                                            rows="2"
+                                                                            maxlength="500"
+                                                                            placeholder="Explain why you chose this supplier/option instead of the other options…"
+                                                                            class="w-full resize-none rounded-lg border bg-white px-3 py-2 text-xs text-slate-800 outline-none focus:border-amber-500"
+                                                                            style="border-color:#fcd34d;"
+                                                                        ></textarea>
+                                                                        <p class="mt-1 text-[11px]" style="color:#92400e;">
+                                                                            Required before Direct Approval or Forwarding to President (at least 5 characters).
+                                                                        </p>
+                                                                    </div>
+                                                                </template>
+
+                                                                <template x-if="currentItem().nonLowestJustification && (isPresidentPortal || !canAct || !isReviewable() || currentItem().status === 'Approved' || currentItem().status === 'Rejected')">
                                                                     <div class="border-t px-6 py-2.5 text-xs" style="background:#fffbeb;border-color:#fde68a;color:#78350f;">
-                                                                        <span class="font-semibold">Non-lowest supplier justification:</span> <span x-text="currentItem().nonLowestJustification"></span>
+                                                                        <span class="font-semibold">School Admin justification:</span> <span x-text="currentItem().nonLowestJustification"></span>
                                                                     </div>
                                                                 </template>
 
@@ -1301,7 +1371,7 @@
 
                                                                     <div x-show="canAct && isReviewable()" class="flex flex-wrap items-center gap-2.5">
                                                                         <div class="text-right text-xs">
-                                                                            <span x-show="!isLockedForPresident()" class="font-semibold text-slate-700" x-text="readyPendingItems().length + ' of ' + pendingItems().length + ' item' + (pendingItems().length === 1 ? '' : 's') + ' ready'"></span>
+                                                                            <span class="font-semibold text-slate-700" x-text="readyPendingItems().length + ' of ' + pendingItems().length + ' item' + (pendingItems().length === 1 ? '' : 's') + ' ready'"></span>
                                                                             <span
                                                                                 x-show="isWithinExcess()"
                                                                                 class="ml-1 inline-flex items-center rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800 ring-1 ring-amber-200/80"
@@ -1318,7 +1388,7 @@
                                                                             <button
                                                                                 type="button"
                                                                                 @click="openForwardPresidentModal()"
-                                                                                :disabled="busy"
+                                                                                :disabled="busy || readyPendingItems().length === 0"
                                                                                 class="inline-flex items-center gap-1.5 rounded-md px-4 py-2.5 text-xs font-bold shadow-sm transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-65"
                                                                                 :style="isLockedForPresident()
                                                                                     ? 'background-color:#4f46e5;color:#ffffff;'
@@ -2180,13 +2250,13 @@
                                                                         <template x-if="row.needsJustification">
                                                                             <div class="mt-2.5 rounded-lg border p-2.5" style="background:#fffbeb;border-color:#fde68a;">
                                                                                 <label class="mb-1 block text-[11px] font-semibold" style="color:#78350f;">
-                                                                                    Reason for non-lowest supplier <span style="color:#dc2626;">*</span>
+                                                                                    <span x-text="isPresidentPortal ? 'Reason for non-lowest supplier' : 'Justification for chosen option'"></span> <span style="color:#dc2626;">*</span>
                                                                                 </label>
                                                                                 <input
                                                                                     type="text"
                                                                                     x-model="row.nonLowestJustification"
                                                                                     maxlength="500"
-                                                                                    placeholder="e.g. Better warranty, immediate local stock, or proven durability"
+                                                                                    placeholder="Explain why you chose this option instead of the other options"
                                                                                     class="w-full rounded-md border bg-white px-2.5 py-1.5 text-xs text-slate-800 outline-none"
                                                                                     style="border-color:#fcd34d;"
                                                                                 >
@@ -2343,28 +2413,60 @@
                                         role="dialog"
                                         aria-modal="true"
                                     >
-                                        <div class="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+                                        <div class="w-full max-w-lg overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
                                             <div class="border-b border-slate-100 px-6 py-4">
                                                 <h3 class="text-base font-bold text-slate-900">Forward Canvass to President</h3>
                                                 <p class="mt-1 text-xs leading-relaxed text-slate-500" x-text="isLockedForPresident()
-                                                    ? ('This canvass (' + formatPeso(effectiveBudgetTotal()) + ') exceeds the direct-approval threshold (' + formatPeso(budgetCeiling()) + '). The President will review the supplier quotations and decide which offers to approve.')
+                                                    ? ('This canvass (' + formatPeso(effectiveBudgetTotal()) + ') exceeds the direct-approval threshold (' + formatPeso(budgetCeiling()) + '). Your chosen option(s) and justification will be shown to the President as approved/endorsed by School Admin.')
                                                     : (isWithinExcess()
-                                                        ? ('This canvass (' + formatPeso(effectiveBudgetTotal()) + ') is +' + formatPeso(excessOverBase()) + ' above your base limit (' + formatPeso(budgetLimit) + '). Forwarding lets the President make the final supplier decision.')
-                                                        : ('This canvass (' + formatPeso(effectiveBudgetTotal()) + ') is within your ' + formatPeso(budgetLimit) + ' direct-approval threshold, but you may still escalate it to the President for final supplier approval.'))
+                                                        ? ('This canvass (' + formatPeso(effectiveBudgetTotal()) + ') is +' + formatPeso(excessOverBase()) + ' above your base limit (' + formatPeso(budgetLimit) + '). Your chosen option(s) and justification will be shown to the President.')
+                                                        : ('This canvass (' + formatPeso(effectiveBudgetTotal()) + ') will be escalated to the President with your chosen option(s) and justification.'))
                                                 "></p>
                                             </div>
-                                            <div class="space-y-3 px-6 py-4">
+                                            <div class="max-h-96 space-y-3.5 overflow-y-auto px-6 py-4">
+                                                <div class="overflow-hidden rounded-xl border border-slate-200 bg-white">
+                                                    <div class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                                                        <span x-text="'Chosen option(s) to endorse (' + (forwardModal.summary || []).length + ')'"></span>
+                                                        <span>Amount</span>
+                                                    </div>
+                                                    <div class="divide-y divide-slate-100">
+                                                        <template x-for="row in (forwardModal.summary || [])" :key="'fwd-' + row.itemId">
+                                                            <div class="px-4 py-3 text-xs">
+                                                                <div class="flex items-start justify-between gap-3">
+                                                                    <div class="min-w-0">
+                                                                        <div class="truncate font-semibold text-slate-900" x-text="row.name"></div>
+                                                                        <div class="mt-0.5 text-[11px] text-slate-500" x-text="row.detail"></div>
+                                                                    </div>
+                                                                    <span class="shrink-0 font-semibold tabular-nums text-slate-900" x-text="formatPeso(row.total)"></span>
+                                                                </div>
+                                                                <div class="mt-2.5 rounded-lg border p-2.5" style="background:#fffbeb;border-color:#fde68a;">
+                                                                    <label class="mb-1 block text-[11px] font-semibold" style="color:#78350f;">
+                                                                        Justification for chosen option <span style="color:#dc2626;">*</span>
+                                                                    </label>
+                                                                    <input
+                                                                        type="text"
+                                                                        x-model="row.nonLowestJustification"
+                                                                        maxlength="500"
+                                                                        placeholder="Explain why you chose this option instead of the other options"
+                                                                        class="w-full rounded-md border bg-white px-2.5 py-1.5 text-xs text-slate-800 outline-none"
+                                                                        style="border-color:#fcd34d;"
+                                                                    >
+                                                                </div>
+                                                            </div>
+                                                        </template>
+                                                    </div>
+                                                </div>
                                                 <div>
                                                     <label class="mb-1 block text-xs font-semibold text-slate-700">Remarks for the President <span class="font-normal text-slate-400">(optional)</span></label>
                                                     <textarea
                                                         x-model="forwardModal.remarks"
-                                                        rows="3"
+                                                        rows="2"
                                                         maxlength="1000"
-                                                        placeholder="Add any context or recommendation for the President…"
-                                                        class="w-full resize-none rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 outline-none focus:border-indigo-500 focus:bg-white"
+                                                        placeholder="Add any additional context for the President…"
+                                                        class="w-full resize-none rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-900 outline-none focus:border-indigo-500 focus:bg-white"
                                                     ></textarea>
                                                 </div>
-                                                <p x-show="forwardModal.error" x-text="forwardModal.error" class="text-xs font-medium text-rose-600"></p>
+                                                <p x-show="forwardModal.error" x-text="forwardModal.error" class="rounded-lg border px-3 py-2 text-xs font-medium" style="background:#fef2f2;border-color:#fecaca;color:#b91c1c;"></p>
                                             </div>
                                             <div class="flex items-center justify-end gap-2 border-t border-slate-100 bg-slate-50 px-6 py-3.5">
                                                 <button
@@ -2790,6 +2892,10 @@ function canvassReviewCard(boot) {
         purchaserSignature: boot.purchaserSignature || '',
         adminSignature: boot.adminSignature || '',
         linkedRisNumber: boot.linkedRisNumber || '',
+        schoolAdminReviewerName: boot.schoolAdminReviewerName || 'School Administrator',
+        schoolAdminReviewedAt: boot.schoolAdminReviewedAt || '',
+        schoolAdminReviewNote: boot.schoolAdminReviewNote || '',
+        isForwardedFromSchoolAdmin: Boolean(boot.isForwardedFromSchoolAdmin),
         canAct: Boolean(boot.canAct),
         isPresidentPortal: Boolean(boot.isPresidentPortal),
         budgetLimit: Number(boot.budgetLimit || 0),
@@ -2817,7 +2923,7 @@ function canvassReviewCard(boot) {
         drawing: false,
         reasonModal: { open: false, type: 'return', scope: 'all', title: '', subtitle: '', itemLabel: '', itemQtyLabel: '', warning: '', confirmLabel: '', note: '', error: '', images: [] },
         approveModal: { open: false, step: 'confirm', all: false, title: '', subtitle: '', confirmLabel: '', summary: [], unselected: [], unselectedNote: '', error: '', grandTotal: 0, payloadItems: [] },
-        forwardModal: { open: false, remarks: '', error: '' },
+        forwardModal: { open: false, remarks: '', error: '', summary: [], payloadItems: [] },
         closeConfirmOpen: false,
         initialSnapshot: '',
 
@@ -3030,13 +3136,63 @@ function canvassReviewCard(boot) {
         },
 
         openForwardPresidentModal() {
-            this.forwardModal = { open: true, remarks: '', error: '' };
+            const ready = this.readyPendingItems();
+            if (ready.length === 0) {
+                if (!this.open) {
+                    this.openWorkspace();
+                }
+                this.feedbackOk = false;
+                this.feedbackMsg = 'Please select your chosen supplier option(s) and enter a justification before forwarding to the President.';
+                return;
+            }
+            const summary = [];
+            const payloadItems = [];
+            ready.forEach(it => {
+                const checkedOffers = (it.offers || []).filter(o => o.checked && (parseInt(o.approvedQty, 10) || 0) > 0);
+                const allocs = checkedOffers.map(o => ({
+                    offer_id: o.id,
+                    approved_offer_units: parseInt(o.approvedQty, 10) || 1,
+                }));
+                const total = checkedOffers.reduce((s, o) => s + this.offerAmount(o), 0);
+                const supNames = [...new Set(checkedOffers.map(o => o.supplier))];
+                summary.push({
+                    itemId: it.id,
+                    name: it.name,
+                    detail: `${this.itemAllocatedUnits(it)} ${it.uom} · ${supNames.join(', ')}`,
+                    total,
+                    nonLowestJustification: it.nonLowestJustification || '',
+                });
+                payloadItems.push({ item_id: it.id, allocations: allocs });
+            });
+            this.forwardModal = {
+                open: true,
+                remarks: '',
+                error: '',
+                summary,
+                payloadItems,
+            };
         },
 
         async confirmForwardToPresident() {
             if (this.busy || !this.forwardToPresidentUrl) return;
-            this.busy = true;
             this.forwardModal.error = '';
+
+            const justificationByItem = {};
+            for (const row of (this.forwardModal.summary || [])) {
+                const reason = String(row.nonLowestJustification || '').trim();
+                if (reason.length < 5) {
+                    this.forwardModal.error = `${row.name}: Please enter a justification (at least 5 characters) explaining why you chose this option.`;
+                    return;
+                }
+                justificationByItem[row.itemId] = reason;
+            }
+
+            const itemsPayload = (this.forwardModal.payloadItems || []).map(p => ({
+                ...p,
+                non_lowest_justification: justificationByItem[p.item_id] || '',
+            }));
+
+            this.busy = true;
             try {
                 const res = await fetch(this.forwardToPresidentUrl, {
                     method: 'POST',
@@ -3048,6 +3204,7 @@ function canvassReviewCard(boot) {
                     body: JSON.stringify({
                         remarks: (this.forwardModal.remarks || '').trim(),
                         selected_total: this.selectedOffersTotal(),
+                        items: itemsPayload,
                     }),
                 });
                 const data = await res.json().catch(() => ({}));
@@ -3095,7 +3252,7 @@ function canvassReviewCard(boot) {
         statusSubtext() {
             if (this.status === 'Converted to RIS') return 'Converted to RIS';
             if (this.status === 'Forwarded to President') {
-                return this.isPresidentPortal ? 'By School Admin · Needs your approval' : 'To President for approval';
+                return this.isPresidentPortal ? 'Approved by School Admin · Needs your approval' : 'To President for approval';
             }
             if (this.status === 'Reviewing - Awaiting for approval') {
                 return this.isLockedForPresident() ? '' : 'Awaiting for your approval';
@@ -3632,7 +3789,7 @@ function canvassReviewCard(boot) {
                         ? `${allocUnits} of ${it.qty} ${it.uom} (partial)`
                         : `${allocUnits} ${it.uom}`;
                     const supNames = [...new Set(checkedOffers.map(o => o.supplier))];
-                    const needsJustification = it.offers.length > 1 && checkedOffers.some(o => !o.isLowest);
+                    const needsJustification = !this.isPresidentPortal || (it.offers.length > 1 && checkedOffers.some(o => !o.isLowest));
                     summary.push({
                         itemId: it.id,
                         name: `Item ${idx + 1}: ${it.name}`,
@@ -3690,7 +3847,9 @@ function canvassReviewCard(boot) {
                 if (row.needsJustification) {
                     const reason = String(row.nonLowestJustification || '').trim();
                     if (reason.length < 5) {
-                        this.approveModal.error = `${row.name}: Please enter a justification (at least 5 characters) for selecting a non-lowest-priced supplier.`;
+                        this.approveModal.error = this.isPresidentPortal
+                            ? `${row.name}: Please enter a justification (at least 5 characters) for selecting a non-lowest-priced supplier.`
+                            : `${row.name}: Please enter a justification (at least 5 characters) explaining why you chose this option.`;
                         return;
                     }
                     justificationByItem[row.itemId] = reason;

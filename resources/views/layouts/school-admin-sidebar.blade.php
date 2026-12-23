@@ -214,6 +214,7 @@
                     ['url' => route('school-admin.departments.index'), 'active' => request()->is('school-admin/departments*'), 'icon' => 'building-2', 'label' => 'Departments'],
                     ['url' => route('school-admin.operations.equipment'), 'active' => request()->is('school-admin/operations/equipment*'), 'icon' => 'monitor', 'label' => 'Equipment Inventory'],
                     ['url' => route('school-admin.operations.borrowing'), 'active' => request()->is('school-admin/operations/borrowing*'), 'icon' => 'hand-helping', 'label' => 'Borrowed Equipment'],
+                    ['url' => route('school-admin.borrowing-fees.index'), 'active' => request()->is('school-admin/borrowing-fees*'), 'icon' => 'banknote', 'label' => 'Borrowing Fines'],
                     ['url' => route('school-admin.operations.schedules', ['filter' => 'overdue']), 'active' => request()->is('school-admin/operations/schedules*'), 'icon' => 'calendar-clock', 'label' => 'Overdue Schedules'],
                     ['url' => route('school-admin.disposal.index'), 'active' => request()->is('school-admin/disposal*'), 'icon' => 'trash-2', 'label' => 'Disposed Equipment'],
                 ];

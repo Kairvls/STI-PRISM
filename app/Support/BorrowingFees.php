@@ -3,6 +3,8 @@
 namespace App\Support;
 
 use Carbon\Carbon;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Pagination\LengthAwarePaginator as EmptyPaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
@@ -26,30 +28,117 @@ class BorrowingFees
         ];
     }
 
-    public static function saveRates(float $lateFeePerDay, float $damageFee, float $missingFee = 0.0): void
+    public static function lastUpdatedAt(): ?string
     {
         if (! Schema::hasTable('borrowing_fee_settings_table')) {
-            return;
+            return null;
         }
 
-        $payload = [
-            'late_fee_per_day' => round(max(0, $lateFeePerDay), 2),
-            'damage_fee' => round(max(0, $damageFee), 2),
-            'updated_at' => now(),
-        ];
+        $updatedAt = DB::table('borrowing_fee_settings_table')
+            ->orderBy('borrowing_fee_setting_id')
+            ->value('updated_at');
 
-        if (Schema::hasColumn('borrowing_fee_settings_table', 'missing_fee')) {
-            $payload['missing_fee'] = round(max(0, $missingFee), 2);
+        return $updatedAt ? (string) $updatedAt : null;
+    }
+
+    /**
+     * Save borrowing fee rates and append an audit history entry when any rate changes.
+     *
+     * @return bool True when at least one rate changed and was saved; false if unchanged.
+     */
+    public static function saveRates(
+        float $lateFeePerDay,
+        float $damageFee,
+        float $missingFee = 0.0,
+        ?object $actor = null,
+        ?string $reason = null,
+        ?string $portal = null
+    ): bool {
+        if (! Schema::hasTable('borrowing_fee_settings_table')) {
+            return false;
         }
 
-        $id = DB::table('borrowing_fee_settings_table')->orderBy('borrowing_fee_setting_id')->value('borrowing_fee_setting_id');
-        if ($id) {
-            DB::table('borrowing_fee_settings_table')->where('borrowing_fee_setting_id', $id)->update($payload);
+        $newLate = round(max(0, $lateFeePerDay), 2);
+        $newDamage = round(max(0, $damageFee), 2);
+        $newMissing = round(max(0, $missingFee), 2);
 
-            return;
+        $cleanReason = $reason !== null ? trim($reason) : null;
+        if ($cleanReason === '') {
+            $cleanReason = null;
         }
 
-        DB::table('borrowing_fee_settings_table')->insert($payload);
+        return (bool) DB::transaction(function () use ($newLate, $newDamage, $newMissing, $actor, $cleanReason, $portal) {
+            $previous = self::rates();
+            $hasMissingCol = Schema::hasColumn('borrowing_fee_settings_table', 'missing_fee');
+
+            $unchanged = $previous['late_fee_per_day'] === $newLate
+                && $previous['damage_fee'] === $newDamage
+                && (! $hasMissingCol || $previous['missing_fee'] === $newMissing);
+
+            if ($unchanged) {
+                return false;
+            }
+
+            $now = now();
+            $payload = [
+                'late_fee_per_day' => $newLate,
+                'damage_fee' => $newDamage,
+                'updated_at' => $now,
+            ];
+
+            if ($hasMissingCol) {
+                $payload['missing_fee'] = $newMissing;
+            }
+
+            $id = DB::table('borrowing_fee_settings_table')
+                ->orderBy('borrowing_fee_setting_id')
+                ->value('borrowing_fee_setting_id');
+
+            if ($id) {
+                DB::table('borrowing_fee_settings_table')
+                    ->where('borrowing_fee_setting_id', $id)
+                    ->update($payload);
+            } else {
+                DB::table('borrowing_fee_settings_table')->insert($payload);
+            }
+
+            if (Schema::hasTable('borrowing_fee_history_table')) {
+                $actorId = isset($actor->user_id) ? (int) $actor->user_id : null;
+                $actorName = trim((string) ($actor->user_full_name ?? $actor->name ?? ''));
+                $portalKey = $portal ?: AdminPortal::prefix();
+                $roleLabel = $portalKey === AdminPortal::SCHOOL_ADMIN
+                    ? 'School Administrator'
+                    : 'System Administrator';
+
+                DB::table('borrowing_fee_history_table')->insert([
+                    'previous_late_fee_per_day' => $previous['late_fee_per_day'],
+                    'new_late_fee_per_day' => $newLate,
+                    'previous_damage_fee' => $previous['damage_fee'],
+                    'new_damage_fee' => $newDamage,
+                    'previous_missing_fee' => $previous['missing_fee'],
+                    'new_missing_fee' => $hasMissingCol ? $newMissing : $previous['missing_fee'],
+                    'change_reason' => $cleanReason,
+                    'changed_by_user_id' => $actorId > 0 ? $actorId : null,
+                    'changed_by_name' => $actorName !== '' ? $actorName : 'System',
+                    'changed_by_role' => $roleLabel,
+                    'portal_source' => $portalKey,
+                    'created_at' => $now,
+                ]);
+            }
+
+            return true;
+        });
+    }
+
+    public static function history(int $perPage = 15): LengthAwarePaginator
+    {
+        if (! Schema::hasTable('borrowing_fee_history_table')) {
+            return new EmptyPaginator([], 0, $perPage, 1);
+        }
+
+        return DB::table('borrowing_fee_history_table')
+            ->orderByDesc('borrowing_fee_history_id')
+            ->paginate($perPage);
     }
 
     public static function daysLate(mixed $expectedReturn): int

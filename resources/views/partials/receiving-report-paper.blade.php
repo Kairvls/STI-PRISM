@@ -1038,21 +1038,22 @@
     <table class="{{ $editable ? '' : 'mt-2' }} w-full table-fixed border-collapse border border-black text-center">
         <thead>
             <tr>
-                <th colspan="3" class="border border-black bg-slate-50/80 py-1 text-[10px] font-bold tracking-wide text-slate-900">QUANTITY</th>
-                <th rowspan="2" class="w-[66px] border border-black py-1 text-[10px] font-semibold">UNIT @if($editable)<span class="text-red-500">*</span>@endif</th>
-                <th rowspan="2" class="w-[18%] border border-black py-1 text-[10px] font-semibold">ITEM @if($editable)<span class="text-red-500">*</span>@endif</th>
-                <th rowspan="2" class="w-[12%] border border-black py-1 text-[10px] font-semibold">BRAND</th>
+                <th colspan="4" class="border border-black bg-slate-50/80 py-1 text-[10px] font-bold tracking-wide text-slate-900">QUANTITY</th>
+                <th rowspan="2" class="w-[58px] border border-black py-1 text-[10px] font-semibold">UNIT @if($editable)<span class="text-red-500">*</span>@endif</th>
+                <th rowspan="2" class="w-[16%] border border-black py-1 text-[10px] font-semibold">ITEM @if($editable)<span class="text-red-500">*</span>@endif</th>
+                <th rowspan="2" class="w-[11%] border border-black py-1 text-[10px] font-semibold">BRAND</th>
                 @if($allowMultiSupplier)
-                    <th rowspan="2" data-rr-supplier-col class="w-[12%] border border-black py-1 text-[10px] font-semibold {{ $isCashAdvanceRr ? '' : 'hidden' }}">SUPPLIER</th>
+                    <th rowspan="2" data-rr-supplier-col class="w-[11%] border border-black py-1 text-[10px] font-semibold {{ $isCashAdvanceRr ? '' : 'hidden' }}">SUPPLIER</th>
                 @endif
-                <th rowspan="2" class="w-[92px] border border-black py-1 text-[10px] font-semibold">UNIT COST</th>
-                <th rowspan="2" class="w-[15%] border border-black py-1 text-[10px] font-semibold" title="Per-unit serial numbers (max 20 characters each)">SERIAL NO.</th>
-                <th rowspan="2" class="w-[108px] border border-black py-1 text-[10px] font-semibold">CONDITION</th>
+                <th rowspan="2" class="w-[84px] border border-black py-1 text-[10px] font-semibold">UNIT COST</th>
+                <th rowspan="2" class="w-[14%] border border-black py-1 text-[10px] font-semibold" title="Per-unit serial numbers (max 20 characters each)">SERIAL NO.</th>
+                <th rowspan="2" class="w-[104px] border border-black py-1 text-[10px] font-semibold">CONDITION</th>
             </tr>
             <tr>
-                <th class="w-[52px] border border-black bg-slate-50 py-1 text-[9.5px] font-bold tracking-tight text-slate-700" title="Ordered quantity (from purchase authority)">ORD.</th>
-                <th class="w-[56px] border border-black bg-blue-50/70 py-1 text-[9.5px] font-bold tracking-tight text-[#0025cc]" title="Received quantity">REC. @if($editable)<span class="text-red-500">*</span>@endif</th>
-                <th class="w-[52px] border border-black bg-rose-50/60 py-1 text-[9.5px] font-bold tracking-tight text-rose-700" title="Damaged units received">DMG.</th>
+                <th class="w-[46px] border border-black bg-slate-50 py-1 text-[9.5px] font-bold tracking-tight text-slate-700" title="Ordered quantity (from purchase authority)">ORD.</th>
+                <th class="w-[50px] border border-black bg-blue-50/70 py-1 text-[9.5px] font-bold tracking-tight text-[#0025cc]" title="Received quantity">REC. @if($editable)<span class="text-red-500">*</span>@endif</th>
+                <th class="w-[46px] border border-black bg-rose-50/60 py-1 text-[9.5px] font-bold tracking-tight text-rose-700" title="Damaged units received">DMG.</th>
+                <th class="w-[54px] border border-black bg-amber-50/70 py-1 text-[9px] font-bold tracking-tight text-amber-800" title="Remaining units still lacking against ordered quantity">LACKING</th>
             </tr>
         </thead>
         @php
@@ -1068,6 +1069,7 @@
                     $rOrd = is_array($rObj) ? ($rObj['ordered_qty'] ?? null) : ($rObj->receiving_report_item_ordered_qty ?? null);
                     $rRec = is_array($rObj) ? ($rObj['quantity'] ?? null) : ($rObj->receiving_report_item_quantity ?? null);
                     $rDmg = (int) (is_array($rObj) ? ($rObj['damaged_qty'] ?? 0) : ($rObj->receiving_report_item_damaged_qty ?? 0));
+                    $rBoId = is_array($rObj) ? ($rObj['back_order_id'] ?? null) : ($rObj->receiving_report_item_back_order_id ?? null);
 
                     $baseArt = $rArt;
                     if ($rArt !== '' && $rBr !== '') {
@@ -1087,6 +1089,7 @@
                         'ord' => ($rOrd !== '' && $rOrd !== null) ? (int) $rOrd : null,
                         'rec' => ($rRec !== '' && $rRec !== null) ? (int) $rRec : null,
                         'dmg' => $rDmg,
+                        'is_back_order' => ($rBoId !== '' && $rBoId !== null && (int) $rBoId > 0),
                     ];
                 }
 
@@ -1100,8 +1103,9 @@
                     $sameSup = $sameItem && $cur['sup_key'] !== '' && $cur['sup_key'] === $prev['sup_key'];
 
                     $itemSpan = 1;
-                    $ordSum = $cur['ord'] ?? 0;
-                    $hasOrd = $cur['ord'] !== null;
+                    $ordSum = (! $cur['is_back_order'] && $cur['ord'] !== null) ? $cur['ord'] : 0;
+                    $hasNonBoOrd = ! $cur['is_back_order'] && $cur['ord'] !== null;
+                    $fallbackBoOrd = ($cur['is_back_order'] && $cur['ord'] !== null) ? $cur['ord'] : null;
                     $recSum = $cur['rec'] ?? 0;
                     $hasRec = $cur['rec'] !== null;
                     $dmgSum = $cur['dmg'];
@@ -1111,9 +1115,11 @@
                                 break;
                             }
                             $itemSpan++;
-                            if ($normMeta[$rj]['ord'] !== null) {
+                            if (! $normMeta[$rj]['is_back_order'] && $normMeta[$rj]['ord'] !== null) {
                                 $ordSum += $normMeta[$rj]['ord'];
-                                $hasOrd = true;
+                                $hasNonBoOrd = true;
+                            } elseif ($fallbackBoOrd === null && $normMeta[$rj]['ord'] !== null) {
+                                $fallbackBoOrd = $normMeta[$rj]['ord'];
                             }
                             if ($normMeta[$rj]['rec'] !== null) {
                                 $recSum += $normMeta[$rj]['rec'];
@@ -1122,6 +1128,13 @@
                             $dmgSum += $normMeta[$rj]['dmg'];
                         }
                     }
+
+                    $hasOrd = $hasNonBoOrd || $fallbackBoOrd !== null;
+                    if (! $hasNonBoOrd && $fallbackBoOrd !== null) {
+                        $ordSum = $fallbackBoOrd;
+                    }
+                    $goodSum = max(0, $recSum - $dmgSum);
+                    $lackingSum = $hasOrd ? max(0, $ordSum - $goodSum) : null;
 
                     $unitSpan = 1;
                     if (! $sameUnit && $cur['item_key'] !== '' && $cur['unit_key'] !== '') {
@@ -1162,6 +1175,7 @@
                         'has_rec' => $hasRec,
                         'rec_sum' => $recSum,
                         'dmg_sum' => $dmgSum,
+                        'lacking_sum' => $lackingSum,
                         'skip_unit' => $sameUnit,
                         'unit_span' => $unitSpan,
                         'skip_brand' => $sameBrand,
@@ -1224,18 +1238,39 @@
     @else
         @php
             $roBoNotices = [];
-            foreach ($rows as $roRow) {
-                $roArt = trim((string) (is_array($roRow) ? ($roRow['article'] ?? '') : ($roRow->receiving_report_item_article ?? '')));
-                $roOrd = is_array($roRow) ? ($roRow['ordered_qty'] ?? null) : ($roRow->receiving_report_item_ordered_qty ?? null);
-                $roRec = (int) (is_array($roRow) ? ($roRow['quantity'] ?? 0) : ($roRow->receiving_report_item_quantity ?? 0));
-                $roDmg = (int) (is_array($roRow) ? ($roRow['damaged_qty'] ?? 0) : ($roRow->receiving_report_item_damaged_qty ?? 0));
-                $roMiss = ($roOrd !== null && $roOrd !== '') ? max(0, (int) $roOrd - $roRec) : 0;
-                $roLabel = $roArt !== '' ? $roArt : 'Item';
-                if ($roMiss > 0) {
-                    $roBoNotices[] = $roMiss.' Missing ('.$roLabel.')';
+            if ($rrRowSpans !== []) {
+                foreach ($rrRowSpans as $spanEntry) {
+                    if (! empty($spanEntry['skip_item'])) {
+                        continue;
+                    }
+                    $roLabel = trim((string) ($spanEntry['item_display'] ?? '')) !== ''
+                        ? trim((string) $spanEntry['item_display'])
+                        : 'Item';
+                    $roGrpMiss = ! empty($spanEntry['has_ord'])
+                        ? max(0, (int) $spanEntry['ord_sum'] - (int) $spanEntry['rec_sum'])
+                        : 0;
+                    $roGrpDmg = (int) ($spanEntry['dmg_sum'] ?? 0);
+                    if ($roGrpMiss > 0) {
+                        $roBoNotices[] = $roGrpMiss.' Missing ('.$roLabel.')';
+                    }
+                    if ($roGrpDmg > 0) {
+                        $roBoNotices[] = $roGrpDmg.' Damaged ('.$roLabel.')';
+                    }
                 }
-                if ($roDmg > 0) {
-                    $roBoNotices[] = $roDmg.' Damaged ('.$roLabel.')';
+            } else {
+                foreach ($rows as $roRow) {
+                    $roArt = trim((string) (is_array($roRow) ? ($roRow['article'] ?? '') : ($roRow->receiving_report_item_article ?? '')));
+                    $roOrd = is_array($roRow) ? ($roRow['ordered_qty'] ?? null) : ($roRow->receiving_report_item_ordered_qty ?? null);
+                    $roRec = (int) (is_array($roRow) ? ($roRow['quantity'] ?? 0) : ($roRow->receiving_report_item_quantity ?? 0));
+                    $roDmg = (int) (is_array($roRow) ? ($roRow['damaged_qty'] ?? 0) : ($roRow->receiving_report_item_damaged_qty ?? 0));
+                    $roMiss = ($roOrd !== null && $roOrd !== '') ? max(0, (int) $roOrd - $roRec) : 0;
+                    $roLabel = $roArt !== '' ? $roArt : 'Item';
+                    if ($roMiss > 0) {
+                        $roBoNotices[] = $roMiss.' Missing ('.$roLabel.')';
+                    }
+                    if ($roDmg > 0) {
+                        $roBoNotices[] = $roDmg.' Damaged ('.$roLabel.')';
+                    }
                 }
             }
         @endphp
@@ -1568,6 +1603,22 @@
         }
 
         var goodQty = received !== null ? Math.max(0, received - damaged) : 0;
+
+        var lackingDisplay = row.querySelector('[data-rr-lacking-display]');
+        if (lackingDisplay) {
+            if (ordered !== null) {
+                var lackingVal = Math.max(0, ordered - goodQty);
+                lackingDisplay.textContent = String(lackingVal);
+                lackingDisplay.classList.toggle('font-bold', lackingVal > 0);
+                lackingDisplay.classList.toggle('text-amber-700', lackingVal > 0);
+                lackingDisplay.classList.toggle('font-semibold', lackingVal === 0);
+                lackingDisplay.classList.toggle('text-slate-700', lackingVal === 0);
+            } else {
+                lackingDisplay.textContent = '—';
+                lackingDisplay.classList.remove('font-bold', 'text-amber-700');
+                lackingDisplay.classList.add('font-semibold', 'text-slate-400');
+            }
+        }
 
         syncSerialSlots(row, false);
         autoGrowRowTextareas(row);
@@ -4388,6 +4439,21 @@
             var dmg = dmgEl ? Math.max(0, Math.min(rec, parseInt(dmgEl.value, 10) || 0)) : 0;
             var good = Math.max(0, rec - dmg);
             var miss = ord !== null ? Math.max(0, ord - rec) : 0;
+            var scLackingEl = row.querySelector('[data-sc-lacking-display]');
+            if (scLackingEl) {
+                if (ord !== null) {
+                    var scLack = Math.max(0, ord - good);
+                    scLackingEl.textContent = String(scLack);
+                    scLackingEl.classList.toggle('font-bold', scLack > 0);
+                    scLackingEl.classList.toggle('text-amber-700', scLack > 0);
+                    scLackingEl.classList.toggle('font-semibold', scLack === 0);
+                    scLackingEl.classList.toggle('text-slate-700', scLack === 0);
+                } else {
+                    scLackingEl.textContent = '—';
+                    scLackingEl.classList.remove('font-bold', 'text-amber-700');
+                    scLackingEl.classList.add('font-semibold', 'text-slate-400');
+                }
+            }
             totalGood += good;
             totalDamaged += dmg;
             totalMissing += miss;

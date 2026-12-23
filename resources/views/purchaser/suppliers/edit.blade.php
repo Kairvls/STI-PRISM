@@ -26,6 +26,9 @@
             <div>
                 <label class="text-xs font-medium text-gray-500">Check Name</label>
                 <input type="text" name="supplier_check_name" value="{{ old('supplier_check_name', $supplier->supplier_check_name ?? '') }}" maxlength="{{ \App\Support\InputLimits::NAME }}" placeholder="e.g. Wilcon Depot Ormoc for Computer" class="pur-input mt-1">
+                @error('supplier_check_name')
+                    <p class="mt-1 text-xs font-medium text-red-600">{{ $message }}</p>
+                @enderror
                 <p class="mt-1 text-[11px] text-slate-400">Printed as the Payee on Direct Payment and Cash Installment. Leave blank to use the supplier name.</p>
             </div>
 
@@ -86,6 +89,9 @@
             <div>
                 <label class="text-xs font-medium text-gray-500">Check Name</label>
                 <input type="text" name="supplier_check_name" value="{{ old('supplier_check_name', $supplier->supplier_check_name ?? '') }}" maxlength="{{ \App\Support\InputLimits::NAME }}" placeholder="e.g. Mandaue Foam for Office Chairs" class="pur-input mt-1">
+                @error('supplier_check_name')
+                    <p class="mt-1 text-xs font-medium text-red-600">{{ $message }}</p>
+                @enderror
                 <p class="mt-1 text-[11px] text-slate-400">Printed as the Payee on Direct Payment and Cash Installment. Leave blank to use the supplier name.</p>
             </div>
 

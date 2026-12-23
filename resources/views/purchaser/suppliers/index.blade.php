@@ -587,6 +587,16 @@
                                         <input type="hidden" name="_editing_supplier_id" value="{{ $supplier->supplier_id }}">
 
                                         <div class="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 pb-2 md:px-8">
+                                            @if($isEditingThis && $errors->any())
+                                                <div class="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800" role="alert">
+                                                    <p class="font-semibold">Could not save supplier</p>
+                                                    <ul class="mt-1.5 list-disc space-y-0.5 pl-4">
+                                                        @foreach($errors->all() as $error)
+                                                            <li>{{ $error }}</li>
+                                                        @endforeach
+                                                    </ul>
+                                                </div>
+                                            @endif
                                             @include('purchaser.suppliers._logo-field', [
                                                 'inputId' => 'edit-supplier-logo-'.$supplier->supplier_id,
                                                 'existingPath' => $supplier->supplier_logo_path ?? null,
@@ -599,7 +609,12 @@
                                                 </div>
                                                 <div>
                                                     <label class="mb-1.5 block text-xs font-medium text-slate-500">Check Name</label>
-                                                    <input type="text" name="supplier_check_name" value="{{ $editCheckName }}" maxlength="{{ \App\Support\InputLimits::NAME }}" placeholder="e.g. Wilcon Depot Ormoc for Computer" class="box-border h-10 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm text-slate-800 outline-none transition focus:border-slate-300 focus:bg-white">
+                                                    <input type="text" name="supplier_check_name" value="{{ $editCheckName }}" maxlength="{{ \App\Support\InputLimits::NAME }}" placeholder="e.g. Wilcon Depot Ormoc for Computer" class="box-border h-10 w-full rounded-lg border {{ $isEditingThis && $errors->has('supplier_check_name') ? 'border-red-400 bg-red-50/40' : 'border-slate-200 bg-slate-50' }} px-3 text-sm text-slate-800 outline-none transition focus:border-slate-300 focus:bg-white">
+                                                    @if($isEditingThis)
+                                                        @error('supplier_check_name')
+                                                            <p class="mt-1 text-xs font-medium text-red-600">{{ $message }}</p>
+                                                        @enderror
+                                                    @endif
                                                     <p class="mt-1 text-[11px] text-slate-400">Printed as the Payee on Direct Payment and Cash Installment. Leave blank to use the supplier name.</p>
                                                 </div>
                                                 <div class="grid gap-4 sm:grid-cols-2">
@@ -646,7 +661,12 @@
                                                 </div>
                                                 <div>
                                                     <label class="mb-1.5 block text-xs font-medium text-slate-500">Check Name</label>
-                                                    <input type="text" name="supplier_check_name" value="{{ $editCheckName }}" maxlength="{{ \App\Support\InputLimits::NAME }}" placeholder="e.g. Mandaue Foam for Office Chairs" class="box-border h-10 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm text-slate-800 outline-none transition focus:border-slate-300 focus:bg-white">
+                                                    <input type="text" name="supplier_check_name" value="{{ $editCheckName }}" maxlength="{{ \App\Support\InputLimits::NAME }}" placeholder="e.g. Mandaue Foam for Office Chairs" class="box-border h-10 w-full rounded-lg border {{ $isEditingThis && $errors->has('supplier_check_name') ? 'border-red-400 bg-red-50/40' : 'border-slate-200 bg-slate-50' }} px-3 text-sm text-slate-800 outline-none transition focus:border-slate-300 focus:bg-white">
+                                                    @if($isEditingThis)
+                                                        @error('supplier_check_name')
+                                                            <p class="mt-1 text-xs font-medium text-red-600">{{ $message }}</p>
+                                                        @enderror
+                                                    @endif
                                                     <p class="mt-1 text-[11px] text-slate-400">Printed as the Payee on Direct Payment and Cash Installment. Leave blank to use the supplier name.</p>
                                                 </div>
                                                 <div>

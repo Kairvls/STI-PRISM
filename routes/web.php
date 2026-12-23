@@ -1104,6 +1104,10 @@ Route::middleware(['auth', 'school_admin'])
         Route::post('/oic/{oicId}/extend', [\App\Http\Controllers\OicManagementController::class, 'extend'])->whereNumber('oicId')->name('oic.extend');
         Route::post('/oic/{oicId}/revoke', [\App\Http\Controllers\OicManagementController::class, 'revoke'])->whereNumber('oicId')->name('oic.revoke');
 
+        // Borrowing Fines & Penalty Management (with change history)
+        Route::get('/borrowing-fees', [\App\Http\Controllers\SchoolAdminController::class, 'borrowFees'])->name('borrowing-fees.index');
+        Route::post('/borrowing-fees', [\App\Http\Controllers\SchoolAdminController::class, 'updateBorrowFees'])->name('borrowing-fees.update');
+
         // Petty Cash & Reimbursement Approvals
         Route::get('/petty-cash', [\App\Http\Controllers\PettyCashController::class, 'adminIndex'])->name('pc.index');
         Route::post('/petty-cash/{id}/approve', [\App\Http\Controllers\PettyCashController::class, 'approve'])->whereNumber('id')->name('pc.approve');

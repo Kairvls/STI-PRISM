@@ -5,9 +5,13 @@ namespace App\Http\Controllers;
 use App\Support\AccountingAttentionSummary;
 use App\Support\AdminAttentionSummary;
 use App\Support\AdminPipeline;
+use App\Support\AdminPortal;
+use App\Support\BorrowingFees;
 use App\Support\ReviewerAssignment;
 use App\Support\RoleHolderLabel;
 use App\Support\WorkflowNotifier;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -576,5 +580,47 @@ class SchoolAdminController extends Controller
                             ->whereDate('maintenance_schedules_table.maintenance_schedule_next_date', '<', now()->toDateString());
                     });
             });
+    }
+
+    public function borrowFees(): View
+    {
+        return view('admin.settings.borrow-fees', [
+            'rates' => BorrowingFees::rates(),
+            'lastUpdatedAt' => BorrowingFees::lastUpdatedAt(),
+            'history' => BorrowingFees::history(15),
+            'postRoute' => route('school-admin.borrowing-fees.update'),
+        ]);
+    }
+
+    public function updateBorrowFees(Request $request): RedirectResponse
+    {
+        $cleanMoney = fn ($v) => is_string($v) ? str_replace([',', '₱', ' '], '', $v) : $v;
+        $request->merge([
+            'late_fee_per_day' => $cleanMoney($request->input('late_fee_per_day')),
+            'damage_fee' => $cleanMoney($request->input('damage_fee')),
+            'missing_fee' => $cleanMoney($request->input('missing_fee')),
+        ]);
+
+        $validated = $request->validate([
+            'late_fee_per_day' => ['required', 'numeric', 'min:0', 'max:999999.99'],
+            'damage_fee' => ['required', 'numeric', 'min:0', 'max:999999.99'],
+            'missing_fee' => ['required', 'numeric', 'min:0', 'max:999999.99'],
+            'change_reason' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $changed = BorrowingFees::saveRates(
+            (float) $validated['late_fee_per_day'],
+            (float) $validated['damage_fee'],
+            (float) $validated['missing_fee'],
+            Auth::user(),
+            $validated['change_reason'] ?? null,
+            AdminPortal::SCHOOL_ADMIN
+        );
+
+        if (! $changed) {
+            return back()->with('info', 'No changes were made to the borrowing fines.');
+        }
+
+        return back()->with('success', 'Borrowing fines updated and recorded in history.');
     }
 }

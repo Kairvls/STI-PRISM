@@ -13810,11 +13810,24 @@ class MaintenanceController extends Controller
         $watchedBorrows = \App\Support\BorrowerBlocklist::watchedBorrows();
         $urgentWatchedCount = $pendingOverrides->count() + $activePasses->count() + $watchedBorrows->count();
 
+        $pendingSlipKeys = [];
+        foreach ($borrowings as $bRow) {
+            $bItems = collect($bRow->slip_items ?? [$bRow]);
+            if ($bItems->contains(fn ($it) => ($it->borrowing_status ?? '') === 'Pending')) {
+                $sNo = trim((string) ($bRow->borrowing_transaction_no ?? ''));
+                $pendingSlipKeys[] = $sNo !== '' ? $sNo : ('#'.(int) $bRow->borrowing_record_id);
+            }
+        }
+        $pendingQueueMeta = $pendingSlipKeys !== []
+            ? app(\App\Services\BorrowingSubmissionService::class)->queuePositionsForPendingSlips($pendingSlipKeys)
+            : [];
+
         return view(
             'admin.borrowing.index',
 
             compact(
                 'borrowings',
+                'pendingQueueMeta',
                 'equipment',
                 'borrowableEquipmentJson',
                 'availableEquipmentCount',
@@ -15047,6 +15060,44 @@ class MaintenanceController extends Controller
             );
             if ($affectedQueue !== null) {
                 $redirect->with('affected_borrow_queue', $affectedQueue);
+            }
+        } else {
+            $returnedIds = DB::table('borrowing_records_table')
+                ->when(
+                    $slipNo !== '' && Schema::hasColumn('borrowing_records_table', 'borrowing_transaction_no'),
+                    fn ($q) => $q->where('borrowing_transaction_no', $slipNo),
+                    fn ($q) => $q->where('borrowing_record_id', (int) $request->input('borrowing_record_id'))
+                )
+                ->pluck('borrowing_equipment_id')
+                ->map(fn ($id) => (int) $id)
+                ->filter(fn ($id) => $id > 0)
+                ->unique()
+                ->values()
+                ->all();
+
+            if ($returnedIds !== []) {
+                $nextQueue = app(\App\Services\BorrowingSubmissionService::class)
+                    ->queuedReservationsForEquipment($returnedIds);
+                if ($nextQueue !== []) {
+                    $firstNext = $nextQueue[0];
+                    $redirect->with('next_in_queue_borrow', [
+                        'slip_no' => $firstNext['slip_no'],
+                        'borrower_name' => $firstNext['borrower_name'],
+                        'equipment_name' => $firstNext['equipment_name'],
+                        'qty' => $firstNext['qty'],
+                        'claim_window' => $firstNext['claim_window'],
+                        'total_queued' => count($nextQueue),
+                    ]);
+
+                    \App\Support\WorkflowNotifier::notifyRole(
+                        \App\Support\WorkflowNotifier::ROLE_ADMIN,
+                        'borrowing_queue_ready',
+                        'Next borrower in queue ready',
+                        $firstNext['equipment_name'].' was returned. Queue #1: '.$firstNext['borrower_name'].' ('.$firstNext['slip_no'].', '.$firstNext['claim_window'].') is ready for approval.',
+                        route('admin.borrowing.index', ['search' => $firstNext['slip_no']]),
+                        ['slip_no' => $firstNext['slip_no']]
+                    );
+                }
             }
         }
 

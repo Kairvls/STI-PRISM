@@ -28,6 +28,9 @@
     ];
 
     $formatDate = fn ($value) => $value ? \Carbon\Carbon::parse($value)->format('M j, Y') : null;
+    $borrowFeeRates = \App\Support\BorrowingFees::rates();
+    $lateFeePerDay = (float) ($borrowFeeRates['late_fee_per_day'] ?? 0);
+    $formatMoney = fn ($value) => '₱'.number_format((float) $value, 2);
 @endphp
 
 {{-- Plain CSS colors so the admin grayscale theme (which targets Tailwind color utilities) leaves status badges colored. --}}
@@ -50,9 +53,18 @@
         <div class="border-b border-gray-100 px-5 py-5">
             <div class="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
                 <div>
-                    <div class="flex items-center gap-3">
+                    <div class="flex flex-wrap items-center gap-3">
                         <h2 class="text-base font-semibold text-gray-950">Borrowing records</h2>
                         <span class="rounded-full bg-gray-100 px-2.5 py-1 text-[11px] font-semibold text-gray-500">{{ $rowCount }}</span>
+                        @if(\App\Support\AdminPortal::isSchoolAdmin())
+                            <a
+                                href="{{ route('school-admin.borrowing-fees.index') }}"
+                                class="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-semibold text-[#0025cc] transition hover:bg-blue-100"
+                            >
+                                <i data-lucide="banknote" class="h-3.5 w-3.5"></i>
+                                <span>Manage Fines</span>
+                            </a>
+                        @endif
                     </div>
                     <p class="mt-1 text-xs text-gray-400">View only. The Administrator records borrows and returns. Newest on top.</p>
                 </div>
@@ -112,6 +124,7 @@
                         <th>Borrowed on</th>
                         <th>Due back</th>
                         <th>Source</th>
+                        <th>Fines</th>
                         <th>Status</th>
                     </tr>
                 </thead>
@@ -126,13 +139,47 @@
 
                             $dueNote = null;
                             $dueNoteClass = 'text-gray-400';
+                            $fineAmount = 0.0;
+                            $fineAmountClass = 'text-gray-400';
+                            $fineNote = null;
+                            $fineNoteClass = 'text-gray-400';
+
                             if ($status === 'Returned') {
                                 $returnedOn = $formatDate($row->borrowing_actual_return_date);
                                 $dueNote = $returnedOn ? 'Returned '.$returnedOn : 'Returned';
+
+                                $fineAmount = round((float) ($row->borrowing_late_fee ?? 0) + (float) ($row->borrowing_damage_fee ?? 0), 2);
+                                if ($fineAmount > 0) {
+                                    $feeStatusRaw = strtolower(trim((string) ($row->borrowing_fee_status ?? '')));
+                                    if ($feeStatusRaw === 'paid') {
+                                        $fineAmountClass = 'font-semibold text-gray-800';
+                                        $fineNote = 'Paid';
+                                        $fineNoteClass = 'font-medium text-emerald-700';
+                                    } elseif ($feeStatusRaw === 'waived') {
+                                        $fineAmountClass = 'font-semibold text-gray-500';
+                                        $fineNote = 'Waived';
+                                        $fineNoteClass = 'font-medium text-gray-500';
+                                    } else {
+                                        $fineAmountClass = 'font-semibold text-rose-700';
+                                        $fineNote = 'Unpaid';
+                                        $fineNoteClass = 'font-semibold text-rose-700';
+                                    }
+                                }
                             } elseif ($due && $due->lt($today)) {
                                 $late = (int) $due->diffInDays($today);
                                 $dueNote = $late.' '.\Illuminate\Support\Str::plural('day', $late).' late';
                                 $dueNoteClass = 'font-semibold text-rose-700';
+
+                                if (in_array($status, ['Borrowed', 'Overdue'], true)) {
+                                    $fineAmount = round($late * $lateFeePerDay, 2);
+                                    if ($fineAmount > 0) {
+                                        $fineAmountClass = 'font-semibold text-rose-700';
+                                        $fineNote = 'Accrued · '.$formatMoney($lateFeePerDay).'/day';
+                                        $fineNoteClass = 'text-rose-600';
+                                    } elseif ($lateFeePerDay <= 0) {
+                                        $fineNote = 'No rate set';
+                                    }
+                                }
                             } elseif ($due) {
                                 $left = (int) $today->diffInDays($due);
                                 $dueNote = $left === 0 ? 'Due today' : 'Due in '.$left.' '.\Illuminate\Support\Str::plural('day', $left);
@@ -202,6 +249,12 @@
                             <td class="text-sm text-gray-600">
                                 {{ (($row->borrowing_source ?? 'admin') === 'online') ? 'Online' : 'Desk' }}
                             </td>
+                            <td class="whitespace-nowrap">
+                                <p class="text-sm tabular-nums {{ $fineAmountClass }}">{{ $formatMoney($fineAmount) }}</p>
+                                @if($fineNote)
+                                    <p class="mt-0.5 text-xs {{ $fineNoteClass }}">{{ $fineNote }}</p>
+                                @endif
+                            </td>
                             <td>
                                 <span class="borrow-status {{ $badgeClass }} inline-flex items-center rounded-md px-2.5 py-1 text-[11px] font-medium">
                                     {{ $status }}
@@ -210,7 +263,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="6" class="pur-empty">
+                            <td colspan="7" class="pur-empty">
                                 {{ $q !== '' ? 'No borrowing records match your search.' : 'No borrowing records in this list.' }}
                             </td>
                         </tr>

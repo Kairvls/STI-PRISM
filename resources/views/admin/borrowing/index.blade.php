@@ -263,6 +263,35 @@
     @else
         @include('partials.attention-focus-chip', ['focus' => $attentionFocus ?? null, 'total' => $borrowings->total()])
 
+        @if (session('next_in_queue_borrow'))
+            @php $nextQ = session('next_in_queue_borrow'); @endphp
+            <div class="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/90 px-4 py-3 text-sm text-emerald-950 shadow-xs">
+                <div class="flex items-start gap-2.5">
+                    <span class="mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-emerald-600 text-white">
+                        <i data-lucide="list-ordered" class="h-4 w-4"></i>
+                    </span>
+                    <div>
+                        <p class="font-semibold text-emerald-950">
+                            Next in Queue Ready — {{ $nextQ['borrower_name'] ?? 'Borrower' }} ({{ $nextQ['slip_no'] ?? '' }})
+                        </p>
+                        <p class="mt-0.5 text-xs text-emerald-800">
+                            {{ $nextQ['equipment_name'] ?? 'Equipment' }} ({{ (int) ($nextQ['qty'] ?? 1) }} unit{{ (int) ($nextQ['qty'] ?? 1) === 1 ? '' : 's' }}) · Scheduled {{ $nextQ['claim_window'] ?? '—' }}
+                            @if((int) ($nextQ['total_queued'] ?? 1) > 1)
+                                · {{ (int) $nextQ['total_queued'] - 1 }} more in queue
+                            @endif
+                        </p>
+                    </div>
+                </div>
+                <a
+                    href="{{ route('admin.borrowing.index', ['search' => $nextQ['slip_no'] ?? '']) }}"
+                    class="inline-flex h-8 items-center gap-1.5 rounded-lg bg-emerald-700 px-3 text-xs font-semibold text-white transition hover:bg-emerald-800"
+                >
+                    <span>Review Queue #1</span>
+                    <i data-lucide="arrow-right" class="h-3.5 w-3.5"></i>
+                </a>
+            </div>
+        @endif
+
         {{-- BORROWING RECORDS TABLE (matching Equipment Inventory compact table style) --}}
         <section class="rounded-2xl border border-slate-200 bg-white">
             {{-- CONSOLIDATED FILTER BAR + COLLAPSIBLE SECONDARY PANEL --}}
@@ -433,6 +462,7 @@
                             <th class="px-4 py-2.5">Equipment</th>
                             <th class="px-3.5 py-2.5">Borrower</th>
                             <th class="px-3.5 py-2.5">Schedule</th>
+                            <th class="px-3.5 py-2.5">Fines</th>
                             <th class="px-3.5 py-2.5">Status</th>
                             <th class="w-[108px] px-3.5 py-2.5 text-left">Actions</th>
                         </tr>
@@ -663,6 +693,85 @@
 
 
                                 {{-- ===================================== --}}
+                                {{-- FINES --}}
+                                {{-- ===================================== --}}
+
+                                <td class="whitespace-nowrap px-3.5 py-3">
+                                    @php
+                                        $lateFeeRate = (float) ($borrowFeeRates['late_fee_per_day'] ?? 0);
+                                        $recordedFineCol = 0.0;
+                                        $accruedFineCol = 0.0;
+                                        $hasOverdueOpenCol = false;
+                                        $hasUnpaidFineCol = false;
+                                        $hasPaidFineCol = false;
+                                        $hasWaivedFineCol = false;
+
+                                        foreach ($slipItems as $fItem) {
+                                            $fStatus = (string) ($fItem->borrowing_status ?? '');
+                                            if ($fStatus === 'Returned') {
+                                                $lineFine = round((float) ($fItem->borrowing_late_fee ?? 0) + (float) ($fItem->borrowing_damage_fee ?? 0), 2);
+                                                if ($lineFine > 0) {
+                                                    $recordedFineCol = round($recordedFineCol + $lineFine, 2);
+                                                    $fFeeSt = strtolower(trim((string) ($fItem->borrowing_fee_status ?? '')));
+                                                    if ($fFeeSt === 'paid') {
+                                                        $hasPaidFineCol = true;
+                                                    } elseif ($fFeeSt === 'waived') {
+                                                        $hasWaivedFineCol = true;
+                                                    } else {
+                                                        $hasUnpaidFineCol = true;
+                                                    }
+                                                }
+                                            } elseif (in_array($fStatus, ['Borrowed', 'Overdue'], true) && ! empty($fItem->borrowing_expected_return_date)) {
+                                                $fDue = Carbon::parse($fItem->borrowing_expected_return_date)->startOfDay();
+                                                if ($fDue->lt(today())) {
+                                                    $hasOverdueOpenCol = true;
+                                                    $fLateDays = (int) $fDue->diffInDays(today());
+                                                    $accruedFineCol = round($accruedFineCol + ($fLateDays * $lateFeeRate), 2);
+                                                }
+                                            }
+                                        }
+
+                                        $fineColAmount = round($recordedFineCol + $accruedFineCol, 2);
+                                        $fineColAmountClass = 'text-slate-400';
+                                        $fineColNote = null;
+                                        $fineColNoteClass = 'text-slate-400';
+
+                                        if ($accruedFineCol > 0 && $recordedFineCol > 0) {
+                                            $fineColAmountClass = 'font-semibold text-rose-700';
+                                            $fineColNote = 'Accrued + Recorded';
+                                            $fineColNoteClass = 'text-rose-600';
+                                        } elseif ($accruedFineCol > 0) {
+                                            $fineColAmountClass = 'font-semibold text-rose-700';
+                                            $fineColNote = 'Accrued · ₱'.number_format($lateFeeRate, 2).'/day';
+                                            $fineColNoteClass = 'text-rose-600';
+                                        } elseif ($recordedFineCol > 0) {
+                                            if ($hasUnpaidFineCol) {
+                                                $fineColAmountClass = 'font-semibold text-rose-700';
+                                                $fineColNote = 'Unpaid';
+                                                $fineColNoteClass = 'font-semibold text-rose-700';
+                                            } elseif ($hasPaidFineCol) {
+                                                $fineColAmountClass = 'font-semibold text-slate-800';
+                                                $fineColNote = 'Paid';
+                                                $fineColNoteClass = 'font-medium text-emerald-700';
+                                            } elseif ($hasWaivedFineCol) {
+                                                $fineColAmountClass = 'font-semibold text-slate-500';
+                                                $fineColNote = 'Waived';
+                                                $fineColNoteClass = 'font-medium text-slate-500';
+                                            }
+                                        } elseif ($hasOverdueOpenCol && $lateFeeRate <= 0) {
+                                            $fineColNote = 'No rate set';
+                                        }
+                                    @endphp
+
+                                    <p class="text-[13px] tabular-nums {{ $fineColAmountClass }}">₱{{ number_format($fineColAmount, 2) }}</p>
+                                    @if ($fineColNote)
+                                        <p class="mt-0.5 text-[11px] {{ $fineColNoteClass }}">{{ $fineColNote }}</p>
+                                    @endif
+                                </td>
+
+
+
+                                {{-- ===================================== --}}
                                 {{-- STATUS & RETURN SUMMARY --}}
                                 {{-- ===================================== --}}
 
@@ -710,6 +819,22 @@
                                             <span class="inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-semibold {{ $statusClass }}">
                                                 {{ $borrowingStatus }}
                                             </span>
+                                            @if ($borrowingStatus === 'Pending')
+                                                @php
+                                                    $qLookupKey = $slipNo !== '' ? $slipNo : ('#'.(int) $record->borrowing_record_id);
+                                                    $qMeta = ($pendingQueueMeta ?? [])[$qLookupKey] ?? null;
+                                                @endphp
+                                                @if ($qMeta)
+                                                    <span class="inline-flex items-center rounded-md px-1.5 py-0.5 text-[10px] font-semibold {{ (int) ($qMeta['position'] ?? 1) === 1 ? 'bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200/80' : 'bg-slate-100 text-slate-600 ring-1 ring-slate-200' }}">
+                                                        Queue #{{ (int) ($qMeta['position'] ?? 1) }}{{ (int) ($qMeta['position'] ?? 1) === 1 ? ' · Next up' : '' }}
+                                                    </span>
+                                                    @if (! empty($qMeta['waiting_for_return']))
+                                                        <span class="inline-flex items-center rounded-md bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 ring-1 ring-amber-200/80">
+                                                            Waiting for return{{ ! empty($qMeta['expected_return_label']) ? (' · Due '.$qMeta['expected_return_label']) : '' }}
+                                                        </span>
+                                                    @endif
+                                                @endif
+                                            @endif
                                             @if ($daysLate !== null && $daysLate > 0)
                                                 <span class="whitespace-nowrap text-[11px] font-semibold text-rose-600">
                                                     {{ $daysLate }}d late
@@ -1203,7 +1328,7 @@
                             <tr>
 
                                 <td
-                                    colspan="5"
+                                    colspan="6"
                                     class="px-6 py-16 text-center"
                                 >
 

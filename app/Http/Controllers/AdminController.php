@@ -3701,6 +3701,9 @@ class AdminController extends Controller
 
         return view('admin.settings.borrow-fees', [
             'rates' => BorrowingFees::rates(),
+            'lastUpdatedAt' => BorrowingFees::lastUpdatedAt(),
+            'history' => BorrowingFees::history(15),
+            'postRoute' => route('admin.settings.borrow-fees.update'),
         ]);
     }
 
@@ -3708,19 +3711,34 @@ class AdminController extends Controller
     {
         abort_unless(RoleAccess::isAdmin(), 403);
 
+        $cleanMoney = fn ($v) => is_string($v) ? str_replace([',', '₱', ' '], '', $v) : $v;
+        $request->merge([
+            'late_fee_per_day' => $cleanMoney($request->input('late_fee_per_day')),
+            'damage_fee' => $cleanMoney($request->input('damage_fee')),
+            'missing_fee' => $cleanMoney($request->input('missing_fee')),
+        ]);
+
         $validated = $request->validate([
             'late_fee_per_day' => ['required', 'numeric', 'min:0', 'max:999999.99'],
             'damage_fee' => ['required', 'numeric', 'min:0', 'max:999999.99'],
             'missing_fee' => ['nullable', 'numeric', 'min:0', 'max:999999.99'],
+            'change_reason' => ['nullable', 'string', 'max:500'],
         ]);
 
-        BorrowingFees::saveRates(
+        $changed = BorrowingFees::saveRates(
             (float) $validated['late_fee_per_day'],
             (float) $validated['damage_fee'],
-            (float) ($validated['missing_fee'] ?? 0)
+            (float) ($validated['missing_fee'] ?? 0),
+            Auth::user(),
+            $validated['change_reason'] ?? null,
+            \App\Support\AdminPortal::ADMIN
         );
 
-        return back()->with('success', 'Borrow fees updated.');
+        if (! $changed) {
+            return back()->with('info', 'No changes were made to the borrowing fines.');
+        }
+
+        return back()->with('success', 'Borrowing fines updated and recorded in history.');
     }
 
     public function updateReportSla(Request $request)

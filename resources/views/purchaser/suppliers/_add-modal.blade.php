@@ -200,8 +200,13 @@
                                         autocomplete="off"
                                         maxlength="{{ \App\Support\InputLimits::NAME }}"
                                         :placeholder="supplierType === 'Online Store' ? 'e.g. Octagon Computer Superstore' : 'e.g. Wilcon Depot, Inc.'"
-                                        class="box-border h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-[#0025cc]"
+                                        class="box-border h-10 w-full rounded-xl border {{ $openOnErrors && $errors->has('supplier_check_name') ? 'border-red-400 bg-red-50/40' : 'border-slate-300 bg-white' }} px-3 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-[#0025cc]"
                                     >
+                                    @if($openOnErrors)
+                                        @error('supplier_check_name')
+                                            <p class="mt-1 text-xs font-medium text-red-600">{{ $message }}</p>
+                                        @enderror
+                                    @endif
                                 </div>
 
                                 <div>
